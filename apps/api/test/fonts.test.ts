@@ -47,7 +47,7 @@ describe('字型檔', () => {
       'fafa-condensed-600.woff2': 'bc51df5a56e9e222',
       'fafa-sans-900.woff2': '3abda3c6c772c3a1',
       'fafa-serif-900.woff2': '5ba51ea73f37c32a',
-      'fafa-site-900.woff2': '7329b588b833d839',
+      'fafa-site-900.woff2': 'fe8b70be23393633',
       'fafa-slab-800.woff2': '6f1707b0feb45180',
     };
     const dir = new URL('apps/api/public/fonts/', root);

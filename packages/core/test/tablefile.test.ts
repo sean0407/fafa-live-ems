@@ -39,10 +39,10 @@ describe('CSV', () => {
 });
 
 /** 自己組一個 .xlsx：共用字串、數字格式、日期都由測試指定。 */
-function fakeXlsx(sheet: string, opts: { shared?: string; styles?: string; workbook?: string } = {}): Uint8Array {
+function fakeXlsx(sheet: string, opts: { shared?: string; styles?: string; workbook?: string; rels?: string } = {}): Uint8Array {
   const files: Record<string, Uint8Array> = {
     'xl/workbook.xml': strToU8(opts.workbook ?? '<workbook xmlns:r="x"><sheets><sheet name="名單" sheetId="1" r:id="rId7"/></sheets></workbook>'),
-    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId7" Type="t" Target="worksheets/data.xml"/></Relationships>'),
+    'xl/_rels/workbook.xml.rels': strToU8(opts.rels ?? '<Relationships><Relationship Id="rId7" Type="t" Target="worksheets/data.xml"/></Relationships>'),
     'xl/worksheets/data.xml': strToU8(`<worksheet><sheetData>${sheet}</sheetData></worksheet>`),
   };
   if (opts.shared) files['xl/sharedStrings.xml'] = strToU8(`<sst>${opts.shared}</sst>`);
@@ -175,6 +175,21 @@ describe('Excel 的上限與壞檔', () => {
       注音: `<row r="1"><c r="A1" t="inlineStr"><is>${'<rPh>a'.repeat(n)}</is></c></row>`,
       標籤沒關: '<row r="1" '.repeat(n),
     };
+    const good = '<row r="1"><c r="A1"><v>1</v></c></row>';
+    const parts: Record<string, Parameters<typeof fakeXlsx>[1]> = {
+      活頁簿設定: { workbook: '<workbookPr '.repeat(n) },
+      工作表清單: { workbook: '<sheet '.repeat(n) },
+      關聯: { rels: '<Relationship '.repeat(n) },
+      樣式: { styles: `<cellXfs>${'<xf '.repeat(n)}</cellXfs>` },
+      格式: { styles: '<numFmt '.repeat(n) },
+      樣式區塊: { styles: '<cellXfs>'.repeat(n) },
+      共用文字: { shared: '<si>'.repeat(n) },
+    };
+    for (const [name, opts] of Object.entries(parts)) {
+      const started = performance.now();
+      try { readXlsx(fakeXlsx(good, opts)); } catch { /* 同上 */ }
+      expect(performance.now() - started, name).toBeLessThan(3000);
+    }
     for (const [name, sheet] of Object.entries(bad)) {
       const started = performance.now();
       try { readXlsx(fakeXlsx(sheet)); } catch { /* 拒絕或讀出部分內容都可以，重點是不卡住 */ }

@@ -199,6 +199,8 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   const claims = area.getByTestId('offline-claims');
   await claims.getByTestId('offline-claim-q').fill('R01');
   const row = claims.getByTestId('offline-claim-rows').locator('li').filter({ hasText: '董事長加碼' });
+  // 搜尋結果晚一點才更新：等到只剩要找的那一筆再按
+  await expect(row).toHaveCount(1);
   await row.getByRole('button', { name: '標示已領取' }).click();
   await expect(row.getByTestId('offline-claim-state')).toHaveText('已領取');
 

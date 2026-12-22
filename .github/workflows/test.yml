@@ -40,6 +40,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm i -g supabase@3.7.0
+      - name: 安裝中文字型（字型檢查與版面檢查要用真的中文字）
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
       - name: 啟動本機資料庫
         run: npm run db:start
       - name: ${{ matrix.name }}

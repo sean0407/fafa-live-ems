@@ -53,7 +53,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 </div></section>
 
 <section class="band paper" aria-labelledby="fair"><div class="wrap">
-<div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>得獎者在動畫開始前由系統亂數決定。揭曉之前，連操作的人也看不到是誰。之後的每個動作都留紀錄，不能改掉，只能再加一筆。</p></div>
+<div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>得獎者在動畫開始前由系統亂數決定。揭曉之前，畫面上不會顯示是誰，操作的人也看不到。取消、作廢、重抽都會再記一筆，原本的紀錄不會被改掉。</p></div>
 <figure>
 <ol class="log">
 <li><time>19:40</time><b>抽出頭獎 1 名</b><small>已報到、還沒中過獎的 286 人參加抽獎</small></li>
@@ -78,7 +78,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 <div class="intro"><h2 id="offline">會場網路斷了，照樣辦完</h2><p>活動前先把資料存到控台電腦和報到站。斷線時由現場的人決定要不要切換成離線，恢復連線後再把紀錄補傳回來。</p></div>
 <div class="split">
 <div><h3>沒有網路也能做</h3><ul><li>報到站掃碼、搜尋、現場新增</li><li>控台抽獎、作廢、重抽、領獎核銷</li><li>大螢幕揭曉，畫面和音效都在</li><li>以桌為單位的問答，由控台計分</li></ul></div>
-<div><h3>要等網路恢復</h3><ul><li>賓客手機上的中獎通知</li><li>用手機作答的個人問答</li><li>指定頒獎</li><li>接在另一台電腦上的大螢幕</li></ul></div>
+<div><h3>要等網路恢復</h3><ul><li>賓客手機上的中獎通知</li><li>在報到站領獎（改到控台核銷）</li><li>用手機作答的個人問答</li><li>指定頒獎</li><li>接在另一台電腦上的大螢幕</li></ul></div>
 </div>
 </div></section>
 
@@ -122,7 +122,7 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <div class="intro"><h2 id="data">員工名單不會一直留著</h2></div>
 <div class="split">
 <div><h3>什麼時候刪</h3><ul><li>名單、報到、作答：活動日後 90 天自動刪除</li><li>中獎清冊：留到隔年 3 月 31 日，方便報稅</li><li>想提早刪，組織的擁有者隨時可以刪</li></ul></div>
-<div><h3>誰看得到</h3><ul><li>只有你們組織的成員</li><li>我們的客服要你開啟支援模式才看得到，24 小時後自動關閉</li><li>每一次查看都有紀錄，你也查得到</li></ul></div>
+<div><h3>誰看得到</h3><ul><li>你們組織的成員，和你發連結的報到站工作人員</li><li>我們的客服要你開啟支援模式才看得到，24 小時後自動關閉，每次查看都有紀錄</li><li>你委託我們代客設定或顧場時，負責的人員也看得到</li></ul></div>
 </div>
 <p><a href="/privacy">看隱私權政策</a></p>
 </div></section>

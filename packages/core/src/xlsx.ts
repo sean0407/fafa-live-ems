@@ -61,6 +61,11 @@ function* elements(xml: string, tag: string): Generator<[attrs: string, body: st
     open.lastIndex = stop + close.length;
   }
 }
+/** 第一個 <tag> 的屬性；沒有這個標籤是 undefined。 */
+function firstAttrs(xml: string, tag: string): string | undefined {
+  for (const [attrs] of elements(xml, tag)) return attrs;
+  return undefined;
+}
 /** 第一個 <tag> 的內容。 */
 function firstBody(xml: string, tag: string): string | undefined {
   for (const [, body] of elements(xml, tag)) return body;
@@ -106,15 +111,15 @@ function styleOfFormat(id: number, code: string | undefined): CellStyle {
 function readStyles(xml: string | undefined): CellStyle[] {
   if (!xml) return [];
   const custom = new Map<number, string>();
-  for (const m of xml.matchAll(/<numFmt\b([^>]*)\/?>/g)) {
-    const id = Number(attr(m[1]!, 'numFmtId'));
-    const code = attr(m[1]!, 'formatCode');
+  for (const [numFmt] of elements(xml, 'numFmt')) {
+    const id = Number(attr(numFmt, 'numFmtId'));
+    const code = attr(numFmt, 'formatCode');
     if (Number.isFinite(id) && code !== undefined) custom.set(id, code);
   }
   const block = firstBody(xml, 'cellXfs') ?? '';
   const styles: CellStyle[] = [];
-  for (const m of block.matchAll(/<xf\b([^>]*?)\/?>/g)) {
-    const id = Number(attr(m[1]!, 'numFmtId') ?? 0);
+  for (const [xf] of elements(block, 'xf')) {
+    const id = Number(attr(xf, 'numFmtId') ?? 0);
     styles.push(styleOfFormat(id, custom.get(id)));
   }
   return styles;
@@ -181,17 +186,17 @@ export function readXlsx(bytes: Uint8Array, maxRows = 6000): Table {
 
   const workbook = part(files, 'xl/workbook.xml');
   if (!workbook) throw new TableFileError('not_xlsx');
-  const date1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/.test(workbook);
+  const date1904 = /^(?:1|true)$/.test(attr(firstAttrs(workbook, 'workbookPr') ?? '', 'date1904') ?? '');
 
   // 第一張工作表的檔名：workbook.xml 的第一個 <sheet> → 關聯檔裡對應的路徑
   let sheetPath = 'xl/worksheets/sheet1.xml';
-  const firstSheet = /<sheet\b([^>]*)\/?>/.exec(workbook)?.[1];
+  const firstSheet = firstAttrs(workbook, 'sheet');
   const relId = firstSheet ? attr(firstSheet, 'r:id') : undefined;
   const rels = part(files, 'xl/_rels/workbook.xml.rels');
   if (relId && rels) {
-    for (const m of rels.matchAll(/<Relationship\b([^>]*)\/?>/g)) {
-      if (attr(m[1]!, 'Id') === relId) {
-        const target = attr(m[1]!, 'Target') ?? '';
+    for (const [rel] of elements(rels, 'Relationship')) {
+      if (attr(rel, 'Id') === relId) {
+        const target = attr(rel, 'Target') ?? '';
         sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
       }
     }

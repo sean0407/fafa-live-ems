@@ -4,6 +4,7 @@ import { ADDONS, EARLY_BIRD_END, ntd, TIERS, type TierKey } from '@fafa/core';
 import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
 import { homePage } from '../src/site/home.js';
+import { openTierCache } from '../src/site/tiers.js';
 import { BACKUP_DAYS, dataProcessingPage, privacyPage, termsPage } from '../src/site/legal.js';
 
 // T20（AC-PLT-10、AC-PLT-14）：官網與法務頁是伺服器輸出的完整 HTML。不需要資料庫。
@@ -54,6 +55,33 @@ describe('官網（T20）', () => {
     expect(await home([])).toContain('目前還沒有開放線上下單');
   });
 
+  it('開放的級距：短時間只問一次；問不到或太久沒回應時沿用上次的結果，頁面不會卡住', async () => {
+    let t = 0;
+    let asked = 0;
+    const cache = openTierCache({ keepMs: 100, timeoutMs: 30, now: () => t });
+    const ok = async () => { asked += 1; return new Set<TierKey>(['t100']); };
+    const broken = async (): Promise<Set<TierKey>> => { asked += 1; throw new Error('db'); };
+    const stuck = () => { asked += 1; return new Promise<Set<TierKey>>(() => undefined); };
+    // 從來沒問到過：當成都沒開放，而且不會馬上又去問
+    expect([...await cache(broken)]).toEqual([]);
+    expect([...await cache(ok)]).toEqual([]);
+    expect(asked).toBe(1);
+    t = 100;
+    expect([...await cache(ok)]).toEqual(['t100']);
+    t = 150;
+    await cache(ok);
+    expect(asked).toBe(2);
+    // 之後資料庫出錯、或卡住不回：沿用上次的
+    t = 200;
+    expect([...await cache(broken)]).toEqual(['t100']);
+    t = 300;
+    const waiting = cache(stuck);
+    // 有人正在問的時候，其他請求馬上拿到上次的結果，不會再去問
+    expect([...await cache(ok)]).toEqual(['t100']);
+    expect(asked).toBe(4);
+    expect([...await waiting]).toEqual(['t100']);
+  });
+
   it('早鳥折扣過了期限就不再出現', async () => {
     expect(await home([], EARLY_BIRD_END - 1)).toContain('場次費 8 折');
     expect(await home([], EARLY_BIRD_END)).not.toContain('8 折');
@@ -64,6 +92,9 @@ describe('官網（T20）', () => {
     for (const path of ['/terms', '/privacy', '/data-processing'] as const) expect(pages[path]).toContain('草稿，待法務確認');
     const privacy = text(pages['/privacy']);
     for (const say of ['90 天', '3 月 31 日', '30 天', `最多還會保留 ${BACKUP_DAYS} 天`, '沒有加密', 'PIN 只擋住畫面', '24 小時', '代客設定']) expect(privacy).toContain(say);
+    // 正式環境的機房與備份方案還沒決定，不能寫成定案
+    expect(privacy).toContain('正式環境的位置待確認');
+    expect(privacy).toContain('備份天數待正式環境確認');
     // 快速上手也要寫 PIN 不是加密（AC-OFF-03）
     expect(text(pages['/guide'])).toContain('PIN 只擋住畫面，不是加密');
   });

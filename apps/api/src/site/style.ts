@@ -115,6 +115,7 @@ section.band{padding-block:clamp(64px,9vw,120px)}
 .prices th,.prices td{text-align:left;padding:16px 8px 16px 0;border-bottom:1px solid var(--border);vertical-align:baseline}
 .prices thead th{border-bottom:2px solid var(--text);font-size:16px;padding-block:8px;white-space:nowrap}
 .prices tbody th{font-weight:700}
+.prices th span{white-space:nowrap}
 .prices .num{font-size:1.25em;white-space:nowrap}
 .prices td:last-child{padding-right:0;white-space:nowrap}
 .terms{display:grid;gap:10px;max-width:44em}
@@ -157,6 +158,6 @@ section.band{padding-block:clamp(64px,9vw,120px)}
 .foot .wrap{grid-template-columns:1fr auto;align-items:start}
 .foot .wrap>p:last-child{grid-column:1/-1}
 }
-@media (max-width:480px){.prices .num{font-size:1.1em}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
+@media (max-width:480px){.prices .num{font-size:1.05em}.prices{font-size:16px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 `;

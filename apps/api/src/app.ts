@@ -9,7 +9,7 @@ import {
   checkQuestion, checkTeams, MAX_QUESTIONS, QUIZ_COMMANDS, type QuizCommand, type Question, type TeamCommand,
   STATION_DEVICE, parseStationRecord, recordIntact,
   controlDeviceTag, controlIntact, parseControlRecord, readControlFile, replayTeamRows, syncKeyBytes, type ControlRecord,
-  ADDONS, EARLY_BIRD_END, isAddon, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount, type TierKey,
+  ADDONS, EARLY_BIRD_END, isAddon, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount,
 } from '@fafa/core';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@fafa/protocol';
 import type { GameQuestion } from './quiz-room.js';
@@ -25,6 +25,7 @@ import { queryOnce, withTx, type Query } from './db.js';
 import { guidePage } from './site/guide.js';
 import { homePage } from './site/home.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
+import { openTierCache } from './site/tiers.js';
 import { recordError } from './errors.js';
 import { routePath } from 'hono/route';
 import { ROOM_TOKEN_SECONDS } from './room-rules.js';
@@ -3403,18 +3404,11 @@ app.get('/ws/a/:eventId/:shard', async (c) => {
 });
 
 // ---------------------------------------------------------------- 官網（T20）
-/** 開放自助下單的級距。官網的人多，同一台主機 10 秒內只問一次資料庫；問不到就全部顯示「請洽詢」，頁面照樣打得開。 */
-let openTiers: { at: number; keys: ReadonlySet<TierKey> } | null = null;
-async function openTierKeys(env: Env): Promise<ReadonlySet<TierKey>> {
-  if (openTiers && Date.now() - openTiers.at < 10_000) return openTiers.keys;
-  try {
-    const rows = await queryOnce<TierRow>(env, 'select * from app.price_tiers_public()', []);
-    openTiers = { at: Date.now(), keys: new Set(rows.filter((r) => r.open).flatMap((r) => tierOf(r.key)?.key ?? [])) };
-    return openTiers.keys;
-  } catch {
-    return new Set();
-  }
-}
+const openTiers = openTierCache();
+const openTierKeys = (env: Env) => openTiers(async () => {
+  const rows = await queryOnce<TierRow>(env, 'select * from app.price_tiers_public()', []);
+  return new Set(rows.filter((r) => r.open).flatMap((r) => tierOf(r.key)?.key ?? []));
+});
 const SITE_CACHE = { 'cache-control': 'no-cache' };
 app.get('/', async (c) => c.html(homePage({ open: await openTierKeys(c.env), now: Date.now() }), 200, SITE_CACHE));
 app.get('/guide', (c) => c.html(guidePage(), 200, SITE_CACHE));
