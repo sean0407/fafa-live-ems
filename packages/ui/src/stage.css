@@ -140,7 +140,8 @@
 :where(.stage-frame)[data-theme="broadcast"] .welcome-recent { justify-content: flex-end; }
 /* 抽獎規則（T11c）：一行一則、前面是編號；字多時字小一點（data-size），都放得進同一頁 */
 .stage-panel.rules .card-body { align-items: stretch; text-align: left; }
-.stage-frame .rules-list { flex: none; margin: 0; padding: 0 0 0 1.6em; list-style: decimal; display: flex; flex-direction: column; gap: .5em; font-size: 2.7cqw; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; min-height: 0; overflow: hidden; }
+/* 上下留 .12em：有些字型（Noto Sans CJK）本身比行高還高，不留的話第一行和最後一行會被外框裁到 */
+.stage-frame .rules-list { flex: none; margin: -.12em 0; padding: .12em 0 .12em 1.6em; list-style: decimal; display: flex; flex-direction: column; gap: .5em; font-size: 2.7cqw; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; min-height: 0; overflow: hidden; }
 .stage-frame .rules-list[data-size="m"] { font-size: 2.2cqw; }
 .stage-frame .rules-list[data-size="s"] { font-size: 1.8cqw; gap: .35em; line-height: 1.3; }
 .rules-list li { padding-left: .2em; }

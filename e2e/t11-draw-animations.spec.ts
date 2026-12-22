@@ -181,6 +181,12 @@ test('抽獎規則、得獎者總覽：三種主題、兩種尺寸都在畫框�
         if (state.startsWith('rules')) {
           const cut = await page.locator('[data-testid="rules-list"]').evaluate((ol) => ol.scrollHeight > ol.clientHeight + 1);
           expect(cut, `${theme} ${state} ${size.width} 規則被切掉`).toBe(false);
+          // 換一種上下留白比較高的字型（例如沒有蘋果字型的 Windows、Linux 會用到的 Noto Sans CJK）也不能切到
+          await page.addStyleTag({ content: '@font-face{font-family:"Tall";src:url("/fonts/fafa-sans-900.woff2");ascent-override:116%;descent-override:29%} .stage-frame .rules-list{font-family:"Tall"!important}' });
+          await page.evaluate(() => document.fonts.load('900 20px Tall', '規則'));
+          const tall = await page.locator('[data-testid="rules-list"]').evaluate((ol) => ({ cut: ol.scrollHeight > ol.clientHeight + 1, font: document.fonts.check('900 20px Tall', '規則') }));
+          expect(tall, `${theme} ${state} ${size.width} 換字型`).toEqual({ cut: false, font: true });
+          expect(await outside(page), `${theme} ${state} ${size.width} 換字型`).toEqual([]);
         }
         await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/t11c-${theme}-${state}-${size.width}.png` });
