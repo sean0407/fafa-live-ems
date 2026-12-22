@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import jsQR from 'jsqr';
 import { DEFAULT_RULES } from '@fafa/core';
 import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
@@ -21,6 +22,30 @@ function big5(text: string): Buffer {
     }
   }
   return Buffer.from([...text].flatMap((ch) => (ch.charCodeAt(0) < 0x80 ? [ch.charCodeAt(0)] : table.get(ch) ?? (() => { throw new Error(`Big5 沒有「${ch}」`); })())));
+}
+
+/** 像手機相機一樣讀畫面上的 QR：把那張圖畫到畫布上再解碼 */
+async function readQr(qr: Locator): Promise<string> {
+  const shotOf = await qr.evaluate(async (el) => {
+    const svg = el.cloneNode(true) as SVGElement;
+    const size = 480;
+    svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, size, size);
+    g.drawImage(img, 0, 0, size, size);
+    return { size, data: Array.from(g.getImageData(0, 0, size, size).data) };
+  });
+  const hit = jsQR(Uint8ClampedArray.from(shotOf.data), shotOf.size, shotOf.size);
+  if (!hit) throw new Error('報到站的 QR 讀不出來');
+  return hit.data;
 }
 
 /** 確認框或彈出的區塊：捲過去之後，最後一顆按鈕真的在畫面裡、點得到（沒有被別的東西蓋住） */
@@ -118,6 +143,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await station.getByRole('button', { name: '進入報到站' }).click();
   const header = station.getByTestId('station-header');
   await expect(header).toContainText(name);
+  await expect(header.locator('img.logo-chip')).toBeVisible();
   await expect.poll(() => header.locator('img.logo-chip').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(300);
   expect(await paintsColor(station.locator('body'), '#0a5c36'), '主辦的主色有畫出來').toBe(true);
   for (const width of [320, 375]) {
@@ -133,21 +159,23 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await station.getByLabel('用掃碼槍，或貼上個人連結').fill(first);
   const t0 = Date.now();
   await station.getByRole('button', { name: '報到', exact: true }).click();
-  await Promise.all([
-    expect(station.getByTestId('result')).toHaveAttribute('data-kind', 'ok', { timeout: 1000 }),
-    expect(stage.getByTestId('welcome-count')).toContainText('已報到 1', { timeout: 2000 }),
+  const [resultMs, wallMs] = await Promise.all([
+    expect(station.getByTestId('result')).toHaveAttribute('data-kind', 'ok').then(() => Date.now() - t0),
+    expect(stage.getByTestId('welcome-count')).toContainText('已報到 1').then(() => Date.now() - t0),
   ]);
-  expect(Date.now() - t0).toBeLessThan(2000);
+  console.log(`報到站：結果 ${resultMs} 毫秒、歡迎牆 ${wallMs} 毫秒`);
+  expect(resultMs, '掃碼到出現結果').toBeLessThan(1000);
+  expect(wallMs, '掃碼到歡迎牆更新').toBeLessThan(2000);
 
   // 現場新增的來賓：掃報到站顯示的個人 QR，手機上就是他自己的頁面
   await station.getByRole('button', { name: '現場新增' }).click();
   await station.getByLabel('姓名').fill('臨時來賓');
   await station.getByRole('button', { name: '新增並報到' }).click();
   await expect(station.getByTestId('qr')).toBeVisible();
-  await page.reload();
+  const scanned = await readQr(station.getByTestId('qr'));
   const phoneCtx = await browser.newContext({ viewport: { width: 375, height: 700 }, isMobile: true });
   const phone = await phoneCtx.newPage();
-  await phone.goto(await linkOf('臨時來賓'));
+  await phone.goto(scanned);
   await expect(phone.getByRole('heading', { name: '臨時來賓，你好' })).toBeVisible();
 
   // 問答：來賓的手機出現選項，按了算數

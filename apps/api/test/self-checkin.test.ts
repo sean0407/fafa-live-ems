@@ -769,6 +769,8 @@ describe('設定、看板、歡迎牆（AC-CHK-06）', () => {
     expect(maskName('王 明')).toBe('王○');
     expect(maskName('J. K')).toBe('J○');
     // 遮過的再遮一次不變（離線時控台先遮，舞台畫面會再遮一次）
+    expect(maskName('王○明')).toBe('王○明');
+    expect(maskName('歐○○明')).toBe('歐○○明');
     for (const n of ['王小明', '李華', 'Alexandria Montgomery', 'A B', '王', '王○明']) expect(maskName(maskName(n))).toBe(maskName(n));
     expect(maskName('王')).toBe('○');
     expect(maskName('  ')).toBe('');

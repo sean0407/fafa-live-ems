@@ -282,4 +282,40 @@ describe('抽完之後才改遮名（AC-DRW-12，補審回歸）', () => {
     reply(() => false);
     expect(await welcomeOf('stage')).toContain('王小明');
   });
+
+  it('連上時正在問設定，主辦剛好打開遮名：不採用問到的舊答案，新連上的舞台拿到遮好的', async () => {
+    let reply = (_v: boolean): void => undefined;
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => {
+      if (sql.includes('event_members')) return [{ id: USER }];
+      if (sql.includes("'mask'")) return [{ v: await new Promise<boolean>((r) => { reply = r; }) }];
+      return [{ v: sql.includes('welcome_feed') ? null : LIVE }];
+    }) as never);
+    const r = makeRoom({ scene: 'draw', draw });
+    const joining = r.join('stage');
+    for (let i = 0; i < 20; i++) await settle();
+    await r.room.maskChanged(EVENT, true);
+    reply(false);
+    const ws = await joining;
+    expect(text(ws.sent)).toContain('王○明');
+    expect(text(ws.sent)).not.toContain('王小明');
+    expect(text(r.stage.sent)).not.toContain('王小明');
+  });
+
+  it('通知沒送到、別的舞台連上時才發現設定改了：早就連著的舞台也一起換成遮好的；只是問不到時不動別人', async () => {
+    const reply = (mask: () => boolean) => vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => {
+      if (sql.includes('event_members')) return [{ id: USER }];
+      if (sql.includes("'mask'")) return [{ v: mask() }];
+      return [{ v: sql.includes('welcome_feed') ? null : LIVE }];
+    }) as never);
+    const r = makeRoom({ scene: 'draw', draw });
+    reply(() => { throw new Error('連不上'); });
+    await r.join('stage');
+    expect(r.stage.sent.filter((m) => m.t === 'draw')).toEqual([]);
+    reply(() => true);
+    await r.join('stage');
+    const sent = r.stage.sent.filter((m) => m.t === 'draw');
+    expect(sent).toHaveLength(1);
+    expect(text(sent)).toContain('王○明');
+    expect(text(sent)).not.toContain('王小明');
+  });
 });

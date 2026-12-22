@@ -175,12 +175,13 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
     await expect(draw.getByTestId('draw-result')).toBeVisible();
   };
   await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  const heard = Number(await sound.getAttribute('data-count'));
   await round('開始抽獎');
   await expect(draw.getByTestId('draw-winners').locator('li')).toHaveCount(2);
   await expect(stage.getByTestId('draw-winner')).toHaveCount(2);
   // 離線也有音效：轉動時一路響，揭曉時響揭曉（AC-LIV-05）
   await expect(sound).toHaveAttribute('data-last', 'reveal');
-  expect(Number(await sound.getAttribute('data-count'))).toBeGreaterThan(1);
+  expect(Number(await sound.getAttribute('data-count')), '這一輪除了揭曉，轉動時也有聲音').toBeGreaterThan(heard + 1);
   // 第一位不在場：作廢，重抽補上
   await draw.getByTestId('draw-winners').locator('li').first().getByRole('button', { name: '作廢' }).click();
   await draw.getByRole('button', { name: '確定作廢' }).click();

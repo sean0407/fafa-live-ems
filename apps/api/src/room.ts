@@ -233,7 +233,8 @@ export class EventRoom extends DurableObject<Env> {
         ...(token.r === 'console' && token.d ? { holderKey: await sha256Hex(token.d) } : {}),
       };
       // 舞台連上時正顯示抽獎：遮名的設定可能在抽完之後改過（通知沒送到），重新問一次；問不到就當作要遮
-      const hideNames = next.role === 'stage' && state.draw && state.draw.phase !== 'ready' ? await this.wantsMask(state.eventId) : null;
+      const maskTurn = this.maskTurn;
+      const asked = next.role === 'stage' && state.draw && state.draw.phase !== 'ready' ? await this.wantsMask(state.eventId) : undefined;
       // 上面等過資料庫與儲存空間，這段時間可能剛好收到移除通知、憑證到期或連線關了：寫入身分之前再確認一次。
       // 從這裡到寫入身分之間不能再有任何等待。
       if (isRevokedToken(this.revoked ?? {}, revokeKey(token), token.i!)) {
@@ -245,12 +246,16 @@ export class EventRoom extends DurableObject<Env> {
         return;
       }
       if (ws.readyState !== WebSocket.OPEN) return;
-      if (hideNames !== null && state.draw && state.draw.phase !== 'ready') state.draw = { ...state.draw, mask: hideNames };
       ws.serializeAttachment(next);
       const { s: scene, ...which } = sceneOf(state, next.role);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, state.draw ?? null), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
+      const fresh = asked !== undefined && this.maskTurn === maskTurn;
+      const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
+      // 通知沒送到而房間記的是舊設定：改過來，其他已經連著的舞台也一起重送
+      if (fresh && typeof asked === 'boolean' && this.maskTurn === maskTurn) await this.maskChanged(state.eventId, asked);
       // 上面只先給人數：記憶體裡的姓名可能是主辦改成「不顯示」之前的。每次有控台或舞台連上就重新問一次，問到了再廣播（含姓名）。
       await this.checkinChanged(att.eventId!).catch(() => undefined);
       return;
@@ -635,18 +640,22 @@ export class EventRoom extends DurableObject<Env> {
     return true;
   }
 
-  /** 這場活動的得獎者要不要遮名。問不到（逾時、連不上）算要遮：寧可多遮，不能露出全名。 */
-  private async wantsMask(eventId: string): Promise<boolean> {
+  /** 遮名的設定改過幾次：查資料庫的期間又改了，就不用查到的舊答案 */
+  private maskTurn = 0;
+
+  /** 這場活動的得獎者要不要遮名（沒設定過是不遮）。問不到（逾時、連不上）回 null，呼叫的地方要當作要遮。 */
+  private async wantsMask(eventId: string): Promise<boolean | null> {
     try {
       return (await this.db<boolean>("select coalesce(look->'winner'->>'mask', '') = 'true' as v from app.event_look($1)", [eventId])) !== false;
     } catch (e) {
       this.report('winner_mask', e);
-      return true;
+      return null;
     }
   }
 
   /** 主辦改了遮名（API 在資料庫寫好之後呼叫）：正在顯示的抽獎馬上照新的設定重送給舞台。 */
   async maskChanged(eventId: string, mask: boolean): Promise<void> {
+    this.maskTurn += 1;
     const state = await this.load();
     if (!state || state.eventId !== eventId || !state.draw || state.draw.phase === 'ready' || state.draw.mask === mask) return;
     state.draw = { ...state.draw, mask };
