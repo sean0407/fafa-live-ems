@@ -3,6 +3,7 @@ import { deployWindow } from '../deploy-guard.mjs';
 import { assertClean, assertPushed } from './deploy.mjs';
 import { workerName } from './env-checks.mjs';
 import { assertSeparate } from './env-config.mjs';
+import { confirmText } from './io.mjs';
 import { tablesWithData } from './restore.mjs';
 import { assertUsable, restoreState } from './restore-state.mjs';
 
@@ -64,15 +65,16 @@ export async function assertOnStaging(io, staging, head) {
 }
 
 /**
- * Cloudflare 上這個 Worker 的部署紀錄，由新到舊。從來沒部署過回空的：
- * 只有 Cloudflare 明確說「沒有這個 Worker」才算，連不上、其他錯誤、格式不對都停。
+ * Cloudflare 上這個 Worker 在不在，和它的部署紀錄（由新到舊）。
+ * exists 是 false 只有一種情況：Cloudflare 回 404，而且明確說沒有這個 Worker（代碼 10007）。
+ * Worker 在、部署紀錄是空的，是 exists: true；連不上、其他錯誤、格式不對一律停，不猜。
  */
 export async function deployments(io, config) {
   const res = await io.fetch(`https://api.cloudflare.com/client/v4/accounts/${config.accountId}/workers/scripts/${workerName()}/deployments`, { headers: { authorization: `Bearer ${config.secret('cloudflareToken')}` } });
   const v = await res.json().catch(() => null);
-  if (res.status === 404 && Array.isArray(v?.errors) && v.errors.some((e) => e.code === 10007 || e.code === 10090)) return [];
-  if (res.status !== 200 || !Array.isArray(v?.result?.deployments) || !v.result.deployments.every((d) => typeof d.created_on === 'string' && Array.isArray(d.versions))) throw new Error('查不到 Cloudflare 的部署紀錄。');
-  return [...v.result.deployments].sort((a, b) => b.created_on.localeCompare(a.created_on));
+  if (res.status === 404 && v?.success === false && Array.isArray(v.errors) && v.errors.some((e) => e?.code === 10007)) return { exists: false, list: [] };
+  if (res.status !== 200 || v?.success !== true || !Array.isArray(v.result?.deployments) || !v.result.deployments.every((d) => typeof d?.created_on === 'string' && Array.isArray(d.versions))) throw new Error('查不到 Cloudflare 的部署紀錄。');
+  return { exists: true, list: [...v.result.deployments].sort((a, b) => b.created_on.localeCompare(a.created_on)) };
 }
 
 /** 現在擋住部署的活動代碼（進行中、或 3 小時內開始）。判斷規則和 /api/ops/deploy-check 同一份。fresh：已經確認是全新的資料庫。 */
@@ -90,26 +92,65 @@ export async function blockingEvents(query, now, { fresh = false } = {}) {
 }
 
 /**
+ * 有應用資料的表。系統自己寫的執行紀錄與錯誤紀錄不算：第一次部署出錯的那幾分鐘也會留下，不代表有人用過；
+ * 但刪除紀錄裡只要有任何一場活動，就是有人用過。
+ */
+async function customerData(query) {
+  const filled = (await tablesWithData(query)).filter((t) => !['public.error_events', 'public.error_minutes'].includes(t));
+  if (!filled.includes('public.deletion_log')) return filled;
+  const [{ used }] = await query('select exists (select 1 from public.deletion_log where event_id is not null or org_id is not null) as used');
+  return used ? filled : filled.filter((t) => t !== 'public.deletion_log');
+}
+
+/**
  * 部署保護。有活動一律擋，沒有放行的方法。mode：
  *   normal         線上端點與資料庫都要說沒有活動
  *   first          第一次部署：Cloudflare 明確說沒有這個 Worker、資料庫沒有任何應用資料，兩個都成立才算；
  *                  連不上網址只是「還沒設定網域」的樣子，本身不能證明什麼
  *   after-restore  資料庫剛還原、人已經確認過：線上接的還是舊資料庫，答不出來不算問題，看還原好的資料庫
  */
-export async function guardEvents(io, config, query, mode = 'normal') {
-  assertUsable(await restoreState(query), { afterRestore: mode === 'after-restore' });
+export async function guardEvents(io, config, query, mode = 'normal', { takeover = false } = {}) {
+  assertUsable(await restoreState(query), { afterRestore: mode === 'after-restore', takeover });
   if (mode === 'first') {
-    if ((await deployments(io, config)).length) throw new Error('Cloudflare 上已經部署過，不是第一次，請拿掉 --first。');
-    const filled = await tablesWithData(query);
+    if ((await deployments(io, config)).exists) throw new Error('Cloudflare 上已經有這個 Worker，不是第一次，請拿掉 --first。');
+    const filled = await customerData(query);
     if (filled.length) throw new Error(`資料庫已經有資料（${filled.length} 張表），不是第一次部署，請拿掉 --first。`);
   }
   const web = await deployWindow(config.url, io.fetch);
-  if (web.state === 'blocked') throw new Error('正式環境有活動正在進行或 3 小時內開始，不能部署。請等活動結束。');
+  if (web.state === 'blocked') throw new Error('線上有活動正在進行或 3 小時內開始，不能部署。請等活動結束。');
   if (mode === 'first' && web.state === 'ok') throw new Error('這個網址上已經有系統在跑，不是第一次部署，請拿掉 --first。');
   if (mode === 'first' && web.state === 'error') throw new Error(`這個網址有東西回應，但不對（${web.reason}），不能當成第一次部署。先弄清楚是什麼。`);
-  if (mode === 'normal' && web.state !== 'ok') throw new Error(`問不到正式環境現在有沒有活動（${web.state === 'missing' ? '找不到檢查端點' : web.state === 'error' ? web.reason : '連不上'}），為了安全不部署。`);
+  if (mode === 'normal' && web.state !== 'ok') throw new Error(`問不到線上現在有沒有活動（${web.state === 'missing' ? '找不到檢查端點' : web.state === 'error' ? web.reason : '連不上'}），為了安全不部署。`);
   const codes = await blockingEvents(query, io.now(), { fresh: mode === 'first' });
   if (codes.length) throw new Error(`有 ${codes.length} 場活動正在進行或 3 小時內開始，不能部署。請等活動結束。`);
+}
+
+/** 還原後的部署模式：--after-restore，可以再加 --takeover 接手沒做完的那一次 */
+export function restoreMode(flags) {
+  if (flags.takeover && !flags['after-restore']) throw new Error('--takeover 要和 --after-restore 一起用。');
+  return { afterRestore: flags['after-restore'] === true, takeover: flags.takeover === true };
+}
+
+/**
+ * 接手沒做完的還原後部署：先看線上到底是哪個版本，再由人確認沒有別的部署在進行。
+ * 程式看不到別的電腦上有沒有人在部署，只能把看得到的都列出來。回傳要接的那一次的識別；確認期間線上或資格變了就停。
+ */
+export async function confirmTakeover(io, config, query) {
+  const look = async () => {
+    const state = await restoreState(query);
+    if (state?.status !== 'deploying') throw new Error('沒有做到一半的部署可以接手。');
+    const res = await io.fetch(`${config.url}/api/health`, { cache: 'no-store' }).catch(() => null);
+    const version = res?.status === 200 ? (await res.json().catch(() => null))?.version : null;
+    const { list } = await deployments(io, config);
+    return { claim: state.claim, minutes: state.claim_minutes, commit: state.claim_commit, version: typeof version === 'string' ? version : null, latest: list[0] ? JSON.stringify([list[0].created_on, list[0].versions]) : null, at: list[0]?.created_on ?? null };
+  };
+  const before = await look();
+  io.log(`上一次的還原後部署：${before.minutes} 分鐘前開始，commit ${before.commit?.slice(0, 7)}。`);
+  io.log(`線上現在：${before.version ? `commit ${before.version.slice(0, 7)}${before.version === before.commit ? '（就是那一次要部署的，可能只差最後的確認）' : '（不是那一次要部署的）'}` : '讀不到版本'}；Cloudflare 最近一次部署：${before.at ? before.at.slice(0, 16).replace('T', ' ') : '沒有'}（UTC）。`);
+  await confirmText(io, '沒有別的部署在進行，由我接手');
+  const after = await look();
+  if (after.claim !== before.claim || after.version !== before.version || after.latest !== before.latest) throw new Error('確認的時候線上或部署資格變了，代表還有別的部署在進行，停止。');
+  return before.claim;
 }
 
 /** 緊急撤回：逐一輸入每一場活動的代碼。不列出代碼，要自己去查，確定知道會中斷哪一場。 */

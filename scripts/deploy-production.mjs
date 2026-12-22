@@ -1,6 +1,6 @@
 // 部署到正式環境。
 //
-//   npm run deploy:production -w apps/api -- [--dry-run] [--first | --after-restore]
+//   npm run deploy:production -w apps/api -- [--dry-run] [--first | --after-restore [--takeover]]
 //
 // 關卡（任何一項不過就停）：設定檔和測試環境分開 → 有人在終端機前 → 在 main、和 origin/main 相同 → 這個 commit 的雲端測試全過
 //   → 同一個 commit 已經在測試環境 → Hyperdrive → migration 預演 → 資料庫可以用、沒有進行中或 3 小時內開始的活動 → 輸入確認文字。
@@ -8,7 +8,8 @@
 // * 有活動一律擋，沒有放行的方法；沒有任何環境變數可以略過關卡。
 // * --dry-run：只跑關卡並印出每一項的結果，不建置、不寫入任何東西。
 // * --first：第一次部署。Cloudflare 上沒有這個 Worker、資料庫也沒有任何資料，才接受。
-// * --after-restore：資料庫剛從備份還原，而且 db:restore-confirm 確認過；只能用一次。
+// * --after-restore：資料庫剛從備份還原，而且 db:restore-confirm 確認過。動手前先拿到這一次的資格，同時跑兩個只有一個拿得到；
+//   線上讀回全部通過才算用掉。沒做完或結果不明時，要加 --takeover，核對線上版本、由人確認沒有別的部署在進行才能接手。
 // * 撤回見 scripts/rollback-production.mjs 與 docs/runbook/production.md。
 import { fileURLToPath } from 'node:url';
 import { applyMigrations, appliedMigrations, connectionOf, describeMigration, localMigrations, planMigrations, pushMigrations, withDatabase } from './ops/database.mjs';
@@ -16,8 +17,8 @@ import { appHyperdriveProblem, baseWranglerConfig, cloudflare, productionWrangle
 import { attempt, missingHeaders, scheduleCheck } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
 import { command, confirmText, gitWith, parseFlags, plainError, realIo, tail } from './ops/io.mjs';
-import { assertCiPassed, assertMain, assertOnStaging, guardEvents, productionConfig } from './ops/production.mjs';
-import { markDeployed } from './ops/restore-state.mjs';
+import { assertCiPassed, assertMain, assertOnStaging, confirmTakeover, guardEvents, productionConfig, restoreMode } from './ops/production.mjs';
+import { claimDeploy, finishDeploy, holdsClaim } from './ops/restore-state.mjs';
 
 const undo = (head, applied) => [
   '撤回步驟：',
@@ -28,11 +29,14 @@ const undo = (head, applied) => [
   '  3. 執行 npm run check:env -- --target production 確認。',
 ].join('\n');
 
+const AGAIN = '這一次的還原後部署還沒算完成。查清楚原因後，確定沒有別的部署在進行，再加 --after-restore --takeover 接手重跑。';
+
 export async function deployProduction(argv, { io = realIo, load = loadConfig, database = withDatabase, files = localMigrations() } = {}) {
-  const flags = parseFlags(argv, { switches: ['dry-run', 'first', 'after-restore'] });
-  if (flags.first && flags['after-restore']) throw new Error('--first 和 --after-restore 只能選一個。');
+  const flags = parseFlags(argv, { switches: ['dry-run', 'first', 'after-restore', 'takeover'] });
+  const { afterRestore, takeover } = restoreMode(flags);
+  if (flags.first && afterRestore) throw new Error('--first 和 --after-restore 只能選一個。');
   const dry = flags['dry-run'] === true;
-  const mode = flags.first ? 'first' : flags['after-restore'] ? 'after-restore' : 'normal';
+  const mode = flags.first ? 'first' : afterRestore ? 'after-restore' : 'normal';
   const git = gitWith(io);
   let values = [];
   const failed = [];
@@ -80,7 +84,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
     if (JSON.stringify(names) !== JSON.stringify(list.map((f) => f.file))) throw new Error('supabase CLI 說要套用的和資料庫紀錄算出來的不同。');
     return { value: list, detail: `會套用 ${list.length} 個\n${list.map((f) => `        ${describeMigration(f, files)}`).join('\n')}` };
   });
-  await gate('資料庫可以用，沒有進行中或 3 小時內開始的活動', async () => { await database(conn, (query) => guardEvents(io, production, query, mode)); return {}; });
+  await gate('資料庫可以用，沒有進行中或 3 小時內開始的活動', async () => { await database(conn, (query) => guardEvents(io, production, query, mode, { takeover })); return {}; });
 
   if (dry) {
     io.log(failed.length ? `預演結束：${failed.length} 項沒過，現在不能部署。沒有改動任何東西。` : '預演結束：全部通過。沒有改動任何東西。');
@@ -88,6 +92,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   }
 
   if (pending.length) io.log('這次會改資料庫：先確認今天已經備份過正式環境（npm run db:backup）。');
+  const previous = takeover ? await database(conn, (query) => confirmTakeover(io, production, query)) : null;
   await confirmText(io, `部署正式環境 ${sha.slice(0, 7)}`);
 
   io.log('建置前端……');
@@ -97,24 +102,25 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   if (assertMain(git) !== sha) throw new Error('確認之後程式變了，正式環境沒有任何改動。請重新執行。');
   const secrets = await workerSecrets(io, production);
   const wranglerConfig = productionWranglerConfig(baseWranglerConfig(), production);
+  let claim = null;
   await database(conn, async (query) => {
-    await guardEvents(io, production, query, mode);
+    await guardEvents(io, production, query, mode, { takeover });
     const list = await plan(query);
     if (JSON.stringify(list.map((f) => f.file)) !== JSON.stringify(pending.map((f) => f.file))) throw new Error('確認之後資料庫的 migration 變了，請重新執行。');
+    if (afterRestore) claim = await claimDeploy(query, sha, previous);
     if (list.length) {
       io.log(`套用 ${list.length} 個 migration……`);
-      await applyMigrations(io, conn, files, query).catch((e) => { throw new Error(`${plainError(e, values)}程式沒有部署，線上還是原本的版本。`); });
+      await applyMigrations(io, conn, files, query).catch((e) => { throw new Error(`${plainError(e, values)}程式沒有部署，線上還是原本的版本。${afterRestore ? AGAIN : ''}`); });
     }
+    if (claim) await holdsClaim(query, claim);
   });
 
   io.log('部署程式……');
   const deploy = wranglerDeploy(io, { config: production, environment: 'production', wranglerConfig, secrets, head: sha });
   if (deploy.status !== 0) {
     io.log(tail(deploy, values));
-    throw new Error(`wrangler deploy 失敗，線上應該還是原本的版本${pending.length ? '，但 migration 已經套用' : ''}。用 check:env 確認後再決定重試或撤回。`);
+    throw new Error(`wrangler deploy 失敗，線上應該還是原本的版本${pending.length ? '，但 migration 已經套用' : ''}。用 check:env 確認後再決定重試或撤回。${claim ? AGAIN : ''}`);
   }
-
-  if (mode === 'after-restore') await database(conn, markDeployed);
 
   // 自訂網域第一次生效要等憑證，給久一點
   const back = await readBackUntil(io, production.url, sha, mode === 'first' ? 40 : 10);
@@ -129,8 +135,13 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   ];
   for (const c of checks) io.log(`${c.ok ? '通過' : '沒過'}　${c.name}${c.detail ? `：${c.detail}` : ''}`);
   if (checks.some((c) => !c.ok)) {
-    io.log(`部署失敗：程式已經送上去，但讀回有 ${checks.filter((c) => !c.ok).length} 項不對。\n${undo(sha, pending)}`);
+    io.log(`部署失敗：程式已經送上去，但讀回有 ${checks.filter((c) => !c.ok).length} 項不對。\n${claim ? AGAIN : undo(sha, pending)}`);
     return 1;
+  }
+  if (claim) {
+    try { await database(conn, (query) => finishDeploy(query, claim)); } catch (e) {
+      throw new Error(`程式已經部署，讀回都正常，但沒辦法記下「還原後已經部署過」：${plainError(e, values)}${AGAIN}`);
+    }
   }
   io.log(`正式環境已部署 commit ${sha.slice(0, 7)}，讀回都正常。`);
   return 0;

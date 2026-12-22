@@ -121,6 +121,8 @@ export async function environmentChecks({ io, config, environment, database, fil
   out.push(...site.list ?? [site]);
   // 線上的網站經 Hyperdrive 用應用程式角色查一次資料庫：密碼、連線、函式權限有一樣不對就答不出來
   out.push(await one('線上的網站查得到資料庫（應用程式角色真的連得上）', async () => {
+    // 這個端點的回答會暫存 15 秒。等超過 15 秒再問：拿到的一定是檢查開始之後才查的，不是換密碼、換資料庫之前的舊答案
+    await io.sleep(16_000);
     const { answered } = await databaseAnswer(io, config.url);
     return { ok: answered, detail: answered ? '' : '網站答不出來：檢查應用程式角色的密碼，和 Hyperdrive 存的是不是同一組' };
   }));
@@ -129,7 +131,8 @@ export async function environmentChecks({ io, config, environment, database, fil
     list: await database(async (query) => [
       await one('不是還沒確認的還原資料庫', async () => {
         const state = await restoreState(query);
-        try { assertUsable(state?.status === 'confirmed' ? null : state); } catch (e) { return { ok: false, detail: e.message }; }
+        // 確認過、還沒接上網站的，設定檢查可以先跑
+        try { if (state?.status !== 'confirmed') assertUsable(state); } catch (e) { return { ok: false, detail: e.message }; }
         return { ok: true, detail: '' };
       }),
       ...await databaseChecks(query),

@@ -16,7 +16,7 @@ import { assertSeparate, loadConfig, parseConfig } from '../ops/env-config.mjs';
 import { absolutePaths, productionWranglerConfig } from '../ops/deploy.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { CI_JOBS } from '../ops/production.mjs';
-import { bindings, fakeDatabase, fakeIo, HEAD, OLD, OLDER, production, SECRETS, staging, type World, world } from './ops-fakes';
+import { bindings, fakeDatabase, fakeIo, HEAD, OLD, OLDER, production, restored, SECRETS, staging, type World, world } from './ops-fakes';
 
 // 正式環境的部署、撤回與設定檢查。git、gh、supabase、wrangler、fetch、資料庫都是假的（ops-fakes.ts），不會連外。
 
@@ -143,15 +143,16 @@ describe('部署正式環境', () => {
     ['活動進行中', (x) => { x.db.events = [LIVE]; }, /有 1 場活動正在進行或 3 小時內開始，不能部署/],
     ['活動進行中，輸入代碼也不放行', (x) => { x.db.events = [LIVE]; x.answers = ['abc123', `部署正式環境 ${HEAD.slice(0, 7)}`]; }, /不能部署/],
     ['活動 3 小時內開始', (x) => { x.db.events = [{ code: 'abc123', status: 'draft', date: '2027-02-01', starts_at: new Date(x.now.getTime() + 2 * 3600_000) }]; }, /不能部署/],
-    ['線上說有活動', (x) => { x.guard = { ok: false, reason: '有活動' }; }, /正式環境有活動正在進行/],
-    ['檢查端點不見了', (x) => { x.guard = null; }, /問不到正式環境現在有沒有活動（找不到檢查端點）/],
-    ['檢查端點回 500', (x) => { x.guard = 500; }, /問不到正式環境現在有沒有活動（檢查端點回應 500）/],
+    ['線上說有活動', (x) => { x.guard = { ok: false, reason: '有活動' }; }, /線上有活動正在進行/],
+    ['檢查端點不見了', (x) => { x.guard = null; }, /問不到線上現在有沒有活動（找不到檢查端點）/],
+    ['檢查端點回 500', (x) => { x.guard = 500; }, /問不到線上現在有沒有活動（檢查端點回應 500）/],
     ['檢查端點的 ok 是字串', (x) => { x.guard = { ok: 'false', reason: null }; }, /回應格式不對/],
     ['檢查端點連不上', (x) => { x.guard = 'down'; }, /連不上/],
     ['資料庫少了檢查活動的函式', (x) => { x.db.guardFunction = false; }, /少了檢查活動的函式/],
-    ['資料庫剛還原、還沒確認', (x) => { x.db.state = { status: 'review', todo: ['a'], detail: {}, deployed: false }; }, /還有 1 件事等人確認/],
-    ['資料庫還原失敗過', (x) => { x.db.state = { status: 'failed', todo: [], detail: {}, deployed: false }; }, /不能使用/],
-    ['資料庫剛還原、確認過，但沒有標明', (x) => { x.db.state = { status: 'confirmed', todo: [], detail: {}, deployed: false }; }, /要加 --after-restore/],
+    ['資料庫剛還原、還沒確認', (x) => { x.db.state = restored('review'); }, /還有 1 件事等人確認/],
+    ['資料庫還原失敗過', (x) => { x.db.state = restored('failed'); }, /不能使用/],
+    ['資料庫剛還原、確認過，但沒有標明', (x) => { x.db.state = restored('confirmed'); }, /要加 --after-restore/],
+    ['還原後的第一次部署還沒做完', (x) => { x.db.state = restored('deploying', { claim: 'c', claim_commit: OLD, claim_minutes: 5 }); }, /5 分鐘前開始（commit 1111111）.*--takeover/],
     ['不是互動環境', (x) => { x.interactive = false; }, /有人在終端機前/],
     ['確認文字不對', (x) => { x.answers = ['部署']; }, /確認文字不對，什麼都沒做/],
     ['確認文字是別的 commit', (x) => { x.answers = [`部署正式環境 ${OLD.slice(0, 7)}`]; }, /確認文字不對/],
@@ -250,8 +251,20 @@ describe('部署正式環境', () => {
       expect(r.out).toContain('還沒有最近的執行紀錄');
     });
 
+    it('上一次第一次部署失敗、Worker 刪掉後重來：只有系統自己寫的執行與錯誤紀錄，不算有資料', async () => {
+      w.db.filled = true; w.db.filledTables = ['public.deletion_log', 'public.error_events', 'public.error_minutes'];
+      const r = await run(deployProduction, ['--first']);
+      expect(r.code, r.out).toBe(0);
+    });
+
     it.each<[string, (x: World) => void, RegExp]>([
-      ['Cloudflare 上已經部署過', (x) => { x.history = world().history; }, /Cloudflare 上已經部署過/],
+      ['Cloudflare 上已經部署過', (x) => { x.history = world().history; }, /已經有這個 Worker/],
+      ['Worker 在、部署紀錄是空的', (x) => { x.history = []; }, /已經有這個 Worker/],
+      ['Cloudflare 回 200 但說沒成功', (x) => { x.history = { status: 200, body: { success: false, result: { deployments: [] } } }; }, /查不到 Cloudflare 的部署紀錄/],
+      ['Cloudflare 回 200、什麼都沒有', (x) => { x.history = { status: 200, body: {} }; }, /查不到 Cloudflare 的部署紀錄/],
+      ['Cloudflare 回 404 但不是說沒有這個 Worker', (x) => { x.history = 10090; }, /查不到 Cloudflare 的部署紀錄/],
+      ['Cloudflare 回 404、沒有代碼', (x) => { x.history = { status: 404, body: 'not found' }; }, /查不到 Cloudflare 的部署紀錄/],
+      ['刪除紀錄裡有活動：有人用過', (x) => { x.db.filled = true; x.db.filledTables = ['public.deletion_log']; x.db.usedBefore = true; }, /資料庫已經有資料/],
       ['查不到 Cloudflare 的紀錄', (x) => { x.history = 10000; }, /查不到 Cloudflare 的部署紀錄/],
       ['資料庫已經有資料', (x) => { x.db.filled = true; }, /資料庫已經有資料/],
       ['網址回 500', (x) => { x.guard = 503; }, /有東西回應，但不對（檢查端點回應 503）/],
@@ -260,7 +273,7 @@ describe('部署正式環境', () => {
       ['網址上已經有系統', (x) => { x.guard = { ok: true, reason: null }; }, /已經有系統在跑/],
       ['線上說有活動', (x) => { x.guard = { ok: false, reason: '有活動' }; }, /有活動正在進行/],
       ['資料庫裡有活動正在進行', (x) => { x.db.guardFunction = true; x.db.events = [LIVE]; }, /有 1 場活動正在進行/],
-      ['資料庫是還原出來的', (x) => { x.db.state = { status: 'confirmed', todo: [], detail: {}, deployed: false }; }, /要加 --after-restore/],
+      ['資料庫是還原出來的', (x) => { x.db.state = restored('confirmed'); }, /要加 --after-restore/],
     ])('擋下：%s', async (_name, change, message) => {
       change(w);
       const r = await run(deployProduction, ['--first']);
@@ -269,26 +282,92 @@ describe('部署正式環境', () => {
     });
   });
 
-  it('還原之後的第一次部署（--after-restore）：要人確認過，舊網站答不出來沒關係；用過一次就不能再用；不能和 --first 一起', async () => {
-    w.db.state = { status: 'confirmed', todo: [], detail: {}, deployed: false };
-    w.guard = 500;
-    let r = await run(deployProduction, ['--after-restore']);
-    expect(r.code, r.out).toBe(0);
-    expect(w.db.state.deployed).toBe(true);
-    const state = w.db.state;
-    w = world(); w.db.state = state;
-    r = await run(deployProduction, ['--after-restore']);
-    expect(r.out).toMatch(/已經部署過/);
-    for (const [change, message] of [
-      [(x: World) => { x.db.state = null; }, /不是還原出來的/],
-      [(x: World) => { x.db.state = { status: 'review', todo: ['a', 'b'], detail: {}, deployed: false }; }, /還有 2 件事等人確認/],
-      [(x: World) => { x.db.state = { status: 'confirmed', todo: [], detail: {}, deployed: false }; x.db.events = [LIVE]; }, /有 1 場活動/],
-    ] as const) {
-      w = world(); change(w);
-      expect((await run(deployProduction, ['--after-restore'])).out).toMatch(message);
+  describe('還原之後的第一次部署（--after-restore）', () => {
+    const states = () => w.calls.filter((c) => /^資料庫：|^npx wrangler deploy/.test(c)).map((c) => c.replace(/ --config.*/, ''));
+    const again = ['--after-restore', '--takeover'];
+    const TAKE = '沒有別的部署在進行，由我接手';
+    const DEPLOY = `部署正式環境 ${HEAD.slice(0, 7)}`;
+    beforeEach(() => { w.db.state = restored('confirmed'); w.guard = 500; });
+
+    it('先拿到資格才部署，讀回都正常才算用掉；舊網站答不出來沒關係；用過一次就不能再用', async () => {
+      const r = await run(deployProduction, ['--after-restore']);
+      expect(r.code, r.out).toBe(0);
+      expect(states()).toEqual(['資料庫：還原狀態 deploying', 'npx wrangler deploy', '資料庫：還原狀態 deployed']);
+      const state = w.db.state;
+      w = world(); w.db.state = state;
+      expect((await run(deployProduction, ['--after-restore'])).out).toMatch(/已經部署過/);
+      expect((await run(deployProduction)).code).toBe(0);
+    });
+
+    it('兩個人同時跑：只有一個拿得到資格，另一個什麼都沒做', async () => {
+      const other = { ...world(), db: w.db, guard: 500 };
+      const first = w;
+      const go = async (x: World) => { try { return await deployProduction(['--after-restore'], { io: fakeIo(x), load: x.load, database: fakeDatabase(x), files: x.files }); } catch (e) { return (e as Error).message; } };
+      // 兩邊都過了關卡、輸入完確認文字，才一起往下走
+      const results = await Promise.all([go(first), go(other)]);
+      expect(results.filter((x) => x === 0)).toHaveLength(1);
+      expect(results.find((x) => x !== 0)).toMatch(/沒有拿到這一次的部署資格|5 分鐘前|0 分鐘前開始/);
+      expect([...first.calls, ...other.calls].filter((c) => c.startsWith('npx wrangler deploy'))).toHaveLength(1);
+    });
+
+    it('讀回失敗：資格停在「部署中」，直接重跑會擋；核對線上版本、由人接手後能重跑', async () => {
+      w.deployed = OLD;
+      let r = await run(deployProduction, ['--after-restore']);
+      expect([r.code, r.out]).toEqual([1, expect.stringContaining('--after-restore --takeover')]);
+      expect(w.db.state!.status).toBe('deploying');
+      const state = w.db.state;
+      const next = () => { w = world(); w.db.state = state; w.guard = 500; };
+      next();
+      expect((await run(deployProduction, ['--after-restore'])).out).toMatch(/還在進行，或做到一半結果不明/);
+      expect((await run(deployProduction, ['--takeover'])).out).toMatch(/要和 --after-restore 一起用/);
       expect(changes()).toEqual([]);
-    }
-    expect((await run(deployProduction, ['--first', '--after-restore'])).out).toMatch(/只能選一個/);
+      next(); w.answers = ['好', DEPLOY];
+      expect((await run(deployProduction, again)).out).toMatch(/確認文字不對/);
+      next(); w.answers = [TAKE, DEPLOY];
+      r = await run(deployProduction, again);
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toMatch(/線上現在：commit 1111111（不是那一次要部署的）/);
+      expect(w.db.state!.status).toBe('deployed');
+    });
+
+    it.each<[string, (x: World) => void]>([
+      ['別人也接手了', (x) => { x.db.state!.claim = '別人的'; }],
+      ['線上換了版本', (x) => { x.deployed = OLDER; }],
+      ['Cloudflare 多了一次部署', (x) => { (x.history as object[]).push({ created_on: '2027-01-19T00:00:00Z', versions: [] }); }],
+    ])('接手的確認期間有變化（%s）：停', async (_name, change) => {
+      w.db.state = restored('deploying', { claim: 'c', claim_commit: HEAD, claim_minutes: 9 });
+      w.answers = [TAKE, DEPLOY];
+      w.onAsk = () => { change(w); w.onAsk = () => {}; };
+      expect((await run(deployProduction, again)).out).toMatch(/還有別的部署在進行，停止/);
+      expect(changes()).toEqual([]);
+    });
+
+    it('建置期間資格被別人接手：不部署', async () => {
+      w.db.state = restored('deploying', { claim: 'c', claim_commit: HEAD, claim_minutes: 9 });
+      w.answers = [TAKE, DEPLOY];
+      w.onBuild = () => { w.db.state!.claim = '別人的'; };
+      expect((await run(deployProduction, again)).out).toMatch(/沒有拿到這一次的部署資格/);
+      expect(changes()).toEqual([]);
+    });
+
+    it('部署成功，記下狀態時斷線：算失敗，說清楚程式已經部署，之後要接手核對', async () => {
+      w.db.finishFails = true;
+      const r = await run(deployProduction, ['--after-restore']);
+      expect([r.code, r.out]).toEqual([1, expect.stringMatching(/程式已經部署，讀回都正常，但沒辦法記下.*ECONNRESET.*--takeover/)]);
+      expect(w.db.state!.status).toBe('deploying');
+    });
+
+    it.each<[string, (x: World) => void, RegExp, string[]?]>([
+      ['不是還原出來的資料庫', (x) => { x.db.state = null; }, /不是還原出來的/],
+      ['還沒確認', (x) => { x.db.state = restored('review', { todo: ['a', 'b'] }); }, /還有 2 件事等人確認/],
+      ['有活動', (x) => { x.db.events = [LIVE]; }, /有 1 場活動/],
+      ['沒有可以接手的', () => {}, /沒有做到一半的部署可以接手/, again],
+      ['和 --first 一起', () => {}, /只能選一個/, ['--first', '--after-restore']],
+    ])('擋下：%s', async (_name, change, message, argv = ['--after-restore']) => {
+      change(w);
+      expect((await run(deployProduction, argv)).out).toMatch(message);
+      expect(changes()).toEqual([]);
+    });
   });
 
   it('部署後第一次讀到的是暫存裡的舊答案：再讀，讀到新版答的才算', async () => {
@@ -332,8 +411,21 @@ describe('撤回正式環境', () => {
     rolledBackTo('version-id-2', OLDER);
     w = world(); w.deployed = HEAD;
     r = await run(rollbackProduction, ['--to', `${OLD.slice(0, 7)}${'9'.repeat(33)}`]);
-    expect(r.out).toMatch(/部署紀錄裡沒有這個 commit/);
+    expect(r.out).toMatch(/git 找不到這個 commit/);
     expect(changes()).toEqual([]);
+  });
+
+  it('別的舊版本讀不到，不影響退到讀得到的那一版', async () => {
+    w.unreadable = ['version-id-c1', 'version-id-2'];
+    let r = await run(rollbackProduction);
+    expect(r.code, r.out).toBe(0);
+    rolledBackTo('version-id-1', OLD);
+    // 只讀了線上這版、往舊的找到目標為止；更舊的沒有去讀
+    expect(w.calls.filter((c) => c.includes('/versions/')).map((c) => c.split('/').at(-1))).toEqual(['version-id-c2', 'version-id-c1', 'version-id-1']);
+    w = world(); w.deployed = HEAD; w.unreadable = ['version-id-1']; w.answers = [`撤回正式環境到 ${OLDER.slice(0, 7)}`]; w.gitDiff = '';
+    r = await run(rollbackProduction);
+    expect(r.out).toContain('有 1 個版本讀不到是哪個 commit，已跳過');
+    rolledBackTo('version-id-2', OLDER);
   });
 
   it.each<[string, (x: World) => void, RegExp, string[]?]>([
@@ -345,17 +437,22 @@ describe('撤回正式環境', () => {
     ['設定檔拿錯', (x) => { x.production.supabaseRef = staging.supabaseRef; }, /設定相同/],
     ['查不到部署紀錄', (x) => { x.history = 10000; }, /查不到 Cloudflare 的部署紀錄/],
     ['線上正在分流', (x) => { (x.history as { versions: object[] }[])[3]!.versions = [{ version_id: 'version-id-c2', percentage: 50 }, { version_id: 'version-id-1', percentage: 50 }]; }, /正在分流/],
+    ['線上這版連的 Hyperdrive 和設定檔不同（設定檔是舊的）', (x) => { x.bindings['version-id-c2'] = bindings(HEAD, 'ef'.repeat(16)); }, /線上現在這版連的 Hyperdrive 和設定檔寫的不同/],
+    ['Hyperdrive 被改去連別的資料庫', (x) => { x.hyperdrive.origin.user = 'fafa_app.otherref'; }, /不是設定檔寫的正式環境資料庫/],
+    ['等確認的時候線上換了版本', (x) => { x.onAsk = () => { (x.history as object[]).push({ created_on: '2027-01-19T00:00:00Z', versions: [{ version_id: 'version-id-1', percentage: 100 }] }); }; }, /線上的版本變了，沒有撤回/],
+    ['要退的那版讀不到，也沒有更舊的', (x) => { x.unreadable = ['version-id-1', 'version-id-2']; }, /沒有更舊的版本可以退。有 2 個版本讀不到/],
     ['看不出線上是哪個 commit', (x) => { x.bindings['version-id-c2'] = undefined; }, /看不出線上現在是哪個 commit/],
     ['目標不是 main 的祖先', (x) => { x.git.ancestors = []; }, /沒有更舊的版本/],
     ['指定的不在 main 的歷史裡', (x) => { x.git.ancestors = []; }, /不在 main 的歷史裡/, ['--to', OLD]],
     ['指定的比現在新', (x) => { x.bindings['version-id-c2'] = bindings(OLDER); x.bindings['version-id-c1'] = bindings(OLDER); }, /只能退回比現在舊的版本/, ['--to', OLD]],
     ['指定的就是現在這版', () => {}, /已經是這個版本/, ['--to', HEAD]],
-    ['沒有在正式環境部署過', () => {}, /部署紀錄裡沒有這個 commit/, ['--to', '9999999']],
+    ['沒有在正式環境部署過', (x) => { x.history = (x.history as { created_on: string }[]).filter((d) => d.created_on !== '2027-01-02T00:00:00Z') as never; }, /部署紀錄裡沒有這個 commit/, ['--to', OLD]],
+    ['git 找不到指定的 commit', () => {}, /git 找不到這個 commit/, ['--to', '9999999']],
     ['目標連的是還原前的舊資料庫', (x) => { x.bindings['version-id-1'] = bindings(OLD, 'ef'.repeat(16)); }, /連的資料庫和現在的不同/],
     ['查不到目標連哪個資料庫', (x) => { x.bindings['version-id-1'] = bindings(OLD).filter((b) => b.type !== 'hyperdrive'); }, /查不到它連哪裡/],
     ['目標不是為正式環境部署的', (x) => { x.bindings['version-id-1'] = bindings(OLD, production.hyperdriveId, 'staging'); }, /確認不了這個版本是為正式環境部署的/],
     ['兩版的房間物件遷移不同', (x) => { x.git.wrangler[HEAD] = '{ "migrations": [{ "tag": "v1" }, { "tag": "v2" },\n    // 說明\n    { "tag": "v3" }] }'; }, /改過房間物件的遷移.*v1、v2 → v1、v2、v3.*Cloudflare 會拒絕/],
-    ['資料庫剛還原、還沒確認', (x) => { x.db.state = { status: 'review', todo: ['a'], detail: {}, deployed: false }; }, /等人確認/],
+    ['資料庫剛還原、還沒確認', (x) => { x.db.state = restored('review'); }, /等人確認/],
     ['資料庫少了檢查活動的函式', (x) => { x.db.guardFunction = false; }, /少了檢查活動的函式/],
     ['有活動，沒加緊急參數', (x) => { x.db.events = [LIVE]; }, /有 1 場活動.*加 --emergency/],
     ['緊急撤回，代碼不對', (x) => { x.db.events = [LIVE]; x.answers = ['別的代碼', ANSWER]; }, /活動代碼不對/, ['--emergency']],
@@ -376,6 +473,13 @@ describe('撤回正式環境', () => {
     expect(r.code, r.out).toBe(0);
     expect(r.out).not.toMatch(/abc123|def456/);
     rolledBackTo('version-id-1', OLD);
+  });
+
+  it('兩版之間換過密鑰：退版後說出是哪幾個', async () => {
+    w.rollbackSays = '? The following secrets have changed since version x was deployed. Please confirm you wish to continue with the rollback\n  * ROOM_SECRET\n  * ALERT_WEBHOOK_URL\n🤖 Using fallback value in non-interactive context: yes\n';
+    expect((await run(rollbackProduction)).out).toContain('換過密鑰（ROOM_SECRET、ALERT_WEBHOOK_URL）');
+    w = world(); w.deployed = HEAD; w.answers = [ANSWER];
+    expect((await run(rollbackProduction)).out).not.toContain('換過密鑰');
   });
 
   it('預演不改東西；wrangler 說成功、線上卻沒變，算失敗', async () => {
@@ -420,7 +524,7 @@ describe('環境設定檢查', () => {
     ['抽獎紀錄的保護被關掉', (x) => { x.db.triggers[0]!.enabled = false; }, /沒過　抽獎與領獎紀錄不可竄改的觸發都啟用：draws/],
     ['抽獎紀錄的保護不見了', (x) => { x.db.triggers.pop(); }, /沒過　抽獎與領獎紀錄不可竄改的觸發都啟用：prize_claims/],
     ['外鍵檢查被關掉', (x) => { x.db.triggers.push({ t: 'attendees', name: 'RI_x', enabled: false, internal: true }); }, /沒過　沒有被關掉的觸發與外鍵檢查：attendees 的外鍵/],
-    ['資料庫剛還原、還沒確認', (x) => { x.db.state = { status: 'review', todo: ['a'], detail: {}, deployed: false }; }, /沒過　不是還沒確認的還原資料庫：這個資料庫剛還原/],
+    ['資料庫剛還原、還沒確認', (x) => { x.db.state = restored('review'); }, /沒過　不是還沒確認的還原資料庫：這個資料庫剛還原/],
     ['workers.dev 還開著', (x) => { x.subdomain.enabled = true; }, /沒過　workers\.dev/],
     ['首頁還標 noindex', (x) => { x.home = '<meta name="robots" content="noindex">'; }, /沒過　可以讓搜尋引擎收錄/],
     ['少了安全標頭', (x) => { delete x.headers['content-security-policy']; }, /沒過　安全標頭齊全/],
@@ -435,6 +539,13 @@ describe('環境設定檢查', () => {
     const r = await run(checkEnv, ['--target', 'production']);
     expect([r.code, r.out]).toEqual([1, expect.stringMatching(message)]);
     expect(r.out).toMatch(/正式環境有 \d+ 項沒過/);
+  });
+
+  it('線上的資料庫查詢避開 15 秒的暫存：先等超過 15 秒再問', async () => {
+    // 換掉密碼之前的成功答案還在暫存裡；等過了才會露出真正的樣子
+    w.onSleep = (ms) => { if (ms > 15_000) w.guard = 500; };
+    const r = await run(checkEnv, ['--target', 'production']);
+    expect([r.code, r.out]).toEqual([1, expect.stringMatching(/沒過　線上的網站查得到資料庫/)]);
   });
 
   it('測試環境的設定檔其實是正式環境：停', async () => {

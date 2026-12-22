@@ -3,7 +3,8 @@
 //   npm run rollback:production -w apps/api -- [--to <commit>] [--dry-run] [--emergency]
 //
 // * 要在 main、和遠端相同、沒有還沒 commit 的改動（這樣才查得到兩版之間差了什麼）。不要求雲端測試通過：就是新版壞了才要撤回。
-// * 目標用 Cloudflare 的實際部署紀錄找，要真的在正式環境跑過、比現在舊，而且連的是現在這個資料庫。
+// * 目標用 Cloudflare 的實際部署紀錄找，要真的在正式環境跑過、比現在舊；
+//   線上現在這版、要退的那版、設定檔三個連的要是同一個 Hyperdrive，而且它真的連到設定檔寫的資料庫。
 //   沒寫 --to 就退回最近部署過的、比較舊的那個 commit。
 // * 會列出這兩版之間新增的 migration，說明退程式後要不要處理資料庫。
 // * 有活動時預設擋下。現場已經壞掉、撤回是唯一的救法時才加 --emergency，並逐一輸入每一場的活動代碼。
@@ -11,7 +12,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectionOf, describeMigration, localMigrations, withDatabase } from './ops/database.mjs';
-import { cloudflare, readBackUntil } from './ops/deploy.mjs';
+import { appHyperdriveProblem, cloudflare, readBackUntil } from './ops/deploy.mjs';
 import { missingHeaders, workerName } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
 import { command, confirmText, gitWith, parseFlags, realIo, ROOT, tail } from './ops/io.mjs';
@@ -48,32 +49,43 @@ export async function rollbackProduction(argv, { io = realIo, load = loadConfig,
     return status === 0;
   };
 
-  // 實際部署紀錄 → 每一次部署的版本 → 版本綁定的 commit
-  const history = await deployments(io, production);
-  if (!history.length) throw new Error('Cloudflare 上沒有部署紀錄。');
-  if (history[0].versions.length !== 1 || history[0].versions[0].percentage !== 100) throw new Error('線上正在分流，同時跑兩個版本。請先到 Cloudflare 後台處理。');
-  const deployed = history.filter((d) => d.versions.length === 1 && d.versions[0].percentage === 100).map((d) => d.versions[0].version_id);
-  const versions = [];
-  for (const id of new Set(deployed)) versions.push(await versionOf(io, production, id));
-  const [current, ...older] = versions;
+  const history = async () => {
+    const { list } = await deployments(io, production);
+    if (!list.length) throw new Error('Cloudflare 上沒有部署紀錄。');
+    if (list[0].versions.length !== 1 || list[0].versions[0].percentage !== 100) throw new Error('線上正在分流，同時跑兩個版本。請先到 Cloudflare 後台處理。');
+    return list;
+  };
+  const past = await history();
+  const [currentId, ...olderIds] = new Set(past.filter((d) => d.versions.length === 1 && d.versions[0].percentage === 100).map((d) => d.versions[0].version_id));
+  const current = await versionOf(io, production, currentId);
   if (!current.commit) throw new Error('看不出線上現在是哪個 commit，不能判斷要退到哪裡。請到 Cloudflare 後台處理。');
 
-  let to;
+  // 指定的 commit 先換成完整編號：git 找不到、或開頭有好幾個相同的，都停
+  let full = null;
   if (flags.to) {
-    const commits = new Set(versions.filter((v) => v.commit?.startsWith(flags.to)).map((v) => v.commit));
-    if (commits.size > 1) throw new Error('有好幾個部署過的 commit 都是這個開頭，請給完整的編號。');
-    to = versions.find((v) => commits.has(v.commit));
-    if (!to) throw new Error(`最近的部署紀錄裡沒有這個 commit。${REDEPLOY}`);
-  } else {
-    if (older.some((v) => !v.commit)) throw new Error('有的版本看不出是哪個 commit，請用 --to 指定。');
-    to = older.find((v) => v.commit !== current.commit && isAncestor(v.commit, current.commit));
-    if (!to) throw new Error('沒有更舊的版本可以退。');
+    const found = io.run('git', ['rev-parse', '--verify', '--quiet', `${flags.to}^{commit}`]);
+    if (found.status !== 0) throw new Error('git 找不到這個 commit，或這個開頭不只一個。請給完整的編號。');
+    full = found.out.trim();
+    if (full === current.commit) throw new Error('線上已經是這個版本。');
   }
-  if (to.commit === current.commit) throw new Error('線上已經是這個版本。');
+  // 由新到舊一個一個看，找到就停；別的舊版本讀不到不影響，跳過並說明
+  let to = null;
+  let unreadable = 0;
+  for (const id of olderIds) {
+    const v = await versionOf(io, production, id).catch(() => null);
+    if (!v?.commit) { unreadable += 1; continue; }
+    if (full ? v.commit === full : v.commit !== current.commit && isAncestor(v.commit, current.commit)) { to = v; break; }
+  }
+  const skipped = unreadable ? `有 ${unreadable} 個版本讀不到是哪個 commit，已跳過。` : '';
+  if (!to) throw new Error(full ? `最近的部署紀錄裡沒有這個 commit。${skipped}${REDEPLOY}` : `沒有更舊的版本可以退。${skipped}`);
+  if (skipped) io.log(skipped);
   if (!isAncestor(to.commit, main)) throw new Error(`這個版本不在 main 的歷史裡。${REDEPLOY}`);
   if (!isAncestor(to.commit, current.commit)) throw new Error('只能退回比現在舊的版本。');
   if (to.environment !== 'production') throw new Error(`確認不了這個版本是為正式環境部署的。${REDEPLOY}`);
+  if (current.hyperdrive !== production.hyperdriveId) throw new Error('線上現在這版連的 Hyperdrive 和設定檔寫的不同，或查不到：設定檔可能是舊的。先弄清楚線上連的是哪個資料庫。');
   if (to.hyperdrive !== production.hyperdriveId) throw new Error(`這個版本連的資料庫和現在的不同，或查不到它連哪裡（例如它是資料庫還原之前的版本）。${REDEPLOY}`);
+  const wrong = appHyperdriveProblem(await cloudflare(io, production, `/hyperdrive/configs/${production.hyperdriveId}`), production, '正式環境');
+  if (wrong) throw new Error(wrong);
   const [now, then] = [current.commit, to.commit].map((c) => objectMigrations(git('show', `${c}:apps/api/wrangler.jsonc`)));
   if (now !== then) throw new Error(`兩版之間改過房間物件的遷移（wrangler.jsonc 的 migrations：${then} → ${now}），Cloudflare 會拒絕退回。${REDEPLOY}`);
 
@@ -100,11 +112,15 @@ export async function rollbackProduction(argv, { io = realIo, load = loadConfig,
   await confirmText(io, `撤回正式環境到 ${to.commit.slice(0, 7)}`);
   // 等待輸入的時間裡，活動可能開始或結束：和剛才確認的不同就停，重新來過
   if (JSON.stringify(await events()) !== JSON.stringify(codes)) throw new Error('確認之後，進行中的活動變了，沒有撤回。請重新執行。');
+  if (JSON.stringify((await history())[0]) !== JSON.stringify(past[0])) throw new Error('確認之後，線上的版本變了，沒有撤回。請重新執行。');
 
   const done = io.run('npx', ['wrangler', 'rollback', to.id, '--message', `rollback to ${to.commit.slice(0, 7)}`, '--yes', '--name', workerName()], {
     cwd: join(ROOT, 'apps/api'), env: { CLOUDFLARE_API_TOKEN: production.secret('cloudflareToken'), CLOUDFLARE_ACCOUNT_ID: production.accountId },
   });
   if (done.status !== 0) { io.log(tail(done, values)); throw new Error('Cloudflare 退版失敗，線上應該還是原本的版本。'); }
+  // 兩版之間換過密鑰時，wrangler 會提示名稱；沒有人在它的終端機前，它會直接繼續，所以要替它講出來
+  const secrets = /The following secrets have changed[^\n]*\n((?:\s*\* \w+\s*\n?)+)/.exec(`${done.out}\n${done.err}`)?.[1].match(/\w+/g);
+  if (secrets) io.log(`注意：這兩版之間換過密鑰（${secrets.join('、')}），退版後用的是舊的那一份。連線憑證可能失效；如果當初是外洩才換的，請改用 git revert 重新部署。`);
   // wrangler 自己取消時也會正常結束，所以一定要讀回
   const back = await readBackUntil(io, production.url, to.commit);
   if (!back.ok || missingHeaders(back.headers).length) {
