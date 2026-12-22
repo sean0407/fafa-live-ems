@@ -300,60 +300,111 @@ describe('使用期限（AC-PLT-05）', () => {
     await payOrder(ev, order.id);
     return ev;
   };
-  const move = (ev: string, date: string) => api('PATCH', `/api/events/${ev}`, { name: '改期', date });
+  const move = (ev: string, date: string, confirmReschedule = true) => api('PATCH', `/api/events/${ev}`, { name: '改期', date, confirmReschedule });
   const until = async (ev: string) => (await api('GET', `/api/events/${ev}/order`)).json.usableUntil;
-  const canMove = async (ev: string) => ((await api('GET', `/api/events/${ev}`)).json.event as { can_reschedule: boolean }).can_reschedule;
-  const taipei = (days: number) => new Date(Date.now() + 8 * 3600_000 + days * 86400_000).toISOString().slice(0, 10);
+  const seen = async (ev: string) => (await api('GET', `/api/events/${ev}`)).json.event as { can_reschedule: boolean; paid_date: string | null; event_date: string };
+  // 全部從同一個「今天」算：測試跑到一半過了午夜也不會差一天
+  const TODAY = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  const day = (n: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
   const end = (date: string) => new Date(Date.parse(`${date}T00:00:00+08:00`) + 8 * 86400_000).toISOString();
+  const yearAfter = (date: string) => `${Number(date.slice(0, 4)) + 1}${date.slice(4)}`.replace(/-02-29$/, '-02-28');
 
-  it('開通後、活動日前、還沒開放報到：可以往後改期一次，使用期限一起延長（彩排分身也是），留操作紀錄；第二次擋下', async () => {
-    const [first, second] = [taipei(30), taipei(90)];
+  it('開通後、活動日前、還沒開放報到：確認過才能往後改期一次，使用期限一起延長（彩排分身也是），留操作紀錄；第二次擋下', async () => {
+    const [first, second] = [day(30), day(90)];
     const ev = await paidEvent('改期', first);
     const clone = (await api('POST', `/api/events/${ev}/rehearsal`, {})).json.rehearsal as string;
-    expect(await canMove(ev)).toBe(true);
-    // 往前改、改名稱：不算改期，期限不變，機會還在
-    expect((await move(ev, taipei(29))).json).toEqual({ ok: true, extended: false });
-    expect([await until(ev), await canMove(ev)]).toEqual([end(first), true]);
-    // 超過一年擋下，什麼都沒改
-    let res = await move(ev, taipei(29 + 367));
+    expect(await seen(ev)).toMatchObject({ can_reschedule: true, paid_date: first });
+    // 沒有在畫面上確認過（例如開通之前就打開的舊畫面）：不會默默用掉
+    let res = await move(ev, second, false);
+    expect([res.status, res.json.code]).toEqual([409, 'reschedule_confirm']);
+    // 只改名稱、往前改：不算改期，期限不變，機會還在
+    expect((await move(ev, first, false)).json).toMatchObject({ extended: false });
+    expect((await move(ev, day(10), false)).json).toMatchObject({ extended: false });
+    // 提前之後改回來、或改到付款時的活動日以內：也不算，期限不會縮短（審查回歸）
+    expect((await move(ev, day(20))).json).toMatchObject({ extended: false });
+    expect([await until(ev), (await seen(ev)).can_reschedule]).toEqual([end(first), true]);
+    // 一年的上限從付款時的活動日算，不是現在的日期
+    res = await move(ev, day(30 + 367));
     expect([res.status, res.json.code]).toEqual([400, 'reschedule_range']);
     expect(await until(ev)).toBe(end(first));
 
-    expect((await move(ev, second)).json).toEqual({ ok: true, extended: true });
-    expect([await until(ev), await canMove(ev)]).toEqual([end(second), false]);
+    expect((await move(ev, second)).json).toMatchObject({ ok: true, extended: true });
+    expect([await until(ev), (await seen(ev)).can_reschedule]).toEqual([end(second), false]);
     expect((await admin<{ u: Date }>('select usable_until as u from events where id = $1', [clone]))[0]!.u.toISOString()).toBe(end(second));
-    expect(await admin("select detail from audit_log where event_id = $1 and action = 'event.reschedule'", [ev])).toEqual([{ detail: { from: taipei(29), to: second } }]);
+    expect(await admin("select detail from audit_log where event_id = $1 and action = 'event.reschedule'", [ev])).toEqual([{ detail: { from: first, to: second } }]);
 
     // 第二次：超出使用期限的擋下；期限內的小調整可以，但期限不變
-    res = await move(ev, taipei(120));
+    res = await move(ev, day(98));
     expect([res.status, res.json.code]).toEqual([409, 'reschedule_refused']);
-    expect((await move(ev, taipei(97))).json).toEqual({ ok: true, extended: false });
-    expect((await move(ev, taipei(98))).json.code).toBe('reschedule_refused');
+    expect((await move(ev, day(97))).json).toMatchObject({ extended: false });
     expect(await until(ev)).toBe(end(second));
   });
 
-  it('開放報到之後、或活動日當天起，不能再延長（不能用一次付費辦兩場）', async () => {
-    const opened = await paidEvent('已開放', taipei(30));
-    expect((await api('POST', `/api/events/${opened}/open-checkin`)).status).toBe(200);
-    expect(await canMove(opened)).toBe(false);
-    let res = await move(opened, taipei(60));
-    expect([res.status, res.json.code]).toEqual([409, 'reschedule_refused']);
-    expect(await until(opened)).toBe(end(taipei(30)));
-
-    const today = await paidEvent('當天', taipei(0));
-    expect(await canMove(today)).toBe(false);
-    res = await move(today, taipei(30));
-    expect(res.json.code).toBe('reschedule_refused');
+  it('剛好一年可以，多一天不行', async () => {
+    const ev = await paidEvent('一年', day(30));
+    expect((await move(ev, new Date(Date.parse(`${yearAfter(day(30))}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10))).json.code).toBe('reschedule_range');
+    expect((await move(ev, yearAfter(day(30)))).json).toMatchObject({ extended: true });
   });
 
-  it('改期只能經由函式：應用程式角色不能自己改使用期限或改期紀錄；別家公司改不到；試用活動改日期不受限', async () => {
-    const ev = await paidEvent('權限', taipei(30));
+  it('付款時的活動日到了以後：先小改再大改也繞不過去（審查回歸）', async () => {
+    const ev = await paidEvent('繞過', day(30));
+    // 付款時的活動日是昨天，還在使用期限內
+    await admin('update events set event_date = $2, usable_until = app.usable_until($2::date) where id = $1', [ev, day(-1)]);
+    expect((await seen(ev)).can_reschedule).toBe(false);
+    expect((await move(ev, day(5))).json).toMatchObject({ extended: false });
+    expect((await seen(ev)).can_reschedule).toBe(false);
+    expect((await move(ev, day(200))).json.code).toBe('reschedule_refused');
+  });
+
+  it('開放過報到、或有任何使用紀錄：不能再延長（不能用一次付費辦兩場）', async () => {
+    const opened = await paidEvent('已開放', day(30));
+    expect((await api('POST', `/api/events/${opened}/open-checkin`)).status).toBe(200);
+    expect((await seen(opened)).can_reschedule).toBe(false);
+    const res = await move(opened, day(60));
+    expect([res.status, res.json.code]).toEqual([409, 'reschedule_refused']);
+    expect(await until(opened)).toBe(end(day(30)));
+
+    // 沒開放報到，但控台補傳過離線紀錄（例如離線辦完舞台問答）
+    const used = await paidEvent('離線用過', day(30));
+    await admin(`insert into control_records (event_id, org_id, device, seq, id, kind, epoch, at, since, prev, hash, hash_ok, linked, data, result)
+      values ($1, $2, 'c-' || repeat('a', 40), 1, gen_random_uuid(), 'team_start', 1, now(), 0, repeat('0', 64), repeat('1', 64), true, true, '{}', 'ok')`, [used, orgId]);
+    expect((await seen(used)).can_reschedule).toBe(false);
+    expect((await move(used, day(60))).json.code).toBe('reschedule_refused');
+
+    const today = await paidEvent('當天', day(0));
+    expect((await move(today, day(30))).json.code).toBe('reschedule_refused');
+  });
+
+  it('日期不能改到過去（到期刪除只看活動日，年份打錯會提早刪名單）；自動開放報到的時間跟著順延（審查回歸）', async () => {
+    for (const ev of [await paidEvent('過去', day(30)), await makeEvent('試用過去', day(30))]) {
+      const res = await move(ev, day(-400));
+      expect([res.status, res.json.code]).toEqual([400, 'date_past']);
+      expect((await seen(ev)).event_date).toBe(day(30));
+    }
+    const ev = await paidEvent('自動開放', day(30));
+    const at = (n: number) => new Date(`${day(n)}T17:00:00+08:00`).toISOString();
+    await admin('update events set checkin_opens_at = $2 where id = $1', [ev, at(30)]);
+    const opens = async () => (await admin<{ t: Date | null }>('select checkin_opens_at as t from events where id = $1', [ev]))[0]!.t?.toISOString() ?? null;
+    expect((await move(ev, day(80))).json).toMatchObject({ extended: true, opensMoved: true });
+    expect(await opens()).toBe(at(80));
+    // 只改名稱：不動
+    expect((await move(ev, day(80))).json).toMatchObject({ opensMoved: false });
+    // 提前之後那個時間已經過了：取消自動開放，不會一改就馬上開放
+    await admin('update events set checkin_opens_at = $2 where id = $1', [ev, at(20)]);
+    expect((await move(ev, day(10))).json).toMatchObject({ opensMoved: true });
+    expect(await opens()).toBeNull();
+    expect((await admin<{ s: string }>('select status as s from events where id = $1', [ev]))[0]!.s).toBe('draft');
+  });
+
+  it('改期只能經由函式：應用程式角色不能自己改使用期限或改期紀錄；別家公司改不到；試用活動往後改日期不受限', async () => {
+    const ev = await paidEvent('權限', day(30));
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set rescheduled_at = null where id = $1', [ev]))).rejects.toThrow(/permission denied/);
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set usable_until = now() where id = $1', [ev]))).rejects.toThrow(/permission denied/);
-    await expect(asApp({ userId: other.user.id, orgId: other.orgId }, (c) => c.query('select app.event_reschedule($1, $2)', [ev, taipei(60)]))).rejects.toThrow(/fafa:event_not_found/);
-    const trial = await makeEvent('試用改日期', taipei(30));
-    expect(await canMove(trial)).toBe(false);
-    for (const d of [60, 400, 800]) expect((await move(trial, taipei(d))).json).toEqual({ ok: true, extended: false });
+    await expect(asApp({ userId: other.user.id, orgId: other.orgId }, (c) => c.query('select app.event_reschedule($1, $2, true)', [ev, day(60)]))).rejects.toThrow(/fafa:event_not_found/);
+    expect(await asApp({ userId: other.user.id, orgId: other.orgId }, async (c) => (await c.query('select app.event_can_reschedule($1) as v', [ev])).rows[0].v)).toBe(false);
+    const trial = await makeEvent('試用改日期', day(30));
+    expect((await seen(trial)).can_reschedule).toBe(false);
+    for (const n of [60, 400, 800]) expect((await move(trial, day(n), false)).json).toMatchObject({ extended: false });
   });
 
   it('彩排分身跟著正式活動的期限一起轉成唯讀；唯讀後主控與結束彩排都擋下（審查回歸）', async () => {
@@ -380,11 +431,12 @@ describe('使用期限（AC-PLT-05）', () => {
   it('活動日已經過了使用期限：不能下單、也不能確認收款（審查回歸）', async () => {
     const ev = await makeEvent('過期才下單', '2001-05-01');
     expect((await api('POST', `/api/events/${ev}/order`, { tier: 't100', addons: [] })).json.code).toBe('event_expired');
-    // 下單後才把日期改到過去
+    // 下單後日期才過去（主辦自己不能改到過去，這裡直接改資料庫）
     const ev2 = await makeEvent('下單後改到過去', '2027-01-22');
     const order = (await api('POST', `/api/events/${ev2}/order`, { tier: 't100', addons: [] })).json.order as OrderJson;
     await api('POST', `/api/events/${ev2}/order/${order.id}/report`, { last5: '11111' });
-    expect((await api('PATCH', `/api/events/${ev2}`, { name: '下單後改到過去', date: '2001-05-01' })).status).toBe(200);
+    expect((await api('PATCH', `/api/events/${ev2}`, { name: '下單後改到過去', date: '2001-05-01' })).json.code).toBe('date_past');
+    await admin("update events set event_date = '2001-05-01' where id = $1", [ev2]);
     const res = await platform('POST', `/api/platform/orders/${order.id}/confirm`, { last5: '11111' });
     expect([res.status, res.json.code]).toEqual([409, 'event_expired']);
   });

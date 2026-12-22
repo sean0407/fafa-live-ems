@@ -1594,8 +1594,8 @@ const EVENT_COLUMNS = 'id, code, name, event_date, starts_at, status, activated_
   // 試用活動沒開通會整場刪除的時間（P19）：後台在前 7 天提醒
   // 已回報匯款或已付款的不會刪：回 null
   'app.trial_delete_at(id) as trial_delete_at, purged_at is not null as purged, ' +
-  // 開通後還能不能免費改期（條件和 app.event_reschedule 一樣，只給畫面說明用；真正判斷在資料庫）
-  "(activated_at is not null and rescheduled_at is null and status = 'draft' and rehearsal_of is null and event_date > (now() at time zone 'Asia/Taipei')::date) as can_reschedule";
+  // 開通後還能不能免費改期，以及付款時的活動日（改到比它晚才算改期）：畫面說明與確認用，判斷在資料庫
+  'app.event_can_reschedule(id) as can_reschedule, app.event_paid_date(usable_until)::text as paid_date';
 
 orgScoped.get('/events', async (c) => {
   const events = await withTx(c.env, dbCtx(c), (q) =>
@@ -1633,7 +1633,7 @@ orgScoped.post('/events', async (c) => {
 orgScoped.patch('/events/:id', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = (await jsonBody(c)) as { name?: unknown; date?: unknown; startsAt?: unknown };
+  const body = (await jsonBody(c)) as { name?: unknown; date?: unknown; startsAt?: unknown; confirmReschedule?: unknown };
   const input = eventNameAndDate(body);
   if (input instanceof Response) return input;
   let startsAt: string | null = null;
@@ -1651,16 +1651,16 @@ orgScoped.patch('/events/:id', async (c) => {
     if (!found) return 'missing' as const;
     if (found.rehearsal_of) return 'rehearsal' as const;
     if (found.status === 'ended' || found.status === 'readonly') return 'closed' as const;
-    // 開通後改日期：能不能連使用期限一起延長（只有一次）由資料庫判斷，不行就擋下
-    const [moved] = await q<{ v: string }>('select app.event_reschedule($1, $2) as v', [id, input.date]);
-    await q('update events set name = $2, event_date = $3, starts_at = $4 where id = $1', [id, input.name, input.date, startsAt]);
+    // 日期由資料庫的函式改：開通後能不能連使用期限一起延長（只有一次）、能不能改到那一天，都在那裡判斷
+    const [date] = await q<{ v: { moved: boolean; opens: boolean } }>('select app.event_reschedule($1, $2, $3) as v', [id, input.date, body.confirmReschedule === true]);
+    await q('update events set name = $2, starts_at = $3 where id = $1', [id, input.name, startsAt]);
     await q("select app.audit_write('event.update', $1, '{}')", [id]);
-    return moved!.v === 'moved' ? 'moved' as const : 'ok' as const;
+    return date!.v;
   });
   if (result === 'missing') return err(NO_EVENT, 404);
   if (result === 'rehearsal') return err('彩排用的分身不能改名稱與日期，請到正式活動修改。', 409, 'is_rehearsal');
   if (result === 'closed') return err(RULE_ERRORS.event_closed![0], 409, 'event_closed');
-  return c.json({ ok: true, extended: result === 'moved' });
+  return c.json({ ok: true, extended: result.moved, opensMoved: result.opens });
 });
 
 /** 複製活動（AC-PLT-13）：帶走設定，不含名單與紀錄。 */

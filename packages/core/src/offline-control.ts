@@ -435,7 +435,7 @@ export type OfflineRefusal =
   | 'draw_not_open' | 'event_closed' | 'control_lost' | 'draw_pending' | 'prize_not_found' | 'no_vacancy' | 'prize_exhausted' | 'redraw_needed'
   | 'pool_empty' | 'draw_changed' | 'request_conflict' | 'draw_not_found' | 'draw_cancelled' | 'draw_revealed' | 'winner_not_found' | 'winner_claimed'
   | 'bad_option' | 'bad_prize' | 'too_many_prizes' | 'offline_pending' | 'not_claimed' | 'claim_changed' | 'winner_void' | 'bad_teams' | 'quiz_not_found'
-  | 'quiz_empty' | 'quiz_running' | 'stale' | 'bad_state' | 'no_game' | 'offline_stale';
+  | 'quiz_not_open' | 'quiz_empty' | 'quiz_running' | 'stale' | 'bad_state' | 'no_game' | 'offline_stale';
 
 export const OFFLINE_ERRORS: Record<OfflineRefusal, string> = {
   draw_not_open: '活動還沒開放，不能抽獎。請先開放報到。',
@@ -463,6 +463,7 @@ export const OFFLINE_ERRORS: Record<OfflineRefusal, string> = {
   winner_void: '這筆得獎已經作廢，不能領取。請重新搜尋看最新的狀態。',
   bad_teams: '隊名不正確。請填 2 隊以上，每隊一行，不要重複。',
   quiz_not_found: '找不到這份題庫，請重新整理。',
+  quiz_not_open: '活動還沒開放，不能開始問答。請先開放報到。',
   quiz_empty: '這份題庫沒有題目，請選別的題庫。',
   quiz_running: '已經有一場問答在進行，請先結束。',
   stale: '畫面不是最新的，請再按一次。',
@@ -677,7 +678,10 @@ export function tableTeams(roster: readonly { t?: string | null }[]): string[] {
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh-TW', { numeric: true }));
 }
 
-export function planTeamStart(s: OfflineState, quizzes: readonly BaseQuiz[], a: { game: string; quiz: string; teams: unknown }, epoch?: number): Planned<null> {
+export function planTeamStart(s: OfflineState, quizzes: readonly BaseQuiz[], a: { game: string; quiz: string; teams: unknown; status?: string }, epoch?: number): Planned<null> {
+  // 和線上一樣：開放報到之後才能開始（不然沒開放就辦完一場，付費的活動還能改期再用）
+  if (a.status === 'draft') return refuse('quiz_not_open');
+  if (a.status === 'ended' || a.status === 'readonly') return refuse('event_closed');
   if (s.team && !s.team.ended && (epoch === undefined || s.team.epoch === epoch)) return refuse('quiz_running');
   const quiz = quizzes.find((z) => z.id === a.quiz);
   if (!quiz) return refuse('quiz_not_found');

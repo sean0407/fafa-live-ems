@@ -24,6 +24,8 @@ export interface EventRow {
   purged?: boolean;
   /** 已開通，還可以免費改期一次 */
   can_reschedule?: boolean;
+  /** 付款時的活動日：改到比它晚才算改期 */
+  paid_date?: string | null;
 }
 interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; category: Category; source: 'import' | 'manual' | 'walk_in'; link: string }
 interface Usage { trial: boolean; limit: number; roster: number; total: number }
@@ -177,15 +179,15 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
             title="修改活動" submit="儲存" busy={busy} withTime
             initial={{ name: event.name, date: event.event_date.slice(0, 10), time: taipeiTime(event.starts_at) }}
             hint={usage.trial ? undefined : event.can_reschedule
-              ? '已開通：活動日前、開放報到前，可以免費往後改期一次，使用期限會一起延長。'
+              ? '已開通：活動日前、開放報到前，可以免費往後改期一次（最多一年），使用期限會一起延長。'
               : '已開通：不能再改期了。日期還可以在使用期限內調整，但使用期限不會延長。'}
-            askBefore={(v) => (!usage.trial && event.can_reschedule && v.date > event.event_date.slice(0, 10)
-              ? `改期只有一次。改到 ${v.date} 之後，可以使用到 ${lastMinute(new Date(usableUntil(v.date)).toISOString())}（台北時間），不能再延後。`
+            askBefore={(v) => (!usage.trial && event.can_reschedule && event.paid_date && v.date > event.paid_date
+              ? `改期只有一次。改到 ${v.date} 之後，可以使用到 ${lastMinute(new Date(usableUntil(v.date)).toISOString())}（台北時間），之後不能再改期。`
               : null)}
             onCancel={() => setPanel('none')}
-            onSubmit={(v) => act(async () => {
-              const r = await api<{ extended?: boolean }>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify({ name: v.name, date: v.date, startsAt: v.time ? `${v.date}T${v.time}:00+08:00` : null }) });
-              return r.extended ? '已改期，使用期限也一起延長了。' : '已儲存。';
+            onSubmit={(v, confirmed) => act(async () => {
+              const r = await api<{ extended?: boolean; opensMoved?: boolean }>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify({ name: v.name, date: v.date, startsAt: v.time ? `${v.date}T${v.time}:00+08:00` : null, confirmReschedule: confirmed }) });
+              return `${r.extended ? '已改期，使用期限也一起延長了。' : '已儲存。'}${r.opensMoved ? '自動開放報到的時間也跟著改了，請到報到設定確認。' : ''}`;
             })}
           />
         )}
@@ -330,7 +332,7 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
   /** 送出前要不要先問一次（回傳要說的話）；null 就直接送出 */
   askBefore?: (v: EventValues) => string | null;
   initial: EventValues; withTime?: boolean; busy: boolean;
-  onSubmit: (v: EventValues) => void | Promise<void>; onCancel: () => void;
+  onSubmit: (v: EventValues, confirmed: boolean) => void | Promise<void>; onCancel: () => void;
 }) {
   const [v, setV] = useState(initial);
   const [ask, setAsk] = useState<string | null>(null);
@@ -340,9 +342,9 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
     <form className="stack" aria-label={title} onSubmit={(e: FormEvent) => {
       e.preventDefault();
       const say = askBefore?.(v) ?? null;
-      if (say && ask === null) { setAsk(say); return; }
-      setAsk(null);
-      void onSubmit(v);
+      // 要先問的：送出表單（含按 Enter）只會打開確認，按「確定改期」才送
+      if (say) { setAsk(say); return; }
+      void onSubmit(v, false);
     }}>
       <strong>{title}</strong>
       {hint && <span className="muted">{hint}</span>}
@@ -353,7 +355,7 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
         <div className="warn stack" role="alertdialog" aria-label="確認改期">
           <span>{ask}</span>
           <div className="row">
-            <button className="primary" disabled={busy}>確定改期</button>
+            <button type="button" className="primary" disabled={busy} onClick={() => { setAsk(null); void onSubmit(v, true); }}>確定改期</button>
             <button type="button" disabled={busy} autoFocus onClick={() => setAsk(null)}>先不要</button>
           </div>
         </div>

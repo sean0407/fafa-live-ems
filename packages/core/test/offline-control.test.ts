@@ -383,7 +383,10 @@ describe('離線的舞台模式問答', () => {
     const game = fresh();
     expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: uid(799), teams: ['紅', '藍'] }))).toBe('quiz_not_found');
     expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅'] }))).toBe('bad_teams');
-    log.run(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'] }));
+    // 沒開放報到、已結束：不能開始（審查回歸）
+    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: 'draft' }))).toBe('quiz_not_open');
+    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: 'ended' }))).toBe('event_closed');
+    log.run(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: 'checkin_open' }));
     expect(errorOf(planTeamStart(log.state, [quiz], { game: fresh(), quiz: quiz.id, teams: ['紅', '藍'] }))).toBe('quiz_running');
     const step = () => log.state.team!.flow.step;
     log.run(planTeamCommand(log.state, game, { cmd: 'next' }, step()));

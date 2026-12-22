@@ -151,7 +151,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   await expect(form).toContainText('不能再改期了');
   await form.getByLabel('修改活動的日期').fill('2027-06-30');
   await form.getByRole('button', { name: '儲存', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: '不能再往後延' })).toContainText('需要協助請與我們聯絡');
+  await expect(page.getByRole('alert').filter({ hasText: '不能再延到使用期限之後' })).toContainText('需要協助請與我們聯絡');
   await form.getByRole('button', { name: '取消' }).click();
   const stage = await openStage(page);
   await expect(stage.getByTestId('stage-panel')).toContainText(name);
