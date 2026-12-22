@@ -95,6 +95,9 @@ describe('官網（T20）', () => {
     // 正式環境的機房與備份方案還沒決定，不能寫成定案
     expect(privacy).toContain('正式環境的位置待確認');
     expect(privacy).toContain('備份天數待正式環境確認');
+    // 退款與改期（2026-12-22 定案）
+    const terms = text(pages['/terms']);
+    for (const say of ['已經匯款的全額退還', '不退款，但可以免費改期一次', '還沒開放報到時改']) expect(terms).toContain(say);
     // 快速上手也要寫 PIN 不是加密（AC-OFF-03）
     expect(text(pages['/guide'])).toContain('PIN 只擋住畫面，不是加密');
   });

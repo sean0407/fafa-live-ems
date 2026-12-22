@@ -294,12 +294,66 @@ describe('使用期限（AC-PLT-05）', () => {
     expect(audit).toHaveLength(1);
   });
 
-  it('開通後改活動日期不會延長使用期限（審查回歸）', async () => {
-    const ev = await makeEvent('改日期延期', '2027-01-22');
+  const paidEvent = async (name: string, date: string) => {
+    const ev = await makeEvent(name, date);
     const order = (await api('POST', `/api/events/${ev}/order`, { tier: 't100', addons: [] })).json.order as OrderJson;
     await payOrder(ev, order.id);
-    expect((await api('PATCH', `/api/events/${ev}`, { name: '改日期延期', date: '2027-06-30' })).status).toBe(200);
-    expect((await api('GET', `/api/events/${ev}/order`)).json.usableUntil).toBe(new Date('2027-01-30T00:00:00+08:00').toISOString());
+    return ev;
+  };
+  const move = (ev: string, date: string) => api('PATCH', `/api/events/${ev}`, { name: '改期', date });
+  const until = async (ev: string) => (await api('GET', `/api/events/${ev}/order`)).json.usableUntil;
+  const canMove = async (ev: string) => ((await api('GET', `/api/events/${ev}`)).json.event as { can_reschedule: boolean }).can_reschedule;
+  const taipei = (days: number) => new Date(Date.now() + 8 * 3600_000 + days * 86400_000).toISOString().slice(0, 10);
+  const end = (date: string) => new Date(Date.parse(`${date}T00:00:00+08:00`) + 8 * 86400_000).toISOString();
+
+  it('開通後、活動日前、還沒開放報到：可以往後改期一次，使用期限一起延長（彩排分身也是），留操作紀錄；第二次擋下', async () => {
+    const [first, second] = [taipei(30), taipei(90)];
+    const ev = await paidEvent('改期', first);
+    const clone = (await api('POST', `/api/events/${ev}/rehearsal`, {})).json.rehearsal as string;
+    expect(await canMove(ev)).toBe(true);
+    // 往前改、改名稱：不算改期，期限不變，機會還在
+    expect((await move(ev, taipei(29))).json).toEqual({ ok: true, extended: false });
+    expect([await until(ev), await canMove(ev)]).toEqual([end(first), true]);
+    // 超過一年擋下，什麼都沒改
+    let res = await move(ev, taipei(29 + 367));
+    expect([res.status, res.json.code]).toEqual([400, 'reschedule_range']);
+    expect(await until(ev)).toBe(end(first));
+
+    expect((await move(ev, second)).json).toEqual({ ok: true, extended: true });
+    expect([await until(ev), await canMove(ev)]).toEqual([end(second), false]);
+    expect((await admin<{ u: Date }>('select usable_until as u from events where id = $1', [clone]))[0]!.u.toISOString()).toBe(end(second));
+    expect(await admin("select detail from audit_log where event_id = $1 and action = 'event.reschedule'", [ev])).toEqual([{ detail: { from: taipei(29), to: second } }]);
+
+    // 第二次：超出使用期限的擋下；期限內的小調整可以，但期限不變
+    res = await move(ev, taipei(120));
+    expect([res.status, res.json.code]).toEqual([409, 'reschedule_refused']);
+    expect((await move(ev, taipei(97))).json).toEqual({ ok: true, extended: false });
+    expect((await move(ev, taipei(98))).json.code).toBe('reschedule_refused');
+    expect(await until(ev)).toBe(end(second));
+  });
+
+  it('開放報到之後、或活動日當天起，不能再延長（不能用一次付費辦兩場）', async () => {
+    const opened = await paidEvent('已開放', taipei(30));
+    expect((await api('POST', `/api/events/${opened}/open-checkin`)).status).toBe(200);
+    expect(await canMove(opened)).toBe(false);
+    let res = await move(opened, taipei(60));
+    expect([res.status, res.json.code]).toEqual([409, 'reschedule_refused']);
+    expect(await until(opened)).toBe(end(taipei(30)));
+
+    const today = await paidEvent('當天', taipei(0));
+    expect(await canMove(today)).toBe(false);
+    res = await move(today, taipei(30));
+    expect(res.json.code).toBe('reschedule_refused');
+  });
+
+  it('改期只能經由函式：應用程式角色不能自己改使用期限或改期紀錄；別家公司改不到；試用活動改日期不受限', async () => {
+    const ev = await paidEvent('權限', taipei(30));
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set rescheduled_at = null where id = $1', [ev]))).rejects.toThrow(/permission denied/);
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set usable_until = now() where id = $1', [ev]))).rejects.toThrow(/permission denied/);
+    await expect(asApp({ userId: other.user.id, orgId: other.orgId }, (c) => c.query('select app.event_reschedule($1, $2)', [ev, taipei(60)]))).rejects.toThrow(/fafa:event_not_found/);
+    const trial = await makeEvent('試用改日期', taipei(30));
+    expect(await canMove(trial)).toBe(false);
+    for (const d of [60, 400, 800]) expect((await move(trial, taipei(d))).json).toEqual({ ok: true, extended: false });
   });
 
   it('彩排分身跟著正式活動的期限一起轉成唯讀；唯讀後主控與結束彩排都擋下（審查回歸）', async () => {

@@ -2,7 +2,7 @@ import { html } from 'hono/html';
 import { page, type Html } from './layout.js';
 
 // 給客戶的快速上手（AC-OPS-05）。按鈕名稱照畫面抄，用「」框起來；畫面改了要一起改（測試會比對）。
-export const GUIDE_BUTTONS = ['寄驗證碼給我', '建立活動', '下載名單範本', '上傳並預覽', '確認匯入', '新增獎項', '建立連結', '開始彩排', '開啟彩排控台', '開放報到', '匯出中獎清冊', '提早刪除…', '清除這台裝置的資料…'] as const;
+export const GUIDE_BUTTONS = ['寄驗證碼給我', '建立活動', '下載名單範本', '上傳並預覽', '確認匯入', '新增獎項', '建立連結', '開始彩排', '開啟彩排控台', '開放報到', '修改活動', '匯出中獎清冊', '提早刪除…', '清除這台裝置的資料…'] as const;
 
 export function guidePage(): Html {
   const body = html`<article class="doc"><div class="wrap">
@@ -17,7 +17,7 @@ export function guidePage(): Html {
 <li><strong>設定獎項與題目。</strong>按「新增獎項」填名稱、數量和誰可以抽。沒有問答可以跳過題庫。</li>
 <li><strong>準備報到。</strong>印座位卡；再按「建立連結」替每個報到站建立連結，把連結和 PIN 分開交給工作人員。</li>
 <li><strong>彩排。</strong>按「開始彩排」，再按「開啟彩排控台」，把抽獎和問答各跑一次。彩排的資料會另外存放，不影響正式活動。</li>
-<li><strong>開通。</strong>試用只能放 20 人。正式使用請在「開通與付款」下單、匯款、回報末五碼，等我們確認入帳。</li>
+<li><strong>開通。</strong>試用只能放 20 人。正式使用請在「開通與付款」下單、匯款、回報末五碼，等我們確認入帳。開通後不退款，但在活動日前、開放報到前可以按「修改活動」免費改期一次。</li>
 </ol>
 
 <h2>活動當天</h2>

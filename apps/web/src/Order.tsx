@@ -18,7 +18,7 @@ interface Info {
 
 const TAIPEI = { timeZone: 'Asia/Taipei' } as const;
 /** 使用期限是「第 8 天 00:00」；給人看的寫成前一天 23:59 */
-const lastMinute = (iso: string) => {
+export const lastMinute = (iso: string) => {
   const d = new Date(Date.parse(iso) - 60_000);
   return `${d.toLocaleDateString('zh-TW', { ...TAIPEI, year: 'numeric', month: 'numeric', day: 'numeric' })} 23:59`;
 };

@@ -127,6 +127,32 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   await expect(page.getByTestId('order-until')).toContainText('可以使用到 2027/1/29 23:59（台北時間）');
   await expect(page.getByTestId('trial-tag')).toHaveCount(0);
   await expect(page.getByTestId('usage')).toContainText('上限 300 人');
+
+  // 開通後免費改期一次：先說清楚只有一次與新的期限，確定才改；改完不能再改
+  await page.getByRole('button', { name: '修改活動' }).click();
+  const form = page.getByRole('form', { name: '修改活動' });
+  await expect(form).toContainText('可以免費往後改期一次');
+  await form.getByLabel('修改活動的日期').fill('2027-03-05');
+  await form.getByRole('button', { name: '儲存', exact: true }).click();
+  const ask = form.getByRole('alertdialog', { name: '確認改期' });
+  await expect(ask).toContainText('改期只有一次。改到 2027-03-05 之後，可以使用到 2027/3/12 23:59（台北時間）');
+  await expect(ask.getByRole('button', { name: '先不要' })).toBeFocused();
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expectMobileLayoutOk(page);
+  }
+  if (process.env.FAFA_SHOT) await form.screenshot({ path: `${process.env.FAFA_SHOT}/t18-reschedule-375.png` });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByTestId('order-until')).toContainText('2027/1/29 23:59');
+  await ask.getByRole('button', { name: '確定改期' }).click();
+  await expect(page.getByText('已改期，使用期限也一起延長了。')).toBeVisible();
+  await expect(page.getByTestId('order-until')).toContainText('可以使用到 2027/3/12 23:59（台北時間）');
+  await page.getByRole('button', { name: '修改活動' }).click();
+  await expect(form).toContainText('不能再改期了');
+  await form.getByLabel('修改活動的日期').fill('2027-06-30');
+  await form.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '不能再往後延' })).toContainText('需要協助請與我們聯絡');
+  await form.getByRole('button', { name: '取消' }).click();
   const stage = await openStage(page);
   await expect(stage.getByTestId('stage-panel')).toContainText(name);
   await expect(stage.getByTestId('trial-mark')).toHaveCount(0);

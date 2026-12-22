@@ -2,7 +2,7 @@
 // 票券是唯一的視覺主角：開場一大張，後面只在「賓客會看到什麼」用小張。
 export const SITE_CSS = `
 @font-face{font-family:"FaFa Slab";src:url("/fonts/fafa-slab-800.woff2") format("woff2");font-weight:800;font-display:swap;unicode-range:U+0020-007E}
-@font-face{font-family:"FaFa Site";src:url("/fonts/fafa-site-900.woff2") format("woff2");font-weight:900;font-display:swap}
+@font-face{font-family:"FaFa Site";src:url("/fonts/fafa-site-900-2.woff2") format("woff2");font-weight:900;font-display:swap}
 :root{--hei:"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif;--black:"FaFa Site","PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif;--slab:"FaFa Slab","Rockwell",Georgia,serif;--ming:"Songti TC","Noto Serif TC","Noto Serif CJK TC",serif}
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}

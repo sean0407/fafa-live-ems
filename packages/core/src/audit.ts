@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'member.leave': '離開組織',
   'audit.export': '匯出操作紀錄',
   'event.update': '修改活動',
+  'event.reschedule': '改期（使用期限一起延長）',
   'event.copy': '複製活動',
   'event.open_checkin': '開放報到',
   'event.branding': '修改主視覺',

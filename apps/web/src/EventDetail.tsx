@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { CATEGORY_LABELS, type Category, type Look } from '@fafa/core';
+import { CATEGORY_LABELS, usableUntil, type Category, type Look } from '@fafa/core';
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
@@ -11,7 +11,7 @@ import { PrizesPanel } from './Prizes';
 import { WinnersPanel } from './Winners';
 import { ControlImport, ReconcilePanel } from './Reconcile';
 import { QuizPanel } from './Quiz';
-import { OrderPanel } from './Order';
+import { lastMinute, OrderPanel } from './Order';
 import { DataPanel } from './DataPanel';
 
 export interface EventRow {
@@ -22,6 +22,8 @@ export interface EventRow {
   trial_delete_at?: string | null;
   /** 名單等個資已經刪除 */
   purged?: boolean;
+  /** 已開通，還可以免費改期一次 */
+  can_reschedule?: boolean;
 }
 interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; category: Category; source: 'import' | 'manual' | 'walk_in'; link: string }
 interface Usage { trial: boolean; limit: number; roster: number; total: number }
@@ -174,10 +176,16 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
           <EventForm
             title="修改活動" submit="儲存" busy={busy} withTime
             initial={{ name: event.name, date: event.event_date.slice(0, 10), time: taipeiTime(event.starts_at) }}
+            hint={usage.trial ? undefined : event.can_reschedule
+              ? '已開通：活動日前、開放報到前，可以免費往後改期一次，使用期限會一起延長。'
+              : '已開通：不能再改期了。日期還可以在使用期限內調整，但使用期限不會延長。'}
+            askBefore={(v) => (!usage.trial && event.can_reschedule && v.date > event.event_date.slice(0, 10)
+              ? `改期只有一次。改到 ${v.date} 之後，可以使用到 ${lastMinute(new Date(usableUntil(v.date)).toISOString())}（台北時間），不能再延後。`
+              : null)}
             onCancel={() => setPanel('none')}
             onSubmit={(v) => act(async () => {
-              await api(`/events/${id}`, { method: 'PATCH', body: JSON.stringify({ name: v.name, date: v.date, startsAt: v.time ? `${v.date}T${v.time}:00+08:00` : null }) });
-              return '已儲存。';
+              const r = await api<{ extended?: boolean }>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify({ name: v.name, date: v.date, startsAt: v.time ? `${v.date}T${v.time}:00+08:00` : null }) });
+              return r.extended ? '已改期，使用期限也一起延長了。' : '已儲存。';
             })}
           />
         )}
@@ -317,22 +325,44 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
 }
 
 interface EventValues { name: string; date: string; time: string }
-function EventForm({ title, submit, hint, initial, withTime, busy, onSubmit, onCancel }: {
-  title: string; submit: string; hint?: string; initial: EventValues; withTime?: boolean; busy: boolean;
+function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, onSubmit, onCancel }: {
+  title: string; submit: string; hint?: string | undefined;
+  /** 送出前要不要先問一次（回傳要說的話）；null 就直接送出 */
+  askBefore?: (v: EventValues) => string | null;
+  initial: EventValues; withTime?: boolean; busy: boolean;
   onSubmit: (v: EventValues) => void | Promise<void>; onCancel: () => void;
 }) {
   const [v, setV] = useState(initial);
+  const [ask, setAsk] = useState<string | null>(null);
+  // 問過之後又改了內容：要重新問一次
+  const edit = (next: EventValues) => { setAsk(null); setV(next); };
   return (
-    <form className="stack" aria-label={title} onSubmit={(e: FormEvent) => { e.preventDefault(); void onSubmit(v); }}>
+    <form className="stack" aria-label={title} onSubmit={(e: FormEvent) => {
+      e.preventDefault();
+      const say = askBefore?.(v) ?? null;
+      if (say && ask === null) { setAsk(say); return; }
+      setAsk(null);
+      void onSubmit(v);
+    }}>
       <strong>{title}</strong>
       {hint && <span className="muted">{hint}</span>}
-      <label>{title}的名稱<input required maxLength={100} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
-      <label>{title}的日期<input type="date" required value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} /></label>
-      {withTime && <label>開始時間（台北時間，選填）<input type="time" value={v.time} onChange={(e) => setV({ ...v, time: e.target.value })} /></label>}
-      <div className="row">
-        <button className="primary" disabled={busy}>{submit}</button>
-        <button type="button" disabled={busy} onClick={onCancel}>取消</button>
-      </div>
+      <label>{title}的名稱<input required maxLength={100} value={v.name} onChange={(e) => edit({ ...v, name: e.target.value })} /></label>
+      <label>{title}的日期<input type="date" required value={v.date} onChange={(e) => edit({ ...v, date: e.target.value })} /></label>
+      {withTime && <label>開始時間（台北時間，選填）<input type="time" value={v.time} onChange={(e) => edit({ ...v, time: e.target.value })} /></label>}
+      {ask !== null ? (
+        <div className="warn stack" role="alertdialog" aria-label="確認改期">
+          <span>{ask}</span>
+          <div className="row">
+            <button className="primary" disabled={busy}>確定改期</button>
+            <button type="button" disabled={busy} autoFocus onClick={() => setAsk(null)}>先不要</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row">
+          <button className="primary" disabled={busy}>{submit}</button>
+          <button type="button" disabled={busy} onClick={onCancel}>取消</button>
+        </div>
+      )}
     </form>
   );
 }
