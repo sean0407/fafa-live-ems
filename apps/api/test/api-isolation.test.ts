@@ -13,7 +13,7 @@ import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 const MARK = `甲方機密${crypto.randomUUID().slice(0, 8)}`;
 
 interface Fixture {
-  owner: TestUser; member: TestUser; orgId: string; eventId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string;
+  owner: TestUser; member: TestUser; orgId: string; eventId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
 }
 const ROW = { row_no: 1, employee_no: 'E900', name: '匯入的人', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null };
 let a: Fixture;
@@ -49,6 +49,13 @@ beforeAll(async () => {
   // 主視覺：別的組織改不了、刪不掉
   expect((await call('PUT', `/api/events/${event.id}/look`, { user: orgA.owner, org: orgA.orgId, body: { primary: '#008040' } })).status).toBe(200);
   expect((await call('PUT', `/api/events/${event.id}/assets/logo`, { user: orgA.owner, org: orgA.orgId, raw: solidPng([9, 9, 9]) })).status).toBe(200);
+  // 一張舞台圖片
+  const picture = new FormData();
+  picture.set('name', `${MARK}菜單`);
+  picture.set('image', new Blob([solidPng([8, 8, 8])]), 'menu.png');
+  const image = await call('POST', `/api/events/${event.id}/stage-images`, { user: orgA.owner, org: orgA.orgId, form: picture });
+  expect(image.status, image.text).toBe(200);
+  const imageId = (image.json.images as { id: string }[])[0]!.id;
   // 報到：一個報到站連結、一台登入的報到站、一筆報到紀錄
   const link = await call('POST', `/api/events/${event.id}/staff-links`, { user: orgA.owner, org: orgA.orgId, body: { label: `${MARK}入口` } });
   const made = link.json.link as { id: string; url: string; pin: string };
@@ -84,7 +91,7 @@ beforeAll(async () => {
   // 一張還沒付款的訂單（直接寫進資料庫：級距的開放狀態是平台共用的，不在這裡動）
   const orderId = (await asAdmin(async (c) => (await c.query(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, created_by)
     values ($1, $2, 't100', 100, 6800, 1, 6800, 0, 6800, $3) returning id`, [orgA.orgId, event.id, orgA.owner.id])).rows))[0].id as string;
-  a = { ...orgA, member, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
+  a = { ...orgA, member, imageId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
   b = await makeOrg('乙公司');
 }, 60_000);
 
@@ -102,6 +109,7 @@ async function fingerprintOfA(): Promise<string> {
       await q('select id, status, expected_rows, summary from import_batches where org_id = $1 order by id'),
       await q('select * from import_rows where org_id = $1 order by batch_id, row_no'),
       await q('select event_id, kind, hash, updated_at from event_assets where org_id = $1 order by event_id, kind'),
+      await q('select id, name, position, hash, updated_at from stage_images where org_id = $1 order by id'),
       await q('select id, label, revoked_at, failed_attempts, locked_until from staff_links where org_id = $1 order by id'),
       await q('select id, link_id, name, expires_at from stations where org_id = $1 order by id'),
       await q('select * from checkin_events where org_id = $1 order by seq'),
@@ -158,6 +166,7 @@ const PUBLIC: Record<string, string> = {
   'POST /api/a/:eventCode/self-checkin': '自助報到：員工編號＋姓名或個人碼，輸錯會暫停（self-checkin.test.ts）',
   'POST /api/live/:eventId/self-qr': '舞台的連線憑證（別場活動、參加者的憑證都擋下，self-checkin.test.ts）',
   'POST /api/live/:eventId/stage/board': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（draw.test.ts、stage-pair.test.ts）',
+  'POST /api/live/:eventId/stage/images': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（stage-images.test.ts）',
   'POST /api/live/:eventId/draw/board': '控台的連線憑證（別場活動、舞台與參加者的憑證、離開組織的人都擋下，draw.test.ts）',
   'POST /api/live/:eventId/draw/select': '控台的連線憑證（draw.test.ts）',
   'POST /api/live/:eventId/draw/start': '控台的連線憑證（draw.test.ts）',
@@ -189,7 +198,7 @@ const REALTIME: Record<string, string> = {
   'GET /ws/a/:eventId/:shard': '參加者只能連憑證指定的分片',
 };
 // 路徑參數要填甲公司的哪一筆資料。出現沒列過的參數名稱時測試會失敗，逼新路徑補上。
-const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, key: 't100' });
+const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
 const paramOverride = (): Record<string, Record<string, string>> => ({
   'DELETE /api/invites/:id': { id: a.inviteId },
   'POST /api/invites/:id/accept': { id: a.inviteId },
@@ -237,6 +246,13 @@ const backgroundForm = () => {
 };
 const payload = (key: string) => {
   if (key === 'PUT /api/events/:id/background') return { form: backgroundForm() };
+  if (key === 'POST /api/events/:id/stage-images') {
+    const form = new FormData();
+    form.set('name', '乙方的圖');
+    form.set('image', new Blob([solidPng([1, 2, 3])]), 'x.png');
+    return { form };
+  }
+  if (key === 'PUT /api/events/:id/stage-images/order') return { body: { ids: [a.imageId] } };
   // 復原要指定是哪一次匯入：填甲公司真的那一批，被擋才一定是因為權限
   if (key === 'POST /api/events/:id/imports/undo') return { body: { batch: a.batchId } };
   if (key === 'PUT /api/events/:id/prizes/order') return { body: { ids: [a.prizeId] } };

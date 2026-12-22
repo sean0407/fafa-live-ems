@@ -197,6 +197,13 @@ describe('舞台上的抽獎：晚到的舊通知不會蓋掉新的', () => {
     expect(drawNeedsScene(null, 'standby')).toBe(false);
   });
 
+  it('自訂圖片才帶是哪一張；換到別的場景後，房間還記著的上一張不送出去', async () => {
+    const { sceneOf } = await import('../src/room-rules.js');
+    expect(sceneOf({ scene: 'image', image: 'x' })).toEqual({ s: 'image', i: 'x' });
+    expect(sceneOf({ scene: 'draw', image: 'x' })).toEqual({ s: 'draw' });
+    expect(sceneOf({ scene: 'standby' })).toEqual({ s: 'standby' });
+  });
+
   it('已揭曉或預備中的抽獎畫面放超過 12 小時就丟掉；還沒揭曉的不丟', async () => {
     const { drawExpired, DRAW_KEEP_MS } = await import('../src/room-rules.js');
     const t0 = 1_800_000_000_000;

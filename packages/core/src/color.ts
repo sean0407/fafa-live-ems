@@ -86,6 +86,10 @@ export const ASSET_MAX_BYTES: Record<AssetKind, number> = { logo: 100 * 1024, bg
 /** 每種圖片最長邊的上限（像素）。 */
 export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 2560, bg_small: 1024, seatmap: 2560 };
 
+/** 舞台圖片（贊助商、菜單、節目表）：每場最多幾張、名稱最多幾個字。大小與尺寸的上限和背景圖一樣。 */
+export const STAGE_IMAGE_LIMIT = 10;
+export const STAGE_IMAGE_NAME_MAX = 40;
+
 /** 不必登入就讀得到的主視覺：不含「主辦有沒有自己選主色」這種只有後台用得到的資訊。 */
 export type PublicLook = Omit<Look, 'custom'>;
 export function publicLook(look: Look): PublicLook {

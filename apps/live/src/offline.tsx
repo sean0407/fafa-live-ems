@@ -20,7 +20,7 @@ export interface OfflineData {
   error: string;
   refresh: () => Promise<void>;
   clear: () => Promise<void>;
-  patch: (change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'sceneDirty'>>) => Promise<void>;
+  patch: (change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty'>>) => Promise<void>;
   /** 改各報到站的同步狀態：讀、改、寫在同一筆交易裡（兩個視窗同時收也不會互相蓋掉）。fn 回傳 null 表示不改。 */
   /** 回傳有沒有成功（寫進這台了，或本來就不用改）。false：沒有寫成功 */
   stations: (fn: (prev: Stations) => Stations | null) => Promise<boolean>;
@@ -97,7 +97,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       const record = await updateLocal(eventId, (prev) => {
         if (gen.current !== mine) return null;
         const offline: LocalOffline | null = prev?.offline && !prev.offline.reported ? prev.offline : pack.event.offline ? { ...pack.event.offline, reported: true } : null;
-        return { eventId, pack, savedAt, epoch: pack.event.epoch, media, offline, ...(prev?.scene ? { scene: prev.scene } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
+        return { eventId, pack, savedAt, epoch: pack.event.epoch, media, offline, ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
       });
       if (!record) return;
       setLocal(record);
@@ -130,7 +130,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
 
   // 這台自己記的改動一個接一個寫：連按兩個場景時，後按的一定後寫（重新整理後看到的是最後按的那一個）
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const patch = useRef((change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'sceneDirty'>>) => {
+  const patch = useRef((change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty'>>) => {
     const mine = gen.current;
     const work = queue.current.then(async () => {
       const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, ...change } : null)).catch(() => null);
@@ -267,4 +267,4 @@ export function OfflineCard(props: {
 export const localChannel = (eventId: string) => new BroadcastChannel(`fafa-live:${eventId}`);
 export type LocalMessage =
   | { t: 'ask' }
-  | { t: 'state'; scene: string | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };
+  | { t: 'state'; scene: string | null; /** 場景是自訂圖片時是哪一張 */ image?: string | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };

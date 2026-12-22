@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import type { WinnerDisplay } from '@fafa/core/winner';
 import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/protocol';
-import { StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
+import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
 import { StageDraw } from '../src/StageDraw';
 import { StageRules, StageWinners } from '../src/StageBoard';
 import { autoDrawRules } from '@fafa/core/rules';
@@ -52,6 +52,14 @@ const team = (over: Partial<TeamView>, teams = 4): TeamView => ({
   q: { kind: 'single', text: '尾牙最大獎是什麼？', options: ['機車', '現金', '旅遊券', '神秘禮物'], limit: 0, points: 'double', image: null }, ...over,
 });
 const FAR = Date.now() + 14_000;
+
+/** 舞台圖片的樣張：四個角都有色塊、外框貼著邊，被裁掉或變形一眼看得出來（中間是正圓）。 */
+const picture = (w: number, h: number, text: string) => {
+  const s = Math.min(w, h);
+  const corner = (x: number, y: number, c: string) => `<rect x="${x}" y="${y}" width="${s * 0.12}" height="${s * 0.12}" fill="${c}"/>`;
+  return svg(`<rect width="${w}" height="${h}" fill="#fdf6e3"/><rect x="6" y="6" width="${w - 12}" height="${h - 12}" fill="none" stroke="#b3261e" stroke-width="12"/>${corner(0, 0, '#c4301b')}${corner(w - s * 0.12, 0, '#1f6f43')}${corner(0, h - s * 0.12, '#123e9c')}${corner(w - s * 0.12, h - s * 0.12, '#7a4f00')}<circle cx="${w / 2}" cy="${h / 2}" r="${s * 0.3}" fill="#e8c468"/><text x="${w / 2}" y="${h / 2}" font-size="${s * 0.12}" text-anchor="middle" dominant-baseline="central" fill="#1b1a17">${text}</text>`, w, h);
+};
+const pic = (w: number, h: number, text: string): Shot => ({ view: 'image', node: () => <StagePicture src={picture(w, h, text)} /> });
 
 interface Shot { view: StageViewName; name?: string; node: (look: PublicLook) => ReactNode }
 const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', node: () => <StageDraw draw={d} display={display} /> });
@@ -147,6 +155,10 @@ export const STATES: Record<string, Shot> = {
   'team-answer': t(team({ phase: 'answer', answer: 2 })),
   'team-scores': t(team({ phase: 'scores', gained: TEAMS.map((_, i) => (i % 3 === 0 ? 20 : 0)) }, 14)),
   'team-final': t(team({ phase: 'final' }, 6)),
+  // 舞台圖片（AC-LIV-01）：滿版橫式、直式菜單、超寬的贊助商橫幅
+  'image-wide': pic(1920, 1080, '節目表'),
+  'image-portrait': pic(1080, 1920, '菜單'),
+  'image-banner': pic(1920, 320, '贊助商'),
   'blackout': { view: 'blackout', node: () => null },
 };
 

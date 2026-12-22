@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
   ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, deployBlockReason, imageSize, MAX_SHARDS,
-  maskName, normalizeHex, publicLook, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
+  maskName, normalizeHex, publicLook, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
   parseRules, PRIZE_ANIMATIONS, PRIZE_IMAGE_MAX_BYTES, PRIZE_IMAGE_MAX_SIDE,
@@ -15,7 +15,7 @@ import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@faf
 import type { GameQuestion } from './quiz-room.js';
 import type { QuizCommandResult, QuizStartResult, TeamCommandResult } from './room.js';
 import { quizExportTable, type ExportData } from './quiz-export.js';
-import { VOID_REASONS } from '@fafa/protocol';
+import { stageImageUrl, VOID_REASONS, type StageImage } from '@fafa/protocol';
 import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
 import { DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
@@ -326,6 +326,12 @@ function prizeChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: s
   later(c, stub.prizeChanged(eventId, who));
 }
 
+/** 舞台圖片的清單變了：請開著的控台與舞台重讀。gone 是剛刪掉的那一張，舞台正在顯示它就回到待機。 */
+function imagesChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, gone?: string): void {
+  const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
+  later(c, stub.imagesChanged(eventId, gone));
+}
+
 /** 這一輪抽獎的得獎者有變（揭曉、作廢、指定頒獎）：通知這一輪每位得獎者的手機。 */
 function drawChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, drawId: string): void {
   later(c, (async () => {
@@ -462,26 +468,48 @@ app.post('/api/live/:eventId/self-qr', async (c) => {
   return res;
 });
 
+/** 讀舞台內容的憑證：控台或登入的舞台帶使用者，用配對碼接上的舞台帶配對編號。現在還有沒有效由資料庫確認。 */
+async function stageReader(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<{ user: string | null; pairing: string | null } | Response> {
+  const eventId = c.req.param('eventId') ?? '';
+  const raw = /^Room (\S{20,600})$/.exec(c.req.header('authorization') ?? '')?.[1];
+  const token = raw ? await verifyRoomToken(secretFromString(c.env.ROOM_SECRET), raw, Math.floor(Date.now() / 1000)) : null;
+  if (!UUID.test(eventId) || !token || token.e !== eventId || (token.r !== 'stage' && token.r !== 'console')) return err('請重新登入。', 401);
+  // 配對的憑證只會有 p、登入的只會有 u：兩個都有的不收（不讓配對被解除的舞台改走成員身分）
+  if (token.u && token.p) return err('請重新登入。', 401);
+  const pairing = token.r === 'stage' && typeof token.p === 'string' && UUID.test(token.p) ? token.p : null;
+  if (!pairing && (!token.u || !UUID.test(token.u))) return err('請重新登入。', 401);
+  return { user: pairing ? null : token.u ?? null, pairing };
+}
+
 /**
  * 舞台的「抽獎規則」與「得獎者總覽」畫面（AC-DRW-13）。用連線憑證確認身分（和活動 QR 一樣：控台的成員、或配對的舞台）。
  * 規則在這裡組好（有自訂用自訂的）；得獎者只有已揭曉、沒作廢的。活動選了遮名時在這裡就遮好，未遮的姓名不送出去。
  */
 app.post('/api/live/:eventId/stage/board', async (c) => {
   const eventId = c.req.param('eventId');
-  const raw = /^Room (\S{20,600})$/.exec(c.req.header('authorization') ?? '')?.[1];
-  const token = raw ? await verifyRoomToken(secretFromString(c.env.ROOM_SECRET), raw, Math.floor(Date.now() / 1000)) : null;
-  if (!UUID.test(eventId) || !token || token.e !== eventId || (token.r !== 'stage' && token.r !== 'console')) return err('請重新登入。', 401);
-  // 配對的憑證只會有 p、登入的只會有 u：兩個都有的不收（不讓配對被解除的舞台改走成員身分）
-  if (token.u && token.p) return err('請重新登入。', 401);
-  const paired = token.r === 'stage' && typeof token.p === 'string' && UUID.test(token.p) ? token.p : null;
-  if (!paired && (!token.u || !UUID.test(token.u))) return err('請重新登入。', 401);
+  const who = await stageReader(c);
+  if (who instanceof Response) return who;
   const [row] = await queryOnce<{ v: { rules: unknown; mask: boolean; prizes: RulePrize[]; winners: StageBoard['winners'] } | null }>(
-    c.env, 'select app.stage_board($1, $2, $3) as v', [eventId, paired ? null : token.u, paired]);
+    c.env, 'select app.stage_board($1, $2, $3) as v', [eventId, who.user, who.pairing]);
   const v = row?.v;
   if (!v) return err('請重新登入。', 401);
   const winners = v.mask === false ? v.winners : v.winners.map((g) => ({ ...g, list: g.list.map((w) => ({ ...w, n: maskName(w.n) })) }));
   const board: StageBoard = { rules: drawRulesLines(v.prizes, typeof v.rules === 'string' ? v.rules : null), winners };
   return noStore(c.json(board));
+});
+
+type StageImageRow = { id: string; name: string; hash: string };
+const stageImages = (eventId: string, rows: StageImageRow[]): StageImage[] =>
+  rows.map((r) => ({ id: r.id, name: r.name, ref: `${r.id}-${r.hash}`, image: stageImageUrl(eventId, `${r.id}-${r.hash}`) }));
+
+/** 這場活動的舞台圖片（AC-LIV-01）：控台列成場景按鈕，舞台先載入好，切換時不會閃白。 */
+app.post('/api/live/:eventId/stage/images', async (c) => {
+  const eventId = c.req.param('eventId');
+  const who = await stageReader(c);
+  if (who instanceof Response) return who;
+  const [row] = await queryOnce<{ v: StageImageRow[] | null }>(c.env, 'select app.live_stage_images($1, $2, $3) as v', [eventId, who.user, who.pairing]);
+  if (!row?.v) return err('請重新登入。', 401);
+  return noStore(c.json({ images: stageImages(eventId, row.v) }));
 });
 
 // ---------------------------------------------------------------- 抽獎（控台）
@@ -638,6 +666,7 @@ type PackRow = {
   roster: unknown[]; here: unknown[]; won: unknown[]; pending: boolean;
   prizes: (Record<string, unknown> & { id: string; image: string | null })[];
   quizzes: (Record<string, unknown> & { questions: (Record<string, unknown> & { id: string; image: string | null })[] })[];
+  images: StageImageRow[];
 };
 
 /**
@@ -651,13 +680,15 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
   // 同步金鑰：離線時驗證報到站交過來的同步碼與同步檔用（只有主控拿得到）
   // synced：這台控台的離線紀錄已經入帳到第幾筆（已經算在這份資料裡，控台重算時要跳過，不然會算兩次）
   // controlKey：控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開）。同時記下這台在這個世代當過主控（之後才能上傳離線紀錄）
-  const v = await liveCall<PackRow>(c, 'select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) as v', [eventId, t.user, t.device]);
+  // images：舞台圖片的清單，沒有網路時控台也能切
+  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb)) as v", [eventId, t.user, t.device]);
   if (v instanceof Response) return v;
   return noStore(c.json({
     ...v,
     look: publicLook(buildLook(eventId, v.look)),
     prizes: v.prizes.map((p) => ({ ...p, image: prizeImageUrl(eventId, p.id, p.image) })),
     quizzes: v.quizzes.map((z) => ({ ...z, questions: z.questions.map((x) => ({ ...x, image: questionImageUrl(eventId, x.id, x.image) })) })),
+    images: stageImages(eventId, v.images),
   }));
 });
 
@@ -1115,8 +1146,8 @@ app.get('/api/look/:eventId/:file', async (c) => {
   const eventId = c.req.param('eventId');
   const file = c.req.param('file');
   const m = /^(logo|bg|bg_small|seatmap)-([0-9a-f]{16})$/.exec(file);
-  // 獎項圖片：prize-獎項編號-指紋
-  const pm = m ? null : /^(prize|question)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
+  // 獎項、題目、舞台的圖片：種類-編號-指紋
+  const pm = m ? null : /^(prize|question|stage)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
   if (!UUID.test(eventId) || (!m && !pm)) return err('找不到這張圖，請重新整理。', 404);
   let hit;
   try {
@@ -1125,7 +1156,7 @@ app.get('/api/look/:eventId/:file', async (c) => {
       // 指紋在資料庫裡比對：對不上（圖已經換掉或移除）就不會把圖讀出來
       const [row] = m
         ? await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, 'select content_type, bytes from app.event_asset($1, $2, $3)', [eventId, m[1], m[2]])
-        : await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, `select content_type, bytes from app.${pm![1] === 'prize' ? 'prize_image' : 'question_image'}($1, $2, $3)`, [eventId, pm![2], pm![3]]);
+        : await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, `select content_type, bytes from app.${pm![1] as 'prize' | 'question' | 'stage'}_image($1, $2, $3)`, [eventId, pm![2], pm![3]]);
       return row ? { type: row.content_type, bytes: new Uint8Array(row.bytes) } : null;
     });
   } catch (e) {
@@ -1904,6 +1935,91 @@ orgScoped.delete('/events/:id/assets/:kind', async (c) => {
   });
   assetCache.purge(`${id}/${kind}`);
   return c.json({ look });
+});
+
+// 舞台圖片（AC-LIV-01）----------------------------------------------------------
+async function stageImageList(q: Query, eventId: string) {
+  const [row] = await q<{ v: StageImageRow[] }>('select app.stage_image_list($1) as v', [eventId]);
+  return { images: stageImages(eventId, row!.v) };
+}
+/** 圖片名稱（控台按鈕上的字）：換行與控制字元換成空白，再檢查長度。 */
+function stageImageName(v: unknown): string | Response {
+  const name = typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : '';
+  const n = [...name].length;
+  if (n < 1 || n > STAGE_IMAGE_NAME_MAX) return err(RULE_ERRORS.bad_stage_image_name![0], 400, 'bad_stage_image_name');
+  if (containsTwId(name)) return err('圖片名稱看起來含有身分證字號，請拿掉。', 400, 'bad_stage_image_name');
+  return name;
+}
+
+orgScoped.get('/events/:id/stage-images', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => stageImageList(q, id))));
+});
+
+/** 新增一張舞台圖片：名稱（name）與圖片（image）放在同一個表單；瀏覽器已經先縮到上限以內。 */
+orgScoped.post('/events/:id/stage-images', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const max = ASSET_MAX_BYTES.bg;
+  const raw = await readCapped(c, max + 8 * 1024, `圖片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`);
+  const form = await new Response(raw, { headers: { 'content-type': c.req.header('content-type') ?? '' } }).formData().catch(() => null);
+  const name = stageImageName(form?.get('name'));
+  if (name instanceof Response) return name;
+  const part: unknown = form?.get('image');
+  const bytes = part instanceof Blob ? new Uint8Array(await part.arrayBuffer()) : new Uint8Array(0);
+  const checked = checkImage(bytes, 'bg');
+  if (checked instanceof Response) return checked;
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await q("select app.stage_image_add($1, $2, $3, decode($4, 'base64'))", [id, name, checked.type, toBase64(bytes)]);
+    return stageImageList(q, id);
+  });
+  imagesChanged(c, id);
+  return c.json(out);
+});
+
+orgScoped.put('/events/:id/stage-images/order', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c);
+  const ids = Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every((x) => typeof x === 'string' && UUID.test(x)) ? (body.ids as string[]) : null;
+  if (!ids) return err(RULE_ERRORS.stage_image_not_found![0], 400, 'stage_image_not_found');
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.stage_image_order($1, $2::uuid[])', [id, ids]);
+    return stageImageList(q, id);
+  });
+  imagesChanged(c, id);
+  return c.json(out);
+});
+
+/** 改名。 */
+orgScoped.put('/events/:id/stage-images/:imageId', async (c) => {
+  const id = c.req.param('id');
+  const imageId = c.req.param('imageId');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!UUID.test(imageId)) return err(RULE_ERRORS.stage_image_not_found![0], 404, 'stage_image_not_found');
+  const name = stageImageName((await jsonBody(c)).name);
+  if (name instanceof Response) return name;
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.stage_image_rename($1, $2, $3)', [id, imageId, name]);
+    return stageImageList(q, id);
+  });
+  imagesChanged(c, id);
+  return c.json(out);
+});
+
+orgScoped.delete('/events/:id/stage-images/:imageId', async (c) => {
+  const id = c.req.param('id');
+  const imageId = c.req.param('imageId');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!UUID.test(imageId)) return err(RULE_ERRORS.stage_image_not_found![0], 404, 'stage_image_not_found');
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.stage_image_delete($1, $2)', [id, imageId]);
+    return stageImageList(q, id);
+  });
+  assetCache.purge(`${id}/stage-${imageId}-`);
+  imagesChanged(c, id, imageId);
+  return c.json(out);
 });
 
 /** 後台新增一位參加者。 */

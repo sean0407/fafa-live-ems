@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Scene, StageImage } from '@fafa/protocol';
+
+// 舞台圖片（AC-LIV-01）：控台列成場景按鈕、舞台切換時顯示。
+
+/** 清單多久保底重讀一次（後台有變時房間會通知，平常不必等這個）。 */
+const LIST_REFRESH_MS = 60_000;
+const LIST_TIMEOUT_MS = 8_000;
+/** 圖片沒載到，多久再試一次。 */
+const IMAGE_RETRY_MS = 5_000;
+
+export interface ImageList { images: StageImage[]; /** 這一份是什麼時候開始問的 */ asked: number }
+
+/**
+ * 讀這場活動的舞台圖片清單。active 是 false（沒連著線）時不讀，留著上一次的。
+ * nudge 換了就馬上重讀（房間說清單變了、舞台換了一張圖）。
+ */
+export function useStageImages(eventId: string, active: boolean, token: () => Promise<string>, nudge: unknown): ImageList | null {
+  const [list, setList] = useState<ImageList | null>(null);
+  const latest = useRef(token);
+  latest.current = token;
+  useEffect(() => {
+    if (!active) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let abort: AbortController | null = null;
+    const load = async () => {
+      const asked = Date.now();
+      abort = new AbortController();
+      const giveUp = setTimeout(() => abort?.abort(), LIST_TIMEOUT_MS);
+      try {
+        const res = await fetch(`/api/live/${eventId}/stage/images`, { method: 'POST', headers: { authorization: `Room ${await latest.current()}` }, signal: abort.signal });
+        if (res.ok) {
+          const v = (await res.json()) as { images: StageImage[] };
+          if (!stop) setList({ images: v.images, asked });
+        }
+      } catch { /* 下一次再讀 */ } finally {
+        clearTimeout(giveUp);
+      }
+      if (!stop) timer = setTimeout(() => void load(), LIST_REFRESH_MS);
+    };
+    void load();
+    return () => { stop = true; clearTimeout(timer); abort?.abort(); };
+  }, [eventId, active, nudge]);
+  return list;
+}
+
+/**
+ * 舞台要顯示的那張圖是不是已經被刪掉了。只信「開始要顯示之後才問到」的清單：
+ * 剛上傳就切過去時，手上的舊清單還沒有它，不能當成刪掉了。
+ */
+export const imageGone = (want: { ref: string; since: number } | null, list: ImageList | null): boolean =>
+  want !== null && list !== null && list.asked >= want.since && !list.images.some((i) => i.ref === want.ref);
+
+export type ImageLoad = 'loading' | 'ready' | 'failed';
+export interface Shown { scene: Scene; image: string | null }
+
+/**
+ * 舞台現在該顯示什麼。切到自訂圖片時，圖還沒載入好就先留著上一個畫面（不閃白）；
+ * 載不到、或已經被刪掉，就回到待機，不留一片空白或壞圖。
+ */
+export function sceneToShow(want: Shown, load: ImageLoad, last: Shown): Shown {
+  if (want.scene !== 'image') return { scene: want.scene, image: null };
+  if (want.image === null || load === 'failed') return { scene: 'standby', image: null };
+  return load === 'ready' ? want : last;
+}
+
+/** 把這張圖載入並解開；沒成功時隔一下再試（網路閃一下，好了就換上）。 */
+export function useImageLoad(url: string | null): ImageLoad {
+  const [done, setDone] = useState<{ url: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!url) { setDone(null); return; }
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = () => {
+      const img = new Image();
+      img.src = url;
+      img.decode().then(
+        () => { if (!stop) setDone({ url, ok: true }); },
+        () => {
+          if (stop) return;
+          setDone({ url, ok: false });
+          timer = setTimeout(load, IMAGE_RETRY_MS);
+        },
+      );
+    };
+    load();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [url]);
+  return !url || done?.url !== url ? 'loading' : done.ok ? 'ready' : 'failed';
+}
+
+/** 先把每一張都抓下來放著，切換時馬上就有。 */
+export function usePreload(list: ImageList | null): void {
+  const kept = useRef(new Map<string, HTMLImageElement>());
+  useEffect(() => {
+    if (!list) return;
+    const urls = new Set(list.images.map((i) => i.image));
+    for (const url of kept.current.keys()) if (!urls.has(url)) kept.current.delete(url);
+    for (const url of urls) {
+      const have = kept.current.get(url);
+      // 還在載入、或載好了的不重抓；上次沒抓到的再試一次
+      if (have && (!have.complete || have.naturalWidth > 0)) continue;
+      const img = new Image();
+      img.src = url;
+      kept.current.set(url, img);
+    }
+  }, [list]);
+}

@@ -1,7 +1,7 @@
 import type { PublicLook } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
-import type { OfflineSource, Scene } from '@fafa/protocol';
+import type { OfflineSource, Scene, StageImage } from '@fafa/protocol';
 
 /**
  * 這台電腦上的離線資料（AC-OFF-01）：主控的控台把現場要用的資料存在瀏覽器的 IndexedDB，圖片存在快取。
@@ -29,6 +29,8 @@ export interface OfflinePack {
   /** 還沒揭曉的那一輪（得獎者不在裡面：揭曉前只有伺服器知道） */
   pendingDraw?: BasePending | null;
   quizzes: { id: string; name: string; version: number; questions: { id: string; image: string | null }[] }[];
+  /** 舞台圖片的清單（AC-LIV-01）。舊版的資料包沒有 */
+  images?: StageImage[];
   /** 驗證報到站同步碼、同步檔用的金鑰（這場活動專用；和報到站拿到的是同一把） */
   syncKey?: string;
   /** 控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開：報到站做不出控台的備份檔） */
@@ -55,6 +57,8 @@ export interface LocalEvent {
   offline: LocalOffline | null;
   /** 舞台的場景（這台是主控時跟著記；沒有網路重開時用它） */
   scene?: Scene;
+  /** 場景是自訂圖片時是哪一張 */
+  image?: string | null;
   /** 沒有網路的期間在這台換過場景、還沒送給房間：連上後只有這種情況才把這台的場景送過去 */
   sceneDirty?: boolean;
   /** 離線時從各報到站收來的報到狀態（同步碼、同步檔）：每站只留最新的一份，鍵是報到站的裝置編號 */
@@ -133,10 +137,10 @@ export async function updateLocal(eventId: string, change: (prev: LocalEvent | n
   }
 }
 
-/** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖）。 */
+/** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖、舞台圖片）。 */
 export function mediaUrls(pack: OfflinePack): string[] {
   const look = pack.look;
-  const urls = [look.logo, look.bg, look.bgSmall, look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image))];
+  const urls = [look.logo, look.bg, look.bgSmall, look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image)), ...(pack.images ?? []).map((i) => i.image)];
   return [...new Set(urls.filter((u): u is string => typeof u === 'string' && u.startsWith('/api/look/')))];
 }
 

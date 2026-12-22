@@ -240,6 +240,7 @@ const SCENE_TEXT: Record<Scene, string> = {
   quiz: '問答準備中，請看大螢幕。',
   rules: '請看大螢幕上的抽獎規則。',
   winners: '請看大螢幕上的得獎名單。',
+  image: '請看大螢幕。',
   blackout: '請看大螢幕。',
 };
 
@@ -656,7 +657,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
               <img src={session.look.seatmap} alt="座位圖（點一下放大）" loading="lazy" decoding="async" />
             </a>
           )}
-          <p class="pass-scene" data-testid="attendee-scene" data-scene={scene ?? ''}>{scene ? SCENE_TEXT[scene] : '連線中…'}</p>
+          <p class="pass-scene" data-testid="attendee-scene" data-scene={scene ?? ''}>{scene ? SCENE_TEXT[scene] ?? '請看大螢幕。' : '連線中…'}</p>
         </section>
       )}
       {/* 放在卡片裡：有背景圖時字才看得清楚 */}

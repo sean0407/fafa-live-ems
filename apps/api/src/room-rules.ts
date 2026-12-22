@@ -166,6 +166,10 @@ export const seesDraw = (role: RoomRole | null): boolean => role !== null && DRA
 /** 有抽獎要顯示（含揭曉）而舞台停在別的場景：要切到抽獎場景，不然公布了舞台卻沒畫面。收起來（null）不切。 */
 export const drawNeedsScene = (next: DrawView | null, scene: Scene): boolean => next !== null && scene !== 'draw';
 
+/** 送給控台與舞台的場景：自訂圖片要帶是哪一張；其他場景不帶（房間可能還記著上一張）。 */
+export const sceneOf = (state: { scene: Scene; image?: string | null }): { s: Scene; i?: string } =>
+  state.scene === 'image' && state.image ? { s: state.scene, i: state.image } : { s: state.scene };
+
 /** 房間裡的抽獎畫面最多留多久。活動結束後沒有人按「收起」，得獎者的姓名也不會一直留在房間的儲存裡。 */
 export const DRAW_KEEP_MS = 12 * 60 * 60 * 1000;
 /** 這份抽獎畫面是不是放太久、該丟掉了。還沒揭曉的不丟（控台還要靠它揭曉後換畫面）。 */

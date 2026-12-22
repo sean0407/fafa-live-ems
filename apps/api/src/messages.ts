@@ -1,6 +1,6 @@
 // 伺服器回給畫面的錯誤訊息（文案表，AC-UXD-06）。
 // 每一則都要說「發生什麼事」與「現在該怎麼做」，不出現程式的錯誤碼；messages.test.ts 會逐則檢查。
-import { DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES } from '@fafa/core';
+import { DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, STAGE_IMAGE_LIMIT, STAGE_IMAGE_NAME_MAX } from '@fafa/core';
 
 /** 找不到活動：不存在、已刪除、或沒有權限，都回同一句（不透露是哪一種）。 */
 export const NO_EVENT = '找不到這場活動。請重新整理，或確認網址。';
@@ -24,6 +24,9 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   bad_winner_display: ['得獎者顯示方式不正確，請重新整理後再選一次。', 400],
   bad_draw_rules: [`抽獎規則最多 ${DRAW_RULES_MAX_LINES} 行、${DRAW_RULES_MAX_CHARS} 個字，請刪短一點。`, 400],
   bad_asset: ['不支援這種圖片，請換成 PNG、JPEG 或 WebP。', 400],
+  bad_stage_image_name: [`圖片名稱要 1 到 ${STAGE_IMAGE_NAME_MAX} 個字，請修改後再存。`, 400],
+  too_many_stage_images: [`一場活動最多 ${STAGE_IMAGE_LIMIT} 張舞台圖片，請先刪除不用的。`, 409],
+  stage_image_not_found: ['找不到這張舞台圖片，可能剛被刪除，或清單剛被別人改過。請重新整理。', 404],
   event_not_found: ['找不到這場活動。請重新整理，或確認網址。', 404],
   event_closed: ['活動已經結束或過了使用期限，現在只能查看與匯出。需要延長請與我們聯絡。', 409],
   already_open: ['這場活動已經開放報到了，請重新整理看目前的狀態。', 409],

@@ -156,7 +156,7 @@ describe('彩排（AC-LIV-03）', () => {
     expect(ended.json).toMatchObject({ ok: true, ended: true, cleared: true, event: ev.id, rehearsal: clone });
     expect(wiped).toEqual([{ eventId: clone, shards: 1 }]);
     expect(await admin('select count(*)::int as n from events where id = $1', [clone])).toEqual([{ n: 0 }]);
-    for (const t of ['attendees', 'checkin_events', 'draws', 'draw_actions', 'winners', 'prizes', 'prize_images', 'quizzes', 'questions', 'question_images', 'quiz_games', 'event_assets', 'event_secrets', 'audit_log', 'stage_pairings']) {
+    for (const t of ['attendees', 'checkin_events', 'draws', 'draw_actions', 'winners', 'prizes', 'prize_images', 'quizzes', 'questions', 'question_images', 'quiz_games', 'event_assets', 'stage_images', 'event_secrets', 'audit_log', 'stage_pairings']) {
       expect(await admin(`select count(*)::int as n from ${t} where event_id = $1`, [clone]), t).toEqual([{ n: 0 }]);
     }
     // 正式紀錄是空的（AC-LIV-03）

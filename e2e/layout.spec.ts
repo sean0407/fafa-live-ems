@@ -82,6 +82,21 @@ for (const width of [320, 375]) {
     await expect(page.getByAltText('目前的背景圖')).toBeVisible();
     await page.getByTestId('look-editor').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);
+    // 舞台圖片（AC-LIV-01）：滿 10 張、名稱塞到 40 個字；刪除確認與改名表單
+    const pictures = page.getByTestId('stage-images');
+    for (let i = 0; i < 10; i++) {
+      const [w, h] = ([[320, 180], [180, 320], [640, 80]] as const)[i % 3]!;
+      await pictures.getByLabel('新增舞台圖片（PNG、JPEG 或 WebP）').setInputFiles({ name: `第${i + 1}張 贊助商感謝名單暨晚宴菜單與節目流程總表最終確認版請勿再更改謝謝大家的配合辛苦了.png`, mimeType: 'image/png', buffer: Buffer.from(makePng(w, h, (x, y) => [x % 256, y % 256, i * 20])) });
+      await expect(pictures.getByTestId('stage-image-row')).toHaveCount(i + 1);
+    }
+    await expect(pictures.getByText('已經 10 張了，要換請先刪除一張。')).toBeVisible();
+    await pictures.getByRole('button', { name: /^刪除 第1張/ }).click();
+    await expectMobileLayoutOk(page);
+    await pictures.getByRole('button', { name: /^改名 第2張/ }).click();
+    await expect(pictures.getByLabel('圖片名稱')).toBeVisible();
+    await expectMobileLayoutOk(page);
+    await shot(pictures, `layout-${width}-stage-images`);
+    await pictures.getByRole('button', { name: '取消' }).click();
     // 舞台上的得獎者顯示與名單字型檢查（T11b）：選最長的格式、遮名，跑一次檢查
     await page.getByTestId('winner-show').selectOption('name_dept_no');
     await page.getByTestId('winner-mask').check();
@@ -101,12 +116,20 @@ for (const width of [320, 375]) {
     const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
     await takeControl(consolePage);
+    await expect(consolePage.getByTestId('scene-image')).toHaveCount(10);
     await expectMobileLayoutOk(consolePage);
-    await shot(consolePage, `layout-${width}-console`);
 
     const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
     await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
     await expectMobileLayoutOk(stagePage);
+    // 切到舞台圖片：控台的小預覽（縮圖加長名稱）與舞台都不超出畫面
+    await consolePage.getByTestId('scene-image').nth(1).click();
+    await expect(stagePage.getByTestId('stage-picture')).toBeVisible();
+    await expect(consolePage.getByTestId('stage-mini-image')).toBeVisible();
+    await expectMobileLayoutOk(consolePage);
+    await expectMobileLayoutOk(stagePage);
+    await shot(consolePage, `layout-${width}-console`);
+    await shot(consolePage.getByTestId('stage-mini'), `layout-${width}-stage-mini`);
 
     const phone = await browser.newContext({ viewport: { width, height: 640 }, isMobile: true });
     const phonePage = await phone.newPage();

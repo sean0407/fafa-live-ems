@@ -5,12 +5,22 @@
 
 export const PROTOCOL_VERSION = 1;
 
-export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'blackout'] as const;
+/** image：自訂圖片（主辦在後台上傳的舞台圖片），是哪一張另外帶在 i（AC-LIV-01）。 */
+export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'blackout'] as const;
 export type Scene = (typeof SCENES)[number];
 
 export function isScene(v: unknown): v is Scene {
   return typeof v === 'string' && (SCENES as readonly string[]).includes(v);
 }
+
+/** 舞台圖片的代號：圖片編號-指紋（就是網址裡的那一段；換了內容就是另一個代號）。 */
+const STAGE_IMAGE_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9a-f]{16}$/;
+export function isStageImageRef(v: unknown): v is string {
+  return typeof v === 'string' && STAGE_IMAGE_REF.test(v);
+}
+export const stageImageUrl = (eventId: string, ref: string): string => `/api/look/${eventId}/stage-${ref}`;
+/** 控台與舞台拿到的舞台圖片（照後台排的順序）。 */
+export interface StageImage { id: string; name: string; ref: string; image: string }
 
 /** 客戶端送給伺服器 */
 export type ClientMessage =
@@ -19,7 +29,8 @@ export type ClientMessage =
    * 同一人在別支手機的連線要讓出來。自動重連不帶 take，別支手機已在用時這一條讓出（AC-QUZ-05）。
    */
   | { t: 'hello'; v: number; tk: string; seq?: number; d?: string; take?: boolean }
-  | { t: 'scene'; s: Scene }
+  /** i：切到自訂圖片時是哪一張（舞台圖片的代號） */
+  | { t: 'scene'; s: Scene; i?: string }
   /** 作答：第幾次出題（QuizView.round）、選項、手機量到的作答時間（毫秒）、去重用編號 */
   | { t: 'answer'; q: number; c: number; id: string; ms?: number }
   /** 校時：手機送出的時間（手機的時鐘，毫秒） */
@@ -123,7 +134,7 @@ export type OfflineSource = 'synced' | 'all';
 export interface OfflineInfo { source?: OfflineSource }
 
 export type ServerMessage =
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
@@ -145,7 +156,10 @@ export type ServerMessage =
   | { t: 'you.checkin'; on: boolean }
   /** 這位參加者的得獎狀態有變（中獎、作廢、領取）：只給他自己的手機，不帶內容，手機自己來重讀 */
   | { t: 'you.prize' }
-  | { t: 'scene'; seq: number; s: Scene }
+  /** i：場景是自訂圖片時是哪一張（只給控台與舞台；手機不顯示圖片，不帶） */
+  | { t: 'scene'; seq: number; s: Scene; i?: string }
+  /** 舞台圖片的清單變了（後台新增、改名、排序、刪除；只給控台與舞台）：不帶內容，自己來重讀 */
+  | { t: 'images' }
   /** 現場切到離線進行或回到線上。手機顯示「請看大螢幕」；控台與舞台標示離線 */
   | { t: 'offline'; seq: number; on: boolean; source?: OfflineSource }
   /** 主控權換了（只給控台）：控台收到後重新問自己現在是不是主控 */
@@ -178,6 +192,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       ...(o.take === true ? { take: true } : {}),
     };
   }
+  if (o.t === 'scene' && o.s === 'image') return isStageImageRef(o.i) ? { t: 'scene', s: o.s, i: o.i } : null;
   if (o.t === 'scene' && isScene(o.s)) return { t: 'scene', s: o.s };
   if (
     o.t === 'answer' &&

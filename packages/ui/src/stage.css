@@ -153,6 +153,11 @@
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.welcome .card-stub { flex-direction: column; border-right: .09cqw solid var(--line); padding-right: 3cqw; justify-content: center; }
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.welcome .card-stub > * + * { border-left: 0; padding-left: 0; }
 
+/* ---- 自訂圖片（AC-LIV-01）：整張看得到，四周是主題的底色（有背景圖時也是，不讓背景圖搶畫面）；標示移到右上角，少蓋到圖 ---- */
+.stage-frame[data-bg][data-view="image"] > .stage-sheet { inset: 0; box-shadow: none; }
+.stage-picture { position: absolute; inset: 0; z-index: 1; display: block; width: 100%; height: 100%; object-fit: contain; }
+.stage-frame[data-view="image"] > .stage-marks { left: auto; right: 1cqw; top: 1cqw; height: auto; }
+
 /* ---- 抽獎 ---- */
 /* 加碼、重抽、指定頒獎的標示：一定要和一般抽獎分得出來（有字，不只靠顏色） */
 .draw-label { flex: none; align-self: flex-start; padding: .2cqw 1.2cqw; font-size: 2.2cqw; font-weight: 800; line-height: 1.3; white-space: nowrap; border: .2cqw solid currentColor; }

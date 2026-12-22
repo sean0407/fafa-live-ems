@@ -73,6 +73,8 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     await one(a.ctx, `select app.import_add_rows($1, '[{"row_no": 1, "name": "暫存的人"}]')`, [batch]);
     // 主視覺的圖
     await one(a.ctx, "select app.set_event_asset($1, 'logo', 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA]);
+    // 一張舞台圖片
+    await one(a.ctx, "select app.stage_image_add($1, '菜單', 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA]);
     // 報到站連結、登入的報到站、一筆報到紀錄
     const link = await one<{ key: string; pin: string }>(a.ctx, "select key, pin from app.create_staff_link($1, '入口')", [eventOfA]);
     await one(a.ctx, 'select app.open_checkin($1)', [eventOfA]);
@@ -123,7 +125,7 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     const tables = await asAdmin(async (c) =>
       (await c.query("select table_name from information_schema.columns where table_schema = 'public' and column_name = 'org_id' order by 1")).rows.map((r) => r.table_name as string),
     );
-    expect(tables).toEqual(expect.arrayContaining(['prizes', 'prize_images', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims', 'events', 'attendees', 'audit_log', 'org_members', 'org_invites', 'import_batches', 'import_rows', 'event_assets', 'staff_links', 'stations', 'checkin_events', 'checkin_replays', 'offline_records', 'self_checkin_failures', 'quizzes', 'questions', 'question_images', 'quiz_games', 'quiz_answers']));
+    expect(tables).toEqual(expect.arrayContaining(['prizes', 'prize_images', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims', 'events', 'attendees', 'audit_log', 'org_members', 'org_invites', 'import_batches', 'import_rows', 'event_assets', 'stage_images', 'staff_links', 'stations', 'checkin_events', 'checkin_replays', 'offline_records', 'self_checkin_failures', 'quizzes', 'questions', 'question_images', 'quiz_games', 'quiz_answers']));
     for (const t of tables) {
       // 先確定甲公司在這張表真的有資料，不然「讀到 0 筆」什麼都沒證明
       const real = await asAdmin(async (c) => (await c.query(`select count(*)::int as n from public."${t}" where org_id = $1`, [a.orgId])).rows[0].n as number);

@@ -4,7 +4,7 @@ import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type D
 import type { Env } from './env.js';
 import {
   canReceive, helloOverdue, HELLO_TIMEOUT_MS, HOST_RECHECK_MS, hostsToClose, hostTokenComplete, isExpired, isRevokedToken, revokeKey,
-  DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, nextSweepAt, pruneRevoked, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
+  DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, nextSweepAt, pruneRevoked, sceneOf, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
   type Attachment, type RevokedUsers, type RoomControl,
 } from './room-rules.js';
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
@@ -43,6 +43,8 @@ interface RoomState {
   eventId: string;
   seq: number;
   scene: Scene;
+  /** 場景是自訂圖片時是哪一張（舞台圖片的代號：編號-指紋） */
+  image?: string;
   /** 已登記的分片編號；廣播時一併送到這些分片 */
   shards?: number[];
   /** 舞台上的抽獎。揭曉之前這裡沒有得獎者（資料庫還沒交出來）。 */
@@ -116,6 +118,9 @@ export class EventRoom extends DurableObject<Env> {
   private standingsLoad: { game: string; idx: number; ver: number; p: Promise<Standings> } | null = null;
   /** 每個人的結果（一份排名算一次，很多人同時重連時只是查表） */
   private resultsCache: { st: Standings; game: string; idx: number; by: Map<string, QuizResult & { a: string }> } | null = null;
+
+  /** 剛被刪掉的舞台圖片編號（不會重複使用）：切換和刪除交錯時，不會切到已經刪掉的那一張 */
+  private goneImages = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -233,7 +238,8 @@ export class EventRoom extends DurableObject<Env> {
       }
       if (ws.readyState !== WebSocket.OPEN) return;
       ws.serializeAttachment(next);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene: state.scene, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, state.draw ?? null), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      const { s: scene, ...which } = sceneOf(state);
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, state.draw ?? null), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       // 上面只先給人數：記憶體裡的姓名可能是主辦改成「不顯示」之前的。每次有控台或舞台連上就重新問一次，問到了再廣播（含姓名）。
       await this.checkinChanged(att.eventId!).catch(() => undefined);
@@ -259,17 +265,56 @@ export class EventRoom extends DurableObject<Env> {
       // 只有主控的那台能切換場景（AC-OFF-07）。每次都向資料庫問現在的主控：接手的通知可能沒送到這個房間，
       // 只看房間自己記的會一直放行已經被接手的舊主控。資料庫暫時問不到時才用房間記的（現場不能因此完全切不了場景）。
       // 不是主控就不切：把現在的場景送回去，控台的畫面會跟著改回來，連線不切斷（它還可以看）。
-      const live = await this.liveNow(state);
+      // 自訂圖片：同時確認這張還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。
+      const [live, there] = await Promise.all([this.liveNow(state), msg.i ? this.imageThere(state.eventId, msg.i) : true]);
       if (!isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
         this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
-        this.send(ws, { t: 'scene', seq: state.seq, s: state.scene });
+        this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state) });
         return;
       }
-      state.scene = msg.s;
-      state.seq += 1;
-      await this.ctx.storage.put('state', state);
-      await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene });
+      // 圖片已經不在了：不切，請控台重讀清單，並把現在的場景送回去
+      if (!there) {
+        this.send(ws, { t: 'images' });
+        this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state) });
+        return;
+      }
+      await this.toScene(state, msg.s, msg.i);
     }
+  }
+
+  /** 換場景並廣播。是哪一張圖只告訴控台與舞台：手機不顯示圖片。 */
+  private async toScene(state: RoomState, scene: Scene, image?: string): Promise<void> {
+    state.scene = scene;
+    if (image) state.image = image;
+    else delete state.image;
+    state.seq += 1;
+    await this.ctx.storage.put('state', state);
+    this.broadcastLocal({ t: 'scene', seq: state.seq, ...sceneOf(state) });
+    await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene }, false);
+  }
+
+  /** 這張舞台圖片還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
+  private async imageThere(eventId: string, ref: string): Promise<boolean> {
+    const id = ref.slice(0, 36);
+    try {
+      const there = await this.db<boolean>('select app.stage_image_exists($1, $2, $3) as v', [eventId, id, ref.slice(37)]);
+      return there === true && !this.goneImages.has(id);
+    } catch (e) {
+      this.report('stage_image', e);
+      return !this.goneImages.has(id);
+    }
+  }
+
+  /**
+   * 舞台圖片的清單變了（API 在資料庫寫好之後呼叫）：請控台與舞台重讀。
+   * gone 是剛刪掉的那一張：舞台正在顯示它就回到待機，不留一張已經刪掉的圖。
+   */
+  async imagesChanged(eventId: string, gone?: string): Promise<void> {
+    if (gone) this.goneImages.add(gone);
+    const state = await this.load();
+    if (!state || state.eventId !== eventId) return;
+    this.broadcastLocal({ t: 'images' }, ['console', 'stage']);
+    if (gone && state.scene === 'image' && state.image?.startsWith(`${gone}-`)) await this.toScene(state, 'standby');
   }
 
   /**

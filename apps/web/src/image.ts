@@ -66,6 +66,16 @@ export async function makeBackground(file: File): Promise<{ bg: Blob; small: Blo
   }
 }
 
+/** 舞台圖片：和背景圖的大圖一樣（最長邊 1920、存成 JPEG，壓到上限以內）。 */
+export async function makeStageImage(file: File): Promise<Blob> {
+  const source = await load(file);
+  try {
+    return await jpegUnder(source, 1920, ASSET_MAX_BYTES.bg - 20 * 1024);
+  } finally {
+    source.close();
+  }
+}
+
 /** logo：存成 PNG（保留透明），最長邊 512，太大就再縮。 */
 export async function makeLogo(file: File): Promise<Blob> {
   const source = await load(file);

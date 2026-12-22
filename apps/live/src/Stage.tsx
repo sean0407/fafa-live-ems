@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { CheckinFeed, DrawView, QuizView, Scene, StageBoard, TeamView } from '@fafa/protocol';
+import { isScene, isStageImageRef, stageImageUrl, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type TeamView } from '@fafa/protocol';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { connectRoom, OldVersionError, roomUrl } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
@@ -15,6 +15,7 @@ import { StageQuiz } from './StageQuiz';
 import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
 import { boardFromConsole } from './board-source';
+import { imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
 
 export interface SelfQr { mode: 'off' | 'static' | 'dynamic'; url: string | null; refreshMs: number; checkin: 'before' | 'open' | 'closed'; /** 動態 QR 到這個時間就掃不進去了 */ until?: number }
 const QR_FETCH_TIMEOUT_MS = 8_000;
@@ -82,6 +83,10 @@ export function Stage({ eventId }: { eventId: string }) {
   const [session, setSession] = useState(0);
   const onPaired = useRef(() => { setPairing(null); setSession((n) => n + 1); });
   const [scene, setScene] = useState<Scene>('standby');
+  /** 場景是自訂圖片時是哪一張（舞台圖片的代號） */
+  const [image, setImage] = useState<string | null>(null);
+  /** 房間說舞台圖片的清單變了幾次 */
+  const [listChanges, setListChanges] = useState(0);
   const [online, setOnline] = useState(false);
   const [feed, setFeed] = useState<CheckinFeed | null>(null);
   const [draw, setDraw] = useState<DrawView | null>(null);
@@ -91,7 +96,7 @@ export function Stage({ eventId }: { eventId: string }) {
   /** 房間說現場是離線進行 */
   const [roomOffline, setRoomOffline] = useState(false);
   /** 同一台電腦的控台說的（沒有網路時舞台跟著它） */
-  const [local, setLocal] = useState<{ scene: Scene | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
+  const [local, setLocal] = useState<{ scene: Scene | null; image: string | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
   /** 最近有沒有收到同一台電腦控台視窗的消息 */
   const heard = useRef(0);
   const [heardLately, setHeardLately] = useState(false);
@@ -141,9 +146,10 @@ export function Stage({ eventId }: { eventId: string }) {
       onMessage: (m) => {
         if (m.t === 'welcome') setRoomOffline(!!m.offline);
         if (m.t === 'offline') setRoomOffline(m.on);
-        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setFeed(m.checkin ?? null); setDraw(m.draw ?? null); }
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(isStageImageRef(m.i) ? m.i : null); setFeed(m.checkin ?? null); setDraw(m.draw ?? null); }
         if (m.t === 'draw') setDraw(m.d);
-        if (m.t === 'scene') setScene(m.s);
+        if (m.t === 'scene') { setScene(m.s); setImage(isStageImageRef(m.i) ? m.i : null); }
+        if (m.t === 'images') setListChanges((n) => n + 1);
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
         if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent });
@@ -156,14 +162,13 @@ export function Stage({ eventId }: { eventId: string }) {
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = localChannel(eventId);
-    const scenes: Scene[] = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'blackout'];
     ch.onmessage = (ev: MessageEvent<LocalMessage>) => {
       const m = ev.data;
       if (m?.t !== 'state') return;
       // 抽獎與問答畫面只在離線進行時跟著控台視窗（線上的畫面一律由房間給）
       heard.current = Date.now();
       setHeardLately(true);
-      setLocal({ scene: scenes.find((s) => s === m.scene) ?? null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
+      setLocal({ scene: isScene(m.scene) ? m.scene : null, image: isStageImageRef(m.image) ? m.image : null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
     };
     ch.postMessage({ t: 'ask' } satisfies LocalMessage);
     // 控台視窗還在不在：每 10 秒問一次，30 秒沒回就當它關了（主控可能已經換到別台電腦）
@@ -183,8 +188,19 @@ export function Stage({ eventId }: { eventId: string }) {
   // 現場離線進行、同一台電腦的控台也說離線：就算還連得上房間也跟著控台（離線的抽獎與問答只在那個視窗）
   // 連得上房間時，控台視窗 30 秒沒消息就不再跟（它關掉了、或主控換到別台），改回聽房間的
   const following = local !== null && !cut && (!online || (roomOffline && local.offline && heardLately));
-  const shown: Scene = cut ? 'standby' : following ? local.scene ?? scene : scene;
+  const asked: Scene = cut ? 'standby' : following ? local.scene ?? scene : scene;
   const offline = following ? local.offline : roomOffline;
+  // 自訂圖片（AC-LIV-01）：載入好才換上去；載不到或已經被刪掉就顯示待機
+  const ref = asked !== 'image' ? null : following && local.scene ? local.image : image;
+  const want = useRef<{ ref: string; since: number } | null>(null);
+  if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
+  const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
+  usePreload(images);
+  const load = useImageLoad(ref ? stageImageUrl(eventId, ref) : null);
+  const last = useRef<Shown>({ scene: 'standby', image: null });
+  const now = sceneToShow({ scene: asked, image: ref }, imageGone(want.current, images) ? 'failed' : load, last.current);
+  useEffect(() => { last.current = now; });
+  const shown = now.scene;
 
   const welcome = shown === 'welcome';
   const qr = useSelfQr(eventId, welcome, token.current);
@@ -203,7 +219,7 @@ export function Stage({ eventId }: { eventId: string }) {
   // 個人模式的問答只有房間有：連著房間時照房間給的顯示（切離線後停在目前進度，AC-OFF-02）；連不上就不顯示過時的
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
-  const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
+  const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
@@ -214,6 +230,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} />}
         {view === 'standby' && <StageStandby name={name} logo={look.logo} cut={cut} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
+        {now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
         {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
       </StageView>
@@ -223,7 +240,7 @@ export function Stage({ eventId }: { eventId: string }) {
   );
 }
 
-export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 'winners' | 'blackout';
+export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 'winners' | 'image' | 'blackout';
 
 /**
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
@@ -251,7 +268,8 @@ export function StageView({ look, name, settled, loaded, scene, view, offline, a
       {!dark && (
         <div className="stage-sheet">
           {/* 待機畫面的活動名稱是大標、logo 在票根上，刊頭就不重複 */}
-          {loaded && <StageTop tab={tab} name={view === 'standby' ? null : name} logo={view !== 'standby' && look.logo ? <img className="logo-chip" src={look.logo} alt="" data-testid="stage-logo" /> : null} />}
+          {/* 自訂圖片佔滿整張紙，沒有刊頭 */}
+          {loaded && view !== 'image' && <StageTop tab={tab} name={view === 'standby' ? null : name} logo={view !== 'standby' && look.logo ? <img className="logo-chip" src={look.logo} alt="" data-testid="stage-logo" /> : null} />}
           {loaded && children}
         </div>
       )}
@@ -272,6 +290,11 @@ export function StageStandby({ name, logo, cut }: { name: string; logo: string |
       </div>
     </div>
   );
+}
+
+/** 自訂圖片（AC-LIV-01）：整張都看得到，不裁切、不變形，放不滿的地方是主題的底色。 */
+export function StagePicture({ src }: { src: string }) {
+  return <img className="stage-picture" src={src} alt="" decoding="sync" data-testid="stage-picture" />;
 }
 
 /** 歡迎牆：活動 QR（開放自助報到時）、已報到人數、剛報到的人。 */

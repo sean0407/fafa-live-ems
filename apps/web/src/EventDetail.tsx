@@ -6,6 +6,7 @@ import { useAsync } from './hooks';
 import { RosterImport } from './RosterImport';
 import { DrawRulesEditor, FontCheckCard, WinnerDisplayEditor } from './WinnerDisplay';
 import { LookEditor } from './Look';
+import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
 import { PrizesPanel } from './Prizes';
 import { WinnersPanel } from './Winners';
@@ -149,7 +150,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
       <div className="row"><button onClick={onBack}>← 回活動列表</button></div>
       {rehearsing && (
         <section className="card stack rehearsal-banner" data-testid="rehearsal-banner">
-          <p style={{ margin: 0 }}><strong>這是彩排用的分身。</strong>名單、獎項、題庫、主視覺是從正式活動複製來的；在這裡的報到、抽獎、問答都不會進正式紀錄。個人連結與活動 QR 也是彩排專用的，彩排結束就失效。</p>
+          <p style={{ margin: 0 }}><strong>這是彩排用的分身。</strong>名單、獎項、題庫、主視覺、舞台圖片是從正式活動複製來的；在這裡的報到、抽獎、問答都不會進正式紀錄。個人連結與活動 QR 也是彩排專用的，彩排結束就失效。</p>
           <div className="row">
             <button onClick={() => onOpen(event.rehearsal_of!)}>回正式活動</button>
             {panel !== 'rehearse-end' && <button onClick={() => setPanel('rehearse-end')}>結束彩排並清除…</button>}
@@ -194,7 +195,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         {panel === 'copy' && (
           <EventForm
             title="複製成新的活動" submit="複製" busy={busy}
-            hint="會帶走設定、獎項、題庫與主視覺，不含名單與紀錄。新活動從試用開始。"
+            hint="會帶走設定、獎項、題庫、主視覺與舞台圖片，不含名單與紀錄。新活動從試用開始。"
             initial={{ name: `${event.name}（複製）`.slice(0, 100), date: event.event_date.slice(0, 10), time: '' }}
             onCancel={() => setPanel('none')}
             onSubmit={(v) => run(async () => {
@@ -290,6 +291,8 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
       <ControlImport eventId={id} closed={event.status === 'readonly'} onDone={() => setImported((n) => n + 1)} />
 
       <QuizPanel key={`quiz-${purges}`} eventId={id} closed={closed} />
+
+      <StageImagesPanel eventId={id} closed={closed} />
 
       <LookEditor eventId={id} eventName={event.name} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
 

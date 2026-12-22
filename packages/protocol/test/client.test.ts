@@ -162,4 +162,17 @@ describe('作答訊息格式', () => {
     expect(parseClientMessage(JSON.stringify({ t: 'answer', q: 1, c: 0, id: 'x'.repeat(41) }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'answer', q: 1.5, c: 0, id: 'a' }))).toBeNull();
   });
+
+  it('切換場景：自訂圖片一定要帶格式正確的代號；其他場景帶了也不理；不認得的場景不收', async () => {
+    const { parseClientMessage, stageImageUrl, isStageImageRef } = await import('../src/index.js');
+    const ref = '0b7e1f7e-1c1d-4e2f-8a3b-4c5d6e7f8091-0123456789abcdef';
+    const parse = (m: unknown) => parseClientMessage(JSON.stringify(m));
+    expect(parse({ t: 'scene', s: 'image', i: ref })).toEqual({ t: 'scene', s: 'image', i: ref });
+    for (const i of [undefined, null, '', 3, ref.slice(0, 36), `${ref}0`, ref.toUpperCase(), `../${ref}`, `${ref}\n`, 'x'.repeat(53)]) expect(parse({ t: 'scene', s: 'image', i }), String(i)).toBeNull();
+    expect(parse({ t: 'scene', s: 'rules', i: ref })).toEqual({ t: 'scene', s: 'rules' });
+    expect(parse({ t: 'scene', s: 'nope', i: ref })).toBeNull();
+    // 網址要符合離線外殼（sw.template.js）會存的圖片格式
+    expect(isStageImageRef(ref)).toBe(true);
+    expect(stageImageUrl('0b7e1f7e-1c1d-4e2f-8a3b-4c5d6e7f8092', ref)).toMatch(/^\/api\/look\/[0-9a-f-]{36}\/[a-z_]+-(?:[0-9a-f-]{36}-)?[0-9a-f]{16}$/);
+  });
 });

@@ -18,12 +18,12 @@ const STATES = [
   'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'x-reveal-40', 'x-reveal-40-image', 'x-spin-10', 'x-one', 'x-5', 'x-10', 'x-20', 'x-50',
   'quiz-lobby', 'quiz-ready', 'quiz-open', 'quiz-open-long', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-reveal-long',
   'quiz-board', 'quiz-board-15', 'quiz-board-empty', 'quiz-podium-wait', 'quiz-podium', 'quiz-podium-12', 'quiz-ended',
-  'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'blackout',
+  'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'image-wide', 'image-portrait', 'image-banner', 'blackout',
 ];
 /** 這些畫面的字數是一般情況：名字、獎項、題目、選項一個字都不能被截掉（其他是故意塞到上限的，可以用刪節號） */
 const NO_ELLIPSIS = ['x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'team-question', 'team-answer', 'team-final'];
 /** 存原尺寸截圖的重點畫面 */
-const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15'];
+const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15', 'image-wide', 'image-portrait', 'image-banner'];
 const SHOTS = process.env.SHOTS;
 
 let server: ViteDevServer;
@@ -189,7 +189,47 @@ test('舞台樣張・摸彩券：章蓋下去的整個過程都在票面裡（�
   }
 });
 
+/** 圖片實際畫出來的範圍（object-fit: contain 算出來的），和畫框比。 */
+const pictureBox = (page: Page) => page.getByTestId('stage-picture').evaluate((el) => {
+  const img = el as HTMLImageElement;
+  const f = document.querySelector('.stage-frame')!.getBoundingClientRect();
+  const b = img.getBoundingClientRect();
+  const k = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight);
+  const [w, h] = [img.naturalWidth * k, img.naturalHeight * k];
+  const sheet = getComputedStyle(document.querySelector('.stage-sheet')!);
+  return {
+    loaded: img.complete && img.naturalWidth > 0, fit: getComputedStyle(img).objectFit, sameBox: Math.abs(b.width - f.width) < 1 && Math.abs(b.height - f.height) < 1 && Math.abs(b.left - f.left) < 1 && Math.abs(b.top - f.top) < 1,
+    // 畫出來的圖至少有一邊剛好頂到畫框，兩邊都不超出
+    fills: Math.max(w / f.width, h / f.height), ground: sheet.backgroundColor, want: getComputedStyle(document.querySelector('.stage-frame')!).getPropertyValue('--ground').trim(),
+  };
+});
+
 for (const theme of THEMES) {
+  test(`舞台樣張・${theme}：舞台圖片整張看得到、不裁切不變形，四周是主題底色（有背景圖也一樣），標示都在畫框裡（AC-LIV-01）`, async ({ page }) => {
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      for (const state of ['image-wide', 'image-portrait', 'image-banner']) {
+        for (const bg of ['0', '1']) {
+          const where = `${theme} ${state} ${size.width} 背景圖 ${bg}`;
+          await open(page, { theme, state, bg, marks: '1' });
+          const box = await pictureBox(page);
+          expect(box, where).toMatchObject({ loaded: true, fit: 'contain', sameBox: true });
+          expect(box.fills, where).toBeCloseTo(1, 2);
+          expect(box.ground, where).toBe(`rgb(${[1, 3, 5].map((i) => parseInt(box.want.slice(i, i + 2), 16)).join(', ')})`);
+          await expect(page.locator('.stage-top')).toHaveCount(0);
+          for (const mark of ['rehearsal-mark', 'offline-mark', 'trial-mark']) {
+            await expect(page.getByTestId(mark), where).toBeVisible();
+            const m = (await page.getByTestId(mark).boundingBox())!;
+            expect(m.x >= 0 && m.y >= 0 && m.x + m.width <= size.width && m.y + m.height <= size.height, `${where} ${mark} 在畫框裡`).toBe(true);
+          }
+          const worst = await worstTextContrast(page.getByTestId('stage-scene'));
+          expect(worst.ratio, where).toBeGreaterThanOrEqual(4.5);
+          if (SHOTS && bg === '1') await page.screenshot({ path: `${SHOTS}/b-${theme}-${state}-bg-${size.width}.png` });
+        }
+      }
+    }
+  });
+
   test(`舞台樣張・${theme}：每個畫面在 1920×1080 與 1280×720 都放得進畫框，字沒被切到、沒被擠成直排`, async ({ page }) => {
     test.setTimeout(240_000);
     const report: (Measure & { state: string; width: number })[] = [];
@@ -197,7 +237,7 @@ for (const theme of THEMES) {
       await page.setViewportSize(size);
       for (const state of STATES) {
         const where = `${theme} ${state} ${size.width}`;
-        await open(page, { theme, state, logo: state.includes('long') || state === 'standby' ? '1' : '0', marks: state === 'draw-one' || state === 'blackout' || state.includes('long') ? '1' : '0' });
+        await open(page, { theme, state, logo: state.includes('long') || state === 'standby' ? '1' : '0', marks: state === 'draw-one' || state === 'blackout' || state.startsWith('image-') || state.includes('long') ? '1' : '0' });
         const m = await measure(page);
         report.push({ state, width: size.width, ...m });
         await expectMainText(page, state, where);
