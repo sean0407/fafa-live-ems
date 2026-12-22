@@ -147,7 +147,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
 
   await test.step('⑦ 個人 QR 無效或已重新產生（手機）', async () => {
     const phone = await phoneOn(browser, link.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')));
-    await friendly(phone.locator('main'), '這個 QR 無效或已重新產生，請到報到站請工作人員協助。');
+    await friendly(phone.locator('main'), '這支手機原本的 QR 已經失效，請重新報到。');
     await phone.context().close();
   });
 
@@ -183,6 +183,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
     await page.getByRole('button', { name: '我記下來了' }).click();
     await page.getByTestId('link-row').getByRole('button', { name: '停用' }).click();
     await page.getByRole('button', { name: '確定停用' }).click();
+    await expect(page.getByTestId('link-row')).toContainText('已停用');
     await scan(station, link);
     await friendly(station.locator('main'), '請向主辦');
     await station.context().close();
