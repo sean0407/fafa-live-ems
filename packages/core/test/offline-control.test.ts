@@ -381,13 +381,14 @@ describe('離線的舞台模式問答', () => {
   it('開始、出題、公布答案、計分、加減分到結束，全部在這台算；重算結果一樣', () => {
     const log = new Log(base(), [quiz]);
     const game = fresh();
-    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: uid(799), teams: ['紅', '藍'] }))).toBe('quiz_not_found');
-    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅'] }))).toBe('bad_teams');
+    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: uid(799), teams: ['紅', '藍'], status: 'live' }))).toBe('quiz_not_found');
+    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅'], status: 'live' }))).toBe('bad_teams');
     // 沒開放報到、已結束：不能開始（審查回歸）
     expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: 'draft' }))).toBe('quiz_not_open');
     expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: 'ended' }))).toBe('event_closed');
+    expect(errorOf(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: '' }))).toBe('quiz_not_open');
     log.run(planTeamStart(log.state, [quiz], { game, quiz: quiz.id, teams: ['紅隊', '藍隊'], status: 'checkin_open' }));
-    expect(errorOf(planTeamStart(log.state, [quiz], { game: fresh(), quiz: quiz.id, teams: ['紅', '藍'] }))).toBe('quiz_running');
+    expect(errorOf(planTeamStart(log.state, [quiz], { game: fresh(), quiz: quiz.id, teams: ['紅', '藍'], status: 'live' }))).toBe('quiz_running');
     const step = () => log.state.team!.flow.step;
     log.run(planTeamCommand(log.state, game, { cmd: 'next' }, step()));
     // 舞台在公布答案之前看不到正解；控台看得到
@@ -424,7 +425,7 @@ describe('離線的舞台模式問答', () => {
     expect(replayTeamRows(rows.slice(1))).toBeNull();
     expect(replayTeamRows([{ ...rows[0]!, data: { ...rows[0]!.data, teams: ['只有一隊'] } }])).toBeNull();
     // 結束後可以再開一場
-    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: quiz.id, teams: ['一', '二'] }));
+    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: quiz.id, teams: ['一', '二'], status: 'live' }));
     expect(log.state.team).toMatchObject({ ended: false });
   });
 
@@ -503,13 +504,13 @@ describe('審查回歸（T16）', () => {
 
   it('主控換過手之後：舊世代沒結束的問答不能再計分，可以另開一場', () => {
     const log = new Log(base(), [quiz]);
-    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'] }, 3));
+    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'], status: 'live' }, 3));
     const game = log.state.team!.game;
     log.run(planTeamCommand(log.state, game, { cmd: 'next' }, log.state.team!.flow.step, 3));
     log.epoch = 4;
     expect(errorOf(planTeamCommand(log.state, game, { cmd: 'next' }, log.state.team!.flow.step, 4))).toBe('offline_stale');
-    expect(errorOf(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'] }, 3))).toBe('quiz_running');
-    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['綠', '黃'] }, 4));
+    expect(errorOf(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'], status: 'live' }, 3))).toBe('quiz_running');
+    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['綠', '黃'], status: 'live' }, 4));
     expect(log.state.team).toMatchObject({ epoch: 4, ended: false });
     expect(log.state.team!.game).not.toBe(game);
     expect(log.state.skipped).toBe(0);
@@ -553,7 +554,7 @@ describe('審查回歸（T16）', () => {
 
   it('壞掉的問答紀錄不會讓整串重算丟例外', () => {
     const log = new Log(base(), [quiz]);
-    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'] }));
+    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'], status: 'live' }));
     const game = log.state.team!.game;
     log.add('team', { game, step: 1 });
     log.add('team', { game, step: 1, cmd: null });
@@ -566,7 +567,7 @@ describe('審查回歸（T16）', () => {
 
   it('問答的題目用開始當下記下來的那一份：之後題庫改配分、刪題、整份刪掉，重算的分數都不變', () => {
     const log = new Log(base(), [quiz]);
-    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'] }));
+    log.run(planTeamStart(log.state, [quiz], { game: fresh(), quiz: uid(700), teams: ['紅', '藍'], status: 'live' }));
     const game = log.state.team!.game;
     const send = (cmd: Parameters<typeof planTeamCommand>[2]) => log.run(planTeamCommand(log.state, game, cmd, log.state.team!.flow.step));
     send({ cmd: 'next' });

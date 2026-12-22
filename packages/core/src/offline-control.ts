@@ -678,10 +678,10 @@ export function tableTeams(roster: readonly { t?: string | null }[]): string[] {
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh-TW', { numeric: true }));
 }
 
-export function planTeamStart(s: OfflineState, quizzes: readonly BaseQuiz[], a: { game: string; quiz: string; teams: unknown; status?: string }, epoch?: number): Planned<null> {
+export function planTeamStart(s: OfflineState, quizzes: readonly BaseQuiz[], a: { game: string; quiz: string; teams: unknown; status: string }, epoch?: number): Planned<null> {
   // 和線上一樣：開放報到之後才能開始（不然沒開放就辦完一場，付費的活動還能改期再用）
-  if (a.status === 'draft') return refuse('quiz_not_open');
   if (a.status === 'ended' || a.status === 'readonly') return refuse('event_closed');
+  if (a.status !== 'checkin_open' && a.status !== 'live') return refuse('quiz_not_open');
   if (s.team && !s.team.ended && (epoch === undefined || s.team.epoch === epoch)) return refuse('quiz_running');
   const quiz = quizzes.find((z) => z.id === a.quiz);
   if (!quiz) return refuse('quiz_not_found');

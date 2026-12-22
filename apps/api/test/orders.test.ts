@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ADDONS, quote, TIERS, type AddonKey, type OrgDiscount, type TierKey } from '@fafa/core';
+import { ADDONS, DEFAULT_RULES, quote, TIERS, type AddonKey, type OrgDiscount, type TierKey } from '@fafa/core';
 import { call, env } from './api-client';
 import { runScheduled } from '../src/scheduled.js';
 import { asAdmin, asApp, createUser, ownsPastEvents, type TestUser } from './local-db';
@@ -336,7 +336,7 @@ describe('使用期限（AC-PLT-05）', () => {
     // 第二次：超出使用期限的擋下；期限內的小調整可以，但期限不變
     res = await move(ev, day(98));
     expect([res.status, res.json.code]).toEqual([409, 'reschedule_refused']);
-    expect((await move(ev, day(97))).json).toMatchObject({ extended: false });
+    expect((await move(ev, day(97), false)).json).toMatchObject({ extended: false });
     expect(await until(ev)).toBe(end(second));
   });
 
@@ -346,12 +346,23 @@ describe('使用期限（AC-PLT-05）', () => {
     expect((await move(ev, yearAfter(day(30)))).json).toMatchObject({ extended: true });
   });
 
+  it('閏日：付款時的活動日是 2028-02-29，最晚到 2029-02-28', async () => {
+    const ev = await paidEvent('閏日', day(30));
+    await admin("update events set event_date = '2028-02-29', usable_until = app.usable_until('2028-02-29') where id = $1", [ev]);
+    expect((await seen(ev)).paid_date).toBe('2028-02-29');
+    expect((await move(ev, '2029-03-01')).json.code).toBe('reschedule_range');
+    expect((await move(ev, '2029-02-28')).json).toMatchObject({ extended: true });
+  });
+
   it('付款時的活動日到了以後：先小改再大改也繞不過去（審查回歸）', async () => {
     const ev = await paidEvent('繞過', day(30));
     // 付款時的活動日是昨天，還在使用期限內
     await admin('update events set event_date = $2, usable_until = app.usable_until($2::date) where id = $1', [ev, day(-1)]);
     expect((await seen(ev)).can_reschedule).toBe(false);
-    expect((await move(ev, day(5))).json).toMatchObject({ extended: false });
+    // 以為可以改期而按了確認，但資格已經沒了：擋下，不會默默只改日期
+    expect((await move(ev, day(5))).json.code).toBe('reschedule_changed');
+    expect((await seen(ev)).event_date).toBe(day(-1));
+    expect((await move(ev, day(5), false)).json).toMatchObject({ extended: false });
     expect((await seen(ev)).can_reschedule).toBe(false);
     expect((await move(ev, day(200))).json.code).toBe('reschedule_refused');
   });
@@ -371,6 +382,24 @@ describe('使用期限（AC-PLT-05）', () => {
     expect((await seen(used)).can_reschedule).toBe(false);
     expect((await move(used, day(60))).json.code).toBe('reschedule_refused');
 
+    // 每一種使用紀錄各自都擋得住（活動狀態仍是 draft）
+    const only = async (name: string, add: (ev: string) => Promise<unknown>) => {
+      const one = await paidEvent(name, day(30));
+      expect((await seen(one)).can_reschedule, name).toBe(true);
+      await add(one);
+      expect((await seen(one)).can_reschedule, name).toBe(false);
+      expect((await move(one, day(60))).json.code, name).toBe('reschedule_refused');
+    };
+    await only('問答', (e) => admin("insert into quiz_games (org_id, event_id, quiz_name, questions, request_id, control_epoch) values ($1, $2, '問答', '[{}]', gen_random_uuid(), 0)", [orgId, e]));
+    await only('抽獎', (e) => admin(`with p as (insert into prizes (org_id, event_id, name, quantity, per_draw, rules) values ($1, $2, '獎', 1, 1, $3::jsonb) returning id)
+      insert into draws (org_id, event_id, prize_id, round, request_id, count, pool_size, pool_hash, rules, rng, control_epoch)
+        select $1, $2, p.id, 1, gen_random_uuid(), 1, 1, repeat('0', 64), '{}', 'test', 0 from p`, [orgId, e, JSON.stringify(DEFAULT_RULES)]));
+    await only('報到', (e) => admin(`with a as (insert into attendees (org_id, event_id, short_id, employee_no, name, source) values ($1, $2, 1, 'E1', '甲', 'manual') returning id)
+      insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, occurred_at) select gen_random_uuid(), $1, $2, a.id, 'checkin', 'qr', now() from a`, [orgId, e]));
+    await only('報到站離線', (e) => admin(`insert into offline_records (event_id, org_id, device, seq, id, kind, prev, hash, hash_ok, result, occurred_at)
+      values ($2, $1, repeat('a', 16), 1, gen_random_uuid(), 'checkin', repeat('0', 64), repeat('1', 64), true, 'ok', now())`, [orgId, e]));
+    await only('離線進行中', (e) => admin("update events set offline_since = now(), offline_source = 'synced' where id = $1 and org_id = $2", [e, orgId]));
+
     const today = await paidEvent('當天', day(0));
     expect((await move(today, day(30))).json.code).toBe('reschedule_refused');
   });
@@ -385,13 +414,13 @@ describe('使用期限（AC-PLT-05）', () => {
     const at = (n: number) => new Date(`${day(n)}T17:00:00+08:00`).toISOString();
     await admin('update events set checkin_opens_at = $2 where id = $1', [ev, at(30)]);
     const opens = async () => (await admin<{ t: Date | null }>('select checkin_opens_at as t from events where id = $1', [ev]))[0]!.t?.toISOString() ?? null;
-    expect((await move(ev, day(80))).json).toMatchObject({ extended: true, opensMoved: true });
+    expect((await move(ev, day(80))).json).toMatchObject({ extended: true, opens: 'moved' });
     expect(await opens()).toBe(at(80));
     // 只改名稱：不動
-    expect((await move(ev, day(80))).json).toMatchObject({ opensMoved: false });
+    expect((await move(ev, day(80))).json).toMatchObject({ opens: null });
     // 提前之後那個時間已經過了：取消自動開放，不會一改就馬上開放
     await admin('update events set checkin_opens_at = $2 where id = $1', [ev, at(20)]);
-    expect((await move(ev, day(10))).json).toMatchObject({ opensMoved: true });
+    expect((await move(ev, day(10))).json).toMatchObject({ opens: 'cancelled' });
     expect(await opens()).toBeNull();
     expect((await admin<{ s: string }>('select status as s from events where id = $1', [ev]))[0]!.s).toBe('draft');
   });
@@ -400,6 +429,7 @@ describe('使用期限（AC-PLT-05）', () => {
     const ev = await paidEvent('權限', day(30));
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set rescheduled_at = null where id = $1', [ev]))).rejects.toThrow(/permission denied/);
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set usable_until = now() where id = $1', [ev]))).rejects.toThrow(/permission denied/);
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query("update events set event_date = '2001-01-01' where id = $1", [ev]))).rejects.toThrow(/permission denied/);
     await expect(asApp({ userId: other.user.id, orgId: other.orgId }, (c) => c.query('select app.event_reschedule($1, $2, true)', [ev, day(60)]))).rejects.toThrow(/fafa:event_not_found/);
     expect(await asApp({ userId: other.user.id, orgId: other.orgId }, async (c) => (await c.query('select app.event_can_reschedule($1) as v', [ev])).rows[0].v)).toBe(false);
     const trial = await makeEvent('試用改日期', day(30));

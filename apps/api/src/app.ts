@@ -1652,7 +1652,7 @@ orgScoped.patch('/events/:id', async (c) => {
     if (found.rehearsal_of) return 'rehearsal' as const;
     if (found.status === 'ended' || found.status === 'readonly') return 'closed' as const;
     // 日期由資料庫的函式改：開通後能不能連使用期限一起延長（只有一次）、能不能改到那一天，都在那裡判斷
-    const [date] = await q<{ v: { moved: boolean; opens: boolean } }>('select app.event_reschedule($1, $2, $3) as v', [id, input.date, body.confirmReschedule === true]);
+    const [date] = await q<{ v: { moved: boolean; opens: 'moved' | 'cancelled' | null } }>('select app.event_reschedule($1, $2, $3) as v', [id, input.date, body.confirmReschedule === true]);
     await q('update events set name = $2, starts_at = $3 where id = $1', [id, input.name, startsAt]);
     await q("select app.audit_write('event.update', $1, '{}')", [id]);
     return date!.v;
@@ -1660,7 +1660,7 @@ orgScoped.patch('/events/:id', async (c) => {
   if (result === 'missing') return err(NO_EVENT, 404);
   if (result === 'rehearsal') return err('彩排用的分身不能改名稱與日期，請到正式活動修改。', 409, 'is_rehearsal');
   if (result === 'closed') return err(RULE_ERRORS.event_closed![0], 409, 'event_closed');
-  return c.json({ ok: true, extended: result.moved, opensMoved: result.opens });
+  return c.json({ ok: true, extended: result.moved, opens: result.opens });
 });
 
 /** 複製活動（AC-PLT-13）：帶走設定，不含名單與紀錄。 */

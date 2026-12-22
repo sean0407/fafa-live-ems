@@ -83,7 +83,7 @@ class Offline {
   claim(winner: string) { const id = crypto.randomUUID(); this.take(planClaim(this.state(), winner, id)); return id; }
   team(quiz: string, teams: string[], cmds: TeamCommand[]) {
     const game = crypto.randomUUID();
-    this.take(planTeamStart(this.state(), this.quizzes, { game, quiz, teams }, this.epoch));
+    this.take(planTeamStart(this.state(), this.quizzes, { game, quiz, teams, status: this.base.status }, this.epoch));
     for (const cmd of cmds) this.take(planTeamCommand(this.state(), game, cmd, this.state().team!.flow.step, this.epoch));
     return game;
   }

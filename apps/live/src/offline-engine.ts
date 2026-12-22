@@ -229,7 +229,7 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       case 'team/start': {
         sameEpoch(b);
         const teams = b.teams === undefined ? tableTeams(snap.local.pack.roster) : b.teams;
-        const plan = planTeamStart(s, quizzesOf(snap.local), { game: uuid(), quiz: String(b.quiz), teams, status: snap.local.pack.event.status }, o.epoch());
+        const plan = planTeamStart(s, quizzesOf(snap.local), { game: uuid(), quiz: String(b.quiz), teams, status: snap.local.pack.event?.status ?? '' }, o.epoch());
         if (!plan.ok) throw fail(plan.error, plan.message);
         snap = await commit(snap, plan.kind, plan.data);
         return teamReply(snap.state);
