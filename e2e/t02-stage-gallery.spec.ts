@@ -119,6 +119,47 @@ const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
   };
 });
 
+/**
+ * 主要文字（AC-UXD-03）：揭曉的得獎者姓名、題目、作答中的選項、獎項名稱。對比至少 7:1、離畫面邊緣至少 5%；題目字高至少 4%。
+ * 不算主要文字的：轉動中的名字、已作廢與公布後淡掉的選項、底下的資訊列（轉播主題刻意貼著下緣），這些守 4.5:1。
+ */
+const mainText = (page: Page): Promise<{ text: string; ratio: number; margin: number; size: number; question: boolean }[]> => page.evaluate(() => {
+  const root = document.querySelector('.stage-frame')!;
+  const f = root.getBoundingClientRect();
+  const parse = (c: string) => /rgba?\(([^)]+)\)/.exec(c)![1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+  const lum = (v: number[]) => { const g = (n: number) => { const x = n / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * g(v[0]!) + 0.7152 * g(v[1]!) + 0.0722 * g(v[2]!); };
+  const back = (start: Element): number[] => {
+    for (let n: Element | null = start; n; n = n.parentElement) {
+      const named = n.getAttribute('data-backdrop');
+      if (named) { const h = getComputedStyle(n).getPropertyValue(named).trim(); return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); }
+      const bg = parse(getComputedStyle(n).backgroundColor);
+      if ((bg[3] ?? 1) >= 1) return bg;
+    }
+    return [255, 255, 255];
+  };
+  return Array.from(root.querySelectorAll('.reel:not(.spinning) > span, .quiz-text, .quiz-opt:not([data-state]) .qopt-text, .draw-prize'))
+    .filter((el) => el.getClientRects().length > 0 && !(el.closest('.reel')?.textContent ?? '').includes('已作廢'))
+    .map((el) => {
+      const s = getComputedStyle(el);
+      const [a, b] = [lum(parse(s.color)), lum(back(el))];
+      const box = el.getBoundingClientRect();
+      return {
+        text: (el.textContent ?? '').trim().slice(0, 16), question: el.matches('.quiz-text'), size: parseFloat(s.fontSize) / f.height,
+        ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        margin: Math.min((box.left - f.left) / f.width, (f.right - box.right) / f.width, (box.top - f.top) / f.height, (f.bottom - box.bottom) / f.height),
+      };
+    });
+});
+let mainSeen = 0;
+async function expectMainText(page: Page, where: string): Promise<void> {
+  for (const t of await mainText(page)) {
+    mainSeen += 1;
+    expect.soft(t.ratio, `${where}：「${t.text}」對比`).toBeGreaterThanOrEqual(7);
+    expect.soft(t.margin, `${where}：「${t.text}」離邊緣`).toBeGreaterThanOrEqual(0.049);
+    if (t.question) expect.soft(t.size, `${where}：題目「${t.text}」字高`).toBeGreaterThanOrEqual(0.04);
+  }
+}
+
 test('舞台樣張・摸彩券：章蓋下去的整個過程都在票面裡（動畫第一格也不超出抽獎面板）', async ({ page }) => {
   for (const { width, height } of SIZES) {
     await page.setViewportSize({ width, height });
@@ -150,6 +191,7 @@ for (const theme of THEMES) {
         await open(page, { theme, state, logo: state.includes('long') || state === 'standby' ? '1' : '0', marks: state === 'draw-one' || state === 'blackout' || state.includes('long') ? '1' : '0' });
         const m = await measure(page);
         report.push({ state, width: size.width, ...m });
+        await expectMainText(page, where);
         expect.soft(m.scroll, `${where}：可以橫向捲動`).toBe(false);
         expect.soft(m.out, `${where}：跑出畫框`).toEqual([]);
         expect.soft(m.clipped, `${where}：字的下緣被切到`).toEqual([]);
@@ -167,6 +209,8 @@ for (const theme of THEMES) {
         if (SHOTS && KEY_SHOTS.includes(state)) await page.screenshot({ path: `${SHOTS}/b-${theme}-${state}-${size.width}.png` });
       }
     }
+    // 選得到東西才算有量
+    expect(mainSeen, '量到的主要文字').toBeGreaterThan(100);
     if (SHOTS) writeFileSync(`${SHOTS}/b-measure-${theme}.json`, JSON.stringify(report, null, 1));
   });
 
@@ -178,6 +222,7 @@ for (const theme of THEMES) {
         await open(page, { theme, state, primary, logo: '1', bg: primary === '#123e9c' ? '1' : '0', marks: '1' });
         const worst = await worstTextContrast(page.getByTestId('stage-scene'));
         expect.soft(worst.ratio, `${theme} ${state} 主色「${primary || '預設'}」：${worst.text}（${worst.color} 在 ${worst.background} 上）`).toBeGreaterThanOrEqual(4.5);
+        await expectMainText(page, `${theme} ${state} 主色「${primary || '預設'}」`);
         if (primary === '#123e9c') {
           const m = await measure(page);
           expect.soft([...m.out, ...m.clipped, ...m.squeezed, ...m.outside], `${theme} ${state} 有背景圖`).toEqual([]);
