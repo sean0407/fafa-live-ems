@@ -1663,7 +1663,7 @@ orgScoped.patch('/events/:id', async (c) => {
   return c.json({ ok: true, extended: result.moved, opens: result.opens });
 });
 
-/** 複製活動（AC-PLT-13）：帶走設定，不含名單與紀錄。 */
+/** 複製活動（AC-PLT-13）：帶走設定、獎項、題庫、主視覺，不含名單與紀錄。 */
 orgScoped.post('/events/:id/copy', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
@@ -2769,11 +2769,15 @@ const actorOf = (r: { action: string; actor_user_id: string | null; actor_email:
   r.action === 'support.access' ? `平台支援人員（${(r.actor_user_id ?? '').slice(0, 8)}）` : who(r.actor_user_id, r.actor_email) ?? '系統';
 
 /** 匯出的「細節」只列這幾個欄位；人是誰一律看「操作人」「對象」兩欄（那裡會遮蔽已離開的人），不輸出完整的使用者編號。 */
-const AUDIT_DETAIL_LABELS: Record<string, string> = { role: '角色', from: '原本', to: '改為', rows: '筆數', truncated: '有截斷', tier: '級距', total: '金額', discount: '折扣', by: '操作者', kind: '種類', attendees: '參加者', winners: '得獎者', hours: '小時', name: '名稱' };
+const AUDIT_DETAIL_LABELS: Record<string, string> = { role: '角色', from: '原本', to: '改為', rows: '筆數', truncated: '有截斷', tier: '級距', total: '金額', discount: '折扣', by: '操作者', kind: '種類', attendees: '參加者', winners: '得獎者', hours: '小時', name: '名稱', source: '報到資料' };
+/** 離線期間抽獎用的報到資料（AC-OFF-02）：選「全部名單都算已到」是放寬規則，匯出要看得出來 */
+const ATTENDANCE_LABELS: Record<string, string> = { synced: '已同步的報到', all: '全部名單都算已到' };
 function auditDetailText(detail: Record<string, unknown> | null): string {
   return Object.entries(AUDIT_DETAIL_LABELS)
-    .filter(([key]) => detail && detail[key] !== undefined && detail[key] !== false)
-    .map(([key, label]) => `${label}：${detail![key] === true ? '是' : String(detail![key])}`)
+    .filter(([key]) => detail && detail[key] !== undefined && detail[key] !== false
+      // source 這個名字別的動作也用（新增的方式）：只有離線的報到資料才列
+      && (key !== 'source' || String(detail[key]) in ATTENDANCE_LABELS))
+    .map(([key, label]) => `${label}：${detail![key] === true ? '是' : key === 'source' ? ATTENDANCE_LABELS[String(detail![key])] : String(detail![key])}`)
     .join('；');
 }
 
@@ -2866,6 +2870,10 @@ function auditReason(r: { record: string; draw_kind: string; reason: string | nu
   return '';
 }
 
+/** 規則快照：原樣的 JSON；離線時放寬成「全部名單都算已到」的，前面用中文寫明 */
+const rulesText = (rules: unknown): string =>
+  `${(rules as { attendance?: string } | null)?.attendance === 'all' ? `${ATTENDANCE_LABELS.all}；` : ''}${JSON.stringify(rules)}`;
+
 orgScoped.get('/events/:id/draws/export', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
@@ -2888,7 +2896,7 @@ orgScoped.get('/events/:id/draws/export', async (c) => {
     ['時間（台北）', '紀錄', '抽獎序號', '獎項', '輪次', '抽出方式', '抽出人數', '獎池人數', '獎池指紋', '規則快照', '亂數來源', '得獎者', '員工編號', '原因', '放回獎池', '操作人', '來源'],
     rows.map((r) => [
       taipeiDateTime(new Date(r.at)), DRAW_RECORDS[r.record] ?? r.record, r.draw_seq, r.prize_name, r.round, drawMethod(r.draw_kind, r.prize_kind),
-      r.drawn ?? '', r.pool_size ?? '', r.pool_hash ?? '', r.record === 'draw' ? JSON.stringify(r.rules) : '', r.rng ?? '',
+      r.drawn ?? '', r.pool_size ?? '', r.pool_hash ?? '', r.record === 'draw' ? rulesText(r.rules) : '', r.rng ?? '',
       r.name ?? '', r.employee_no ?? '', auditReason(r),
       r.return_to_pool === null ? '' : r.return_to_pool ? '是' : '否',
       who(r.actor_user_id, r.actor_email) ?? (r.station ? `報到站：${r.station}` : ''), sourceLabel(r.source),

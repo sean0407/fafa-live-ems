@@ -65,12 +65,12 @@ class Offline {
     return plan.result;
   }
   /** 抽一輪並揭曉；回傳這一輪與得獎者 */
-  round(prize: string, redraw = false, reveal = true) {
+  round(prize: string, redraw = false, reveal = true, source: 'synced' | 'all' = 'synced') {
     const s = this.state();
     const p = s.prizes.find((x) => x.id === prize)!;
     const b = boardPrize(s, p, offlinePool(this.base, s, p).length);
     const draw = crypto.randomUUID();
-    this.take(planStart(this.base, s, { prize, request: crypto.randomUUID(), version: b.version, count: redraw ? b.nextRedraw : b.next, redraw, drawId: draw, winnerId: () => crypto.randomUUID(), source: 'synced' }, random));
+    this.take(planStart(this.base, s, { prize, request: crypto.randomUUID(), version: b.version, count: redraw ? b.nextRedraw : b.next, redraw, drawId: draw, winnerId: () => crypto.randomUUID(), source }, random));
     if (reveal) this.take(planReveal(this.state(), draw, this.epoch));
     return { draw, winners: this.state().draws.find((d) => d.id === draw)!.winners };
   }
@@ -190,6 +190,23 @@ describe('控台的離線紀錄回線上傳（AC-OFF-06）', () => {
     }
     expect(await admin("select detail->>'records' as n from audit_log where event_id = $1 and action = 'offline.upload' order by id", [ev]))
       .toEqual([{ n: String(half) }, { n: String(off.records.length - half) }]);
+  }, 60_000);
+
+  it('離線時選「全部名單都算已到」：記進規則快照，抽獎稽核與操作紀錄的匯出都看得到（AC-OFF-02）', async () => {
+    const { ev } = await makeEvent('全部算已到');
+    const p = await prize(ev, '頭獎', 2);
+    const { epoch } = (await live(ev, 'control', A)).json as { epoch: number };
+    expect((await live(ev, 'offline/set', A, { on: true, source: 'all', epoch })).status).toBe(200);
+    const { off } = await offlineOf(ev);
+    const all = off.round(p, false, true, 'all');
+    const synced = off.round(off.bonus('加碼', 1));
+    expect((await upload(ev, off.records)).status).toBe(200);
+    const saved = await admin<{ id: string; a: string }>("select id, rules->>'attendance' as a from draws where event_id = $1", [ev]);
+    expect(Object.fromEntries(saved.map((d) => [d.id, d.a]))).toEqual({ [all.draw]: 'all', [synced.draw]: 'synced' });
+    const lines = (await api('GET', `/api/events/${ev}/draws/export`)).text.split('\r\n');
+    expect(lines.find((l) => l.includes('頭獎'))).toContain('全部名單都算已到');
+    const log = (await api('GET', `/api/audit/export?event=${ev}`)).text;
+    expect(log.split('\r\n').find((l) => l.includes('切換離線'))).toContain('報到資料：全部名單都算已到');
   }, 60_000);
 
   it('報到站比控台晚回線（伺服器上那個人還沒報到）：照樣入帳，不算衝突', async () => {

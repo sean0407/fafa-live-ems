@@ -194,7 +194,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         {panel === 'copy' && (
           <EventForm
             title="複製成新的活動" submit="複製" busy={busy}
-            hint="會帶走這場活動的設定，不含名單與紀錄。新活動從試用開始。"
+            hint="會帶走設定、獎項、題庫與主視覺，不含名單與紀錄。新活動從試用開始。"
             initial={{ name: `${event.name}（複製）`.slice(0, 100), date: event.event_date.slice(0, 10), time: '' }}
             onCancel={() => setPanel('none')}
             onSubmit={(v) => run(async () => {

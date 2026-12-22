@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { containsTwId, isTwId, signPersonalCode } from '@fafa/core';
+import { containsTwId, DEFAULT_RULES, isTwId, signPersonalCode } from '@fafa/core';
 import { call } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
@@ -632,6 +632,33 @@ describe('複製活動（AC-PLT-13）', () => {
     expect(secrets).toHaveLength(2);
     expect(Buffer.compare(secrets[0]!.secret, secrets[1]!.secret)).not.toBe(0);
     expect(await admin("select action, detail from audit_log where event_id = $1", [id])).toEqual([{ action: 'event.copy', detail: { from_event: ev.id } }]);
+  });
+
+  it('獎項與題庫（含圖片、順序）一起帶走，各自獨立；現場加碼的獎項不帶（驗收對照回歸）', async () => {
+    const ev = await makeEvent({ limit: 500 });
+    const rules = JSON.stringify(DEFAULT_RULES);
+    await admin(`insert into prizes (org_id, event_id, name, quantity, per_draw, position, provider, value, animation, rules, kind) values
+      ($1, $2, '頭獎', 1, 1, 1, '董事長', 30000, 'slot', $3::jsonb, 'normal'), ($1, $2, '普獎', 50, 10, 2, null, null, 'cards', $3::jsonb, 'normal'), ($1, $2, '現場加碼', 1, 1, 3, null, null, 'cards', $3::jsonb, 'bonus')`, [ctx.orgId, ev.id, rules]);
+    await admin(`insert into prize_images (prize_id, org_id, event_id, content_type, bytes, hash) select id, org_id, event_id, 'image/png', '\\x89504e470d0a1a0a01'::bytea, repeat('a', 64) from prizes where event_id = $1 and name = '頭獎'`, [ev.id]);
+    await admin(`with z as (insert into quizzes (org_id, event_id, name, position) values ($1, $2, '暖場題', 1) returning id),
+      x as (insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
+        select $1, $2, z.id, g, 'truefalse', '第 ' || g || ' 題', '["對","錯"]'::jsonb, 1, 15, 'double' from z, generate_series(1, 2) g returning id, position)
+      insert into question_images (question_id, org_id, event_id, content_type, bytes, hash) select id, $1, $2, 'image/png', '\\x89504e470d0a1a0a02'::bytea, repeat('b', 64) from x where position = 2`, [ctx.orgId, ev.id]);
+    const { id } = await one<{ id: string }>(ctx, "select app.copy_event($1, $2, '明年', '2028-01-20') as id", [ev.id, `c${crypto.randomUUID().replace(/-/g, '').slice(0, 9)}`]);
+    const prizesOf = (e: string) => admin(`select p.name, p.quantity, p.per_draw, p.provider, p.value, p.animation, p.rules, (select i.hash from prize_images i where i.prize_id = p.id) as image
+      from prizes p where p.event_id = $1 and p.kind = 'normal' order by p.position`, [e]);
+    const quizzesOf = (e: string) => admin(`select z.name, x.position, x.text, x.options, x.answer, x.time_limit, x.points, (select i.hash from question_images i where i.question_id = x.id) as image
+      from quizzes z join questions x on x.quiz_id = z.id where z.event_id = $1 order by x.position`, [e]);
+    expect(await prizesOf(id)).toHaveLength(2);
+    expect(await prizesOf(id)).toEqual(await prizesOf(ev.id));
+    expect(await quizzesOf(id)).toHaveLength(2);
+    expect(await quizzesOf(id)).toEqual(await quizzesOf(ev.id));
+    expect(await admin("select 1 from prizes where event_id = $1 and kind <> 'normal'", [id])).toEqual([]);
+    // 改新的不影響舊的
+    await admin("update prizes set quantity = 9 where event_id = $1 and name = '頭獎'", [id]);
+    expect(await admin("select quantity from prizes where event_id = $1 and name = '頭獎'", [ev.id])).toEqual([{ quantity: 1 }]);
+    // 共用的內部函式不能直接呼叫
+    await expect(one(ctx, 'select app.copy_setup($1, $2)', [ev.id, id])).rejects.toThrow(/permission denied/);
   });
 });
 
