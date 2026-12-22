@@ -69,7 +69,12 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   const phoneB = await phoneOn(browser, linkOf('李小華'));
   await expect(phoneB.getByTestId('attendee-checkin')).toContainText('活動還沒開放報到');
 
+  // 開放的當下：掃過座位卡的手機不用重新整理就出現「我到了」，也沒有再向伺服器換一次身分
+  const asked: string[] = [];
+  phoneB.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await openCheckin(page);
+  await expect(phoneB.getByRole('button', { name: '我到了，報到' })).toBeVisible({ timeout: 3000 });
+  expect(asked.filter((p) => p.endsWith('/session'))).toEqual([]);
   await expect(stagePage.getByTestId('welcome-qr')).toBeVisible({ timeout: 8000 });
   expect(await stagePage.getByTestId('welcome-qr').getAttribute('data-url')).toBe(eventLink);
 

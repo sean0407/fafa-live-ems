@@ -47,6 +47,8 @@ interface RoomState {
   scene: Scene;
   /** 場景是自訂圖片時是哪一張（舞台圖片的代號：編號-指紋） */
   image?: string;
+  /** 已經開放報到（通知過手機了） */
+  open?: true;
   /** 已登記的分片編號；廣播時一併送到這些分片 */
   shards?: number[];
   /** 舞台上的抽獎。揭曉之前這裡沒有得獎者（資料庫還沒交出來）。 */
@@ -83,6 +85,8 @@ export interface RoomSnapshot {
   view?: QuizView | null;
   /** 現場是離線進行：手機顯示「請看大螢幕」 */
   offline?: boolean;
+  /** 已經開放報到 */
+  open?: true;
 }
 
 export type QuizCommandResult = { ok: true; view: QuizView } | { ok: false; error: 'stale' | 'bad_state' | 'no_game' | 'control_lost' | 'event_offline'; view?: QuizView };
@@ -682,7 +686,20 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   private snapOf(state: RoomState): RoomSnapshot {
-    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.offline ? { offline: true } : {}) };
+    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}) };
+  }
+
+  /**
+   * 開放報到了（API 或每分鐘的排程在資料庫寫好之後呼叫）：告訴等在頁面上的手機。
+   * 記在房間裡：剛好在這時候重連的手機，連上時也拿得到。已經通知過就略過。
+   */
+  async checkinOpened(eventId: string): Promise<void> {
+    const state = await this.load();
+    if (!state || state.eventId !== eventId || state.open) return;
+    state.open = true;
+    state.seq += 1;
+    await this.ctx.storage.put('state', state);
+    await this.broadcast(state, { t: 'checkin.open' }, false);
   }
 
   // 問答 ----------------------------------------------------------------------------

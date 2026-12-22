@@ -153,7 +153,7 @@ export class RoomShard extends DurableObject<Env> {
       this.rememberQuiz();
       if (first) this.connectionsChanged(eventId, shard);
       const view = (snap.view as QuizView | null | undefined) ?? null;
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.offline ? { offline: {} } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.offline ? { offline: {} } : {}), ...(snap.open ? { open: true } : {}) });
       // 重新連上（重新整理、鎖屏回來、換手機）：補上自己在這一題選了什麼，與最後一題的結果和分數
       if (first && view) await this.catchUp(ws, eventId, shard, token.a, view)
         .catch((e: unknown) => console.error(JSON.stringify({ at: 'quiz_catch_up_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })));

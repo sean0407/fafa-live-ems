@@ -532,6 +532,8 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
         },
         onMessage: (m) => {
           if (m.t === 'welcome') { setScene(m.scene); setQuiz(m.quiz ?? null); setOffline(!!m.offline); }
+          // 開放報到了：原本顯示「還沒開放」的，直接換成「我到了」（不必每支手機都再問一次伺服器）
+          if (m.t === 'checkin.open' || (m.t === 'welcome' && m.open)) setSession((s) => (s?.checkin === 'before' ? { ...s, checkin: 'open' } : s));
           if (m.t === 'offline') setOffline(m.on);
           if (m.t === 'scene') setScene(m.s);
           if (m.t === 'quiz') setQuiz(m.v);

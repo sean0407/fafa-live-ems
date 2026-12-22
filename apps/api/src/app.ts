@@ -2145,6 +2145,8 @@ orgScoped.post('/events/:id/open-checkin', async (c) => {
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ shards: number }>('select app.open_checkin($1) as shards', [id]));
   const shards = row?.shards ?? null;
   if (shards === null) return err(NO_EVENT, 404);
+  // 等在頁面上的手機馬上看到「我到了」；沒送到的，手機切回畫面或重新整理時會自己再問
+  later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).checkinOpened(id));
   return c.json({ ok: true, shards });
 });
 

@@ -319,3 +319,26 @@ describe('抽完之後才改遮名（AC-DRW-12，補審回歸）', () => {
     expect(text(sent)).not.toContain('王小明');
   });
 });
+
+describe('開放報到的通知（AC-CHK-04）', () => {
+  /** 分片換成假的：記下收到的廣播與快照 */
+  const withShards = () => {
+    const r = makeRoom({ scene: 'welcome', shards: [0, 1] });
+    const got: { shard: string; m: { t: string }; snap: { open?: true; seq: number } }[] = [];
+    (r.room as unknown as { env: object }).env = { ROOM_SHARD: { idFromName: (n: string) => n, get: (n: string) => ({ deliver: async (_e: string, _i: number, m: { t: string }, snap: { seq: number }) => { got.push({ shard: n.split(':')[1]!, m, snap }); return 0; } }) } };
+    return { r, got };
+  };
+
+  it('每一片手機都收到一次，快照也記著（之後才連上的手機一樣知道）；控台與舞台不收；重複通知略過', async () => {
+    const { r, got } = withShards();
+    await r.room.checkinOpened(EVENT);
+    expect(got.map((g) => [g.shard, g.m.t, g.snap.open])).toEqual([['0', 'checkin.open', true], ['1', 'checkin.open', true]]);
+    // 分片只收比手上新的廣播：序號一定要往上
+    expect(got[0]!.snap.seq).toBe(1);
+    expect([...r.holder.sent, ...r.stage.sent].filter((m) => m.t === 'checkin.open')).toEqual([]);
+    await r.room.checkinOpened(EVENT);
+    expect(got).toHaveLength(2);
+    await r.room.checkinOpened('99999999-9999-4999-8999-999999999999');
+    expect(got).toHaveLength(2);
+  });
+});

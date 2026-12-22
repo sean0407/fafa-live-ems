@@ -2,6 +2,7 @@ import type { Env } from './env.js';
 import { queryOnce } from './db.js';
 import { wipeRooms } from './app.js';
 import { recordError } from './errors.js';
+import { withTimeout } from './shard-core.js';
 
 /** 每小時的這一分鐘跑資料刪除（其他分鐘只跑使用期限） */
 export const RETENTION_MINUTE = 23;
@@ -14,20 +15,31 @@ export interface RetentionResult {
 /**
  * 每分鐘的排程（wrangler.jsonc 的 triggers）：
  * - 開通的活動過了使用期限轉成唯讀，只能看與匯出（AC-PLT-05）。
+ * - 設了定時開放報到的，到時間就開放，並通知等在頁面上的手機。
  * - 每小時一次（第 23 分）照資料分類表刪除到期的資料（AC-PLT-06），再清掉這些活動的房間暫存。
  *   刪除冪等：沒刪完的下一小時接著做。之前沒清到的房間（room_wipes）也在這時候再試。
  */
-export async function runScheduled(env: Env, at: number = Date.now()): Promise<{ expired: number; retention: RetentionResult | null }> {
+export async function runScheduled(env: Env, at: number = Date.now()): Promise<{ expired: number; opened: number; retention: RetentionResult | null }> {
   const [row] = await queryOnce<{ n: number }>(env, 'select app.expire_events_now() as n', []).catch(async (e: unknown) => {
     // 使用期限失敗不能擋住刪除
     await recordError(env, 'scheduled', 'scheduled/expire', e);
     return [] as { n: number }[];
   });
+  // 通知失敗不影響開放（資料庫已經開了），也不能擋住刪除
+  const opened = await noticeOpened(env).catch(async (e: unknown) => { await recordError(env, 'scheduled', 'scheduled/open_notice', e); return 0; });
   const retention = new Date(at).getUTCMinutes() === RETENTION_MINUTE
     // 失敗時先寫錯誤紀錄，再往外丟：排程本身照樣顯示失敗
     ? await runRetention(env).catch(async (e: unknown) => { await recordError(env, 'scheduled', 'scheduled/retention', e); throw e; })
     : null;
-  return { expired: row?.n ?? 0, retention };
+  return { expired: row?.n ?? 0, opened, retention };
+}
+
+/** 定時開放報到：到時間的先開放，再告訴房間。回傳通知了幾場（同一場會通知到兩三次，房間會略過重複的）。 */
+export async function noticeOpened(env: Env): Promise<number> {
+  const rows = await queryOnce<{ id: string }>(env, 'select id from app.opened_recently()', []);
+  const sent = await Promise.allSettled(rows.map(({ id }) =>
+    withTimeout(env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).checkinOpened(id), 5_000, '房間沒有回應')));
+  return sent.filter((r) => r.status === 'fulfilled').length;
 }
 
 export async function runRetention(env: Env): Promise<RetentionResult> {
