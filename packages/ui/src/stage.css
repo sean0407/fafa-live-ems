@@ -60,6 +60,10 @@
 .stage-sub { font-size: 2.4cqw; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .stage-sub strong, .stub-num strong, .welcome-count strong { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
 .stage-sub strong { font-size: 1.25em; line-height: 1; }
+/* 人名、頭銜不是數字：用內文的字型（數字字型沒有中文，會變成細明體） */
+.stage-sub strong.stage-who { font-family: inherit; }
+/* 排行列不下時的說明：自己一行，和底下「怎麼算」隔開 */
+.quiz-more { display: block; margin-bottom: .45em; font-size: 1.1em; font-weight: 900; line-height: 1.2; }
 
 /* 底下一行：這一輪幾位、已作答幾人這些 */
 .stage-foot { min-width: 0; height: 3.4cqw; display: flex; align-items: center; gap: 1.6cqw; font-size: 1.9cqw; font-weight: 700; white-space: nowrap; }
@@ -433,7 +437,6 @@
 .quiz-rows[data-groups] li { grid-template-columns: 4cqw minmax(0, 1fr) auto auto; }
 .quiz-rows[data-groups] .quiz-score { min-width: 3.4em; text-align: right; }
 .quiz-how { text-align: center; }
-.quiz-how strong { display: block; }
 .quiz-people { white-space: nowrap; font-size: .8em; font-variant-numeric: tabular-nums; }
 .quiz-podium li { grid-template-columns: auto minmax(0, 1fr) auto; padding: .5cqw 2cqw; }
 .quiz-podium li[data-rank="1"] { font-size: 3.4cqw; }

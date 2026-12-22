@@ -125,7 +125,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: Dr
       : (
         <p className="stage-sub">
           {live === 0 ? (assigned ? '這次頒獎已作廢' : '這一輪的得獎者都已作廢')
-            : assigned ? <>恭喜獲獎{provider ? <>・由 <strong>{provider}</strong> 頒發</> : null}</>
+            : assigned ? <>恭喜獲獎{provider ? <>・由 <strong className="stage-who">{provider}</strong> 頒發</> : null}</>
               : <>{redraw ? '重抽・' : draw.round > 1 ? `第 ${draw.round} 輪・` : ''}恭喜 <strong>{live}</strong> 位得獎者</>}
           {pages > 1 && <span data-testid="draw-page">（第 {page + 1}／{pages} 頁）</span>}
         </p>

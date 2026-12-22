@@ -91,7 +91,7 @@ function GroupRanks({ view }: { view: QuizView }) {
           ))}
         </ol>
       )}
-      <p className="stage-sub quiz-how">{more && <strong data-testid="stage-quiz-groups-more">{more}</strong>}平均分＝作答者的總分平均，不到 {GROUP_MIN} 人作答的{unit}不列入</p>
+      <p className="stage-sub quiz-how">{more && <span className="quiz-more" data-testid="stage-quiz-groups-more">{more}</span>}平均分＝作答者的總分平均，不到 {GROUP_MIN} 人作答的{unit}不列入</p>
     </div>
   );
 }
