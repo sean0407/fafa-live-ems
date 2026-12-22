@@ -50,7 +50,7 @@ export function fakeRoster(size) {
   });
 }
 
-function eventCode() {
+export function eventCode() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
   return Array.from(randomBytes(8), (b) => alphabet[b % alphabet.length]).join('');
 }
@@ -69,7 +69,7 @@ export function checkTarget(target, raw, supabaseRef) {
   return url;
 }
 
-function connection(target) {
+export function connection(target) {
   if (target === 'local') {
     const status = JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
     return { connectionString: checkTarget('local', status.DB_URL).toString() };
@@ -108,6 +108,8 @@ async function main() {
          from unnest($3::int[], $4::text[], $5::text[], $6::text[], $7::text[]) as x(short, emp, name, dept, tbl)`,
         [org.org_id, ev.id, part.map((r) => r.short), part.map((r) => r.employeeNo), part.map((r) => r.name), part.map((r) => r.department), part.map((r) => r.table)]);
     }
+    // 已經用掉的編號要記下來，之後在畫面上新增的人才不會撞號
+    await client.query('update events set short_id_seq = $2 where id = $1', [ev.id, roster.length]);
     // 與 packages/core 的 DEFAULT_RULES 相同
     const rules = JSON.stringify({ requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true });
     await client.query(
