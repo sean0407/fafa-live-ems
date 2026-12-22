@@ -66,6 +66,36 @@ describe('各角色看到的問答（design.md 5.3）', () => {
   });
 });
 
+describe('舞台換一種排行（AC-QUZ-09）', () => {
+  const groups = [{ r: 1, n: '第 1 桌', s: 812.5, c: 4 }];
+  const ended = (): RoomQuiz => { const rq = at('board'); return { ...rq, flow: { ...rq.flow, phase: 'ended' } }; };
+  it('只有控台與舞台看得到，手機完全不變；原本的排行榜照樣帶著（舊版舞台照舊顯示）', () => {
+    const rq = { ...at('board'), by: 'table' as const, groups };
+    for (const who of ['console', 'stage'] as const) expect(quizView(rq, 'e', who)).toMatchObject({ phase: 'board', by: 'table', groups, board: [{ n: '王○明' }] });
+    expect(quizView(rq, 'e', 'attendee')).toEqual(quizView(at('board'), 'e', 'attendee'));
+    expect(quizView({ ...ended(), by: 'dept', groups }, 'e', 'stage')).toMatchObject({ phase: 'ended', by: 'dept', groups });
+  });
+  it('列不完的平均分：帶著還有幾個沒列出；都列得完就不帶', () => {
+    const rq = { ...at('board'), by: 'table' as const, groups };
+    expect(quizView({ ...rq, groupsMore: { n: 5, tied: 5 } }, 'e', 'stage').groupsMore).toEqual({ n: 5, tied: 5 });
+    expect(quizView({ ...rq, groupsMore: { n: 0, tied: 0 } }, 'e', 'stage')).not.toHaveProperty('groupsMore');
+  });
+  it('個人排行不帶平均分；沒有選就和以前一模一樣', () => {
+    const v = quizView({ ...ended(), by: 'person', groups }, 'e', 'stage');
+    expect(v.by).toBe('person');
+    expect(v.groups).toBeUndefined();
+    expect(Object.keys(quizView(at('board'), 'e', 'stage'))).not.toContain('by');
+  });
+  it('其他階段不帶（頒獎台還沒揭曉的名次不會先露出來）', () => {
+    const rq = at('board');
+    for (const phase of ['ready', 'open', 'closed', 'reveal', 'podium'] as const) {
+      const v = quizView({ ...rq, by: 'table', groups, flow: { ...rq.flow, phase } }, 'e', 'stage');
+      expect(v.by, phase).toBeUndefined();
+      expect(v.groups, phase).toBeUndefined();
+    }
+  });
+});
+
 describe('截止時計分（AC-QUZ-03、04）', () => {
   const q = questions[0]!;
   it('用伺服器看到的時間夾住手機回報的時間；同一人只算第一個；選項超出範圍不算', () => {

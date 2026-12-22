@@ -18,12 +18,13 @@ const STATES = [
   'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'x-reveal-40', 'x-reveal-40-image', 'x-spin-10', 'x-one', 'x-5', 'x-10', 'x-20', 'x-50',
   'quiz-lobby', 'quiz-ready', 'quiz-open', 'quiz-open-long', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-reveal-long',
   'quiz-board', 'quiz-board-15', 'quiz-board-empty', 'quiz-podium-wait', 'quiz-podium', 'quiz-podium-12', 'quiz-ended',
+  'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'x-depts-more', 'x-depts-10', 'quiz-tables-empty', 'quiz-ended-person', 'draw-contest-3',
   'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'image-wide', 'image-portrait', 'image-banner', 'blackout',
 ];
 /** 這些畫面的字數是一般情況：名字、獎項、題目、選項一個字都不能被截掉（其他是故意塞到上限的，可以用刪節號） */
-const NO_ELLIPSIS = ['x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'team-question', 'team-answer', 'team-final'];
+const NO_ELLIPSIS = ['x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'quiz-ended-person', 'draw-contest-3', 'team-question', 'team-answer', 'team-final'];
 /** 存原尺寸截圖的重點畫面 */
-const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15', 'image-wide', 'image-portrait', 'image-banner'];
+const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'x-depts-more', 'x-depts-10', 'quiz-tables-empty', 'quiz-ended-person', 'draw-contest-3', 'image-wide', 'image-portrait', 'image-banner'];
 const SHOTS = process.env.SHOTS;
 
 let server: ViteDevServer;
@@ -120,7 +121,7 @@ const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
 });
 
 /**
- * 主要文字（AC-UXD-03）：揭曉的得獎者姓名、題目、作答中的選項與公布後的正解、獎項名稱。對比至少 7:1、離畫面邊緣至少 5%；題目字高至少 4%。
+ * 主要文字（AC-UXD-03）：揭曉的得獎者姓名、題目、作答中的選項與公布後的正解、獎項名稱、平均分排行的名稱與分數。對比至少 7:1、離畫面邊緣至少 5%；題目字高至少 4%。
  * 不算主要文字的：轉動中的名字、已作廢的人、公布後不是正解的選項、底下的資訊列（轉播主題刻意貼著下緣），這些守 4.5:1。
  */
 const mainText = (page: Page): Promise<{ text: string; ratio: number; marginPx: number; needX: number; size: number; faded: boolean; kind: string }[]> => page.evaluate(() => {
@@ -137,14 +138,14 @@ const mainText = (page: Page): Promise<{ text: string; ratio: number; marginPx: 
     }
     return [255, 255, 255];
   };
-  return Array.from(root.querySelectorAll('.reel:not(.spinning) > span, .quiz-text, .quiz-opt:not([data-state="wrong"]) .qopt-text, .draw-prize'))
+  return Array.from(root.querySelectorAll('.reel:not(.spinning) > span, .quiz-text, .quiz-opt:not([data-state="wrong"]) .qopt-text, .draw-prize, .quiz-rows[data-groups] .quiz-name, .quiz-rows[data-groups] .quiz-score'))
     .filter((el) => el.getClientRects().length > 0 && !el.closest('[data-voided]'))
     .map((el) => {
       const s = getComputedStyle(el);
       const [a, b] = [lum(parse(s.color)), lum(back(el))];
       const box = el.getBoundingClientRect();
       return {
-        text: (el.textContent ?? '').trim().slice(0, 16), kind: el.matches('.quiz-text') ? '題目' : el.matches('.qopt-text') ? '選項' : el.matches('.draw-prize') ? '獎項' : '姓名',
+        text: (el.textContent ?? '').trim().slice(0, 16), kind: el.matches('.quiz-text') ? '題目' : el.matches('.qopt-text') ? '選項' : el.matches('.draw-prize') ? '獎項' : el.matches('.quiz-name, .quiz-score') ? '排行' : '姓名',
         faded: (parse(s.color)[3] ?? 1) < 1 || (() => { for (let n: Element | null = el; n && n !== root; n = n.parentElement) if (Number(getComputedStyle(n).opacity) < 1) return true; return false; })(), size: parseFloat(s.fontSize) / f.height,
         ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
         // 離 5% 的線還有多少像素（負的就是超出去）
@@ -156,6 +157,7 @@ const mainText = (page: Page): Promise<{ text: string; ratio: number; marginPx: 
 const MAIN_EXPECTED: Record<string, Record<string, number>> = {
   'draw-ready': { 獎項: 1 }, 'draw-one': { 姓名: 1, 獎項: 1 }, 'draw-10': { 姓名: 9, 獎項: 1 }, 'draw-50': { 姓名: 45 }, 'x-one': { 姓名: 1 },
   'quiz-open': { 題目: 1, 選項: 4 }, 'quiz-open-long': { 題目: 1, 選項: 4 }, 'quiz-reveal': { 題目: 1, 選項: 1 }, 'team-question': { 題目: 1, 選項: 4 },
+  'quiz-tables': { 排行: 10 }, 'quiz-tables-15': { 排行: 30 }, 'draw-contest-3': { 姓名: 3, 獎項: 1 },
   'winners-3': { 姓名: 3, 獎項: 1 }, 'winners-x-20': { 姓名: 10, 獎項: 1 },
 };
 async function expectMainText(page: Page, state: string, where: string): Promise<void> {

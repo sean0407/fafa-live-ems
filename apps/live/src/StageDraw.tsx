@@ -47,7 +47,7 @@ function useTick(active: boolean, ms: number): number {
  * 轉動時跑的名字是伺服器另外給的一批（和結果無關）；得獎者要等揭曉的訊息到了才有。
  * 系統設定「減少動態效果」時不轉動，只顯示文字。
  * 加碼的獎項先出加碼公告（AC-DRW-06）；重抽標明「重抽」、作廢的得獎者劃掉（AC-DRW-05）；
- * 指定頒獎標明「指定頒獎」，不播抽獎動畫（AC-DRW-07）。
+ * 指定頒獎標明「指定頒獎」（AC-DRW-07）、問答的前幾名標明「問答頒獎」（AC-QUZ-09），都不播抽獎動畫。
  */
 /** 翻牌牆一排幾張：牌是橫的，人多時排寬一點，50 張排成 10×5。 */
 export const wallColumns = (n: number): number => (n <= 3 ? n : n <= 8 ? 4 : n <= 15 ? 5 : n <= 32 ? 8 : 10);
@@ -65,7 +65,9 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: Dr
   const sawSpin = useRef<string | null>(null);
   if (draw.phase === 'spinning') sawSpin.current = draw.id;
   const winners: DrawWinner[] = draw.phase === 'revealed' ? draw.winners : [];
-  const assigned = draw.prize.kind === 'assigned';
+  // 問答頒獎和指定頒獎一樣不是抽獎：直接公布、不播動畫，只有標示不同
+  const contest = draw.prize.kind === 'contest';
+  const assigned = draw.prize.kind === 'assigned' || contest;
   const bonus = draw.prize.kind === 'bonus';
   const redraw = draw.redraw === true;
   // 指定頒獎不播動畫；系統設定「減少動態效果」時三種都不動
@@ -110,7 +112,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: Dr
 
   const reels = Math.min(draw.count, MAX_REELS);
   const live = winners.filter((w) => !w.v).length;
-  const label = assigned ? '指定頒獎' : redraw ? (bonus ? '加碼・重抽' : '重抽') : bonus ? (draw.phase === 'ready' ? '加碼！' : '加碼') : null;
+  const label = contest ? '問答頒獎' : assigned ? '指定頒獎' : redraw ? (bonus ? '加碼・重抽' : '重抽') : bonus ? (draw.phase === 'ready' ? '加碼！' : '加碼') : null;
   const provider = (bonus || assigned) && draw.prize.provider ? draw.prize.provider : null;
   // 只抽一位：名字是主角（放到最大）；一頁超過 10 位：票根收成上面一行
   const single = draw.phase === 'spinning' ? reels === 1 && anim === 'slot' : draw.phase === 'revealed' && winners.length === 1;
@@ -130,7 +132,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: Dr
       );
   const heroStyle = (name: string) => (single ? ({ '--u': nameUnits(name) } as React.CSSProperties) : undefined);
   return (
-    <div className="stage-panel draw" data-testid="stage-draw" data-phase={draw.phase} data-kind={assigned ? 'assigned' : redraw ? 'redraw' : bonus ? 'bonus' : 'draw'} data-image={draw.prize.image ? 'true' : undefined}
+    <div className="stage-panel draw" data-testid="stage-draw" data-phase={draw.phase} data-kind={contest ? 'contest' : assigned ? 'assigned' : redraw ? 'redraw' : bonus ? 'bonus' : 'draw'} data-image={draw.prize.image ? 'true' : undefined}
       data-settled={draw.phase === 'revealed' && !settling} data-anim={anim} data-dense={shown.length > 20} data-single={single ? '' : undefined} data-wide={wide ? '' : undefined} data-foot={wide ? undefined : ''}>
       <div className="stage-card" data-band={draw.phase === 'revealed' ? (assigned ? '頒獎' : '號外') : '抽獎'}>
         {draw.phase === 'ready' ? (

@@ -138,6 +138,47 @@ export function rankStandings<T extends Standing>(rows: readonly T[]): (T & { r:
   return out;
 }
 
+// 各桌、各部門的平均分（AC-QUZ-09）------------------------------------------------
+/** 作答不到這麼多人的桌（部門）不上榜：避免一個人代表整桌。 */
+export const GROUP_MIN = 3;
+/** 平均分排行最多列到第幾名（第 10 名並列的一起列，最多再多 5 個，和個人排行榜一樣）。 */
+export const GROUP_TOP = 10;
+/** 控台可以讓舞台顯示哪一種排行：個人、各桌平均、各部門平均。 */
+export const RANK_VIEWS = ['person', 'table', 'dept'] as const;
+export type RankView = (typeof RANK_VIEWS)[number];
+
+/** 一個作答的人：g 是桌名或部門（沒有是 null），s 是總分，n 是答了幾題。作廢的題目兩個都不算。 */
+export interface GroupPlayer { g: string | null; s: number; n: number }
+/** 平均分排行的一列：名次、桌名或部門、平均分（到小數一位）、作答人數。 */
+export interface GroupRow { r: number; n: string; s: number; c: number }
+/** 平均分排行：列出來的，與夠資格但沒有列出的（more.n 是總共幾個，more.tied 是其中和最後一列同分的）。 */
+export interface GroupBoard { rows: GroupRow[]; more: { n: number; tied: number } }
+
+/**
+ * 各桌（部門）平均分：有作答過至少一題的人的總分平均。只答過作廢題目的人不算作答；沒有桌次（部門）的人不列入。
+ * 平均分四捨五入到小數一位，舞台上看到的一樣就是並列（「1、1、3」的算法）；平均 0 分的不上榜，和個人排行榜一樣。
+ * 第 10 名同分的太多時列不完：沒列出的有幾個一起回報，畫面要說清楚。
+ */
+export function groupBoard(players: readonly GroupPlayer[]): GroupBoard {
+  const groups = new Map<string, { sum: number; c: number }>();
+  for (const p of players) {
+    const name = p.g?.trim();
+    if (!name || p.n < 1) continue;
+    const g = groups.get(name) ?? { sum: 0, c: 0 };
+    g.sum += p.s;
+    g.c += 1;
+    groups.set(name, g);
+  }
+  const rows = [...groups].filter(([, g]) => g.c >= GROUP_MIN && g.sum > 0)
+    .map(([n, g]) => ({ n, s: Math.round((g.sum * 10) / g.c) / 10, c: g.c }))
+    .sort((a, b) => b.s - a.s || a.n.localeCompare(b.n, 'zh-TW', { numeric: true }));
+  const out: GroupRow[] = [];
+  rows.forEach((row, i) => { const prev = out[i - 1]; out.push({ r: prev && prev.s === row.s ? prev.r : i + 1, ...row }); });
+  const shown = out.filter((row, i) => i < GROUP_TOP || (row.r <= GROUP_TOP && i < GROUP_TOP + 5));
+  const last = shown[shown.length - 1];
+  return { rows: shown, more: { n: out.length - shown.length, tied: out.slice(shown.length).filter((x) => x.r === last?.r).length } };
+}
+
 // 個人模式的流程 ---------------------------------------------------------------
 // 大廳 → 預備（3 秒）→ 作答中 → 時間到（收答案）→ 截止 → 公布答案 → 排行榜 →（下一題）… → 頒獎台 → 結束（design.md 6.3）。
 // 每一步都由操作者按了才前進；預備倒數中可以取消回到上一步（AC-QUZ-06）。

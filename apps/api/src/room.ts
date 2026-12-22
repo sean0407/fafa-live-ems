@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { applyCommand, applyTeamCommand, closeFlow, flowDueAt, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type QuizCommand, type RoomRole, type TeamCommand } from '@fafa/core';
+import { applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type QuizResult, type QuizView, type Scene, type ServerMessage, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
@@ -10,7 +10,7 @@ import {
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
-import { boardOf, currentGame, isTeamFlow, podiumOf, decideStart, quizView, quizWindow, resultsOf, scoreAnswers, teamView, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest } from './quiz-room.js';
+import { boardOf, clearRank, currentGame, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, teamView, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest } from './quiz-room.js';
 
 const FANOUT_TIMEOUT_MS = 3_000;
 /** 報到人數有變時等這麼久再向資料庫問一次：尖峰時每秒幾十筆報到，合起來只問幾次（歡迎牆 2 秒內更新，AC-CHK-06）。 */
@@ -84,6 +84,7 @@ export interface RoomSnapshot {
 }
 
 export type QuizCommandResult = { ok: true; view: QuizView } | { ok: false; error: 'stale' | 'bad_state' | 'no_game' | 'control_lost' | 'event_offline'; view?: QuizView };
+export type QuizShowResult = { ok: true; view: QuizView } | { ok: false; error: 'bad_state' | 'no_game' | 'control_lost' | 'event_offline' | 'table_clash' | 'draw_pending' };
 export type QuizStartResult = { ok: true; game: string } | { ok: false; code: string };
 export type TeamCommandResult =
   | { ok: true; view: TeamView }
@@ -121,6 +122,8 @@ export class EventRoom extends DurableObject<Env> {
   /** 每個人的結果（一份排名算一次，很多人同時重連時只是查表） */
   private resultsCache: { st: Standings; game: string; idx: number; by: Map<string, QuizResult & { a: string }> } | null = null;
 
+  /** 控台第幾次換舞台的排行：連按時先按的那次讀得比較慢，也不會蓋掉後按的 */
+  private showTurn = 0;
   /** 正在確認、準備切過去的舞台圖片。確認的同時被刪掉會標成 gone，就不切過去；切完就拿掉 */
   private checking = new Set<{ id: string; gone: boolean }>();
   /** 最近一次確認「現在顯示的這張圖還在不在」 */
@@ -759,6 +762,8 @@ export class EventRoom extends DurableObject<Env> {
         this.standingsVer += 1;
       }
       rq.flow = next;
+      // 舞台的排行回到原本的畫面：往下走了，或作廢之後剛才的平均分已經不準
+      clearRank(rq);
       state.seq += 1;
       if (next.phase === 'ended') state.quizEndedAt = Date.now();
       await this.ctx.storage.put('state', state);
@@ -767,6 +772,57 @@ export class EventRoom extends DurableObject<Env> {
       // 公布答案：每個人自己的結果送到他的手機。作廢：已經看到結果的手機也更新。
       if (cmd === 'void' || (cmd === 'next' && next.phase === 'reveal')) await this.sendResults(state).catch((e) => this.logQuiz('results_failed', e));
       if (next.phase === 'ended') await this.endQuiz(state);
+      return { ok: true, view: view() } as const;
+    });
+  }
+
+  /**
+   * 舞台換一種排行：個人、各桌平均、各部門平均；null 是原本的畫面（API 已經確認過成員資格與主控權）。
+   * 只換控台與舞台看到的，不動流程、步驟編號與分數，手機也不會收到。
+   * 平均分要用的資料按了才讀，而且在問答佇列外面讀：出題、計分、下一步都不必等它。
+   * 讀的期間又按了別的排行：以最後按的為準，慢回來的丟掉。問答往下走了或有題目作廢（步驟編號變了）也不換，
+   * 不會把舊的平均分放上舞台。換上去之前再向資料庫確認一次主控沒有換人、沒有切到離線。
+   * 有抽獎還沒揭曉時不換：換了會把轉動中的抽獎切走。
+   */
+  async quizShow(eventId: string, game: string, by: RankView | null, epoch: number): Promise<QuizShowResult> {
+    const turn = ++this.showTurn;
+    const step = (await this.load())?.quiz?.flow.step;
+    /** 現在能不能換：可以就回傳房間的狀態，不行就是原因 */
+    const check = async (): Promise<RoomState | Extract<QuizShowResult, { ok: false }>['error']> => {
+      const s = await this.load();
+      if (!s?.quiz || s.eventId !== eventId || s.quiz.game !== game) return 'no_game';
+      if (!RANK_PHASES.includes(s.quiz.flow.phase) || s.quiz.flow.step !== step) return 'bad_state';
+      return s.draw?.phase === 'spinning' ? 'draw_pending' : s;
+    };
+    const before = await check();
+    if (typeof before === 'string') return { ok: false, error: before };
+    let board: GroupBoard | null = null;
+    if (by === 'table' || by === 'dept') {
+      try {
+        board = groupBoard(await this.db<GroupPlayer[]>('select app.quiz_groups($1, $2, $3) as v', [eventId, game, by]));
+      } catch (e) {
+        if (/fafa:table_clash/.test(String((e as Error)?.message ?? e))) return { ok: false, error: 'table_clash' };
+        throw e;
+      }
+    }
+    return this.queueQuiz(async () => {
+      if (turn === this.showTurn) {
+        const blocked = await this.roomGate(eventId, epoch);
+        if (blocked) return { ok: false, error: blocked } as const;
+      }
+      const state = await check();
+      if (typeof state === 'string') return { ok: false, error: state } as const;
+      // 從這裡到寫入之間不能再有任何等待
+      const rq = state.quiz!;
+      const view = () => quizView(rq, eventId, 'console', this.answeredCount(rq));
+      if (turn !== this.showTurn) return { ok: true, view: view() } as const;
+      clearRank(rq);
+      if (by) rq.by = by;
+      if (board) { rq.groups = board.rows; rq.groupsMore = board.more; }
+      await this.ctx.storage.put('state', state);
+      this.sendQuizLocal(state);
+      // 舞台停在別的場景（例如剛頒完獎）：切回問答，按了才看得到
+      if (state.scene !== 'quiz') await this.toScene(state, 'quiz');
       return { ok: true, view: view() } as const;
     });
   }

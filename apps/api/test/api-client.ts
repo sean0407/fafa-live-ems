@@ -22,7 +22,8 @@ export const quizzes: {
   started: { eventId: string; request: string; game: { id: string; name: string; questions: unknown[]; mode: string; teams: string[] | null; top: number } }[];
   commands: { eventId: string; game: string; cmd: string; step: number }[];
   teamCommands: { eventId: string; game: string; command: unknown; step: number }[];
-} = { started: [], commands: [], teamCommands: [] };
+  shows: { eventId: string; game: string; by: string | null }[];
+} = { started: [], commands: [], teamCommands: [], shows: [] };
 /** active：假房間裡有一場別的問答在跑。 */
 export const quizRoom = { active: false, down: false, reply: { ok: true, view: { step: 2 } } as unknown };
 /** 次數限制器的假替身：測試可以切換放行與否，並看它收到哪些 key。 */
@@ -114,6 +115,11 @@ export function env(): Env {
         quizCommand: async (eventId: string, game: string, cmd: string, step: number) => {
           if (quizRoom.down) throw new Error('房間沒有回應');
           quizzes.commands.push({ eventId, game, cmd, step });
+          return quizRoom.reply;
+        },
+        quizShow: async (eventId: string, game: string, by: string | null) => {
+          if (quizRoom.down) throw new Error('房間沒有回應');
+          quizzes.shows.push({ eventId, game, by });
           return quizRoom.reply;
         },
         teamCommand: async (eventId: string, game: string, command: unknown, step: number) => {

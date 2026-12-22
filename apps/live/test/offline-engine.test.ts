@@ -136,6 +136,11 @@ describe('離線抽獎引擎', () => {
     const bonus = await e.call<Reply>('draw/bonus', { epoch: 4, request: crypto.randomUUID(), name: '加碼', quantity: 1, provider: '', repeat: true });
     expect(bonus.view).toMatchObject({ phase: 'ready', prize: { kind: 'bonus', name: '加碼' }, count: 1 });
     expect(await codeOf(e.call('award/assign', { epoch: 4 }))).toBe('offline_only');
+    // 問答頒獎也不提供，而且說的是問答的獎，不是指定頒獎
+    for (const path of ['award/ranks', 'award/quiz']) {
+      const failed = await e.call(path, { epoch: 4 }).then(() => null, (x: unknown) => x as Error & { code?: string });
+      expect([path, failed?.code, failed?.message]).toEqual([path, 'offline_only', '離線時不能把獎頒給問答的前幾名。請回到線上後，再到「問答」面板頒獎。']);
+    }
     expect((await e.snapshot()).records.map((r) => r.kind)).toEqual(['draw', 'cancel', 'draw', 'reveal', 'void', 'draw', 'reveal', 'bonus']);
     expect(await e.call<Reply>('draw/select', { prize: null })).toMatchObject({ view: null, stage: true });
   });

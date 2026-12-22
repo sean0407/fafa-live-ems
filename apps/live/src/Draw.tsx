@@ -262,7 +262,8 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
   const disabled = busy || !online || gone;
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
-  const assigned = draw?.prize.kind === 'assigned';
+  const contest = draw?.prize.kind === 'contest';
+  const assigned = draw?.prize.kind === 'assigned' || contest;
   return (
     <section className="card stack" data-testid="draw-panel" data-phase={spinning ? 'spinning' : draw?.phase ?? 'none'}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -377,7 +378,7 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
           {draw?.phase === 'revealed' && (
             <div className="stack" data-testid="draw-result">
               <p style={{ margin: 0 }}>
-                {assigned ? <><span className="draw-tag">指定頒獎</span>「{draw.prize.name}」頒給：</>
+                {assigned ? <><span className="draw-tag">{contest ? '問答頒獎' : '指定頒獎'}</span>「{draw.prize.name}」頒給：</>
                   : <>{draw.redraw && <span className="draw-tag">重抽</span>}「{draw.prize.name}」第 {draw.round} 輪的得獎者（{draw.winners.length - voidedNow} 位{voidedNow > 0 ? `，另有 ${voidedNow} 位已作廢` : ''}）：</>}
               </p>
               <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />

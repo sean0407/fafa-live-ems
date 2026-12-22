@@ -2,8 +2,8 @@
  * 房間物件裡問答的計算（不依賴 Cloudflare，方便測試；room.ts 是外殼）：
  * 每個角色看得到什麼、截止時怎麼把收到的答案算成分數、排行榜與每個人的結果。
  */
-import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizFlow, type TeamFlow } from '@fafa/core';
-import type { QuizBoardRow, QuizResult, QuizView, TeamView } from '@fafa/protocol';
+import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
+import type { QuizBoardRow, QuizGroupRow, QuizResult, QuizView, TeamView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
 
 /** 開始時抄下來的一題（含正解）。 */
@@ -38,6 +38,10 @@ export interface RoomQuiz {
   missing?: number;
   /** 排行榜列前幾名（5 或 10，開始時控台選的） */
   top?: number;
+  /** 控台選的舞台排行（個人、各桌平均、各部門平均）與平均分；問答往下走或作廢題目就清掉，回到原本的畫面 */
+  by?: RankView;
+  groups?: QuizGroupRow[];
+  groupsMore?: { n: number; tied: number };
 }
 
 /** 進行中（或剛結束）的舞台模式問答。 */
@@ -91,6 +95,14 @@ export const BOARD_SIZE = 5;
 
 const SHOW_ANSWER: QuizView['phase'][] = ['reveal', 'board'];
 const SHOW_BOARD: QuizView['phase'][] = ['board', 'podium', 'ended'];
+/** 什麼時候可以換舞台的排行：排行榜階段與結束後。頒獎台不行（還沒揭曉的名次會先露出來）。 */
+export const RANK_PHASES: QuizView['phase'][] = ['board', 'ended'];
+/** 舞台的排行回到原本的畫面。 */
+export function clearRank(rq: RoomQuiz): void {
+  delete rq.by;
+  delete rq.groups;
+  delete rq.groupsMore;
+}
 const ATTENDEE_QUESTION: QuizView['phase'][] = ['open', 'closing', 'closed', 'reveal', 'board'];
 
 export type QuizAudience = 'console' | 'stage' | 'attendee';
@@ -125,6 +137,13 @@ export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count
     v.board = rq.podium;
     if (rq.podiumMore) v.podiumMore = rq.podiumMore;
   } else if (who !== 'attendee' && rq.board && SHOW_BOARD.includes(f.phase)) v.board = rq.board;
+  if (who !== 'attendee' && rq.by && RANK_PHASES.includes(f.phase)) {
+    v.by = rq.by;
+    if (rq.by !== 'person') {
+      v.groups = rq.groups ?? [];
+      if (rq.groupsMore?.n) v.groupsMore = rq.groupsMore;
+    }
+  }
   return v;
 }
 

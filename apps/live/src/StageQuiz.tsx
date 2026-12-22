@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { GROUP_MIN } from '@fafa/core';
 import { titleSize, type Theme } from '@fafa/core/color';
 import { optionLook } from '@fafa/core/quiz-look';
 import type { QuizView } from '@fafa/protocol';
@@ -59,6 +60,42 @@ export function QuizQuestion({ idx, total, note, text, image, textTestid, clock 
   );
 }
 
+/** 平均分排行沒列完時的說明（舞台與控台同一句）：同分卻列不下的一定要說，不能讓他們以為自己沒上榜。 */
+export function groupsMoreText(view: QuizView): string | null {
+  const more = view.groupsMore;
+  if (!more?.n) return null;
+  const unit = view.by === 'dept' ? '個部門' : '桌';
+  const last = view.groups?.[view.groups.length - 1]?.r ?? 0;
+  if (more.tied === 0) return `還有 ${more.n} ${unit}沒有列出`;
+  if (more.tied === more.n) return `還有 ${more.n} ${unit}同分並列第 ${last} 名，沒有列出`;
+  return `還有 ${more.n} ${unit}沒有列出，其中 ${more.tied} ${unit}同分並列第 ${last} 名`;
+}
+
+/**
+ * 各桌或各部門的平均分（AC-QUZ-09）：名次、名稱、作答人數、平均分，底下一行說明怎麼算。
+ * 只影響舞台顯示；人數門檻、並列都在伺服器算好（packages/core 的 groupBoard）。
+ */
+function GroupRanks({ view }: { view: QuizView }) {
+  const rows = view.groups ?? [];
+  const unit = view.by === 'dept' ? '部門' : '桌';
+  const more = groupsMoreText(view);
+  const cols = rows.length > 5 ? 2 : 1;
+  return (
+    <div className="stage-panel quiz list" data-testid="stage-quiz" data-phase={view.phase} data-by={view.by}>
+      <p className="quiz-heading">各{unit}平均{view.phase === 'ended' ? '・最終成績' : `・第 ${view.idx + 1}／${view.total} 題後`}</p>
+      {rows.length === 0 && <p className="stage-sub" data-testid="stage-quiz-groups-empty">還沒有平均分</p>}
+      {rows.length > 0 && (
+        <ol className="quiz-rows" data-testid="stage-quiz-groups" data-cols={cols} data-groups="" style={{ '--rows': Math.ceil(rows.length / cols) } as React.CSSProperties}>
+          {rows.map((r) => (
+            <li key={r.n}><span className="quiz-rank">{r.r}</span><span className="quiz-name">{r.n}</span><span className="quiz-people">{r.c} 人</span><span className="quiz-score">{r.s.toFixed(1)}</span></li>
+          ))}
+        </ol>
+      )}
+      <p className="stage-sub quiz-how">{more && <strong data-testid="stage-quiz-groups-more">{more}</strong>}平均分＝作答者的總分平均，不到 {GROUP_MIN} 人作答的{unit}不列入</p>
+    </div>
+  );
+}
+
 export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number; theme: Theme }) {
   const ticking = view.phase === 'ready' || view.phase === 'open';
   const now = useNow(ticking) + skew;
@@ -66,7 +103,9 @@ export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number;
   const q = view.q;
   const total = view.dist?.reduce((a, b) => a + b, 0) ?? 0;
 
-  if (view.phase === 'lobby' || view.phase === 'ended') {
+  if (view.by === 'table' || view.by === 'dept') return <GroupRanks view={view} />;
+  // 結束後控台可以再叫出個人排行；沒選就是「問答結束」
+  if (view.phase === 'lobby' || (view.phase === 'ended' && view.by !== 'person')) {
     return <QuizTitle testid="stage-quiz" phase={view.phase} name={view.name} total={view.total} note={view.phase === 'lobby' ? '拿出手機，打開報到後的頁面作答' : '謝謝大家參與！'} />;
   }
   // 預備倒數，或已經進入作答但還沒到出題的那一刻：繼續倒數
@@ -79,14 +118,14 @@ export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number;
       </div>
     );
   }
-  if (view.phase === 'board' || view.phase === 'podium') {
+  if (view.phase === 'board' || view.phase === 'podium' || view.phase === 'ended') {
     const rows = view.board ?? [];
     // 頒獎台：控台每按一次揭曉一個名次（第 3、2、1 名），揭曉了的才出現，名次好的在上面
     const shown = new Set(view.podium ? view.podium.tiers.slice(0, view.podium.shown) : [1, 2, 3]);
     const podium = rows.filter((r) => r.r <= 3 && shown.has(r.r)).sort((a, b) => a.r - b.r);
     return (
       <div className="stage-panel quiz list" data-testid="stage-quiz" data-phase={view.phase}>
-        <p className="quiz-heading">{view.phase === 'podium' ? '頒獎台' : `排行榜・第 ${view.idx + 1}／${view.total} 題後`}</p>
+        <p className="quiz-heading">{view.phase === 'podium' ? '頒獎台' : view.phase === 'ended' ? '排行榜・最終成績' : `排行榜・第 ${view.idx + 1}／${view.total} 題後`}</p>
         {rows.length === 0 && <p className="stage-sub">還沒有人得分</p>}
         {view.phase === 'podium' && rows.length > 0 && podium.length === 0 && <p className="stage-sub" data-testid="stage-quiz-podium-wait">即將揭曉</p>}
         {view.phase === 'podium' && podium.length > 0 && (
@@ -100,7 +139,7 @@ export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number;
         {view.phase === 'podium' && podium.length > 0 && !!view.podiumMore && shown.has(1) && (
           <p className="stage-sub" data-testid="stage-quiz-podium-more">另有 {view.podiumMore} 位並列，完整名次見成績匯出</p>
         )}
-        {view.phase === 'board' && rows.length > 0 && (
+        {view.phase !== 'podium' && rows.length > 0 && (
           // 超過 6 位分兩欄（最多 15 位：前 10 名加並列）
           <ol className="quiz-rows" data-testid="stage-quiz-board" data-cols={rows.length > 6 ? 2 : 1} style={{ '--rows': Math.ceil(rows.length / (rows.length > 6 ? 2 : 1)) } as React.CSSProperties}>
             {rows.map((r, i) => <li key={i}><span className="quiz-rank">{r.r}</span><span className="quiz-name">{r.n}</span><span className="quiz-score">{r.s}</span></li>)}

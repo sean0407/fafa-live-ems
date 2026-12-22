@@ -6,14 +6,14 @@ import {
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
   parseRules, PRIZE_ANIMATIONS, PRIZE_IMAGE_MAX_BYTES, PRIZE_IMAGE_MAX_SIDE,
-  checkQuestion, checkTeams, MAX_QUESTIONS, QUIZ_COMMANDS, type QuizCommand, type Question, type TeamCommand,
+  checkQuestion, checkTeams, MAX_QUESTIONS, QUIZ_COMMANDS, RANK_VIEWS, type QuizCommand, type RankView, type Question, type TeamCommand,
   STATION_DEVICE, parseStationRecord, recordIntact,
   controlDeviceTag, controlIntact, parseControlRecord, readControlFile, replayTeamRows, syncKeyBytes, type ControlRecord,
   ADDONS, EARLY_BIRD_END, isAddon, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount,
 } from '@fafa/core';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@fafa/protocol';
 import type { GameQuestion } from './quiz-room.js';
-import type { QuizCommandResult, QuizStartResult, TeamCommandResult } from './room.js';
+import type { QuizCommandResult, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage } from '@fafa/protocol';
 import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
@@ -332,7 +332,7 @@ function imagesChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: 
   later(c, stub.imagesChanged(eventId, gone));
 }
 
-/** 這一輪抽獎的得獎者有變（揭曉、作廢、指定頒獎）：通知這一輪每位得獎者的手機。 */
+/** 這一輪抽獎的得獎者有變（揭曉、作廢、指定頒獎、問答頒獎）：通知這一輪每位得獎者的手機。 */
 function drawChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, drawId: string): void {
   later(c, (async () => {
     const [row] = await queryOnce<{ v: string[] }>(c.env, 'select app.draw_notice_targets($1, $2) as v', [eventId, drawId]);
@@ -1005,6 +1005,46 @@ app.post('/api/live/:eventId/award/assign', async (c) => {
   return noStore(c.json({ view, stage: await stageDraw(c, eventId, view) }));
 });
 
+// 問答頒獎（AC-QUZ-09）：也不是抽獎。名次由資料庫照已存的成績重算，控台只送哪一場、取前幾名、不頒給誰、什麼獎。
+// confirm 是操作者確認時看到的那批人的指紋：和重算出來的不一樣就不頒（只能讓這次被拒絕，不能指定頒給誰）。
+
+/** 要頒給一場問答的前幾名時會是哪些人（並列的都列出來）、這一場已經頒過什麼。只給控台。 */
+app.post('/api/live/:eventId/award/ranks', async (c) => {
+  const user = await consoleUser(c);
+  if (user instanceof Response) return user;
+  const eventId = c.req.param('eventId');
+  const body = await jsonBody(c, 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_game_not_found![0], 404, 'quiz_game_not_found');
+  if (!INT4(body.top)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const v = await liveCall<Record<string, unknown>>(c, 'select app.live_quiz_ranks($1, $2, $3, $4) as v', [eventId, user, body.game, body.top]);
+  if (v instanceof Response) return v;
+  return noStore(c.json(v));
+});
+
+/** 把一個獎頒給一場問答的前幾名，舞台顯示「問答頒獎」（沒有抽獎動畫）。同一個 request 再送一次不會多頒。 */
+app.post('/api/live/:eventId/award/quiz', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const user = held.user;
+  const eventId = c.req.param('eventId');
+  // 不頒的人最多就是名單上的人（並列很多時可能好幾百位），一位 39 個字元
+  const body = await jsonBody(c, 256 * 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_game_not_found![0], 404, 'quiz_game_not_found');
+  if (typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch) || !INT4(body.top)
+    || typeof body.confirm !== 'string' || !/^[0-9a-f]{64}$/.test(body.confirm) || !Array.isArray(body.exclude) || !body.exclude.every((x) => typeof x === 'string' && UUID.test(x))) {
+    return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  }
+  if (!TEXT(body.name, 200) || !(body.provider === undefined || body.provider === null || TEXT(body.provider, 200))) {
+    return err(RULE_ERRORS.bad_prize![0], 400, 'bad_prize');
+  }
+  const v = await liveCall<RevealedRow>(c, `select app.award_quiz($1, $2, ${gate(11, 3)}, $4, $5, $6, $7::uuid[], $8, $9, $10) as v`,
+    [eventId, user, body.epoch, body.request, body.game, body.top, body.exclude, body.name, body.provider ?? null, body.confirm, held.device]);
+  if (v instanceof Response) return v;
+  drawChanged(c, eventId, v.draw);
+  const view = revealedView(eventId, v);
+  return noStore(c.json({ view, stage: await stageDraw(c, eventId, view) }));
+});
+
 // ---------------------------------------------------------------- 問答（控台）
 
 /** 呼叫房間物件，最多等 4 秒；沒回應丟出例外（由呼叫的地方回 503）。 */
@@ -1081,6 +1121,24 @@ app.post('/api/live/:eventId/quiz/command', async (c) => {
   if (r.error === 'control_lost' || r.error === 'event_offline') return err(RULE_ERRORS[r.error]![0], 409, r.error);
   const code = r.error === 'stale' ? 'quiz_stale' : 'quiz_state';
   return noStore(c.json({ error: RULE_ERRORS[code]![0], code, view: r.view as QuizView | undefined }, 409));
+});
+
+/** 舞台換一種排行（個人、各桌平均、各部門平均；null 是原本的畫面）。只在排行榜階段與結束後，不影響計分與流程。 */
+app.post('/api/live/:eventId/quiz/show', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const eventId = c.req.param('eventId');
+  const body = await jsonBody(c, 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
+  if (!(body.by === null || (RANK_VIEWS as readonly unknown[]).includes(body.by)) || !INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const ok = await liveCall<boolean>(c, `select app.live_quiz_check($1, $2, ${gate(4, 3)}) as v`, [eventId, held.user, body.epoch, held.device]);
+  if (ok instanceof Response) return ok;
+  let r: QuizShowResult;
+  try { r = (await roomCall(c, eventId, (room) => room.quizShow(eventId, body.game as string, body.by as RankView | null, held.epoch) as Promise<QuizShowResult>, 9000)) as QuizShowResult; } catch { return roomDown(); }
+  if (r.ok) return noStore(c.json({ view: r.view }));
+  if (r.error === 'no_game') return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
+  const code = r.error === 'bad_state' ? 'quiz_state' : r.error;
+  return err(RULE_ERRORS[code]![0], 409, code);
 });
 
 const TEAM_COMMANDS = ['next', 'score', 'adjust', 'end'] as const;
@@ -2951,10 +3009,12 @@ type WinnerRow = {
   department: string | null; category: string | null; state: 'won' | 'claimed' | 'void'; void_reason: string | null;
   claimed_at: string | null; claim_station: string | null; source: string; revealed_at: string;
 };
-/** 抽出方式：抽獎、加碼、指定；重抽另外標明。 */
+/** 抽出方式：抽獎、加碼、指定、競賽（問答頒獎）；重抽另外標明。 */
 function drawMethod(drawKind: string, prizeKind: string): string {
+  // 問答頒獎的紀錄類型也是「指定」（不是抽獎），所以先看獎項的類型
+  if (prizeKind === 'contest') return '競賽';
   if (drawKind === 'assigned' || prizeKind === 'assigned') return '指定';
-  const base = prizeKind === 'bonus' ? '加碼' : prizeKind === 'contest' ? '競賽' : '抽獎';
+  const base = prizeKind === 'bonus' ? '加碼' : '抽獎';
   return drawKind === 'redraw' ? `${base}（重抽）` : base;
 }
 const winnerState = (r: { state: string; void_reason: string | null }) =>
