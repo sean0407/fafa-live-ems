@@ -153,7 +153,7 @@ export class RoomShard extends DurableObject<Env> {
       this.rememberQuiz();
       if (first) this.connectionsChanged(eventId, shard);
       const view = (snap.view as QuizView | null | undefined) ?? null;
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.offline ? { offline: {} } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.offline ? { offline: {} } : {}), ...(snap.open ? { open: true } : {}) });
       // 重新連上（重新整理、鎖屏回來、換手機）：補上自己在這一題選了什麼，與最後一題的結果和分數
       if (first && view) await this.catchUp(ws, eventId, shard, token.a, view)
         .catch((e: unknown) => console.error(JSON.stringify({ at: 'quiz_catch_up_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })));
@@ -320,7 +320,8 @@ export class RoomShard extends DurableObject<Env> {
   /** EventRoom 呼叫：把廣播送給這一群手機。比手上舊的廣播不轉發。回傳這一片連著、這一題還沒作答的人數。 */
   async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<number> {
     const round = snap.quiz?.round ?? -1;
-    if (!this.coreFor(eventId, shard).apply(snap)) return this.waiting(round);
+    // 開放報到的通知晚到（後面的切場景先到了）也要轉發：手機只會從「還沒開放」換成「開放」，重複沒有關係
+    if (!this.coreFor(eventId, shard).apply(snap) && message.t !== 'checkin.open') return this.waiting(round);
     this.rememberQuiz();
     const data = JSON.stringify(message);
     const nowSec = Math.floor(Date.now() / 1000);

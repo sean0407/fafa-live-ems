@@ -9,6 +9,8 @@ import { local, type TestUser, asAdmin } from './local-db';
 // 測試用：直接載入 Worker 的 API 程式，接本機的 Supabase Auth 與資料庫；房間物件與次數限制器用假的。
 
 /** 房間物件的假替身收到的「切斷這個人」通知。 */
+/** 通知房間「開放報到了」的紀錄 */
+export const openedRooms: string[] = [];
 /** 通知房間「遮名改了」的紀錄 */
 export const masks: { eventId: string; mask: boolean }[] = [];
 export const revoked: { eventId: string; userId: string }[] = [];
@@ -93,6 +95,10 @@ export function env(): Env {
         controlSet: async (eventId: string, epoch: number, key: string) => {
           if (room.down) throw new Error('房間沒有回應');
           controls.push({ eventId, epoch, key });
+        },
+        checkinOpened: async (eventId: string) => {
+          if (room.down) throw new Error('房間沒有回應');
+          openedRooms.push(eventId);
         },
         maskChanged: async (eventId: string, mask: boolean) => { masks.push({ eventId, mask }); },
         imagesChanged: async (eventId: string, gone?: string) => {

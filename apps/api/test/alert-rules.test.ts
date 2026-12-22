@@ -390,9 +390,9 @@ describe('內容', () => {
       ...up()(T0),
       snapshot: snap({ live: ['王小明的尾牙', 'a@example.test', ...codes], liveTotal: 22, last5: 99, last10: 99, hour: 99, events: [{ code: '<b>陳怡君</b>', n: 9 }, ...codes.map((code) => ({ code, n: 1 }))] }),
     }, T0);
-    applyReport(st, jobs({ expire: 'failed', retention: 'failed', wipe: 'failed', db: 'ok' })(T0 + 1), T0 + 1);
+    applyReport(st, jobs({ open: 'failed', expire: 'failed', retention: 'failed', wipe: 'failed', db: 'ok' })(T0 + 1), T0 + 1);
     const { text, items } = planSend(st, T0 + 1, 'staging')!;
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
     expect(text).not.toMatch(/王小明|陳怡君|@|example|https?:|undefined|null|NaN/);
     expect(text).toContain('等 20 場');
     expect(text.length).toBeLessThan(2000);
@@ -538,7 +538,7 @@ describe('排程這一側（資料庫真的連不上）', () => {
 
   it('資料庫連不上照樣送出通知；排程本身的失敗不另外通知', async () => {
     const { env } = brokenEnv();
-    await expect(runScheduled(env, Date.parse('2027-01-01T00:05:00Z'))).resolves.toEqual({ expired: 0, retention: null });
+    await expect(runScheduled(env, Date.parse('2027-01-01T00:05:00Z'))).resolves.toEqual({ expired: 0, opened: 0, retention: null });
     // 工作先發現的：確認過真的連不上，就說資料庫連不上，不說排程壞了
     expect(texts()).toHaveLength(1);
     pass(1);
@@ -615,6 +615,22 @@ describe('排程這一側（資料庫真的連不上）', () => {
       expect(db.seen).toEqual(['begin read only', 'set local statement_timeout = 1000', 'select 1', 'commit']);
     } finally { db.close(); }
   });
+
+  it('定時開放報到的排程自己壞了（資料庫正常）：連續三次就通知，寫清楚請主辦自己開放；其他工作照做', async () => {
+    const db = await fakePg((sql) => (sql.includes('opened_recently') ? { code: '42883' } : 'ok'));
+    try {
+      const { env } = brokenEnv({ HYPERDRIVE: db.hyperdrive });
+      for (let i = 0; i < 3; i += 1) {
+        expect(posts).toHaveLength(0);
+        await expect(runScheduled(env, Date.parse('2027-01-01T00:05:00Z'))).resolves.toMatchObject({ opened: 0 });
+        pass(MIN);
+      }
+      expect(texts()).toHaveLength(1);
+      expect(texts()[0]).toContain('定時開放報到的排程失敗');
+      expect(texts()[0]).toContain('請主辦到活動頁按「開放報到」');
+      expect(texts()[0]).not.toContain('活動到期轉成唯讀');
+    } finally { db.close(); }
+  }, 20_000);
 
   it('webhook 逾時或回 500、AlertBox 壞掉都不影響排程', async () => {
     respond = async () => new Response(null, { status: 500 });

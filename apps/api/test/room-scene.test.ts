@@ -319,3 +319,58 @@ describe('抽完之後才改遮名（AC-DRW-12，補審回歸）', () => {
     expect(text(sent)).not.toContain('王小明');
   });
 });
+
+describe('開放報到的通知（AC-CHK-04）', () => {
+  /** 分片換成假的：記下收到的廣播與快照 */
+  const withShards = () => {
+    const r = makeRoom({ scene: 'welcome', shards: [0, 1] });
+    const got: { shard: string; m: { t: string }; snap: { open?: true; seq: number } }[] = [];
+    (r.room as unknown as { env: object }).env = { ROOM_SHARD: { idFromName: (n: string) => n, get: (n: string) => ({ deliver: async (_e: string, _i: number, m: { t: string }, snap: { seq: number }) => { got.push({ shard: n.split(':')[1]!, m, snap }); return 0; } }) } };
+    return { r, got };
+  };
+
+  it('每一片手機都收到一次，快照也記著（之後才連上的手機一樣知道）；控台與舞台不收；重複通知略過', async () => {
+    const { r, got } = withShards();
+    await r.room.checkinOpened(EVENT);
+    expect(got.map((g) => [g.shard, g.m.t, g.snap.open])).toEqual([['0', 'checkin.open', true], ['1', 'checkin.open', true]]);
+    // 分片只收比手上新的廣播：序號一定要往上
+    expect(got[0]!.snap.seq).toBe(1);
+    expect([...r.holder.sent, ...r.stage.sent].filter((m) => m.t === 'checkin.open')).toEqual([]);
+    await r.room.checkinOpened(EVENT);
+    expect(got).toHaveLength(2);
+    await r.room.checkinOpened('99999999-9999-4999-8999-999999999999');
+    expect(got).toHaveLength(2);
+  });
+
+  it('有分片沒送到：下一次通知時重送（序號再往上），都送到之後才略過（審查回歸）', async () => {
+    const { r, got } = withShards();
+    let broken = true;
+    const env = (r.room as unknown as { env: { ROOM_SHARD: { get: (n: string) => { deliver: (...a: unknown[]) => Promise<number> } } } }).env;
+    const real = env.ROOM_SHARD.get;
+    env.ROOM_SHARD.get = (n) => (broken && n.endsWith(':1') ? { deliver: async () => { throw new Error('分片沒回應'); } } : real(n));
+    await r.room.checkinOpened(EVENT);
+    expect(got.map((g) => g.shard)).toEqual(['0']);
+    broken = false;
+    await r.room.checkinOpened(EVENT);
+    expect(got.map((g) => [g.shard, g.snap.seq])).toEqual([['0', 1], ['0', 2], ['1', 2]]);
+    await r.room.checkinOpened(EVENT);
+    expect(got).toHaveLength(3);
+  });
+
+  it('還沒有人連過這場活動就開放：之後才連上的手機一樣知道；整場刪除的不會又建起來（審查回歸）', async () => {
+    const empty = (first: [string, unknown][]) => {
+      const store = new Map<string, unknown>(first);
+      const ctx = {
+        storage: { get: async (k: string) => store.get(k), put: async (k: string, v: unknown) => { store.set(k, v); }, getAlarm: async () => null, setAlarm: async () => undefined },
+        getWebSockets: () => [], setWebSocketAutoResponse: () => undefined, waitUntil: () => undefined,
+      };
+      return { store, room: new EventRoom(ctx as never, { ROOM_SECRET: SECRET } as Env) };
+    };
+    const fresh = empty([]);
+    await fresh.room.checkinOpened(EVENT);
+    expect(await fresh.room.joinShard(EVENT, 0)).toMatchObject({ open: true });
+    const gone = empty([['wiped', { eventId: EVENT, left: [], tries: 0 }]]);
+    await gone.room.checkinOpened(EVENT);
+    expect(gone.store.has('state')).toBe(false);
+  });
+});

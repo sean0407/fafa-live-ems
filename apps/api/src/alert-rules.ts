@@ -17,13 +17,13 @@ export const HOURLY_MAX = 30;
 /** 最近 10 分鐘少於這麼多筆，算平靜下來 */
 export const QUIET_BELOW = 3;
 /** 連續失敗幾次才通知。有活動進行中就快一點；排程每分鐘一次，刪除與清房間每小時一次。 */
-export const STREAK_LIVE: Record<JobKey, number> = { db: 1, expire: 1, retention: 1, wipe: 1, check: 3 };
-export const STREAK_IDLE: Record<JobKey, number> = { db: 1, expire: 3, retention: 2, wipe: 2, check: 5 };
+export const STREAK_LIVE: Record<JobKey, number> = { db: 1, open: 1, expire: 1, retention: 1, wipe: 1, check: 3 };
+export const STREAK_IDLE: Record<JobKey, number> = { db: 1, open: 3, expire: 3, retention: 2, wipe: 2, check: 5 };
 /** 每分鐘看得到的狀況：連續看到好的這麼久才算恢復，時好時壞不會一直來回通知。每小時才做一次的，成功一次就算。 */
 export const RECOVER_MS = 5 * MIN;
-const RECOVER: Record<AlertKey, number> = { db: RECOVER_MS, errors: RECOVER_MS, expire: RECOVER_MS, check: RECOVER_MS, retention: 0, wipe: 0 };
+const RECOVER: Record<AlertKey, number> = { db: RECOVER_MS, errors: RECOVER_MS, open: RECOVER_MS, expire: RECOVER_MS, check: RECOVER_MS, retention: 0, wipe: 0 };
 /** 一次觀測的有效時間：比這更久的不拿來通知，也不算「連續」；晚這麼久才送到的回報不收 */
-const FRESH: Record<AlertKey, number> = { db: 5 * MIN, errors: 5 * MIN, expire: 5 * MIN, check: 5 * MIN, retention: 150 * MIN, wipe: 150 * MIN };
+const FRESH: Record<AlertKey, number> = { db: 5 * MIN, errors: 5 * MIN, open: 5 * MIN, expire: 5 * MIN, check: 5 * MIN, retention: 150 * MIN, wipe: 150 * MIN };
 /** 同一種狀況（恢復後又壞）最快隔這麼久才再通知 */
 export const COOLDOWN_MS = 10 * MIN;
 /** 一直沒好：隔這麼久再提醒一次 */
@@ -72,7 +72,7 @@ export const webhookBody = (service: Service, text: string): Record<string, unkn
 
 // ---- 每次檢查收到的東西
 /** db：連不連得上資料庫；check：連得上但讀不到錯誤筆數；其他是排程的工作 */
-export type JobKey = 'db' | 'expire' | 'retention' | 'wipe' | 'check';
+export type JobKey = 'db' | 'open' | 'expire' | 'retention' | 'wipe' | 'check';
 export type AlertKey = JobKey | 'errors';
 /** 一次觀測：什麼時候看到的、是好是壞。同一種狀況只收比手上新的，晚到的舊結果不算。 */
 export interface Seen { result: 'ok' | 'failed'; at: number }
@@ -122,7 +122,7 @@ export const freshState = (): AlertState =>
   ({ checkedAt: null, jobsAt: null, seen: {}, streaks: {}, snapshot: null, snapshotAt: 0, incidents: {}, told: {}, sends: [], tests: [], fails: 0, retryAt: 0, last: null });
 
 // 嚴重的排前面：一則裝不下、快到上限時先說重要的
-const KEYS: AlertKey[] = ['db', 'errors', 'expire', 'wipe', 'retention', 'check'];
+const KEYS: AlertKey[] = ['db', 'errors', 'open', 'expire', 'wipe', 'retention', 'check'];
 
 type Level = 'raise' | 'hold' | 'clear';
 
@@ -273,6 +273,7 @@ const listCodes = (items: string[], total: number): string =>
 const WHAT: Record<AlertKey, string> = {
   db: '資料庫連不上',
   errors: '系統錯誤變多',
+  open: '定時開放報到的排程失敗，設定的時間到了可能不會自己開放',
   expire: '每分鐘的排程失敗（活動到期轉成唯讀）',
   retention: '到期的資料沒有刪除完',
   wipe: '活動房間的暫存資料沒有清乾淨',
@@ -282,6 +283,7 @@ const LOOK = '平台後台（/app/platform）的「今日活動」，展開「�
 const NEXT: Record<AlertKey, string> = {
   db: '平台後台這時可能也打不開。請現場先切到離線進行，再看資料庫服務的狀態；恢復後到平台後台（/app/platform）的「今日活動」確認。',
   errors: `看${LOOK}，並問現場有沒有受影響。`,
+  open: `今天有活動的，請主辦到活動頁按「開放報到」。再看${LOOK}，找來源是「排程」的。`,
   expire: `看${LOOK}，找來源是「排程」的。`,
   retention: `看${LOOK}，找來源是「排程」的。下一個整點過後會自動再刪一次。`,
   wipe: `看${LOOK}，找來源是「排程」的。下一個整點過後會自動再清一次。`,

@@ -147,7 +147,7 @@ export type OfflineSource = 'synced' | 'all';
 export interface OfflineInfo { source?: OfflineSource }
 
 export type ServerMessage =
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
@@ -165,6 +165,8 @@ export type ServerMessage =
   | { t: 'draw'; d: DrawView | null; last?: number }
   /** 報到人數有變（只給控台與舞台） */
   | ({ t: 'checkin.count' } & CheckinFeed)
+  /** 主辦開放報到了（只給手機）：等在頁面上的人直接看到「我到了」，不必重新整理，也不必再問伺服器 */
+  | { t: 'checkin.open' }
   /** 這位參加者被報到或被取消報到（只給他自己的手機） */
   | { t: 'you.checkin'; on: boolean }
   /** 這位參加者的得獎狀態有變（中獎、作廢、領取）：只給他自己的手機，不帶內容，手機自己來重讀 */
