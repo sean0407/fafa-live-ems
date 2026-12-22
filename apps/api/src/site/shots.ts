@@ -4,7 +4,7 @@ export const SHOTS = {
   'stage-draw-newspaper': [{ file: 'stage-draw-newspaper-750-d87ae9a5.webp', width: 750, height: 422 }],
   'stage-draw-broadcast': [{ file: 'stage-draw-broadcast-750-9a3775ea.webp', width: 750, height: 422 }],
   'stage-answer': [{ file: 'stage-answer-750-f7a57293.webp', width: 750, height: 422 }, { file: 'stage-answer-1200-65799211.webp', width: 1200, height: 675 }],
-  'stage-tables': [{ file: 'stage-tables-900-0a82de69.webp', width: 900, height: 466 }],
+  'stage-tables': [{ file: 'stage-tables-900-b648494b.webp', width: 900, height: 466 }],
   'stage-award': [{ file: 'stage-award-900-9bfe3b7a.webp', width: 900, height: 466 }],
   'stage-program': [{ file: 'stage-program-900-38108ce1.webp', width: 900, height: 506 }],
   'phone-checkin': [{ file: 'phone-checkin-560-34a59522.webp', width: 560, height: 914 }],

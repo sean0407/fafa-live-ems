@@ -133,7 +133,7 @@ const SHOTS = {
   'stage-draw-broadcast': { widths: [750], take: () => stage('draw-one', { theme: 'broadcast' }) },
   'stage-answer': { widths: [750, 1200], take: () => stage('quiz-reveal') },
   // 名次的字在大螢幕上不大：裁掉四周的空白，手機上才看得清楚
-  'stage-tables': { widths: [900], take: () => stage('quiz-tables', { clip: { x: 40, y: 94, width: 1070, height: 554 } }) },
+  'stage-tables': { widths: [900], take: () => stage('quiz-tables', { clip: { x: 40, y: 92, width: 1200, height: 621 } }) },
   'stage-award': { widths: [900], take: () => stage('draw-contest-3', { clip: { x: 74, y: 124, width: 1132, height: 586 } }) },
   'stage-program': { widths: [900], take: () => stage('image-wide', { picture: PROGRAM }) },
   'phone-checkin': { widths: [560], take: () => attendee({ ready: 'attendee-table' }) },

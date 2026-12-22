@@ -43,7 +43,7 @@
 | `stage-draw-newspaper` | 舞台：抽獎揭曉（號外） | 750 | 14 KB |
 | `stage-draw-broadcast` | 舞台：抽獎揭曉（轉播） | 750 | 14 KB |
 | `stage-answer` | 舞台：問答公布答案 | 750、1200 | 22、52 KB |
-| `stage-tables` | 舞台：各桌平均排行（裁掉四周空白） | 900 | 35 KB |
+| `stage-tables` | 舞台：各桌平均排行（裁掉四周空白） | 900 | 39 KB |
 | `stage-award` | 舞台：問答頒獎（裁掉四周空白） | 900 | 26 KB |
 | `stage-program` | 舞台圖片：節目表（`scripts/rehearsal/stage-program.jpg`） | 900 | 20 KB |
 | `phone-checkin` | 手機：已報到與桌次 | 560 | 13 KB |
