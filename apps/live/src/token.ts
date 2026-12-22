@@ -48,8 +48,9 @@ export async function fetchRoomToken(eventId: string, role: 'console' | 'stage')
 
 /** 用主辦的登入呼叫後台 API（控台的報到看板）。 */
 export async function hostPost<T>(path: string, body: unknown): Promise<T> {
-  const { data } = await (await supabase()).auth.getSession();
-  if (!data.session) throw new Error('請先在後台登入。');
+  const { data, error } = await (await supabase()).auth.getSession();
+  if (!data.session && (error || !navigator.onLine)) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' });
+  if (!data.session) throw new Error('請先在後台登入，再重新整理這一頁。');
   const res = await netFetch(`/api${path}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },

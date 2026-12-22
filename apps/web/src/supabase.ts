@@ -23,6 +23,13 @@ export function supabase(): Promise<SupabaseClient> {
   return mine;
 }
 
+/** 重新開始：登入套件更新憑證失敗後，一段時間內再問都直接回上次的失敗，按「再試一次」要換一個新的。登入資料存在瀏覽器裡，不受影響。 */
+export function resetSupabase(): void {
+  const old = client;
+  client = null;
+  void old?.then((sb) => sb.auth.stopAutoRefresh()).catch(() => undefined);
+}
+
 // 目前選的組織：一個人可能被邀請進多個組織。只是「我想看哪一個」，伺服器每次都會重新確認成員資格。
 const ORG_KEY = 'fafa.org';
 let currentOrg: string | null = (() => {

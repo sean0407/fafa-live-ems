@@ -6,7 +6,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
 import { authMessage, authProblem, NETWORK_MESSAGE } from './auth-problem';
-import { supabase } from './supabase';
+import { resetSupabase, supabase } from './supabase';
 import { Login } from './Login';
 import { Dashboard } from './Dashboard';
 import { Cards } from './Cards';
@@ -41,7 +41,7 @@ function App() {
     return (
       <main className="page"><div className="card stack">
         <p className="error" role="alert" style={{ margin: 0 }}>{failed}</p>
-        <div className="row"><button className="primary" onClick={() => setAttempt((n) => n + 1)}>再試一次</button></div>
+        <div className="row"><button className="primary" onClick={() => { resetSupabase(); setAttempt((n) => n + 1); }}>再試一次</button></div>
       </div></main>
     );
   }

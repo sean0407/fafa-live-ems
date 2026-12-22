@@ -481,6 +481,7 @@ function Board({ eventId, feed }: { eventId: string; feed: CheckinFeed | null })
   const [error, setError] = useState('');
   const [gone, setGone] = useState(false);
   const key = JSON.stringify([department, limit]);
+  const [noNetwork, setNoNetwork] = useState(false);
   const dirty = useRef(true);
   const count = `${feed?.n}/${feed?.total}`;
   useEffect(() => { dirty.current = true; }, [count]);
@@ -497,10 +498,12 @@ function Board({ eventId, feed }: { eventId: string; feed: CheckinFeed | null })
       dirty.current = false;
       last = Date.now();
       hostPost<BoardData>(`/events/${eventId}/checkin/board`, { ...(department === null ? {} : { department }), limit }).then(
-        (v) => { if (!stop) { setLoaded({ key, data: v }); setError(''); } },
+        (v) => { if (!stop) { setLoaded({ key, data: v }); setError(''); setNoNetwork(false); } },
         (e: Error & { status?: number }) => {
           if (stop) return;
-          setError(e.message);
+          // 沒有網路是離線進行時的正常情況：說明看板多久沒更新就好，不當成錯誤
+          setNoNetwork(unreachable(e));
+          setError(unreachable(e) ? '' : e.message);
           // 沒有權限了、活動不見了：名單馬上收起來，也不再問
           if (e.status === 401 || e.status === 403 || e.status === 404) { setLoaded(null); setGone(true); }
         },
@@ -522,6 +525,7 @@ function Board({ eventId, feed }: { eventId: string; feed: CheckinFeed | null })
         <strong>{n}</strong> ／ {total} 位<span className="muted">（{percent(n, total)}%）</span>
       </p>
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      {noNetwork && <p className="muted" role="status" style={{ margin: 0 }} data-testid="board-offline">現在連不上網路，部門明細與未到名單會在恢復後更新。</p>}
       {data && data.departments.length > 1 && (
         <ul className="board-depts" data-testid="board-depts">
           {data.departments.map((d) => (

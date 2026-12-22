@@ -127,7 +127,7 @@ describe('logo 與背景圖', () => {
     expect((await api('PUT', `/api/events/${ev.id}/assets/logo`, { raw: sized(ASSET_MAX_BYTES.logo) })).status).toBe(200);
     const over = await api('PUT', `/api/events/${ev.id}/assets/logo`, { raw: sized(ASSET_MAX_BYTES.logo + 1) });
     expect(over.status).toBe(413);
-    expect(over.json).toMatchObject({ code: 'too_large', error: `圖片太大了（上限 ${ASSET_MAX_BYTES.logo / 1024} KB）。` });
+    expect(over.json).toMatchObject({ code: 'too_large', error: `圖片太大了（上限 ${ASSET_MAX_BYTES.logo / 1024} KB），請縮小或換一張。` });
     // 標頭謊報大小：實際內容超過一樣被擋
     const lied = await api('PUT', `/api/events/${ev.id}/assets/logo`, { raw: sized(ASSET_MAX_BYTES.logo + 1), headers: { 'content-length': '100' } });
     expect(lied.status).toBe(413);

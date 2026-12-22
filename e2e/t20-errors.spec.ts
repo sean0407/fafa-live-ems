@@ -82,7 +82,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
   });
 
   await test.step('⑫ 匯入檔格式不對、缺欄位', async () => {
-    await page.getByLabel('選擇名單檔案').setInputFiles({ name: '名單.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('這不是 Excel') });
+    await page.getByLabel('選擇名單檔案').setInputFiles({ name: '名單.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK\u0003\u0004 壞掉的檔案') });
     await friendly(page.getByRole('alert').filter({ hasText: '這個檔案' }), '這個檔案打不開。請確認是 Excel 的 .xlsx 檔或 .csv 檔。');
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('沒有姓名.csv', [['編號', '單位'], ['1', '業務部']]));
     await expect(page.getByText('請選擇「姓名」在哪一欄。')).toBeVisible();

@@ -119,7 +119,9 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(card().getByTestId('offline-saved')).toContainText('名單 4 人、已報到 2 人');
   // 資料不是今天存的：更新時間帶日期
   await expect(card().getByTestId('offline-saved')).toContainText(/更新於\s*\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}/);
-  await expect(consolePage.getByRole('alert')).toHaveCount(0);
+  // 除了「斷線超過 10 秒，可以切換離線」的建議，不該有錯誤：登入憑證過期、看板讀不到都是沒有網路的正常情況
+  await expect(consolePage.getByTestId('board-offline')).toBeVisible({ timeout: 45_000 });
+  await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"])')).toHaveCount(0);
   const stage = await context.newPage();
   await stage.setViewportSize({ width: 1920, height: 1080 });
   await stage.goto(`/live/stage/${eventId}`);

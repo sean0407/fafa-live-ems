@@ -43,7 +43,10 @@ jobs:
       - name: 安裝中文字型（字型檢查與版面檢查要用真的中文字）
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
       - name: 啟動本機資料庫
-        run: npm run db:start
+        # 先把 556xx 留給資料庫：它在系統隨機分配的範圍裡，偶爾會被別的連線先占走
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=55620-55639
+          npm run db:start
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
