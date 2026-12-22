@@ -214,9 +214,13 @@ describe('migration 的判斷', () => {
     for (const [sql, name] of [
       ['drop function app.f();', '刪除函式'], ['alter table x drop column y;', '刪除資料表或欄位'], ['alter table x rename to y;', '改名'],
       ['alter table x alter column y set not null;', '收緊或改變既有欄位'], ['alter table x add column y int not null;', '新增必填欄位'],
-      ['create or replace function app.f() returns int language sql as $$ select 1 $$;', '改寫既有函式'], ['revoke all on x from fafa_app;', '收回權限'],
+      ['revoke update on public.x from fafa_app;', '收回應用程式的權限'],
       ["update public.x set y = 1;", '改動既有資料'], ['do $$ begin perform 1; end $$;', '執行一段程式'],
     ] as const) expect(rollbackRisks(sql), sql).toEqual([name]);
+    // 改寫前面就有的函式要列；新函式、新表的固定寫法不列
+    const f = 'create or replace function app.f() returns int language sql as $$ select 1 $$;';
+    expect(rollbackRisks(f, 'create function app.f() returns int language sql as $$ select 2 $$;')).toEqual(['改寫既有函式']);
+    expect(rollbackRisks(`${f} revoke all on function app.f() from public, anon; create table public.n (id int); revoke all on public.n from fafa_app;`)).toEqual([]);
   });
 
   it('repo 的 migration 都讀得到，版本不重複', () => {

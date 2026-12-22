@@ -80,7 +80,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
     if (!list.length) return { value: list, detail: '沒有要套用的' };
     const names = pushMigrations(io, conn, files, { dryRun: true });
     if (JSON.stringify(names) !== JSON.stringify(list.map((f) => f.file))) throw new Error('supabase CLI 說要套用的和資料庫紀錄算出來的不同。');
-    return { value: list, detail: `會套用 ${list.length} 個\n${list.map((f) => `        ${describeMigration(f)}`).join('\n')}` };
+    return { value: list, detail: `會套用 ${list.length} 個\n${list.map((f) => `        ${describeMigration(f, files)}`).join('\n')}` };
   });
   const confirmed = await gate('沒有進行中或 3 小時內開始的活動', async () => {
     const codes = await database(conn, (query) => guardEvents(io, production, query, { first, allowed: dry ? [] : null }));

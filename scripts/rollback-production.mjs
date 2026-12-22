@@ -8,7 +8,7 @@
 // * 資料庫連不上、這支工具跑不動時，改到 Cloudflare 後台退版（docs/runbook/production.md）。
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectionOf, describeMigration, withDatabase } from './ops/database.mjs';
+import { connectionOf, describeMigration, localMigrations, withDatabase } from './ops/database.mjs';
 import { readBackUntil } from './ops/deploy.mjs';
 import { missingHeaders, workerName } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
@@ -39,7 +39,7 @@ export function pickVersion(versions, current, to) {
   return hit;
 }
 
-export async function rollbackProduction(argv, { io = realIo, load = loadConfig, database = withDatabase } = {}) {
+export async function rollbackProduction(argv, { io = realIo, load = loadConfig, database = withDatabase, files = localMigrations() } = {}) {
   const flags = parseFlags(argv, { values: ['to'], switches: ['dry-run'] });
   if (flags.to && !/^[0-9a-f]{7,40}$/.test(flags.to)) throw new Error('--to 要是 commit 編號（至少前 7 碼）。');
   const dry = flags['dry-run'] === true;
@@ -60,10 +60,14 @@ export async function rollbackProduction(argv, { io = realIo, load = loadConfig,
 
   const git = gitWith(io);
   const full = git('rev-parse', '--verify', `${to.commit}^{commit}`);
+  const describe = (path) => {
+    const file = path.split('/').at(-1);
+    return describeMigration({ file, version: file.split('_')[0] }, files, git('show', `${current}:${path}`));
+  };
   if (current) {
     const added = git('diff', '--name-only', '--diff-filter=A', `${full}..${current}`, '--', 'supabase/migrations').split('\n').filter(Boolean);
     io.log(added.length
-      ? `這兩版之間新增的 migration（資料庫不會跟著退）：\n${added.map((f) => `  ${describeMigration({ file: f.split('/').at(-1) }, git('show', `${current}:${f}`))}`).join('\n')}`
+      ? `這兩版之間新增的 migration（資料庫不會跟著退）：\n${added.map((f) => `  ${describe(f)}`).join('\n')}`
       : '這兩版之間沒有新增 migration，退程式就好。');
   } else io.log('讀不到線上版本，沒辦法列出這段期間的 migration，請自己核對。');
 

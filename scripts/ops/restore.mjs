@@ -150,7 +150,8 @@ export async function restore({ io, conn, query, file, keyFile, header, files, l
   try {
     await fixedFormat(query);
     // 載入時關掉觸發與外鍵檢查：資料本來就是一致的，觸發會多寫資料或擋下已清除個資的活動
-    await query("select set_config('session_replication_role', 'replica', true)");
+    // 要用 SET：Supabase 的管理者不是超級使用者，只特別開放這個寫法，用 set_config 會被拒絕
+    await query("set local session_replication_role = 'replica'");
     const filled = await tablesWithData(query);
     if (filled.length) throw new Error('確認之後，目標資料庫被寫進了資料，停止。');
     const tables = matchTables(header, await describeTables(query));
@@ -170,7 +171,7 @@ export async function restore({ io, conn, query, file, keyFile, header, files, l
     const shape = await structure(query);
     const differs = Object.keys({ ...shape, ...header.structure }).filter((k) => shape[k] !== header.structure[k]);
 
-    await query("select set_config('session_replication_role', 'origin', true)");
+    await query("set local session_replication_role = 'origin'");
     const replayed = await replayDeletions(query, list?.deletions ?? []);
     const held = await holdTrials(query, header, list);
     // 備份之後才開通或付款的：還原後看起來還是試用，要由人重新開通，不然之後會被當成試用到期刪掉

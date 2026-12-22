@@ -74,26 +74,35 @@ const RISKS = [
   [/\brename\s+(to|column|constraint)\b/i, '改名'],
   [/\balter\s+column\s+\S+\s+(set\s+data\s+)?type\b|\bset\s+not\s+null\b|\badd\s+constraint\b/i, '收緊或改變既有欄位'],
   [/\badd\s+column\b[^,;]*\bnot\s+null\b(?![^,;]*\bdefault\b)/i, '新增必填欄位'],
-  [/\brevoke\b/i, '收回權限'],
-  [/\bcreate\s+or\s+replace\s+(function|view)\b/i, '改寫既有函式'],
   [/\b(update|delete\s+from|truncate)\s+(only\s+|table\s+)?(public|app)\./i, '改動既有資料'],
   [/\bdo\s*\$/i, '執行一段程式'],
 ];
+/** 拿掉註解與函式內容：函式裡的 delete、update 是函式的行為，不是這個 migration 做的事。開頭的 $ 留著給「執行一段程式」判斷 */
+const outline = (sql) => sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(\$[a-z_]*\$)[\s\S]*?\1/gi, '$$');
+const functionsIn = (bare) => new Set([...bare.matchAll(/\bcreate\s+(?:or\s+replace\s+)?function\s+([a-z_.]+)/gi)].map((m) => m[1].toLowerCase()));
+
 /**
  * 退回上一版程式時，這個 migration 要不要動資料庫。回傳要先看過的原因；空的代表只有新增東西，退程式就好。
+ * before 是排在它前面的 migration：用來分辨函式是新的，還是改寫原本就有的。
  * 只是用字面判斷，寧可多列；真正的說明寫在每個 migration 開頭的「回滾」。
  */
-export function rollbackRisks(sql) {
-  const bare = sql
-    .replace(/--[^\n]*/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    // 函式內容裡的 delete、update 是函式的行為，不是這個 migration 做的事；開頭的 $ 留著給「執行一段程式」判斷
-    .replace(/(\$[a-z_]*\$)[\s\S]*?\1/gi, '$');
-  return RISKS.filter(([re]) => re.test(bare)).map(([, name]) => name);
+export function rollbackRisks(sql, before = '') {
+  const bare = outline(sql);
+  const old = functionsIn(outline(before));
+  const names = RISKS.filter(([re]) => re.test(bare)).map(([, name]) => name);
+  if ([...functionsIn(bare)].some((f) => old.has(f))) names.push('改寫既有函式');
+  // 新表、新函式建好後先收回再開放是固定寫法，不影響舊程式；從應用程式角色收回「不是這次新建」的東西才會
+  const created = new Set([...functionsIn(bare), ...[...bare.matchAll(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?([a-z_.]+)/gi)].map((m) => m[1].toLowerCase())]);
+  const taken = [...bare.matchAll(/\brevoke\b([^;]*?)\bfrom\b([^;]*)/gi)].filter((m) => /\bfafa_app\b/i.test(m[2]))
+    .some((m) => { const on = [...m[1].matchAll(/\b(?:public|app)\.[a-z_]+/gi)].map((x) => x[0].toLowerCase()); return !on.length || on.some((x) => !created.has(x)); });
+  if (taken) names.push('收回應用程式的權限');
+  return names;
 }
 
-export function describeMigration(file, sql = readFileSync(file.path, 'utf8')) {
-  const risks = rollbackRisks(sql);
+/** files 是全部的 migration；sql 沒給就讀 file.path */
+export function describeMigration(file, files, sql = readFileSync(file.path, 'utf8')) {
+  const before = files.filter((f) => f.version < file.version).map((f) => readFileSync(f.path, 'utf8')).join('\n');
+  const risks = rollbackRisks(sql, before);
   return `${file.file}：${risks.length ? `退程式前要先看說明（${risks.join('、')}）` : '只有新增，要退回時退程式就好'}`;
 }
 
