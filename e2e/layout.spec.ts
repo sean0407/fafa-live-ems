@@ -474,6 +474,7 @@ for (const width of [320, 375]) {
     await expect(page.getByTestId('platform-todo').getByRole('listitem').first()).toBeVisible();
     // 伺服器會等各場的房間最多 5 秒（AC-PLT），測試要等得比它久
     await expect(page.getByTestId('today-event').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('platform-alerts')).toContainText('系統通知');
     await page.getByTestId('platform-errors').locator('summary').click();
     await expectMobileLayoutOk(page);
     await page.getByTestId('platform-todo').getByRole('button', { name: '確認收款…' }).first().click();

@@ -14,12 +14,15 @@
   "durable_objects": {
     "bindings": [
       { "name": "EVENT_ROOM", "class_name": "EventRoom" },
-      { "name": "ROOM_SHARD", "class_name": "RoomShard" }
+      { "name": "ROOM_SHARD", "class_name": "RoomShard" },
+      { "name": "ALERT_BOX", "class_name": "AlertBox" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["EventRoom"] },
-    { "tag": "v2", "new_sqlite_classes": ["RoomShard"] }
+    { "tag": "v2", "new_sqlite_classes": ["RoomShard"] },
+    // 系統通知（src/alert-box.ts）。部署過之後這一筆與 AlertBox 類別永遠留著，不要退回沒有它們的舊版（docs/runbook/incident.md 第八節）。要停用通知是移除 ALERT_WEBHOOK_URL
+    { "tag": "v3", "new_sqlite_classes": ["AlertBox"] }
   ],
   // Hyperdrive：id 是佔位的 0，部署腳本會換成設定檔裡的。以應用程式角色 fafa_app 經 Supabase 連線池（session 模式）連線。
   // 本機開發時改用環境變數 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE（scripts/dev.mjs 帶入）。
@@ -30,7 +33,8 @@
   // 整個會場常常共用一個對外 IP，所以門檻訂得高：擋的是有人拿程式猛打，不是擋現場的人。
   // 個人碼的簽章有 72 位元，本來就猜不到；這個限制主要保護資料庫連線。T21 壓測時再依實測調整。
   "ratelimits": [{ "name": "SESSION_LIMITER", "namespace_id": "1001", "simple": { "limit": 600, "period": 10 } }, { "name": "PAIR_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }],
-  // 每小時跑一次排程（src/scheduled.ts）：開通的活動過了使用期限轉成唯讀
+  // 每分鐘跑一次排程（src/scheduled.ts、src/alerts.ts）：開通的活動過了使用期限轉成唯讀、每小時刪除到期資料、看要不要發系統通知
   "triggers": { "crons": ["* * * * *"] },
-  "observability": { "enabled": true }
+  // traces 明確關掉：它會記下每個對外請求的完整網址，而系統通知的 webhook 網址（ALERT_WEBHOOK_URL）本身就是金鑰
+  "observability": { "enabled": true, "traces": { "enabled": false } }
 }
