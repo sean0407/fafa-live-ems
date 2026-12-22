@@ -163,6 +163,10 @@
 .draw-image { flex: none; align-self: flex-start; height: 7cqw; max-width: 100%; object-fit: contain; background: #fff; border-radius: .6cqw; padding: .4cqw; }
 /* 票根上的獎項名稱：字數越多字越小，最多四行 */
 .card-stub .draw-prize { font-family: var(--f-head); font-weight: 900; line-height: 1.25; letter-spacing: .03em; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 5.6cqw; }
+/* 票根上還有照片時位置比較少：獎項名稱小一點、不讓它被擠掉半行；真的不夠時縮照片 */
+.card-stub .draw-prize { flex-shrink: 0; }
+.card-stub:has(> .draw-image) .draw-prize { font-size: 4.2cqw; }
+.card-stub > .draw-image { flex-shrink: 1; min-height: 0; }
 .card-stub .draw-prize[data-size="m"] { font-size: 3.8cqw; }
 .card-stub .draw-prize[data-size="l"], .card-stub .draw-prize[data-size="xl"] { font-size: 2.6cqw; }
 :where(.stage-frame)[data-theme="broadcast"] .card-stub .draw-prize { font-size: 6.4cqw; }

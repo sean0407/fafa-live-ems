@@ -73,6 +73,11 @@ const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
       if (full > before + parseFloat(s.fontSize) * 0.5) ellipsis.push(el);
       // 截斷後的框至少要有「行數 × 字高 × 1.15」那麼高，最後一行的下緣才不會被切到
       if (before + 1 < Math.round(before / parseFloat(s.lineHeight)) * parseFloat(s.fontSize) * 1.15) clipped.push(el);
+      // 框被別的東西擠矮，最後一行只剩半行（例如票根上有照片又有加碼標示）：不讓它縮的話會變高，就是被擠到了
+      html.style.setProperty('flex-shrink', '0');
+      const natural = html.clientHeight;
+      html.style.removeProperty('flex-shrink');
+      if (natural > before + 2) clipped.push(el);
     } else {
       // 上下會裁切的框，內容比框高：下緣被切到（「剛報到的人」整排收起來是故意的）
       if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !el.classList.contains('welcome-recent') && el.scrollHeight > el.clientHeight + 1) clipped.push(el);
