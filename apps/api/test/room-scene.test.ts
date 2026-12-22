@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { secretFromString, signRoomToken } from '@fafa/core';
 import { queryOnce } from '../src/db.js';
 import { EventRoom } from '../src/room.js';
 import type { Env } from '../src/env.js';
@@ -13,12 +14,14 @@ const EVENT = '11111111-1111-4111-8111-111111111111';
 const A = '22222222-2222-4222-8222-222222222222';
 const REF = `${A}-0123456789abcdef`;
 const KEY = 'k'.repeat(64);
+const USER = '44444444-4444-4444-8444-444444444444';
+const SECRET = 'test-room-secret-test-room-secret';
 
 type Sent = { t: string; s?: string; i?: string };
-function socket(role: 'console' | 'stage', holderKey?: string) {
+function socket(role: 'console' | 'stage' | 'station' | null, holderKey?: string) {
   const sent: Sent[] = [];
-  const att = { role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 600, ...(holderKey ? { holderKey } : {}) };
-  return { sent, send: (d: string) => { sent.push(JSON.parse(d) as Sent); }, close: () => undefined, deserializeAttachment: () => att, serializeAttachment: () => undefined };
+  let att: object = { role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 600, ...(holderKey ? { holderKey } : {}) };
+  return { sent, readyState: 1, send: (d: string) => { sent.push(JSON.parse(d) as Sent); }, close: () => undefined, deserializeAttachment: () => att, serializeAttachment: (v: object) => { att = v; } };
 }
 /** 還沒回的查詢：live 是「現在的主控」，image 是「這張圖還在不在」。 */
 let waiting: { kind: 'live' | 'image'; answer: (v: unknown) => void }[] = [];
@@ -30,19 +33,30 @@ const answer = async (kind: 'live' | 'image', v: unknown) => {
   await settle();
 };
 
-function makeRoom() {
-  const store = new Map<string, unknown>([['state', { eventId: EVENT, seq: 0, scene: 'welcome', control: LIVE.control }]]);
+function makeRoom(first: object = { scene: 'welcome' }) {
+  const store = new Map<string, unknown>([['state', { eventId: EVENT, seq: 0, control: LIVE.control, ...first }]]);
   const holder = socket('console', KEY);
   const viewer = socket('console', 'x'.repeat(64));
   const stage = socket('stage');
+  const station = socket('station');
+  const extra: ReturnType<typeof socket>[] = [];
   const ctx = {
-    storage: { get: async (k: string) => store.get(k), put: async (k: string, v: unknown) => { store.set(k, v); } },
-    getWebSockets: () => [holder, viewer, stage], setWebSocketAutoResponse: () => undefined, waitUntil: () => undefined,
+    storage: { get: async (k: string) => store.get(k), put: async (k: string, v: unknown) => { store.set(k, v); }, getAlarm: async () => null, setAlarm: async () => undefined },
+    getWebSockets: () => [holder, viewer, stage, station, ...extra], setWebSocketAutoResponse: () => undefined, waitUntil: () => undefined,
   };
-  const room = new EventRoom(ctx as never, {} as Env);
+  const room = new EventRoom(ctx as never, { ROOM_SECRET: SECRET } as Env);
   const pick = (ws: ReturnType<typeof socket>, s: string, i?: string) => room.webSocketMessage(ws as never, JSON.stringify({ t: 'scene', s, ...(i ? { i } : {}) }));
+  /** 新的一條連線送 hello（憑證是真的簽出來的）。 */
+  const join = async (role: 'console' | 'stage' | 'station') => {
+    const ws = socket(null);
+    extra.push(ws);
+    const x = Math.floor(Date.now() / 1000) + 600;
+    const tk = await signRoomToken(secretFromString(SECRET), { e: EVENT, r: role, u: USER, i: x - 600, x } as never);
+    await room.webSocketMessage(ws as never, JSON.stringify({ t: 'hello', v: 1, tk }));
+    return ws;
+  };
   const scenes = (ws: ReturnType<typeof socket>) => ws.sent.filter((m) => m.t === 'scene').map((m) => (m.i ? `${m.s}:${m.i}` : m.s));
-  return { room, holder, viewer, stage, pick, scenes, state: () => store.get('state') as { scene: string; image?: string } };
+  return { room, holder, viewer, stage, station, pick, join, scenes, state: () => store.get('state') as { scene: string; image?: string } };
 }
 
 beforeEach(() => {
@@ -74,16 +88,16 @@ describe('房間：切到自訂圖片', () => {
     const r = makeRoom();
     const other = r.pick(r.viewer, 'image', REF);
     await settle();
-    await answer('image', true);
     await answer('live', LIVE);
     await other;
+    expect(waiting, '不是主控：連圖片都不必查').toEqual([]);
     expect(r.viewer.sent.map((m) => m.t)).toEqual(['control', 'scene']);
     const gone = r.pick(r.holder, 'image', REF);
     await settle();
     await answer('live', LIVE);
     await answer('image', false);
     await gone;
-    expect(r.holder.sent).toEqual([{ t: 'images' }, { t: 'scene', seq: 0, s: 'welcome' }]);
+    expect(r.holder.sent).toEqual([{ t: 'images' }, { t: 'scene', seq: 0, s: 'welcome', no: true }]);
     expect(r.scenes(r.stage)).toEqual([]);
   });
 
@@ -111,14 +125,15 @@ describe('房間：切到自訂圖片', () => {
     expect(r.stage.sent.filter((m) => m.t === 'images')).toHaveLength(2);
   });
 
-  it('審查回歸：剛確認過圖片還在、主控還沒確認完的時候圖片被刪掉：不切到已經刪掉的圖', async () => {
+  it('審查回歸：查圖片的時候圖片被刪掉（查到的還是舊的「還在」）：不切到已經刪掉的圖；用完就不再記著編號', async () => {
     const r = makeRoom();
     const work = r.pick(r.holder, 'image', REF);
     await settle();
-    await answer('image', true);
-    await r.room.imagesChanged(EVENT, A);
     await answer('live', LIVE);
+    await r.room.imagesChanged(EVENT, A);
+    await answer('image', true);
     await work;
+    expect((r.room as unknown as { checking: Set<unknown> }).checking.size).toBe(0);
     expect(r.scenes(r.stage)).toEqual([]);
     expect(r.state().scene).toBe('welcome');
   });
@@ -132,9 +147,95 @@ describe('房間：切到自訂圖片', () => {
     await answer('live', LIVE);
     await answer('live', LIVE);
     await second;
-    await answer('image', true);
+    if (waiting.length > 0) await answer('image', true);
     await first;
     expect(r.scenes(r.stage)).toEqual(['standby']);
     expect(r.state().scene).toBe('standby');
+  });
+
+  it('審查回歸：查圖片的時候換人主控：舊主控那次作廢，不蓋掉新主控的畫面；換回同一台也算（世代不同）', async () => {
+    for (const back of [false, true]) {
+      const r = makeRoom();
+      const work = r.pick(r.holder, 'image', REF);
+      await settle();
+      await answer('live', LIVE);
+      await r.room.controlSet(EVENT, 2, 'x'.repeat(64));
+      if (back) await r.room.controlSet(EVENT, 3, KEY);
+      const next = r.pick(r.viewer, 'standby');
+      await settle();
+      await answer('live', { control: { epoch: 2, key: 'x'.repeat(64) }, offline: null });
+      await next;
+      await answer('image', true);
+      await work;
+      expect(r.state().scene, `換回來 ${back}`).not.toBe('image');
+      expect(r.scenes(r.stage).some((x) => x!.startsWith('image'))).toBe(false);
+      // 告訴它沒切成，控台的畫面才會改回來
+      expect(r.holder.sent.at(-1)).toMatchObject({ t: 'scene', no: true });
+    }
+  });
+
+  it('審查回歸：是哪一張圖只給控台與舞台；報到站的連線只知道換了場景', async () => {
+    const r = makeRoom();
+    const work = r.pick(r.holder, 'image', REF);
+    await settle();
+    await answer('live', LIVE);
+    await answer('image', true);
+    await work;
+    expect(r.scenes(r.viewer)).toEqual([`image:${REF}`]);
+    expect(r.scenes(r.station)).toEqual(['image']);
+    expect(JSON.stringify(r.station.sent)).not.toContain(REF);
+  });
+});
+
+describe('房間：有人連上時，現在顯示的圖片已經被刪掉了（刪除的通知沒送到）', () => {
+  const auto = (there: () => boolean) => {
+    const asked: string[] = [];
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => {
+      if (sql.includes('event_members')) return [{ id: USER }];
+      if (sql.includes('welcome_feed')) return [{ v: null }];
+      if (sql.includes('stage_image_exists')) { asked.push(sql); return [{ v: there() }]; }
+      return [{ v: LIVE }];
+    }) as never);
+    return asked;
+  };
+
+  it('確認已經刪掉：寫回待機並廣播；welcome 照樣先送', async () => {
+    const r = makeRoom({ scene: 'image', image: REF });
+    auto(() => false);
+    const ws = await r.join('stage');
+    expect(ws.sent.filter((m) => m.t !== 'checkin.count').map((m) => m.t)).toEqual(['welcome', 'images', 'scene']);
+    expect(ws.sent[0]).toMatchObject({ scene: 'image', i: REF });
+    expect(r.scenes(ws)).toEqual(['standby']);
+    expect(r.scenes(r.holder)).toEqual(['standby']);
+    expect(r.state()).toMatchObject({ scene: 'standby' });
+    expect(r.state()).not.toHaveProperty('image');
+  });
+
+  it('圖片還在、或資料庫暫時問不到：不動；短時間內很多人連上只問一次；別的場景不問', async () => {
+    const r = makeRoom({ scene: 'image', image: REF });
+    const asked = auto(() => true);
+    for (let i = 0; i < 5; i++) await r.join('stage');
+    expect(asked).toHaveLength(1);
+    expect(r.state().scene).toBe('image');
+
+    const down = makeRoom({ scene: 'image', image: REF });
+    auto(() => { throw new Error('連不上'); });
+    await down.join('stage');
+    expect(down.state().scene).toBe('image');
+
+    const other = makeRoom({ scene: 'rules', image: REF });
+    const none = auto(() => false);
+    const ws = await other.join('stage');
+    expect(none).toEqual([]);
+    expect(ws.sent[0]).toMatchObject({ t: 'welcome', scene: 'rules' });
+    expect(ws.sent[0]).not.toHaveProperty('i');
+  });
+
+  it('報到站的 welcome 不帶是哪一張', async () => {
+    const r = makeRoom({ scene: 'image', image: REF });
+    auto(() => true);
+    const ws = await r.join('station');
+    expect(ws.sent[0]).toMatchObject({ t: 'welcome', scene: 'image' });
+    expect(JSON.stringify(ws.sent)).not.toContain(REF);
   });
 });

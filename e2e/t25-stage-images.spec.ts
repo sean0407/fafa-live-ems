@@ -79,16 +79,19 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   await phonePage.goto(link);
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'standby');
 
-  // 按下去到舞台上「圖已經載入」不超過 1 秒（兩個視窗在同一台電腦，時鐘相同）。舞台每一格都看：中間不能出現空白的圖
-  const switchTo = async (name: string) => {
-    const shown = stage.evaluate((want) => new Promise<{ at: number; blank: number }>((resolve, reject) => {
+  // 按下去到舞台上「圖已經載入」不超過 1 秒（兩個視窗在同一台電腦，時鐘相同）。
+  // 舞台每一格都看：只能是「上一個畫面 → 載入好的這一張」，中間不能閃過待機、空白或還沒載入的圖
+  const switchTo = async (name: string, from: string) => {
+    const shown = stage.evaluate((want) => new Promise<{ at: number; seen: string[] }>((resolve, reject) => {
       const old = document.querySelector<HTMLImageElement>('[data-testid="stage-picture"]')?.src;
       const until = Date.now() + 10_000;
-      let blank = 0;
+      const seen: string[] = [];
       const look = () => {
         const img = document.querySelector<HTMLImageElement>('[data-testid="stage-picture"]');
-        if (img && !(img.complete && img.naturalWidth > 0)) blank += 1;
-        if (img && img.src !== old && img.complete && img.naturalWidth > 0) { resolve({ at: Date.now(), blank }); return; }
+        const loaded = !!img && img.complete && img.naturalWidth > 0;
+        const now = `${document.querySelector('[data-testid="stage-scene"]')!.getAttribute('data-scene')}${img ? `${img.src === old ? '・上一張' : '・新的'}${loaded ? '' : '（還沒載入）'}` : ''}`;
+        if (seen.at(-1) !== now) seen.push(now);
+        if (img && img.src !== old && loaded) { resolve({ at: Date.now(), seen }); return; }
         if (Date.now() > until) { reject(new Error(`舞台沒有換成 ${want}`)); return; }
         requestAnimationFrame(look);
       };
@@ -97,21 +100,36 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
     const clicked = await button(consolePage, name).evaluate((b: HTMLButtonElement) => { const at = Date.now(); b.click(); return at; });
     const got = await shown;
     expect(got.at - clicked, `切到「${name}」花的時間`).toBeLessThan(1000);
-    expect(got.blank, '舞台上出現過還沒載入的圖').toBe(0);
+    expect(got.seen, '舞台上依序出現的畫面').toEqual([from, 'image・新的']);
     await expect(consolePage.getByTestId('console-scene')).toHaveText(name);
     await expect(button(consolePage, name)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => consolePage.getByTestId('stage-mini-image').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   };
-  await switchTo('晚宴菜單');
+  await switchTo('晚宴菜單', 'standby');
   await expectPicture(stage, 540 / 960);
   await expect(stage.getByTestId('trial-mark')).toBeVisible();
   await shot(stage, 'stage-portrait');
   await shot(consolePage, 'console');
-  await switchTo('今晚節目');
+  await switchTo('今晚節目', 'image・上一張');
   await expectPicture(stage, 1600 / 900);
   await stage.setViewportSize({ width: 1280, height: 720 });
   await expectPicture(stage, 1600 / 900);
   await shot(stage, 'stage-wide');
+  // 透明的 PNG：透明的地方是白底，不是黑底（說明寫在上傳欄位下面）
+  const clear = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 100; const x = c.getContext('2d')!; x.fillStyle = '#c02020'; x.fillRect(0, 0, 100, 100); return c.toDataURL('image/png').split(',')[1]!; });
+  await upload(page, { name: '透明.png', mimeType: 'image/png', buffer: Buffer.from(clear, 'base64') }, 3);
+  await expect(page.getByTestId('stage-images')).toContainText('圖片網址是公開的，請不要放名單、電話這類個資。透明的地方會變成白色。');
+  const corner = await row(page, '透明').locator('img').evaluate(async (el) => {
+    const i = el as HTMLImageElement;
+    await i.decode();
+    const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    const x = c.getContext('2d')!; x.drawImage(i, 0, 0);
+    return Array.from(x.getImageData(i.naturalWidth - 10, 50, 1, 1).data);
+  });
+  expect(Math.min(...corner), `透明處的顏色 ${corner.join(',')}`).toBeGreaterThan(245);
+  await row(page, '透明').getByRole('button', { name: '刪除 透明' }).click();
+  await page.getByRole('button', { name: '確定刪除' }).click();
+  await expect(page.getByTestId('stage-image-row')).toHaveCount(2);
   // 手機：和抽獎規則一樣只請他看大螢幕，不抓圖
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'image');
   await expect(phonePage.getByTestId('attendee-scene')).toHaveText('請看大螢幕。');
@@ -126,7 +144,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   await consolePage.getByRole('button', { name: '全黑', exact: true }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'blackout');
   await expect(stage.getByTestId('stage-picture')).toHaveCount(0);
-  await switchTo('今晚節目');
+  await switchTo('今晚節目', 'blackout');
 
   // 只有主控能切；代號格式不對、舞台的憑證、不存在的圖都不行
   const refs = await consolePage.getByTestId('scene-image').locator('img').evaluateAll((els) => els.map((e) => /stage-(.+)$/.exec((e as HTMLImageElement).src)![1]!));
@@ -179,6 +197,9 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   let broken = true;
   await stage.route(`**${slow}`, async (route) => { await gate; await route.continue(); });
   await stage.route(`**${bad}`, (route) => (broken ? route.abort() : route.continue()));
+  await consolePage.route(`**${bad}`, (route) => (broken ? route.abort() : route.continue()));
+  await consolePage.reload();
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await stage.goto(`/live/stage/${eventId}`);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 
@@ -197,8 +218,19 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   await button(consolePage, '壞').click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await expect(stage.getByTestId('stage-picture')).toHaveCount(0);
+  // 控台不能看起來像已經投出去了（審查回歸）
+  await expect(consolePage.getByTestId('stage-mini-failed')).toHaveText('圖片載不下來，舞台會停在待機');
+  await expect(consolePage.getByTestId('stage-mini-image')).toHaveCount(0);
+  for (const width of [320, 375]) {
+    await consolePage.setViewportSize({ width, height: 700 });
+    await expectMobileLayoutOk(consolePage);
+    if (process.env.SHOTS) await consolePage.getByTestId('stage-mini').screenshot({ path: `${process.env.SHOTS}/t25-mini-failed-${width}.png` });
+  }
+  await consolePage.setViewportSize({ width: 1280, height: 800 });
   broken = false;
   await expectPicture(stage, 800 / 450);
+  await expect(consolePage.getByTestId('stage-mini-failed')).toHaveCount(0);
+  await expect(consolePage.getByTestId('stage-mini-image')).toBeVisible();
 
   // 直接從資料庫刪掉（房間沒收到通知）：控台切過去時房間會發現它不在了，不切
   await dbAdmin('delete from stage_images where event_id = $1 and $2 like \'%\' || id || \'%\'', [eventId, gone]);
@@ -206,12 +238,99 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   await expect(consolePage.getByTestId('scene-image')).toHaveText(['慢', '壞']);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('壞');
   await expectPicture(stage, 800 / 450);
-  // 正在顯示的那一張也從資料庫刪掉：舞台重開時讀到的清單沒有它，回到待機
+  // 正在顯示的那一張也從資料庫刪掉：有人連上時房間會發現，寫回待機並告訴大家（審查回歸）
   await dbAdmin('delete from stage_images where event_id = $1', [eventId]);
   await stage.reload();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await expect(stage.getByTestId('stage-picture')).toHaveCount(0);
+  await expect(consolePage.getByTestId('console-scene')).toHaveText('待機');
+  await context.close();
+});
+
+test('審查回歸：離線時換的場景，回線補送 —— 等主控確認時又按了別的，以後按的為準；補送出去還沒收到回覆又斷線，下次連上再送', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await loginAndCreateOrg(page);
+  const eventName = `補送 ${Date.now()}`;
+  await createEvent(page, eventName);
+  await addAttendee(page, { name: '王小明' });
+  await upload(page, picture('菜單.png', 540, 960, [230, 190, 90]), 1);
+  // 控台的即時連線經過這裡：記下它送出的切換，也可以把切換吃掉（送出去了但房間沒收到）、或切斷
+  const picks: string[] = [];
+  let down = false;
+  let swallow = false;
+  const cut: (() => void)[] = [];
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  await consolePage.routeWebSocket(/\/ws\/r\//, (ws) => {
+    if (down) { void ws.close(); return; }
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const v = String(m).startsWith('{') ? JSON.parse(String(m)) as { t: string; s?: string } : null;
+      if (v?.t === 'scene') { picks.push(v.s!); if (swallow) return; }
+      server.send(m);
+    });
+    cut.push(() => void ws.close());
+  });
+  await consolePage.reload();
+  const status = consolePage.getByTestId('console-status');
+  await expect(status).toHaveText('已連線');
+  await takeControl(consolePage);
+  const card = consolePage.getByTestId('offline-card');
+  await expect(card.getByTestId('offline-saved')).toContainText('名單 1 人');
+  const disconnect = async () => {
+    down = true;
+    await context.setOffline(true);
+    for (const close of cut.splice(0)) close();
+    await expect(status).toHaveText('重新連線中', { timeout: 30_000 });
+  };
+  const reconnect = async () => { down = false; await context.setOffline(false); await expect(status).toHaveText('已連線', { timeout: 60_000 }); };
+  const now = consolePage.getByTestId('console-scene');
+  await disconnect();
+  await card.getByTestId('offline-enter').click();
+  await consolePage.getByText('全部名單都算已到（1 人）').click();
+  await consolePage.getByTestId('offline-confirm').click();
+  await expect(consolePage.getByTestId('console-offline')).toBeVisible({ timeout: 15_000 });
+
+  // 一、離線時選了圖片；回線後主控的確認扣住，這時又按了全黑
+  await button(consolePage, '菜單').click();
+  await expect(now).toHaveText('菜單');
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let asked = 0;
+  await consolePage.route(/\/api\/live\/[0-9a-f-]+\/control$/, async (route) => { asked += 1; await gate; await route.continue().catch(() => undefined); });
+  await reconnect();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await consolePage.getByRole('button', { name: '全黑', exact: true }).click();
+  await expect(now).toHaveText('全黑');
+  release();
+  await expect(card.getByTestId('offline-on')).not.toContainText('伺服器還不知道', { timeout: 20_000 });
+  await consolePage.waitForTimeout(1_000);
+  expect(picks, '只送了後來按的那一個').toEqual(['blackout']);
+  await expect(now).toHaveText('全黑');
+
+  // 二、離線時選了圖片；回線後補送的那一則沒到房間就又斷線：下次連上（還重新整理過）再送一次
+  await disconnect();
+  await button(consolePage, '菜單').click();
+  await expect(now).toHaveText('菜單');
+  picks.length = 0;
+  swallow = true;
+  await reconnect();
+  await expect.poll(() => picks, { timeout: 20_000 }).toEqual(['image']);
+  await disconnect();
+  swallow = false;
+  await consolePage.reload();
+  await reconnect();
+  await expect.poll(() => picks, { timeout: 20_000 }).toEqual(['image', 'image']);
+  await expect(now).toHaveText('菜單');
+  // 房間回了之後就不再記著：之後斷線重連不會又送一次
+  const { stage } = await (async () => { const s = await context.newPage(); await s.setViewportSize({ width: 1920, height: 1080 }); await s.goto(consolePage.url().replace('/console/', '/stage/')); return { stage: s }; })();
+  await expectPicture(stage, 540 / 960);
+  await disconnect();
+  await reconnect();
+  await consolePage.waitForTimeout(1_500);
+  expect(picks).toEqual(['image', 'image']);
   await context.close();
 });
 

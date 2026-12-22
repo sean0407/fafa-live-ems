@@ -1168,8 +1168,8 @@ app.get('/api/look/:eventId/:file', async (c) => {
     headers: {
       'content-type': hit.type,
       'content-length': String(hit.bytes.byteLength),
-      // 座位圖可能印著姓名：個資刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
-      'cache-control': /\/seatmap-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
+      // 座位圖可能印著姓名、舞台圖片可能有人像：刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
+      'cache-control': /\/(seatmap|stage)-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       'content-disposition': 'inline',
     },
   });

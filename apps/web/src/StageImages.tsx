@@ -89,10 +89,11 @@ export function StageImagesPanel({ eventId, closed }: { eventId: string; closed:
       {!closed && images && (list.length < STAGE_IMAGE_LIMIT
         ? (
           <label>新增舞台圖片（PNG、JPEG 或 WebP）
-            <input ref={input} type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => add(e.target.files?.[0])} />
+            <input ref={input} type="file" accept={IMAGE_ACCEPT} disabled={busy} aria-describedby="stage-image-note" onChange={(e) => add(e.target.files?.[0])} />
           </label>
         )
         : <p className="muted" style={{ margin: 0 }}>已經 {STAGE_IMAGE_LIMIT} 張了，要換請先刪除一張。</p>)}
+      {!closed && <p className="muted" id="stage-image-note" style={{ margin: 0 }}>圖片網址是公開的，請不要放名單、電話這類個資。透明的地方會變成白色。</p>}
       {busy && <p className="muted" role="status" style={{ margin: 0 }}>處理中…</p>}
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {error && !images && <div className="row"><button disabled={busy} onClick={() => void load()}>再試一次</button></div>}

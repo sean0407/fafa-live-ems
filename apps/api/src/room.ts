@@ -29,6 +29,8 @@ const QUIZ_DB_TIMEOUT_MS = 8_000;
 /** 已作答人數最多多久更新一次給控台與舞台。 */
 const COUNT_EVERY_MS = 500;
 const QUIZ_ROLES: RoomRole[] = ['console', 'stage'];
+/** 現在顯示的舞台圖片還在不在：多久內共用同一個結果（很多人同時重連時不必一直問） */
+const IMAGE_CHECK_MS = 10_000;
 
 const sha256Hex = async (text: string): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -119,8 +121,10 @@ export class EventRoom extends DurableObject<Env> {
   /** 每個人的結果（一份排名算一次，很多人同時重連時只是查表） */
   private resultsCache: { st: Standings; game: string; idx: number; by: Map<string, QuizResult & { a: string }> } | null = null;
 
-  /** 剛被刪掉的舞台圖片編號（不會重複使用）：切換和刪除交錯時，不會切到已經刪掉的那一張 */
-  private goneImages = new Set<string>();
+  /** 正在確認、準備切過去的舞台圖片。確認的同時被刪掉會標成 gone，就不切過去；切完就拿掉 */
+  private checking = new Set<{ id: string; gone: boolean }>();
+  /** 最近一次確認「現在顯示的這張圖還在不在」 */
+  private imageCheck: { ref: string; at: number; there: Promise<boolean> } | null = null;
   /** 每條控台連線最後一次按的場景是第幾次：連按時先按的那次查得比較慢，也不會蓋掉後按的 */
   private picks = new WeakMap<WebSocket, number>();
 
@@ -240,9 +244,10 @@ export class EventRoom extends DurableObject<Env> {
       }
       if (ws.readyState !== WebSocket.OPEN) return;
       ws.serializeAttachment(next);
-      const { s: scene, ...which } = sceneOf(state);
+      const { s: scene, ...which } = sceneOf(state, next.role);
       this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, state.draw ?? null), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
+      await this.recheckImage(state);
       // 上面只先給人數：記憶體裡的姓名可能是主辦改成「不顯示」之前的。每次有控台或舞台連上就重新問一次，問到了再廣播（含姓名）。
       await this.checkinChanged(att.eventId!).catch(() => undefined);
       return;
@@ -269,19 +274,36 @@ export class EventRoom extends DurableObject<Env> {
       // 不是主控就不切：把現在的場景送回去，控台的畫面會跟著改回來，連線不切斷（它還可以看）。
       const turn = (this.picks.get(ws) ?? 0) + 1;
       this.picks.set(ws, turn);
-      // 自訂圖片：同時確認這張還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。
-      const [live, there] = await Promise.all([this.liveNow(state), msg.i ? this.imageThere(state.eventId, msg.i) : true]);
+      const live = await this.liveNow(state);
+      const refuse = () => this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state, att.role), no: true });
       if (!isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
         this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
-        this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state) });
+        refuse();
         return;
       }
+      const epoch = state.control?.epoch;
+      // 自訂圖片：確認這張還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。確認的同時被刪掉的也算不在。
+      const check = msg.i ? { id: msg.i.slice(0, 36), gone: false } : null;
+      let there = true;
+      if (check) {
+        this.checking.add(check);
+        try {
+          there = (await this.imageThere(state.eventId, msg.i!)) && !check.gone;
+        } finally { this.checking.delete(check); }
+      }
+      // 從這裡到寫入場景之間不能再有任何等待。
       // 等資料庫的時候同一台又按了別的場景：以後按的為準
       if (this.picks.get(ws) !== turn) return;
-      // 圖片已經不在了（剛剛等資料庫的時候被刪掉的也算）：不切，請控台重讀清單，並把現在的場景送回去
-      if (!there || (msg.i && this.goneImages.has(msg.i.slice(0, 36)))) {
+      // 等資料庫的時候主控換過人（就算又換回這台）：這一次作廢，不蓋掉新主控的畫面
+      if (state.control?.epoch !== epoch || !isHolder(state.control, att)) {
+        this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
+        refuse();
+        return;
+      }
+      // 圖片已經不在了：不切，請控台重讀清單
+      if (!there) {
         this.send(ws, { t: 'images' });
-        this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state) });
+        refuse();
         return;
       }
       await this.toScene(state, msg.s, msg.i);
@@ -295,7 +317,7 @@ export class EventRoom extends DurableObject<Env> {
     else delete state.image;
     state.seq += 1;
     await this.ctx.storage.put('state', state);
-    this.broadcastLocal({ t: 'scene', seq: state.seq, ...sceneOf(state) });
+    for (const role of ['console', 'stage', 'station'] as const) this.broadcastLocal({ t: 'scene', seq: state.seq, ...sceneOf(state, role) }, [role]);
     await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene }, false);
   }
 
@@ -310,11 +332,27 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /**
+   * 現在顯示的舞台圖片還在不在：刪除的通知可能沒送到，有人連上與定期檢查時確認。確定已經刪掉就回到待機。
+   * 資料庫暫時問不到就不動；IMAGE_CHECK_MS 內共用同一個結果。
+   */
+  private async recheckImage(state: RoomState): Promise<void> {
+    const ref = state.scene === 'image' ? state.image : undefined;
+    if (!ref) return;
+    const now = Date.now();
+    if (this.imageCheck?.ref !== ref || now - this.imageCheck.at >= IMAGE_CHECK_MS) this.imageCheck = { ref, at: now, there: this.imageThere(state.eventId, ref) };
+    if (await this.imageCheck.there) return;
+    // 等資料庫的時候已經換了場景、或整場活動被清掉：不動
+    if (this.state !== state || state.scene !== 'image' || state.image !== ref) return;
+    this.broadcastLocal({ t: 'images' }, ['console', 'stage']);
+    await this.toScene(state, 'standby');
+  }
+
+  /**
    * 舞台圖片的清單變了（API 在資料庫寫好之後呼叫）：請控台與舞台重讀。
    * gone 是剛刪掉的那一張：舞台正在顯示它就回到待機，不留一張已經刪掉的圖。
    */
   async imagesChanged(eventId: string, gone?: string): Promise<void> {
-    if (gone) this.goneImages.add(gone);
+    for (const c of this.checking) if (c.id === gone) c.gone = true;
     const state = await this.load();
     if (!state || state.eventId !== eventId) return;
     this.broadcastLocal({ t: 'images' }, ['console', 'stage']);
@@ -1110,6 +1148,7 @@ export class EventRoom extends DurableObject<Env> {
     const pending = await this.ctx.storage.getAlarm();
     const wake = [next, expireAt, quizDue, pending].filter((x): x is number => x !== null).reduce<number | null>((a, b) => (a === null ? b : Math.min(a, b)), null);
     if (wake !== null) await this.ctx.storage.setAlarm(Math.max(wake, Date.now() + 10));
+    if (state && hosts.length > 0) await this.recheckImage(state);
   }
 
   /** 這幾個人裡面誰現在還是這場活動所屬組織的成員。查不到（逾時、連不上）回傳 null。 */

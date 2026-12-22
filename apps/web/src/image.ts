@@ -66,7 +66,7 @@ export async function makeBackground(file: File): Promise<{ bg: Blob; small: Blo
   }
 }
 
-/** 舞台圖片：和背景圖的大圖一樣（最長邊 1920、存成 JPEG，壓到上限以內）。 */
+/** 舞台圖片：和背景圖的大圖一樣（最長邊 1920、存成 JPEG，壓到上限以內；透明的地方是白底）。 */
 export async function makeStageImage(file: File): Promise<Blob> {
   const source = await load(file);
   try {

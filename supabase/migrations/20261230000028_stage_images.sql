@@ -7,6 +7,8 @@
 -- * 圖片不含個資：不在 90 天的清除裡，整場活動刪除時跟著刪。
 -- * 複製活動與開始彩排用的 app.copy_setup 一起帶走舞台圖片。
 --
+-- 上線順序：先套用這個 migration，再部署 API（新版 API 的離線資料包會呼叫 app.live_stage_images，沒有它就下載不了）。
+--
 -- 回滾（先回滾前端與 API，再回滾資料庫）：
 --   1. app.copy_setup 換回 20261229000027 的版本。
 --   2. drop function app.stage_images_json(uuid), app.stage_image_list(uuid), app.stage_image_add(uuid, text, text, bytea),

@@ -208,7 +208,7 @@ describe('後台：舞台圖片', () => {
 });
 
 describe('現場讀舞台圖片', () => {
-  it('圖片用網址就能讀、可以長期快取；指紋不對、別場活動、刪掉之後都讀不到', async () => {
+  it('圖片用網址就能讀；可能有人像，瀏覽器最多留 1 小時（和座位圖一樣）；指紋不對、別場活動、刪掉之後都讀不到', async () => {
     const ev = await makeEvent();
     const elsewhere = await makeEvent();
     const [i] = imagesOf(await add(ev.id, '菜單', BLUE));
@@ -216,7 +216,7 @@ describe('現場讀舞台圖片', () => {
     expect(got.status).toBe(200);
     expect(Buffer.compare(Buffer.from(got.bytes), Buffer.from(BLUE))).toBe(0);
     expect(got.headers.get('content-type')).toBe('image/png');
-    expect(got.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(got.headers.get('cache-control')).toBe('public, max-age=3600');
     expect((await call('GET', i!.image.replace(/[0-9a-f]{16}$/, '0000000000000000'))).status).toBe(404);
     expect((await call('GET', i!.image.replace(ev.id, elsewhere.id))).status).toBe(404);
     // 主視覺的公開資料不列出舞台圖片（名稱只給控台與舞台）
