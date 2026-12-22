@@ -1,10 +1,10 @@
 // 測試與正式環境的部署共用的部分：commit 檢查、Hyperdrive 檢查、密鑰與設定的暫存檔、讀回。
 // 對外的呼叫（git、npm、wrangler、fetch）都從 io 進來（scripts/ops/io.mjs），測試換成假的。
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLACEHOLDER, POOLER_HOST } from './env-config.mjs';
-import { ROOT } from './io.mjs';
+import { ROOT, writeNew } from './io.mjs';
 
 /** 沒有還沒 commit 的改動。 */
 export function assertClean(git) {
@@ -32,6 +32,15 @@ export function hyperdriveProblem(result, supabaseRef, label) {
   const limit = result?.origin_connection_limit;
   if (!(typeof limit === 'number' && limit <= 12)) return `Hyperdrive 對資料庫的連線上限是 ${limit}，要 12 以下（連線池只有 15 條）。`;
   return null;
+}
+
+/** 比 hyperdriveProblem 更嚴：一定要用應用程式角色，連到設定檔寫的主機。正式部署與 check:env 用同一份。 */
+export function appHyperdriveProblem(result, config, label) {
+  const o = result?.origin;
+  return hyperdriveProblem(result, config.supabaseRef, label)
+    ?? (o.user !== `fafa_app.${config.supabaseRef}` ? 'Hyperdrive 不是用應用程式角色 fafa_app 連線，程式會拿到太大的權限。' : null)
+    ?? (config.dbHost && o.host !== config.dbHost ? 'Hyperdrive 的主機和設定檔的 dbHost 不同。' : null)
+    ?? (o.database !== 'postgres' || o.port !== 5432 ? 'Hyperdrive 連的資料庫名稱或連接埠不對（要是 postgres、5432，也就是連線池的 session 模式）。' : null);
 }
 
 export async function getJson(io, url, token) {
@@ -70,26 +79,36 @@ export async function workerSecrets(io, config) {
 
 export const baseWranglerConfig = () => readFileSync(join(ROOT, 'apps/api/wrangler.jsonc'), 'utf8');
 
+/** 設定檔要放到別的資料夾時，把裡面的相對位置換成絕對的。 */
+export function absolutePaths(config) {
+  let out = config;
+  for (const [key, path] of [['main', 'src/index.ts'], ['directory', './public']]) {
+    const parts = out.split(`"${key}": "${path}"`);
+    if (parts.length !== 2) throw new Error(`wrangler.jsonc 裡找不到唯一的 ${key} 設定。`);
+    out = parts.join(`"${key}": ${JSON.stringify(join(ROOT, 'apps/api', path))}`);
+  }
+  return out;
+}
+
 /**
- * 部署一次。密鑰寫進只有自己能讀的暫存檔，用完就刪；wranglerConfig 要先算好再進來，算錯就停，不會留下任何暫存檔。
+ * 部署一次。設定檔與密鑰放在這一次專用、只有自己能讀的暫存資料夾，用完就刪：
+ * 不碰專案裡維護者自己的 wrangler.<環境>.jsonc，兩個人同時部署也不會互相蓋掉。
+ * wranglerConfig 要先算好再進來，算錯就停，不會留下任何暫存檔。
  */
 export function wranglerDeploy(io, { config, environment, wranglerConfig, secrets, head }) {
-  const name = `wrangler.${environment}.jsonc`;
-  const configFile = join(ROOT, 'apps/api', name);
+  const text = absolutePaths(wranglerConfig);
   const dir = mkdtempSync(join(tmpdir(), 'fafa-deploy-'));
-  const cleanup = () => {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(configFile, { force: true });
-  };
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
   // 正常結束、中途停止、丟出例外都會走 exit；按 Ctrl-C 或被要求結束時先轉成正常結束
   const stop = () => process.exit(1);
   process.on('exit', cleanup);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, stop);
   try {
+    const configFile = join(dir, 'wrangler.jsonc');
     const secretsFile = join(dir, 'secrets.json');
-    writeFileSync(secretsFile, JSON.stringify(secrets), { mode: 0o600 });
-    writeFileSync(configFile, wranglerConfig, { mode: 0o600 });
-    return io.run('npx', ['wrangler', 'deploy', '--config', name, '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--message', `commit ${head.slice(0, 7)}`], {
+    writeNew(secretsFile, JSON.stringify(secrets));
+    writeNew(configFile, text);
+    return io.run('npx', ['wrangler', 'deploy', '--config', configFile, '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--var', `DEPLOY_ENV:${environment}`, '--message', `commit ${head.slice(0, 7)}`], {
       cwd: join(ROOT, 'apps/api'),
       env: { CLOUDFLARE_API_TOKEN: config.secret('cloudflareToken'), CLOUDFLARE_ACCOUNT_ID: config.accountId },
     });
@@ -100,25 +119,32 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
   }
 }
 
-/** 線上讀回一次：commit、部署檢查（會查資料庫）、頁面與安全標頭。 */
+/** 線上的部署檢查端點真的查了一次資料庫：狀態 200、格式正確。有沒有活動（ok 是 true 或 false）都代表資料庫是通的。 */
+export async function databaseAnswer(io, url) {
+  const res = await io.fetch(`${url}/api/ops/deploy-check`, { cache: 'no-store', redirect: 'manual' });
+  const v = res.status === 200 ? await res.json().catch(() => null) : null;
+  return typeof v?.ok === 'boolean' ? { answered: true, version: typeof v.version === 'string' ? v.version : null } : { answered: false, version: null };
+}
+
+/**
+ * 線上讀回一次：commit、資料庫、頁面與安全標頭。
+ * 部署檢查端點的回應會暫存 15 秒：要是這一版答的才算數，不然看到的可能是部署前的舊答案。
+ */
 export async function readBack(io, url, head) {
   const health = await io.fetch(`${url}/api/health`, { cache: 'no-store' });
-  const version = health.ok ? (await health.json()).version : null;
-  const checkRes = await io.fetch(`${url}/api/ops/deploy-check`, { cache: 'no-store' });
-  const isJson = (checkRes.headers.get('content-type') ?? '').includes('application/json');
-  const check = isJson ? await checkRes.json() : null;
+  const version = health.status === 200 ? (await health.json().catch(() => null))?.version ?? null : null;
+  const db = await databaseAnswer(io, url);
+  const database = db.answered && db.version === head;
   const page = await io.fetch(`${url}/app/`);
-  const database = check !== null && typeof check.ok === 'boolean';
   return { version, database, page: page.ok, headers: page.headers, ok: version === head && database && page.ok, csp: !!page.headers.get('content-security-policy') };
 }
 
 /** 新版生效可能要一兩分鐘：隔 9 秒重試，最多 tries 次。 */
 export async function readBackUntil(io, url, head, tries = 10) {
-  const none = { ok: false, csp: false, version: null, database: false, page: false, headers: new Headers() };
-  let result = none;
+  let result = { ok: false, csp: false, version: null, database: false, page: false, headers: new Headers() };
   for (let i = 0; i < tries && !result.ok; i++) {
     if (i > 0) await io.sleep(9000);
-    result = await readBack(io, url, head).catch(() => none);
+    result = await readBack(io, url, head).catch(() => result);
   }
   return result;
 }

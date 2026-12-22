@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 export const HEAD = 'c'.repeat(40);
 export const OLD = '1'.repeat(40);
+export const OLDER = '2'.repeat(40);
 const POOLER = 'aws-1-ap-northeast-1.pooler.supabase.com';
 export const production = { environment: 'production', url: 'https://live.example.test', accountId: 'acc-production', hyperdriveId: 'ab'.repeat(16), supabaseRef: 'prodref', dbHost: POOLER, dbCaFile: 'ca.pem', backupRecipient: [`age1${'q'.repeat(58)}`] };
 export const staging = { environment: 'staging', url: 'https://staging.example.test', accountId: 'acc-staging', hyperdriveId: 'cd'.repeat(16), supabaseRef: 'stagref', dbHost: POOLER, backupRecipient: `age1${'p'.repeat(58)}` };
@@ -24,6 +25,11 @@ const SQL: Record<string, string> = {
 };
 for (const [name, sql] of Object.entries(SQL)) writeFileSync(join(dir, name), sql);
 
+const deployment = (day: string, id: string) => ({ created_on: `${day}T00:00:00Z`, versions: [{ version_id: id, percentage: 100 }] });
+export const bindings = (commit: string, hyperdrive = production.hyperdriveId, env = 'production') => [
+  { type: 'plain_text', name: 'BUILD_COMMIT', text: commit }, { type: 'plain_text', name: 'DEPLOY_ENV', text: env }, { type: 'hyperdrive', name: 'HYPERDRIVE', id: hyperdrive }, { type: 'secret_text', name: 'ROOM_SECRET' },
+];
+
 export function world() {
   const now = new Date('2027-01-20T04:00:00Z');
   return {
@@ -32,19 +38,24 @@ export function world() {
     answers: [`部署正式環境 ${HEAD.slice(0, 7)}`] as string[],
     production: { ...production }, staging: { ...staging }, secrets: { ...prodSecrets },
     files: Object.keys(SQL).map((file) => ({ version: file.split('_')[0]!, file, path: join(dir, file) })),
-    git: { dirty: '', branch: 'main', remote: HEAD },
+    /** ancestors：這幾個 commit 是現在這版的祖先（由新到舊）；wrangler：各 commit 的 wrangler.jsonc */
+    git: { dirty: '', branch: 'main', remote: HEAD, ancestors: [OLD, OLDER], wrangler: {} as Record<string, string> },
+    gitDiff: 'supabase/migrations/00000000000002_b.sql\n',
     ci: {
       fails: false,
-      runs: [{ databaseId: 1, status: 'completed', conclusion: 'success', event: 'push', createdAt: '2027-01-01T00:00:00Z' }],
+      runs: [{ databaseId: 1, status: 'completed', conclusion: 'success', event: 'push', createdAt: '2027-01-01T00:00:00Z', headBranch: 'main', headSha: HEAD }],
       jobs: ['型別與單元測試', '流程測試 1/2', '流程測試 2/2', '版面檢查'].map((name) => ({ name, conclusion: 'success' })),
       jobsOf: {} as Record<number, { name: string; conclusion: string }[]>,
     },
     stagingVersion: HEAD as string | null,
     /** 正式環境線上的版本；null 表示照部署的結果 */
     deployed: null as string | null,
-    /** /api/ops/deploy-check 的回答；null 表示還沒部署過（404） */
-    guard: { ok: true, reason: null } as { ok: boolean; reason: string | null } | null,
-    hyperdrive: { caching: { disabled: true }, origin_connection_limit: 10, origin: { host: POOLER, user: `fafa_app.${production.supabaseRef}` } },
+    /** /api/ops/deploy-check 的回答；null 表示沒有這個端點（404），數字是狀態碼，'down' 是連不上，'slow' 是太久沒回 */
+    guard: { ok: true, reason: null } as { ok: unknown; reason: unknown } | number | 'down' | 'slow' | null,
+    /** 部署之後端點的回答（沒設就照 guard）；stale：先回幾次舊版留在暫存裡的答案 */
+    after: undefined as { ok: unknown; reason: unknown } | number | undefined,
+    stale: 0,
+    hyperdrive: { caching: { disabled: true }, origin_connection_limit: 10, origin: { host: POOLER, port: 5432, database: 'postgres', user: `fafa_app.${production.supabaseRef}` } },
     workerSecrets: ['ROOM_SECRET', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'],
     schedules: [{ cron: '* * * * *' }],
     subdomain: { enabled: false, previews_enabled: false },
@@ -61,6 +72,9 @@ export function world() {
     db: {
       down: false,
       applied: ['00000000000001'] as string[],
+      /** 有檢查活動的函式、有應用資料、還原狀態 */
+      guardFunction: true, filled: true,
+      state: null as { status: string; todo: string[]; detail: object; deployed: boolean } | null,
       events: [] as { code: string; status: string; date: string; starts_at: Date | null }[],
       lastRun: 20 as number | null,
       role: { strong: false, login: true, groups: 0, owned: 0 },
@@ -74,17 +88,21 @@ export function world() {
     pushNames: null as string[] | null,
     buildStatus: 0, wranglerStatus: 0, rollbackIgnored: false,
     onBuild: () => {},
-    versions: [
-      { id: 'version-id-2', metadata: { created_on: '2027-01-01T00:00:00Z' }, annotations: { 'workers/message': 'commit 2222222' } },
-      { id: 'version-id-1', metadata: { created_on: '2027-01-02T00:00:00Z' }, annotations: { 'workers/message': 'commit 1111111' } },
-      { id: 'version-id-x', metadata: { created_on: '2027-01-03T00:00:00Z' }, annotations: { 'workers/message': '改了一個密鑰' } },
-      { id: 'version-id-c1', metadata: { created_on: '2027-01-04T00:00:00Z' }, annotations: { 'workers/message': 'commit ccccccc' } },
-      { id: 'version-id-c2', metadata: { created_on: '2027-01-05T00:00:00Z' }, annotations: { 'workers/message': 'commit ccccccc' } },
-    ],
+    /** 每問完一次問題之後 */
+    onAsk: () => {},
+    /** Cloudflare 的部署紀錄；數字是錯誤代碼（10007：沒有這個 Worker） */
+    history: [
+      deployment('2027-01-01', 'version-id-2'), deployment('2027-01-02', 'version-id-1'),
+      // 改了一個密鑰：同一個 commit 的新版本
+      deployment('2027-01-04', 'version-id-c1'), deployment('2027-01-05', 'version-id-c2'),
+    ] as { created_on: string; versions: { version_id: string; percentage: number }[] }[] | number,
+    bindings: {
+      'version-id-2': bindings(OLDER), 'version-id-1': bindings(OLD), 'version-id-c1': bindings(HEAD), 'version-id-c2': bindings(HEAD),
+    } as Record<string, Record<string, string>[] | undefined>,
     // 紀錄
     out: [] as string[], asked: [] as string[], calls: [] as string[], methods: [] as string[],
     runs: [] as { cmd: string; args: string[]; opts: { env?: Record<string, string>; bare?: boolean } }[],
-    wranglerRan: false,
+    wranglerRan: false, configSeen: '',
     /** 這台電腦有沒有正式環境設定檔 */
     hasProduction: true,
     load(this: void, _environment: string, _opts?: { optional?: boolean }): unknown { return undefined; },
@@ -106,8 +124,11 @@ export function fakeIo(w: World) {
     if (args === 'rev-parse --abbrev-ref HEAD') return ok(`${w.git.branch}\n`);
     if (args === 'rev-parse HEAD') return ok(`${HEAD}\n`);
     if (args === 'ls-remote origin refs/heads/main') return ok(w.git.remote ? `${w.git.remote}\trefs/heads/main\n` : '');
-    if (args === 'rev-parse --verify 1111111^{commit}') return ok(`${OLD}\n`);
-    if (args.startsWith(`diff --name-only --diff-filter=A ${OLD}..${HEAD}`)) return ok('supabase/migrations/00000000000002_b.sql\n');
+    const [, a, b] = /^merge-base --is-ancestor (\S+) (\S+)$/.exec(args) ?? [];
+    if (a && b) { const line = [HEAD, ...w.git.ancestors]; return line.includes(b) && line.indexOf(a) >= line.indexOf(b) ? ok() : bad(); }
+    const config = /^show (\S+):apps\/api\/wrangler\.jsonc$/.exec(args);
+    if (config) return ok(w.git.wrangler[config[1]!] ?? '{ "migrations": [{ "tag": "v1" }, { "tag": "v2" }] }');
+    if (/^diff --name-only --diff-filter=A \w+\.\.\w+ -- supabase\/migrations$/.test(args)) return ok(w.gitDiff);
     if (args.startsWith(`show ${HEAD}:`)) return ok(SQL['00000000000002_b.sql']);
     throw new Error(`沒有準備這個 git 指令：${args}`);
   }
@@ -119,7 +140,7 @@ export function fakeIo(w: World) {
     if (cmd === 'git') return git(line);
     if (cmd === 'gh') {
       if (w.ci.fails) return bad('gh: not logged in');
-      if (line.startsWith(`run list --commit ${HEAD} --workflow test.yml`)) return ok(JSON.stringify(w.ci.runs));
+      if (line.startsWith(`run list --commit ${HEAD} --branch main --workflow test.yml`)) return ok(JSON.stringify(w.ci.runs));
       if (args[1] === 'view') return ok(JSON.stringify({ jobs: w.ci.jobsOf[Number(args[2])] ?? w.ci.jobs }));
     }
     if (cmd === 'npm' && line === 'run build') { w.onBuild(); return w.buildStatus ? bad('build failed') : ok(); }
@@ -131,11 +152,11 @@ export function fakeIo(w: World) {
       return ok(`Target: custom Postgres\n${JSON.stringify({ dryRun: dry, migrations: w.pushNames ?? pending.map((f) => f.file) })}\n`);
     }
     if (cmd === 'npx' && line.startsWith('wrangler deploy ')) {
+      w.configSeen = readFileSync(args[args.indexOf('--config') + 1]!, 'utf8');
       w.wranglerRan = w.wranglerStatus === 0;
       return w.wranglerStatus ? bad(`failed for account ${production.accountId}, hyperdrive ${production.hyperdriveId}`) : ok();
     }
-    if (cmd === 'npx' && line.startsWith('wrangler versions list --json')) return ok(JSON.stringify(w.versions));
-    if (cmd === 'npx' && line.startsWith('wrangler rollback ')) { if (!w.rollbackIgnored) w.deployed = OLD; return ok(); }
+    if (cmd === 'npx' && line.startsWith('wrangler rollback ')) { if (!w.rollbackIgnored) w.deployed = w.bindings[args[2]!]!.find((b) => b.name === 'BUILD_COMMIT')!.text!; return ok(); }
     throw new Error(`沒有準備這個指令：${cmd} ${line}`);
   }
 
@@ -146,7 +167,10 @@ export function fakeIo(w: World) {
     const isProduction = [production.accountId, production.supabaseRef].some((x) => url.pathname.includes(x));
     if (url.host === 'api.cloudflare.com') {
       const reply = (result: unknown) => Response.json({ success: true, result });
-      if (url.pathname.includes('/hyperdrive/configs/')) return reply(isProduction ? w.hyperdrive : { ...w.hyperdrive, origin: { host: POOLER, user: `fafa_app.${staging.supabaseRef}` } });
+      if (url.pathname.includes('/hyperdrive/configs/')) return reply(isProduction ? w.hyperdrive : { ...w.hyperdrive, origin: { ...w.hyperdrive.origin, user: `fafa_app.${staging.supabaseRef}` } });
+      if (url.pathname.endsWith('/scripts/fafa-live/deployments')) return typeof w.history === 'number' ? Response.json({ success: false, errors: [{ code: w.history }] }, { status: w.history === 10007 ? 404 : 500 }) : reply({ deployments: w.history });
+      const version = /\/scripts\/fafa-live\/versions\/([^/]+)$/.exec(url.pathname);
+      if (version) return reply({ id: version[1], resources: { bindings: w.bindings[version[1]!] } });
       if (url.pathname.endsWith('/scripts/fafa-live/secrets')) return reply(w.workerSecrets.map((name) => ({ name, type: 'secret_text' })));
       if (url.pathname.endsWith('/scripts/fafa-live/schedules')) return reply({ schedules: w.schedules });
       if (url.pathname.endsWith('/scripts/fafa-live/subdomain')) return reply(w.subdomain);
@@ -156,10 +180,20 @@ export function fakeIo(w: World) {
       if (url.pathname.endsWith('/config/auth')) return w.auth ? Response.json({ ...w.auth, site_url: isProduction ? production.url : staging.url }) : new Response('', { status: 403 });
     }
     if (url.host === 'staging.example.test' && url.pathname === '/api/health') return w.stagingVersion ? Response.json({ ok: true, version: w.stagingVersion }) : new Response('', { status: 503 });
+    if (url.host === 'staging.example.test' && url.pathname === '/api/ops/deploy-check') return Response.json({ ok: true, reason: null, version: w.stagingVersion });
     if (url.host === 'staging.example.test' && url.pathname === '/') return new Response(w.home, { headers: w.headers });
     if (url.host === 'live.example.test') {
       if (url.pathname === '/api/health') return Response.json({ ok: true, version: w.deployed ?? (w.wranglerRan ? HEAD : OLD) });
-      if (url.pathname === '/api/ops/deploy-check') return w.guard || w.wranglerRan ? Response.json(w.guard ?? { ok: true }) : new Response('', { status: 404 });
+      if (url.pathname === '/api/ops/deploy-check') {
+        const version = w.deployed ?? (w.wranglerRan ? HEAD : OLD);
+        const say = w.wranglerRan ? w.after ?? (typeof w.guard === 'object' && w.guard ? w.guard : { ok: true, reason: null }) : w.guard;
+        if (say === 'down') throw new TypeError('fetch failed');
+        if (say === 'slow') throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+        if (say === null) return new Response('', { status: 404 });
+        if (typeof say === 'number') return Response.json({ ok: false, reason: null, version }, { status: say });
+        if (w.wranglerRan && w.stale > 0) { w.stale -= 1; return Response.json({ ok: true, reason: null, version: OLD }); }
+        return Response.json({ ...say, version });
+      }
       return new Response(url.pathname === '/' ? w.home : '<html></html>', { status: w.pages[url.pathname] ?? 200, headers: w.headers });
     }
     throw new Error('沒有準備這個網址的回應');
@@ -167,7 +201,7 @@ export function fakeIo(w: World) {
 
   return {
     run, fetch: fetchFake,
-    ask: async (q: string) => { w.asked.push(q); return w.answers.shift() ?? ''; },
+    ask: async (q: string) => { w.asked.push(q); const a = w.answers.shift() ?? ''; w.onAsk(); return a; },
     sleep: async () => {}, now: () => w.now, log: (line = '') => { w.out.push(line); }, interactive: () => w.interactive,
   };
 }
@@ -179,7 +213,12 @@ export function fakeDatabase(w: World) {
     return fn(async (text) => {
       if (text.includes("to_regclass('supabase_migrations")) return [{ ok: w.db.applied.length > 0 }];
       if (text.startsWith('select version from supabase_migrations')) return w.db.applied.map((version) => ({ version }));
-      if (text.includes('to_regprocedure(')) return [{ ready: true }];
+      if (text.includes("to_regclass('fafa_restore.state')")) return [{ ok: w.db.state !== null }];
+      if (text.startsWith('update fafa_restore.state set deployed_at')) { w.calls.push('資料庫：記下還原後已部署'); w.db.state!.deployed = true; return []; }
+      if (text.includes('from fafa_restore.state')) return [w.db.state];
+      if (text.includes("where c.relkind in ('r', 'p') and (n.nspname = 'public'")) return [{ name: 'public.events', columns: [], key: ['id'] }];
+      if (text.startsWith('select exists (select 1 from "')) return [{ any: w.db.filled }];
+      if (text.includes('to_regprocedure(')) return [{ ready: w.db.guardFunction }];
       if (text.includes('app.deploy_window_events() w')) return w.db.events;
       if (text.includes("kind = 'run'")) return [{ minutes: w.db.lastRun }];
       if (text.includes('pg_auth_members')) return [w.db.role];

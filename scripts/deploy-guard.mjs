@@ -5,17 +5,23 @@ import { fileURLToPath } from 'node:url';
 
 const CONFIRM = '我確認現在部署會中斷進行中的活動';
 
-/** 問目標環境：ok 可以部署、blocked 有活動、missing 沒有這個端點（404）、unknown 問不到。 */
+/**
+ * 問目標環境現在能不能部署。每一種「問不到」都分開說，由呼叫的人決定怎麼辦：
+ *   ok 可以部署、blocked 有活動、missing 沒有這個端點（404）、
+ *   error 有東西回應但不對（狀態碼、格式不對，或太久沒回）、unreachable 完全連不到（網域還沒設定、拒絕連線）
+ */
 export async function deployWindow(target, fetcher = fetch) {
+  let res;
   try {
-    const res = await fetcher(new URL('/api/ops/deploy-check', target), { signal: AbortSignal.timeout(10_000) });
-    if (res.status === 404) return { state: 'missing' };
-    if (!res.ok) throw new Error(`檢查端點回應 ${res.status}`);
-    const result = await res.json();
-    return result.ok ? { state: 'ok' } : { state: 'blocked', reason: result.reason };
+    res = await fetcher(new URL('/api/ops/deploy-check', target), { signal: AbortSignal.timeout(10_000), redirect: 'manual' });
   } catch (e) {
-    return { state: 'unknown', reason: e.message };
+    return e.name === 'TimeoutError' || e.name === 'AbortError' ? { state: 'error', reason: '太久沒有回應' } : { state: 'unreachable', reason: e.message };
   }
+  if (res.status === 404) return { state: 'missing' };
+  if (res.status !== 200) return { state: 'error', reason: `檢查端點回應 ${res.status}` };
+  const v = await res.json().catch(() => null);
+  if (typeof v?.ok !== 'boolean' || !(v.reason === null || typeof v.reason === 'string')) return { state: 'error', reason: '檢查端點的回應格式不對' };
+  return v.ok ? { state: 'ok' } : { state: 'blocked', reason: v.reason ?? '有活動' };
 }
 
 async function main() {
@@ -34,7 +40,7 @@ async function main() {
     console.error('目標環境找不到檢查端點（404），無法確認有沒有活動在進行，拒絕部署。\n確定是第一次部署，設定 FAFA_DEPLOY_FIRST=1 後再執行。');
     process.exit(1);
   }
-  if (state === 'unknown') {
+  if (state === 'error' || state === 'unreachable') {
     console.error(`無法確認目標環境的狀態（${reason}），為了安全不部署。`);
     process.exit(1);
   }

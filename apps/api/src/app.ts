@@ -183,7 +183,8 @@ app.get('/api/ops/deploy-check', async (c) => {
   }));
   const blocked = deployBlockReason(events, new Date()) !== null;
   // 對外只說能不能部署，不說明是哪一種情況
-  const res = c.json({ ok: !blocked, reason: blocked ? '有活動進行中或即將開始' : null });
+  // version：部署後讀回靠它分辨這是新版答的，還是部署前留在暫存裡的
+  const res = c.json({ ok: !blocked, reason: blocked ? '有活動進行中或即將開始' : null, version: c.env.BUILD_COMMIT ?? null });
   res.headers.set('cache-control', 'public, max-age=15');
   if (cache) c.executionCtx.waitUntil(cache.put(key, res.clone()));
   return res;

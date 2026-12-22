@@ -1,20 +1,23 @@
 // 部署到正式環境。
 //
-//   npm run deploy:production -w apps/api -- [--dry-run] [--first]
+//   npm run deploy:production -w apps/api -- [--dry-run] [--first | --after-restore]
 //
 // 關卡（任何一項不過就停）：設定檔和測試環境分開 → 有人在終端機前 → 在 main、和 origin/main 相同 → 這個 commit 的雲端測試全過
-//   → 同一個 commit 已經在測試環境 → Hyperdrive → migration 預演 → 沒有進行中或 3 小時內開始的活動 → 輸入確認文字。
+//   → 同一個 commit 已經在測試環境 → Hyperdrive → migration 預演 → 資料庫可以用、沒有進行中或 3 小時內開始的活動 → 輸入確認文字。
 // 之後：建置 → 再確認一次程式與活動 → 套用 migration → 部署程式 → 線上讀回。migration 失敗就不部署程式。
+// * 有活動一律擋，沒有放行的方法；沒有任何環境變數可以略過關卡。
 // * --dry-run：只跑關卡並印出每一項的結果，不建置、不寫入任何東西。
-// * --first：第一次部署，或剛還原到新的資料庫：線上端點答不出有沒有活動，只看資料庫。
-// * 沒有任何環境變數可以略過關卡。撤回見 scripts/rollback-production.mjs 與 docs/runbook/production.md。
+// * --first：第一次部署。Cloudflare 上沒有這個 Worker、資料庫也沒有任何資料，才接受。
+// * --after-restore：資料庫剛從備份還原，而且 db:restore-confirm 確認過；只能用一次。
+// * 撤回見 scripts/rollback-production.mjs 與 docs/runbook/production.md。
 import { fileURLToPath } from 'node:url';
 import { applyMigrations, appliedMigrations, connectionOf, describeMigration, localMigrations, planMigrations, pushMigrations, withDatabase } from './ops/database.mjs';
-import { assertClean, assertPushed, baseWranglerConfig, cloudflare, hyperdriveProblem, productionWranglerConfig, readBackUntil, workerSecrets, wranglerDeploy } from './ops/deploy.mjs';
+import { appHyperdriveProblem, baseWranglerConfig, cloudflare, productionWranglerConfig, readBackUntil, workerSecrets, wranglerDeploy } from './ops/deploy.mjs';
 import { attempt, missingHeaders, scheduleCheck } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
 import { command, confirmText, gitWith, parseFlags, plainError, realIo, tail } from './ops/io.mjs';
-import { assertCiPassed, assertOnStaging, guardEvents, productionConfig, remoteMain } from './ops/production.mjs';
+import { assertCiPassed, assertMain, assertOnStaging, guardEvents, productionConfig } from './ops/production.mjs';
+import { markDeployed } from './ops/restore-state.mjs';
 
 const undo = (head, applied) => [
   '撤回步驟：',
@@ -26,9 +29,10 @@ const undo = (head, applied) => [
 ].join('\n');
 
 export async function deployProduction(argv, { io = realIo, load = loadConfig, database = withDatabase, files = localMigrations() } = {}) {
-  const flags = parseFlags(argv, { switches: ['dry-run', 'first'] });
+  const flags = parseFlags(argv, { switches: ['dry-run', 'first', 'after-restore'] });
+  if (flags.first && flags['after-restore']) throw new Error('--first 和 --after-restore 只能選一個。');
   const dry = flags['dry-run'] === true;
-  const first = flags.first === true;
+  const mode = flags.first ? 'first' : flags['after-restore'] ? 'after-restore' : 'normal';
   const git = gitWith(io);
   let values = [];
   const failed = [];
@@ -54,18 +58,12 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   if (dry) io.log('略過　有人在終端機前確認（預演不需要）');
   else await gate('有人在終端機前確認', async () => { if (!io.interactive()) throw new Error('排程、CI 或管線裡不能部署正式環境。'); return {}; });
 
-  const checkCode = () => {
-    assertClean(git);
-    if (git('rev-parse', '--abbrev-ref', 'HEAD') !== 'main') throw new Error('不在 main 分支。');
-    return assertPushed(git, () => remoteMain(git));
-  };
-  const head = await gate('程式在 main，和 origin/main 相同', async () => { const sha = checkCode(); return { value: sha, detail: `commit ${sha.slice(0, 7)}` }; });
+  const head = await gate('程式在 main，和 origin/main 相同', async () => { const sha = assertMain(git); return { value: sha, detail: `commit ${sha.slice(0, 7)}` }; });
   const sha = head ?? git('rev-parse', 'HEAD'); // 只有預演會用到後面這個：程式沒過也把其他關卡列出來
   await gate('這個 commit 的雲端測試全過', async () => ({ detail: assertCiPassed(io, sha) }));
   await gate('同一個 commit 已經在測試環境', async () => ({ detail: await assertOnStaging(io, staging, sha) }));
-  await gate('Hyperdrive 連到正式資料庫、快取關閉', async () => {
-    const hd = await cloudflare(io, production, `/hyperdrive/configs/${production.hyperdriveId}`);
-    const problem = hyperdriveProblem(hd, production.supabaseRef, '正式環境') ?? (hd.origin.host !== production.dbHost ? 'Hyperdrive 的主機和設定檔的 dbHost 不同。' : null);
+  await gate('Hyperdrive 用應用程式角色連到正式資料庫、快取關閉', async () => {
+    const problem = appHyperdriveProblem(await cloudflare(io, production, `/hyperdrive/configs/${production.hyperdriveId}`), production, '正式環境');
     if (problem) throw new Error(problem);
     return {};
   });
@@ -82,10 +80,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
     if (JSON.stringify(names) !== JSON.stringify(list.map((f) => f.file))) throw new Error('supabase CLI 說要套用的和資料庫紀錄算出來的不同。');
     return { value: list, detail: `會套用 ${list.length} 個\n${list.map((f) => `        ${describeMigration(f, files)}`).join('\n')}` };
   });
-  const confirmed = await gate('沒有進行中或 3 小時內開始的活動', async () => {
-    const codes = await database(conn, (query) => guardEvents(io, production, query, { first, allowed: dry ? [] : null }));
-    return { value: codes, detail: codes.length ? `有 ${codes.length} 場，已用活動代碼確認` : '' };
-  });
+  await gate('資料庫可以用，沒有進行中或 3 小時內開始的活動', async () => { await database(conn, (query) => guardEvents(io, production, query, mode)); return {}; });
 
   if (dry) {
     io.log(failed.length ? `預演結束：${failed.length} 項沒過，現在不能部署。沒有改動任何東西。` : '預演結束：全部通過。沒有改動任何東西。');
@@ -99,11 +94,11 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   const build = io.run('npm', ['run', 'build']);
   if (build.status !== 0) { io.log(tail(build, values)); throw new Error('前端建置失敗，正式環境沒有任何改動。'); }
   // 等待輸入與建置的時間裡，程式和活動都可能變：動手前再看一次
-  if (checkCode() !== sha) throw new Error('確認之後程式變了，正式環境沒有任何改動。請重新執行。');
+  if (assertMain(git) !== sha) throw new Error('確認之後程式變了，正式環境沒有任何改動。請重新執行。');
   const secrets = await workerSecrets(io, production);
   const wranglerConfig = productionWranglerConfig(baseWranglerConfig(), production);
   await database(conn, async (query) => {
-    await guardEvents(io, production, query, { first, allowed: confirmed });
+    await guardEvents(io, production, query, mode);
     const list = await plan(query);
     if (JSON.stringify(list.map((f) => f.file)) !== JSON.stringify(pending.map((f) => f.file))) throw new Error('確認之後資料庫的 migration 變了，請重新執行。');
     if (list.length) {
@@ -119,16 +114,18 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
     throw new Error(`wrangler deploy 失敗，線上應該還是原本的版本${pending.length ? '，但 migration 已經套用' : ''}。用 check:env 確認後再決定重試或撤回。`);
   }
 
+  if (mode === 'after-restore') await database(conn, markDeployed);
+
   // 自訂網域第一次生效要等憑證，給久一點
-  const back = await readBackUntil(io, production.url, sha, first ? 40 : 10);
+  const back = await readBackUntil(io, production.url, sha, mode === 'first' ? 40 : 10);
   const missing = missingHeaders(back.headers);
   const checks = [
     { name: '線上就是這個 commit', ok: back.version === sha, detail: back.version === sha ? '' : `線上版本：${typeof back.version === 'string' ? back.version.slice(0, 7) : '讀不到'}` },
     { name: '後台頁面打得開', ok: back.page, detail: '' },
-    ...await Promise.all([['/', '官網'], ['/live/', '控台']].map(([path, name]) => attempt(`${name}頁面打得開`, async () => ({ ok: (await io.fetch(`${production.url}${path}`)).ok, detail: '' })))),
+    ...await Promise.all([['/', '官網'], ['/live/', '控台']].map(([path, name]) => attempt(`${name}頁面打得開`, async () => ({ ok: (await io.fetch(`${production.url}${path}`)).status === 200, detail: '' })))),
     { name: '安全標頭齊全', ok: missing.length === 0, detail: missing.length ? `少了 ${missing.join('、')}` : '' },
-    { name: '資料庫連線正常', ok: back.database, detail: '' },
-    await attempt('排程有在跑', () => database(conn, (query) => scheduleCheck(io, production, query, { first })), values),
+    { name: '新版連得到資料庫', ok: back.database, detail: '' },
+    await attempt('排程有在跑', () => database(conn, (query) => scheduleCheck(io, production, query, { first: mode !== 'normal' })), values),
   ];
   for (const c of checks) io.log(`${c.ok ? '通過' : '沒過'}　${c.name}${c.detail ? `：${c.detail}` : ''}`);
   if (checks.some((c) => !c.ok)) {

@@ -1,7 +1,7 @@
 // 環境設定檢查：只讀，不改任何東西。每一項回傳 {name, ok, detail}，detail 是白話，不含金鑰與編號。
 import { appliedMigrations, planMigrations } from './database.mjs';
 import { appRoleLogin, databaseChecks } from './db-checks.mjs';
-import { baseWranglerConfig, cloudflare, hyperdriveProblem, supabaseApi } from './deploy.mjs';
+import { appHyperdriveProblem, baseWranglerConfig, cloudflare, supabaseApi } from './deploy.mjs';
 import { ENVIRONMENTS } from './env-config.mjs';
 import { plainError } from './io.mjs';
 
@@ -85,10 +85,7 @@ export async function environmentChecks({ io, config, environment, database, fil
       return { ok: missing.length === 0, detail: missing.length ? `少了 ${missing.join('、')}` : '' };
     }),
     await one('Hyperdrive 連到對的資料庫、快取關閉、連線數正確', async () => {
-      const hd = await cloudflare(io, config, `/hyperdrive/configs/${config.hyperdriveId}`);
-      const problem = hyperdriveProblem(hd, config.supabaseRef, label)
-        ?? (hd.origin.user !== `fafa_app.${config.supabaseRef}` ? 'Hyperdrive 不是用應用程式角色 fafa_app 連線' : null)
-        ?? (config.dbHost && hd.origin.host !== config.dbHost ? 'Hyperdrive 的主機和設定檔的 dbHost 不同' : null);
+      const problem = appHyperdriveProblem(await cloudflare(io, config, `/hyperdrive/configs/${config.hyperdriveId}`), config, label);
       return { ok: problem === null, detail: problem ?? '' };
     }),
     await one('登入的次數限制與設定', async () => {
