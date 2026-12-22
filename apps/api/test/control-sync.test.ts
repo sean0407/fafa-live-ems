@@ -204,8 +204,35 @@ describe('控台的離線紀錄回線上傳（AC-OFF-06）', () => {
     expect(Object.fromEntries(saved.map((d) => [d.id, d.a]))).toEqual({ [all.draw]: 'all', [synced.draw]: 'synced' });
     const lines = (await api('GET', `/api/events/${ev}/draws/export`)).text.split('\r\n');
     expect(lines.find((l) => l.includes('頭獎'))).toContain('全部名單都算已到');
+    // 中獎清冊也標示來源是離線（AC-DRW-10）
+    const book = (await api('GET', `/api/events/${ev}/winners/export`)).text.split('\r\n').filter((l) => l.includes('來賓'));
+    expect(book).toHaveLength(3);
+    for (const l of book) expect(l).toContain('離線');
     const log = (await api('GET', `/api/audit/export?event=${ev}`)).text;
     expect(log.split('\r\n').find((l) => l.includes('切換離線'))).toContain('報到資料：全部名單都算已到');
+  }, 60_000);
+
+  it('對帳的每一種事項、保留與作廢：每個決定都留下誰、哪一種、怎麼決定，匯出看得到（AC-PLT-08）', async () => {
+    const { ev } = await makeEvent('對帳紀錄', 14);
+    const p = await prize(ev, '普獎', 12);
+    const { off } = await offlineOf(ev);
+    const r = off.round(p);
+    expect((await upload(ev, off.records)).status).toBe(200);
+    const kinds = ['removed_winner', 'double_win', 'over_quota', 'stale_epoch', 'chain_gap', 'walkin_dup'];
+    for (const [i, kind] of [...kinds, ...kinds].entries()) {
+      await admin("select app.reconcile_add($1, $2, $3, $4, $5, null, null, null, null, null, '{}')", [orgId, ev, kind, `測試-${i}`, ['chain_gap', 'walkin_dup'].includes(kind) ? null : r.winners[i]!.id]);
+    }
+    const ids = await admin<{ id: string; kind: string; key: string }>("select id, kind, key from reconcile_items where event_id = $1 and key like '測試-%'", [ev]);
+    expect(ids).toHaveLength(12);
+    for (const it of ids) {
+      const keep = Number(it.key.split('-')[1]) < 6;
+      expect((await api('POST', `/api/events/${ev}/reconcile/${it.id}`, { keep })).json, `${it.kind} ${keep}`).toEqual({ status: keep ? 'kept' : 'voided' });
+    }
+    const logged = await admin<{ kind: string; keep: boolean; actor: string }>("select detail->>'kind' as kind, (detail->>'keep')::boolean as keep, actor_user_id as actor from audit_log where event_id = $1 and action = 'reconcile.decide'", [ev]);
+    expect(logged.map((l) => `${l.kind}:${l.keep}`).sort()).toEqual(kinds.flatMap((k) => [`${k}:true`, `${k}:false`]).sort());
+    expect(new Set(logged.map((l) => l.actor))).toEqual(new Set([owner.id]));
+    const text = (await api('GET', `/api/audit/export?event=${ev}`)).text;
+    expect(text.split('\r\n').filter((l) => l.includes('決定一筆離線對帳'))).toHaveLength(12);
   }, 60_000);
 
   it('報到站比控台晚回線（伺服器上那個人還沒報到）：照樣入帳，不算衝突', async () => {

@@ -79,6 +79,10 @@ describe('級距的開放（AC-PLT-14）', () => {
     expect([res.status, res.json.code]).toEqual([409, 'tier_closed']);
     expect(((await call('GET', '/api/pricing')).json.tiers as { key: string; open: boolean }[]).find((t) => t.key === 't100')?.open).toBe(false);
 
+    // 超過 3,000 人沒有對應的級距：不能自助下單
+    for (const tier of ['t4500', 't3001', '', null]) expect((await api('POST', `/api/events/${ev}/order`, { tier, addons: [] })).json.code, String(tier)).toBe('bad_tier');
+    expect(TIERS.at(-1)!.max).toBe(3000);
+
     // 沒填依據不能開
     res = await platform('POST', '/api/platform/tiers/t100', { open: true });
     expect([res.status, res.json.code]).toEqual([400, 'tier_evidence']);

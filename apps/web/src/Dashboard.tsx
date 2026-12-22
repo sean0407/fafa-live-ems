@@ -8,6 +8,7 @@ import { Members } from './Members';
 import { AuditLog } from './AuditLog';
 import { EventDetail, STATUS_LABELS, type EventRow } from './EventDetail';
 import { trialDeleteText } from './DataPanel';
+import { trialDeleteSoon } from './trial';
 import { reconcileTarget } from '@fafa/core';
 
 interface Org { id: string; name: string; role: 'owner' | 'member' }
@@ -196,7 +197,7 @@ function Events({ onOpen }: { onOpen: (id: string) => void }) {
           <ul className="stack" style={{ listStyle: 'none', padding: 0 }}>
             {events.map((ev) => (
               <li key={ev.id} className="row" style={{ justifyContent: 'space-between' }}>
-                <span>{ev.name}<br /><span className="muted">{ev.event_date.slice(0, 10)}・{STATUS_LABELS[ev.status] ?? ev.status}{ev.trial ? '・試用' : ''}</span>{ev.trial_delete_at && Date.parse(ev.trial_delete_at) - Date.now() < 7 * 24 * 3600_000 && <><br /><span className="warn-text" data-testid="trial-delete-soon">{trialDeleteText(ev.trial_delete_at)}</span></>}</span>
+                <span>{ev.name}<br /><span className="muted">{ev.event_date.slice(0, 10)}・{STATUS_LABELS[ev.status] ?? ev.status}{ev.trial ? '・試用' : ''}</span>{ev.trial_delete_at && trialDeleteSoon(ev.trial_delete_at, Date.now()) && <><br /><span className="warn-text" data-testid="trial-delete-soon">{trialDeleteText(ev.trial_delete_at)}</span></>}</span>
                 <button onClick={() => onOpen(ev.id)}>管理</button>
               </li>
             ))}

@@ -209,6 +209,17 @@ describe('個人模式的流程（AC-QUZ-06）', () => {
     return next;
   };
 
+  it('不會自己往下走：除了預備倒數結束與作答時間到，其他階段放再久都不動（AC-QUZ-06）', () => {
+    const forever = Date.now() * 10;
+    for (const phase of ['lobby', 'closing', 'closed', 'reveal', 'board', 'podium', 'ended'] as const) {
+      const f: QuizFlow = { ...newFlow(3), phase, idx: 0, round: 1, at: 0, end: 1, readyUntil: 1, step: 4 };
+      expect(tickFlow(f, forever, () => 5), phase).toBeNull();
+      // 收答案（closing）會醒來計分，計完停在截止；其他階段連醒來的時間都不排
+      if (phase !== 'closing') expect(flowDueAt(f), phase).toBeNull();
+      else expect(closeFlow(f).phase).toBe('closed');
+    }
+  });
+
   it('整場：大廳 → 預備 → 作答 → 時間到 → 截止 → 公布 → 排行榜 → 下一題 … → 頒獎台 → 結束', () => {
     let f = newFlow(2, 5);
     expect(primaryAction(f)?.label).toBe('出第 1 題');

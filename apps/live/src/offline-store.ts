@@ -209,6 +209,10 @@ export function staleLocalOffline(off: Pick<LocalOffline, 'since' | 'epoch'>, co
 /** 彩排分身的資料最多留多久（彩排結束時分身就刪了，這台沒開著控台的話收不到通知） */
 const REHEARSAL_KEEP_MS = 24 * 3_600_000;
 
+/** 能不能顯示「離線就緒」（AC-OFF-01）：程式、活動資料、圖片都存好了、瀏覽器答應長期保存、而且還沒過期。少一項都不算。 */
+export const offlineReady = (shell: boolean, kept: boolean | null, local: { pack: OfflinePack; savedAt: number; media: boolean } | null, now?: number): boolean =>
+  shell && kept === true && local !== null && local.media && !localExpired(local, now);
+
 /**
  * 這一份離線資料該不該刪了：活動日（當地時間）結束後超過 24 小時；彩排分身的資料存了超過 24 小時。
  * 日期讀不出來的也算：寧可重新下載，不留一份不知道什麼時候該刪的名單。

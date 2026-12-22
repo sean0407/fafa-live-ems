@@ -452,6 +452,8 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   return (
     <main className="page station stack">
       <header className="look-band station-header" data-testid="station-header">
+        {/* 沒有網路又沒快取到時載不下來：整個收起來，不留破圖 */}
+        {view.look.logo && <img key={view.look.logo} className="logo-chip" src={view.look.logo} alt="" decoding="async" onError={(e) => { e.currentTarget.hidden = true; }} />}
         <div className="station-head-text">
           <h1 style={{ fontSize: 20 }}>{view.event.name}</h1>
           <p>報到站：{view.station.label}</p>

@@ -92,6 +92,7 @@ describe('官網（T20）', () => {
     for (const path of ['/terms', '/privacy', '/data-processing'] as const) expect(pages[path]).toContain('草稿，待法務確認');
     const privacy = text(pages['/privacy']);
     for (const say of ['90 天', '3 月 31 日', '30 天', `最多還會保留 ${BACKUP_DAYS} 天`, '沒有加密', 'PIN 只擋住畫面', '24 小時', '代客設定']) expect(privacy).toContain(say);
+    expect(BACKUP_DAYS).toBe(7);
     // 正式環境的機房與備份方案還沒決定，不能寫成定案
     expect(privacy).toContain('正式環境的位置待確認');
     expect(privacy).toContain('備份天數待正式環境確認');

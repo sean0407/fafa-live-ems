@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { sweepControl } from './control-store';
-import { clearLocal, getLocal, keepForever, localExpired, mediaUrls, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
+import { clearLocal, getLocal, keepForever, localExpired, mediaUrls, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
 import type { Pwa } from './pwa';
 import { StationSync, type Stations } from './station-sync';
@@ -187,7 +187,7 @@ export function OfflineCard(props: {
   const [source, setSource] = useState<OfflineSource | null>(null);
   const [clearing, setClearing] = useState(false);
   const local = data.local;
-  const ready = pwa.shell && data.kept === true && local !== null && local.media && !localExpired(local);
+  const ready = offlineReady(pwa.shell, data.kept, local);
   const total = local?.pack.roster.length ?? 0;
   const here = local?.pack.here.length ?? 0;
   useEffect(() => { if (offline) setAsking(false); }, [offline]);
