@@ -1,6 +1,7 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, join, relative } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error 腳本是 .mjs，沒有型別
@@ -10,13 +11,21 @@ import { dbDeletions } from '../db-deletions.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { dbRestore } from '../db-restore.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { backupName, outputDir, readBackup, surplus } from '../ops/backup.mjs';
+import { dbRestoreConfirm } from '../db-restore-confirm.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { localMigrations, planMigrations, rollbackRisks } from '../ops/database.mjs';
+import { dbVerify } from '../db-verify.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { plainError, redact } from '../ops/io.mjs';
+import { backupName, FORMAT, outputDir, readBackup } from '../ops/backup.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { parseDeletions } from '../ops/restore.mjs';
+import { localMigrations, planMigrations, rollbackRisks, sourceId } from '../ops/database.mjs';
+// @ts-expect-error 腳本是 .mjs，沒有型別
+import { parseDeletions } from '../ops/deletions.mjs';
+// @ts-expect-error 腳本是 .mjs，沒有型別
+import { expandPath, plainError, redact, writeNew } from '../ops/io.mjs';
+// @ts-expect-error 腳本是 .mjs，沒有型別
+import { matchTables, restore } from '../ops/restore.mjs';
+// @ts-expect-error 腳本是 .mjs，沒有型別
+import { assertUsable } from '../ops/restore-state.mjs';
 import { fakeIo, SECRETS, type World, world } from './ops-fakes';
 
 // 備份、刪除清單與還原指令的關卡，還有備份檔的格式。資料庫與 age 是假的；真的跑一遍在 apps/api/test/backup-drill.test.ts。
@@ -24,43 +33,57 @@ import { fakeIo, SECRETS, type World, world } from './ops-fakes';
 let dir: string;
 let w: World;
 const PATH = process.env.PATH;
+const AGE_HEAD = 'age-encryption.org/v1\n';
 beforeEach(() => {
   w = world();
   dir = mkdtempSync(join(tmpdir(), 'fafa-db-tools-'));
   mkdirSync(join(dir, 'bin'));
-  // 假的 age：不加密，原樣通過。這裡測的是檔案格式與關卡
-  writeFileSync(join(dir, 'bin/age'), '#!/bin/sh\nexec cat\n');
-  chmodSync(join(dir, 'bin/age'), 0o755);
+  // 假的 age：只加上檔頭，不加密，並記下參數。這裡測的是檔案格式與關卡
+  fakeAge('cat');
   process.env.PATH = `${join(dir, 'bin')}${delimiter}${PATH}`;
   writeFileSync(join(dir, 'key'), 'k\n', { mode: 0o600 });
 });
 afterEach(() => { process.env.PATH = PATH; rmSync(dir, { recursive: true, force: true }); });
+function fakeAge(encrypt: string) {
+  writeFileSync(join(dir, 'bin/age'), `#!/bin/sh\necho "$*" >> "${join(dir, 'age.log')}"\nif [ "$1" = -e ]; then printf '${AGE_HEAD.trim()}\\n'; ${encrypt}; else exec tail -c +${AGE_HEAD.length + 1}; fi\n`);
+  chmodSync(join(dir, 'bin/age'), 0o755);
+}
 
-const column = (name: string) => ({ name, type: 'text' });
-const TABLES = [
-  { name: 'auth.identities', columns: [column('id')], key: ['id'] }, { name: 'auth.users', columns: [column('id'), column('email')], key: ['id'] },
-  { name: 'public.events', columns: [column('id'), column('name')], key: ['id'] },
+const column = (name: string, type = 'text') => ({ name, type });
+/** 資料庫回報的樣子：登入帳號的表什麼欄位都有 */
+const CATALOG = [
+  { name: 'auth.identities', columns: [column('id')], key: ['id'] },
+  { name: 'auth.users', columns: [column('id'), column('email'), column('encrypted_password'), column('recovery_token'), column('recovery_sent_at'), column('banned_until')], key: ['id'] },
+  { name: 'public.events', columns: [column('id'), column('name'), column('purge_hold_until')], key: ['id'] },
 ];
-const ROWS: Record<string, string[]> = { users: ['["u1","someone@example.test"]'], events: ['["e1","尾牙"]', '["e2",null]'] };
+const ROWS: Record<string, string[]> = { users: ['["u1","someone@example.test",null]'], events: ['["e1","尾牙",null]', '["e2",null,null]'] };
+const SOURCE = sourceId({ tls: true, user: 'postgres.prodref', database: 'postgres' }) as string;
+const AT = '2027-01-20T04:00:00.000000Z';
 
-interface Db { rows?: Record<string, string[]>; filled?: boolean; applied?: string[]; writes: string[]; other?: boolean }
+interface Db { rows?: Record<string, string[]>; filled?: boolean; applied?: string[]; writes: string[]; catalog?: typeof CATALOG; structure?: Record<string, string>; state?: { status: string; todo: string[]; detail: object; deployed: boolean } | null; fail?: RegExp }
+type Query = (text: string, values?: unknown[]) => Promise<unknown[]>;
 /** 假的資料庫：回答備份與還原前檢查會問的事，並記下所有寫入 */
 function database(db: Db) {
-  return async (_conn: unknown, fn: (q: (text: string, values?: unknown[]) => Promise<unknown[]>) => Promise<unknown>) => {
+  return async (_conn: unknown, fn: (q: Query) => Promise<unknown>) => {
     let queue: string[] = [];
     return fn(async (text) => {
-      if (/^\s*(insert|update|delete|truncate|create|drop|alter)\b/i.test(text) || /app\.(purge|trial_delete|retention)/.test(text)) db.writes.push(text);
-      if (text.includes('from pg_class c join pg_namespace n on n.oid = c.relnamespace\n    where c.relkind')) return TABLES;
+      if (db.fail?.test(text)) throw new Error('測試安排的失敗');
+      if (/^\s*(insert|update|delete|truncate|create|drop|alter|revoke)\b/i.test(text) || /app\.(purge|trial_delete|retention)/.test(text)) db.writes.push(text);
+      if (text.startsWith("update fafa_restore.state set status = 'confirmed'")) { db.state!.status = 'confirmed'; return [{ status: 'confirmed' }]; }
+      if (text.startsWith("update fafa_restore.state set status = 'failed'")) { db.state!.status = 'failed'; return []; }
+      if (text.startsWith('insert into fafa_restore.state')) { db.state = { status: 'loading', todo: [], detail: {}, deployed: false }; return []; }
+      if (text.includes("to_regclass('fafa_restore.state')")) return [{ ok: !!db.state }];
+      if (text.includes('from fafa_restore.state')) return [db.state];
+      if (text.includes("where c.relkind in ('r', 'p') and (n.nspname = 'public'")) return db.catalog ?? CATALOG;
       const table = /declare[\s\S]+from "(\w+)"\."(\w+)"/.exec(text);
       if (table) { queue = [...(db.rows ?? ROWS)[table[2]!] ?? []]; return []; }
       if (text.startsWith('fetch')) { const out = queue.map((v) => ({ v })); queue = []; return out; }
-      if (text.startsWith("select to_char(now()")) return [{ at: '2027-01-20T04:00:00.000000Z' }];
+      if (text.startsWith('select to_char(now()')) return [{ at: AT }];
       if (text.includes("to_regclass('supabase_migrations")) return [{ ok: true }];
       if (text.startsWith('select version from')) return (db.applied ?? ['00000000000001', '00000000000002']).map((version) => ({ version }));
-      if (text.includes('json_object_agg(kind, h)')) return [{ v: { 欄位: 'x' } }];
+      if (text.includes("kind || ' ' || obj")) return [{ v: db.structure ?? { '觸發 public.draws': 'x' } }];
       if (text.startsWith('select exists (select 1 from "')) return [{ any: db.filled === true }];
       if (text.startsWith('select exists')) return [{ any: true }];
-      if (text.includes('deletion_log') || text.includes('audit_log') || text.includes('public.orders')) return [];
       return [];
     });
   };
@@ -74,52 +97,94 @@ async function run(command: (argv: string[], deps: unknown) => Promise<number>, 
   for (const s of [...SECRETS, 'someone@', '尾牙']) expect(out, '輸出裡有金鑰、編號或個資').not.toContain(s);
   return { code, out };
 }
-const backupArgs = (...more: string[]) => ['--target', 'production', '--out', join(dir, 'out'), '--key', join(dir, 'key'), ...more];
+const backupArgs = (...more: string[]) => ['--target', 'production', '--out', join(dir, 'out'), ...more];
+const FILE = 'fafa-production-20270120T040000Z.jsonl.gz.age';
 
 describe('備份', () => {
-  it('寫成只有自己能讀的檔案，讀回核對，旁邊有不含個資的說明', async () => {
+  it('寫成只有自己能讀的檔案；只用公鑰加密，完全不碰私鑰；旁邊有不含個資的說明', async () => {
     const r = await run(dbBackup, backupArgs(), { database: database({ writes: [] }) });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('3 張表、共 3 筆');
-    const [file, note] = readdirSync(join(dir, 'out')).sort();
-    expect(file).toBe('fafa-production-20270120T040000Z.jsonl.gz.age');
-    for (const f of [file!, note!]) expect(statSync(join(dir, 'out', f)).mode & 0o777).toBe(0o600);
+    expect(r.out).toContain('3 張表、共 3 筆，用 1 把公鑰加密');
+    expect(readdirSync(join(dir, 'out')).sort()).toEqual([FILE, `${FILE}.json`]);
+    for (const f of [FILE, `${FILE}.json`]) expect(statSync(join(dir, 'out', f)).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'out')).mode & 0o777).toBe(0o700);
-    expect(readFileSync(join(dir, 'out', note!), 'utf8')).not.toMatch(/someone|尾牙|prodref/);
-    const { header, digests } = await readBackup(join(dir, 'out', file!), join(dir, 'key'));
-    expect(header).toMatchObject({ environment: 'production', migrations: ['00000000000001', '00000000000002'] });
+    expect(readFileSync(join(dir, 'age.log'), 'utf8')).toBe(`-e -r ${w.production.backupRecipient[0]}\n`);
+    const note = JSON.parse(readFileSync(join(dir, 'out', `${FILE}.json`), 'utf8')) as { sha256: string };
+    expect(JSON.stringify(note)).not.toMatch(/someone|尾牙|prodref|age1/);
+    expect(note.sha256).toBe(createHash('sha256').update(readFileSync(join(dir, 'out', FILE))).digest('hex'));
+    const { header, digests } = await readBackup(join(dir, 'out', FILE), join(dir, 'key'));
+    expect(header).toMatchObject({ environment: 'production', source: SOURCE, createdAt: AT, migrations: ['00000000000001', '00000000000002'] });
     expect(digests['public.events'].rows).toBe(2);
+    expect((await run(dbVerify, ['--file', join(dir, 'out', FILE), '--key', join(dir, 'key')])).out).toContain('解得開，內容完整：正式環境');
   });
 
-  it('內容被改過、少一列、被截斷：讀回時抓得到', async () => {
+  it('登入帳號只留列出來的欄位：密碼、驗證與重設的憑證都不在備份裡；沒決定過的新欄位會提醒', async () => {
+    const catalog = CATALOG.map((t) => (t.name === 'auth.users' ? { ...t, columns: [...t.columns, column('new_secret')] } : t));
+    const r = await run(dbBackup, backupArgs(), { database: database({ writes: [], catalog }) });
+    expect(r.out).toContain('auth.users.new_secret');
+    const { header } = await readBackup(join(dir, 'out', FILE), join(dir, 'key'));
+    expect(header.tables.find((t: { name: string }) => t.name === 'auth.users').columns.map((c: { name: string }) => c.name)).toEqual(['id', 'email', 'banned_until']);
+  });
+
+  it('寫進磁碟的內容和加密出來的不同：不留下這份備份', async () => {
+    // 加密程式寫到一半被停掉：密文不完整，結束碼不是 0
+    fakeAge('head -c 20; exit 1');
+    const r = await run(dbBackup, backupArgs(), { database: database({ writes: [] }) });
+    expect([r.code, r.out]).toEqual([1, expect.stringContaining('age 失敗')]);
+    expect(readdirSync(join(dir, 'out'))).toEqual([]);
+    // 沒有 age 的檔頭：可能根本沒加密
+    writeFileSync(join(dir, 'bin/age'), '#!/bin/sh\nexec cat\n');
+    expect((await run(dbBackup, backupArgs(), { database: database({ writes: [] }) })).out).toContain('讀回來不一樣');
+    expect(readdirSync(join(dir, 'out'))).toEqual([]);
+  });
+
+  it('內容被改過、少一列、被截斷：解開核對時抓得到，錯誤不帶內容', async () => {
     await run(dbBackup, backupArgs(), { database: database({ writes: [] }) });
-    const file = join(dir, 'out/fafa-production-20270120T040000Z.jsonl.gz.age');
-    const plain = gunzipSync(readFileSync(file)).toString();
-    const read = (text: string) => { writeFileSync(join(dir, 'x'), gzipSync(text)); return readBackup(join(dir, 'x'), join(dir, 'key')); };
+    const plain = gunzipSync(readFileSync(join(dir, 'out', FILE)).subarray(AGE_HEAD.length)).toString();
+    const read = (text: string) => { writeFileSync(join(dir, 'x'), Buffer.concat([Buffer.from(AGE_HEAD), gzipSync(text)])); return readBackup(join(dir, 'x'), join(dir, 'key')); };
     await expect(read(plain)).resolves.toBeTruthy();
     await expect(read(plain.replace('尾牙', '春酒'))).rejects.toThrow('備份檔的筆數或雜湊不符：public.events。');
-    await expect(read(plain.replace('["e2",null]\n', ''))).rejects.toThrow(/筆數或雜湊不符/);
+    await expect(read(plain.replace('["e2",null,null]\n', ''))).rejects.toThrow(/筆數或雜湊不符/);
     await expect(read(plain.split('\n').slice(0, -2).join('\n') + '\n')).rejects.toThrow(/沒有結尾/);
     await expect(read(plain.slice(0, -5))).rejects.toThrow(/不完整/);
     await expect(read('{"format":"別的"}\n')).rejects.toThrow(/不是本系統的備份檔/);
-    writeFileSync(join(dir, 'x'), readFileSync(file).subarray(0, 100));
+    await expect(read(plain.replace('{"table":"public.events"}', '尾牙的內容'))).rejects.toThrow('備份檔的內容讀不懂。');
+    writeFileSync(join(dir, 'x'), readFileSync(join(dir, 'out', FILE)).subarray(0, 100));
     await expect(readBackup(join(dir, 'x'), join(dir, 'key'))).rejects.toThrow(/解不開或不完整/);
+    expect(plainError(new SyntaxError('Unexpected token, "尾牙" is not valid JSON'))).toBe('內容的格式不對，讀不懂。');
   });
 
-  it('擋下：放在專案裡（含捷徑繞進來）、金鑰別人也讀得到、沒有金鑰、不是本系統的資料庫；不留下半成品', async () => {
+  it('擋下：放在專案裡（含捷徑、.. 開頭的資料夾名稱）、私鑰別人也讀得到、收件者不對、不是本系統的資料庫；不留下半成品', async () => {
     const root = new URL('../..', import.meta.url).pathname;
     expect(() => outputDir(join(root, 'backups'))).toThrow(/不能放在專案資料夾裡/);
+    expect(() => outputDir(join(root, '..backup'))).toThrow(/不能放在專案資料夾裡/);
+    expect(existsSync(join(root, '..backup'))).toBe(false);
     symlinkSync(root, join(dir, 'link'));
     expect(() => outputDir(join(dir, 'link/new/backups'))).toThrow(/不能放在專案資料夾裡/);
     const deps = { database: database({ writes: [] }) };
-    chmodSync(join(dir, 'key'), 0o644);
-    expect((await run(dbBackup, backupArgs(), deps)).out).toMatch(/chmod 600/);
-    expect((await run(dbBackup, ['--target', 'local', '--out', dir], { ...deps, io: { ...fakeIo(w), run: () => ({ out: '{"DB_URL":"postgresql://postgres:postgres@127.0.0.1:1/postgres"}' }) } })).out).toMatch(/請用 --key/);
-    chmodSync(join(dir, 'key'), 0o600);
-    // 中途失敗：半成品清掉
-    const broken = async (_c: unknown, fn: (q: (t: string) => Promise<unknown[]>) => Promise<unknown>) => fn(async (t) => (t.includes('pg_class') ? [] : []));
+    expect((await run(dbBackup, backupArgs('--recipient', w.production.backupRecipient[0]!), deps)).out).toMatch(/--recipient 只能用在本機/);
+    w.production.backupRecipient = ['AGE-SECRET'];
+    expect((await run(dbBackup, backupArgs(), deps)).out).toMatch(/收件者要是 age 的公鑰/);
+    w = world();
+    const broken = async (_c: unknown, fn: (q: () => Promise<unknown[]>) => Promise<unknown>) => fn(async () => []);
     expect((await run(dbBackup, backupArgs(), { database: broken })).out).toMatch(/不是本系統的資料庫/);
     expect(readdirSync(join(dir, 'out'))).toEqual([]);
+    await run(dbBackup, backupArgs(), deps);
+    chmodSync(join(dir, 'key'), 0o644);
+    expect((await run(dbVerify, ['--file', join(dir, 'out', FILE), '--key', join(dir, 'key')])).out).toMatch(/chmod 600/);
+  });
+
+  it('同一秒已經有一份、或檔名被放了捷徑：停下來，不覆寫、不跟著捷徑走，也不動別人的檔案', async () => {
+    mkdirSync(join(dir, 'out'));
+    writeFileSync(join(dir, 'victim'), '原本的內容');
+    symlinkSync(join(dir, 'victim'), join(dir, 'out', `${FILE}.json`));
+    expect((await run(dbBackup, backupArgs(), { database: database({ writes: [] }) })).code).toBe(1);
+    expect(readFileSync(join(dir, 'victim'), 'utf8')).toBe('原本的內容');
+    expect(readdirSync(join(dir, 'out'))).toEqual([`${FILE}.json`]);
+    writeFileSync(join(dir, 'out', FILE), '別的備份');
+    expect((await run(dbBackup, backupArgs(), { database: database({ writes: [] }) })).out).toContain('EEXIST');
+    expect(readFileSync(join(dir, 'out', FILE), 'utf8')).toBe('別的備份');
+    expect(() => writeNew(join(dir, 'victim'), 'x')).toThrow(/EEXIST/);
   });
 
   it('沒有安裝 age：說明怎麼裝', async () => {
@@ -129,72 +194,251 @@ describe('備份', () => {
     expect(readdirSync(join(dir, 'out'))).toEqual([]);
   });
 
-  it('超過保留份數只提醒、不刪；只算同一個環境的', async () => {
+  it('超過份數、或放超過 30 天的都列出來，不刪；只算同一個環境的', async () => {
     mkdirSync(join(dir, 'out'));
-    const at = (d: number) => new Date(Date.UTC(2027, 0, d));
-    for (const name of [backupName('production', at(1)), backupName('production', at(2)), backupName('staging', at(1)), '別的檔案.age']) writeFileSync(join(dir, 'out', name), '');
-    const r = await run(dbBackup, backupArgs('--keep', '2'), { database: database({ writes: [] }) });
-    expect(r.out).toMatch(/超過要保留的 2 份.*\n {2}fafa-production-20270101T000000Z\.jsonl\.gz\.age$/m);
-    expect(readdirSync(join(dir, 'out'))).toContain(backupName('production', at(1)));
-    expect(surplus(join(dir, 'out'), 'staging', 1)).toEqual([]);
+    const at = (month: number, d: number) => new Date(Date.UTC(2027, month - 1, d));
+    const [old, extra, kept] = [backupName('production', new Date('2026-12-21T04:00:00Z')), backupName('production', at(1, 1)), backupName('production', at(1, 2))];
+    for (const name of [old, extra, kept, backupName('staging', new Date('2026-01-01T00:00:00Z')), '別的檔案.age']) writeFileSync(join(dir, 'out', name), '');
+    let r = await run(dbBackup, backupArgs('--keep', '2'), { database: database({ writes: [] }) });
+    expect(r.out).toContain(`${old}（放了 30 天、超過份數）`);
+    expect(r.out).toContain(`${extra}（超過份數）`);
+    expect(r.out).not.toContain(kept);
+    expect(readdirSync(join(dir, 'out'))).toHaveLength(7);
+    // 份數沒超過，放太久的照樣列
+    w = world(); w.now = new Date('2027-01-20T04:00:01Z');
+    r = await run(dbBackup, backupArgs('--keep', '20'), { database: database({ writes: [] }) });
+    expect(r.out).toContain(`${old}（放了 30 天）`);
+    expect(r.out).not.toContain(extra);
     expect((await run(dbBackup, backupArgs('--keep', '0'))).out).toMatch(/--keep 要是/);
+  });
+
+  it('測試環境的設定檔其實是正式環境的資料庫：停；沒有正式設定檔時說清楚沒比對', async () => {
+    w.staging.supabaseRef = w.production.supabaseRef;
+    const args = ['--target', 'staging', '--out', join(dir, 'out')];
+    expect((await run(dbBackup, args, { database: database({ writes: [] }) })).out).toMatch(/設定相同：資料庫/);
+    w = world(); w.hasProduction = false;
+    const r = await run(dbBackup, args, { database: database({ writes: [] }) });
+    expect([r.code, r.out]).toEqual([0, expect.stringContaining('沒辦法比對')]);
+  });
+
+  it('還原後還沒確認的資料庫不能拿來備份', async () => {
+    const state = { status: 'review', todo: ['a'], detail: {}, deployed: false };
+    expect((await run(dbBackup, backupArgs(), { database: database({ writes: [], state }) })).out).toMatch(/還沒確認完/);
+    expect((await run(dbDeletions, ['--target', 'production', '--out', join(dir, 'out')], { database: database({ writes: [], state }) })).out).toMatch(/還沒確認完/);
+  });
+
+  it('~ 開頭的位置換成家目錄', () => {
+    expect(expandPath('~/a')).toBe(join(homedir(), 'a'));
+    expect(expandPath('~')).toBe(homedir());
+    expect(expandPath('a~/b', '/x')).toBe('/x/a~/b');
+    expect(() => outputDir(`~/${relative(homedir(), new URL('../..', import.meta.url).pathname)}`)).toThrow(/不能放在專案資料夾裡/);
   });
 });
 
-describe('還原的關卡', () => {
-  const header = { environment: 'production', createdAt: '2027-01-19T04:00:00.000000Z', migrations: ['00000000000001', '00000000000002'], tables: TABLES };
-  const from = (environment: string) => async () => ({ header: { ...header, environment }, digests: { 'public.events': { rows: 2, sha256: 'x' } } });
-  const args = (target: string, ...more: string[]) => ['--file', 'x', '--target', target, '--deletions', 'none', '--key', join(dir, 'key'), ...more];
-  const attempt = async (argv: string[], opts: { db?: Partial<Db>; environment?: string } = {}) => {
-    const db: Db = { writes: [], ...opts.db };
-    const r = await run(dbRestore, argv, { database: database(db), read: from(opts.environment ?? 'production') });
-    return { ...r, writes: db.writes, pushed: w.calls.filter((c) => c.startsWith('supabase db push')) };
-  };
+const TABLES = [
+  { name: 'auth.users', columns: [column('id'), column('email')], key: ['id'] },
+  { name: 'public.events', columns: [column('id'), column('purge_hold_until')], key: ['id'] },
+];
+const header = { format: FORMAT, environment: 'production', source: SOURCE, createdAt: '2027-01-19T04:00:00.000000Z', migrations: ['00000000000001', '00000000000002'], tables: TABLES, sequences: [], structure: {} };
+const E = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-  it.each<[string, string[], { db?: Partial<Db>; environment?: string }, RegExp]>([
-    ['目標已經有資料', ['production'], { db: { filled: true } }, /目標資料庫不是空的/],
-    ['測試環境的備份要還原到正式環境', ['production'], { environment: 'staging' }, /這是測試環境的備份，不能還原到正式環境/],
-    ['本機的備份要還原到正式環境', ['production'], { environment: 'local' }, /不能還原到正式環境/],
-    ['正式環境的備份要還原到測試環境', ['staging'], {}, /含真實個資，不能還原到測試環境/],
-    ['目標的結構比備份新', ['production'], { db: { applied: ['00000000000001', '00000000000002', '00000000000003'] } }, /結構比備份新/],
-    ['確認文字不對', ['production'], {}, /確認文字不對，什麼都沒做/],
-  ])('擋下：%s', async (_name, [target], opts, message) => {
+describe('還原的關卡', () => {
+  const from = (environment: string) => async () => ({ header: { ...header, environment }, digests: { 'public.events': { rows: 2, sha256: 'x' } } });
+  const args = (target: string, ...more: string[]) => ['--file', join(dir, 'b.age'), '--target', target, '--deletions', 'none', '--key', join(dir, 'key'), ...more];
+  const attempt = async (argv: string[], opts: { db?: Partial<Db>; environment?: string; deps?: Record<string, unknown> } = {}) => {
+    const db: Db = { writes: [], ...opts.db };
+    const r = await run(dbRestore, argv, { database: database(db), read: from(opts.environment ?? 'production'), ...opts.deps });
+    return { ...r, db, writes: db.writes, pushed: w.calls.filter((c) => c.startsWith('supabase db push')), reports: readdirSync(dir).filter((f) => f.endsWith('.restore.json')) };
+  };
+  const done = { digests: { 'public.events': {} }, links: 3, checks: [1], replayed: { whole: 0, personal: 0, winners: 0 }, retention: { trials: 0, events: 0, winners: 0 }, todo: ['要做的事'], detail: { reactivate: [E(1)] } };
+
+  it.each<[string, string, { db?: Partial<Db>; environment?: string }, RegExp]>([
+    ['目標已經有資料', 'production', { db: { filled: true } }, /目標資料庫不是空的/],
+    ['測試環境的備份要還原到正式環境', 'production', { environment: 'staging' }, /這是測試環境的備份，不能還原到正式環境/],
+    ['本機的備份要還原到正式環境', 'production', { environment: 'local' }, /不能還原到正式環境/],
+    ['正式環境的備份要還原到測試環境', 'staging', {}, /這是正式環境的備份，不能還原到測試環境/],
+    ['正式環境的備份要還原到本機', 'local', {}, /這是正式環境的備份，不能還原到本機/],
+    ['本機的備份要還原到測試環境', 'staging', { environment: 'local' }, /這是本機的備份，不能還原到測試環境/],
+    ['備份寫的環境是物件內建的名稱', 'production', { environment: 'constructor' }, /不認得的環境/],
+    ['目標的結構比備份新', 'production', { db: { applied: ['00000000000001', '00000000000002', '00000000000003'] } }, /結構比備份新/],
+    ['上次還原失敗的資料庫', 'production', { db: { state: { status: 'failed', todo: [], detail: {}, deployed: false } } }, /還原沒有成功，不能使用/],
+    ['已經還原過的資料庫', 'production', { db: { state: { status: 'confirmed', todo: [], detail: {}, deployed: true } } }, /已經還原過了/],
+    ['確認文字不對', 'production', {}, /確認文字不對，什麼都沒做/],
+  ])('擋下：%s', async (_name, to, opts, message) => {
     w.answers = ['好'];
-    const r = await attempt(args(target!), opts);
+    const r = await attempt(args(to), opts);
     expect([r.code, r.out]).toEqual([1, expect.stringMatching(message)]);
-    expect([...r.writes, ...r.pushed]).toEqual([]);
+    expect([...r.writes, ...r.pushed, ...r.reports]).toEqual([]);
   });
 
-  it('擋下：不是互動環境、沒說刪除清單、沒指定目標、正式環境不能另外指定資料庫名稱', async () => {
+  it('擋下：不是互動環境、沒說刪除清單、沒有私鑰、沒指定目標、正式環境不能另外指定資料庫名稱、設定檔拿錯', async () => {
     w.interactive = false;
     expect((await attempt(args('production'))).out).toMatch(/有人在終端機前/);
     w.interactive = true;
-    expect((await attempt(['--file', 'x', '--target', 'production'])).out).toMatch(/--deletions none/);
+    const base = ['--file', 'x', '--key', join(dir, 'key')];
+    expect((await attempt([...base, '--target', 'production'])).out).toMatch(/--deletions none/);
+    expect((await attempt(['--file', 'x', '--target', 'production', '--deletions', 'none'])).out).toMatch(/--key/);
     w.production.supabaseRef = w.staging.supabaseRef;
     expect((await attempt(args('production'))).out).toMatch(/設定相同：資料庫/);
+    expect((await attempt(args('staging'), { environment: 'staging' })).out).toMatch(/設定相同：資料庫/);
     w.production.supabaseRef = 'prodref';
-    expect((await attempt(['--file', 'x', '--deletions', 'none'])).out).toMatch(/請用 --target/);
+    expect((await attempt([...base, '--deletions', 'none'])).out).toMatch(/請用 --target/);
     expect((await attempt(args('production', '--database', 'x'))).out).toMatch(/只能用在本機/);
-    expect((await run(dbRestore, args('production'), { database: database({ writes: [] }), read: from('production'), files: w.files.slice(0, 1) })).out).toMatch(/沒有備份當時的全部 migration/);
+    expect((await attempt(args('production'), { deps: { files: w.files.slice(0, 1) } })).out).toMatch(/沒有備份當時的全部 migration/);
   });
 
-  it('--dry-run 只核對，不問、不寫', async () => {
+  it('--dry-run 只核對，不問、不寫、不留報告', async () => {
     w.interactive = false;
     const r = await attempt(args('production', '--dry-run'));
-    expect([r.code, r.writes, r.pushed, w.asked]).toEqual([0, [], [], []]);
+    expect([r.code, r.writes, r.pushed, w.asked, r.reports]).toEqual([0, [], [], [], []]);
     expect(r.out).toContain('沒有寫入任何東西');
   });
 
-  it('刪除清單：要同一個環境、比備份新、格式對', async () => {
-    const list = { format: 'fafa-deletions-1', environment: 'production', exportedAt: '2027-01-20T00:00:00.000Z', deletions: [], active: [], review: [] };
-    expect(parseDeletions(JSON.stringify(list), header)).toEqual(list);
-    expect(() => parseDeletions(JSON.stringify({ ...list, environment: 'staging' }), header)).toThrow(/不是同一個環境/);
-    expect(() => parseDeletions(JSON.stringify({ ...list, exportedAt: '2027-01-01T00:00:00.000Z' }), header)).toThrow(/比備份還舊/);
-    expect(() => parseDeletions(JSON.stringify({ ...list, active: undefined }), header)).toThrow(/格式不對/);
-    expect(() => parseDeletions('x', header)).toThrow(/不是正確的檔案/);
+  it('報告：動手前先開好（600），完成後有待辦與編號；畫面只有待辦，沒有編號', async () => {
+    w.answers = ['把正式環境的備份還原到正式環境'];
+    let during = '';
+    const r = await attempt(args('production'), { deps: { perform: async () => { during = readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith('.restore.json'))!), 'utf8'); return done; } } });
+    expect(r.code, r.out).toBe(0);
+    expect(during).toContain('還原中');
+    const file = join(dir, r.reports[0]!);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ status: '還原完成，等人確認', target: 'production', todo: ['要做的事'], detail: { reactivate: [E(1)] } });
+    expect(r.out).toContain('等人確認');
+    expect(r.out).not.toContain(E(1));
+  });
+
+  it('報告寫不進去：開不了檔案就不動手；完成後才寫不進去，要說清楚資料已經存進資料庫', async () => {
+    w.answers = ['把正式環境的備份還原到正式環境'];
+    let performed = false;
+    let r = await attempt(['--file', join(dir, '不存在的資料夾/b.age'), ...args('production').slice(2)], { deps: { perform: async () => { performed = true; return done; } } });
+    expect([r.code, performed, r.writes]).toEqual([1, false, []]);
+    w = world(); w.answers = ['把正式環境的備份還原到正式環境'];
+    const unwritable = { ...done, detail: { toJSON() { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); } } };
+    r = await attempt(args('production'), { deps: { perform: async () => unwritable } });
+    expect([r.code, r.out]).toEqual([1, expect.stringMatching(/還原已經完成並存進資料庫，但報告檔寫不進去（.*ENOSPC/)]);
+  });
+
+  it('還原失敗：報告寫失敗，資料庫標成不可用，之後不能再用同一個', async () => {
+    w.answers = ['把正式環境的備份還原到正式環境', '把正式環境的備份還原到正式環境'];
+    const db: Partial<Db> = { applied: ['00000000000001'], state: null };
+    w.pushFails = 'real';
+    let r = await attempt(args('production'), { db });
+    expect([r.code, r.out]).toEqual([1, expect.stringMatching(/migration 套用失敗.*已標成不可用，請刪掉它、重建/s)]);
+    expect(JSON.parse(readFileSync(join(dir, r.reports[0]!), 'utf8'))).toMatchObject({ status: '失敗' });
+    expect(r.db.state!.status).toBe('failed');
+    w.pushFails = null; w.out = [];
+    r = await attempt(args('production'), { db: { state: r.db.state! } });
+    expect(r.out).toMatch(/還原沒有成功，不能使用/);
+  });
+
+  it('載入時：檔案和核對時不同、讀回不符、結構不同，都在存檔之前停', async () => {
+    const plain = (h: object) => [JSON.stringify(h), '{"table":"auth.users"}', '{"table":"public.events"}', JSON.stringify({ end: Object.fromEntries(TABLES.map((t) => [t.name, { rows: 0, sha256: createHash('sha256').digest('hex') }])) }), ''].join('\n');
+    const file = join(dir, 'b.age');
+    const put = (h: object) => writeFileSync(file, Buffer.concat([Buffer.from(AGE_HEAD), gzipSync(plain(h))]));
+    put(header);
+    const { digests } = await readBackup(file, join(dir, 'key'));
+    const go = async (db: Db, h: object = header, d: object = digests) => {
+      const queries: string[] = [];
+      const error = await database(db)(null, (q) => restore({ io: fakeIo(w), conn: {}, query: (t: string, v?: unknown[]) => { queries.push(t); return q(t, v); }, file, keyFile: join(dir, 'key'), header: h, digests: d, files: w.files, list: null })).then(() => '', (e: Error) => e.message);
+      expect(queries.filter((t) => t === 'commit'), '資料那一筆交易不能存檔').toHaveLength(1); // 只有「標成做到一半」那一次
+      expect(db.state!.status).toBe('failed');
+      return error;
+    };
+    const catalog = TABLES;
+    expect(await go({ writes: [], catalog }, { ...header, createdAt: '2027-01-18T04:00:00.000000Z' })).toMatch(/和剛才核對的那一份不同/);
+    expect(await go({ writes: [], catalog }, header, { ...digests, 'public.events': { rows: 9, sha256: 'x' } })).toMatch(/和剛才核對的那一份不同/);
+    // 寫進去的和備份不同（這個假資料庫裡有別的資料列）
+    expect(await go({ writes: [], catalog })).toMatch(/筆數或雜湊和備份不符：auth\.users、public\.events/);
+    expect(await go({ writes: [], catalog, rows: {}, structure: { '觸發 public.draws': '被關掉了' } })).toMatch(/結構和備份當時不同：觸發 public\.draws/);
+  });
+
+  it('目標多了備份沒有的表、少了欄位、型別不同：都停', () => {
+    expect(() => matchTables(header, [...TABLES, { name: 'public.extra', columns: [], key: [] }])).toThrow(/有備份裡沒有的表：public\.extra/);
+    expect(() => matchTables(header, TABLES.slice(0, 1))).toThrow(/public\.events 和備份的欄位不同/);
+    expect(() => matchTables(header, [TABLES[0]!, { ...TABLES[1]!, columns: [column('id', 'uuid'), column('purge_hold_until')] }])).toThrow(/public\.events 和備份的欄位不同/);
+    expect(matchTables(header, TABLES)).toHaveLength(2);
+  });
+});
+
+describe('還原後的確認', () => {
+  const review = () => ({ status: 'review', todo: ['第一件', '第二件'], detail: { reactivate: [E(1)] }, deployed: false });
+  it('列出要做的事，輸入確認文字才解除；--out 只匯出明細', async () => {
+    const db: Db = { writes: [], state: review() };
+    const go = (...argv: string[]) => run(dbRestoreConfirm, ['--target', 'production', ...argv], { database: database(db) });
+    w.answers = ['好', '正式環境這 2 件事都做完了'];
+    let r = await go('--out', join(dir, 'out'));
+    expect(r.out).toContain('2. 第二件');
+    expect(readFileSync(join(dir, 'out', readdirSync(join(dir, 'out'))[0]!), 'utf8')).toContain(E(1));
+    expect(r.out).not.toContain(E(1));
+    expect((await go()).out).toMatch(/確認文字不對/);
+    expect(db.state!.status).toBe('review');
+    r = await go();
+    expect([r.code, db.state!.status]).toEqual([0, 'confirmed']);
+    db.state = { ...review(), status: 'failed' };
+    expect((await go()).out).toMatch(/不能確認/);
+    db.state = null;
+    expect((await go()).out).toMatch(/不是還原出來的/);
+  });
+  it('部署前的判斷：沒確認、失敗的擋；確認後第一次要標明，用過就不能再標', () => {
+    const s = (status: string, deployed = false) => ({ status, todo: ['x'], detail: {}, deployed });
+    expect(() => assertUsable(null)).not.toThrow();
+    expect(() => assertUsable(null, { afterRestore: true })).toThrow(/不是還原出來的/);
+    for (const x of ['loading', 'failed']) expect(() => assertUsable(s(x), { afterRestore: true })).toThrow(/不能使用/);
+    expect(() => assertUsable(s('review'), { afterRestore: true })).toThrow(/還有 1 件事等人確認/);
+    expect(() => assertUsable(s('confirmed'))).toThrow(/要加 --after-restore/);
+    expect(() => assertUsable(s('confirmed'), { afterRestore: true })).not.toThrow();
+    expect(() => assertUsable(s('confirmed', true), { afterRestore: true })).toThrow(/已經部署過/);
+    expect(() => assertUsable(s('confirmed', true))).not.toThrow();
+  });
+});
+
+describe('刪除清單', () => {
+  const body = () => ({
+    format: 'fafa-deletions-2', environment: 'production', source: SOURCE, exportedAt: AT,
+    deletions: [{ id: '3', event_id: E(1), kind: 'event_data', at: '2027-01-19T05:00:00.000000Z' }, { id: '5', event_id: E(2), kind: 'trial', at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
+    events: [{ id: E(1), date: '2027-01-22', active: true }] as Record<string, unknown>[],
+    review: [{ id: '9', action: 'member.remove', org_id: E(3), event_id: null, user_id: E(4), at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
+  });
+  const seal = (b: object) => JSON.stringify({ ...b, sha256: createHash('sha256').update(JSON.stringify(b)).digest('hex') }, null, 1);
+  type Body = ReturnType<typeof body>;
+
+  it('匯出：時間用資料庫的，不用這台電腦的；有來源與雜湊；讀得回來', async () => {
+    w.now = new Date('2030-01-01T00:00:00Z');
     const r = await run(dbDeletions, ['--target', 'production', '--out', join(dir, 'out')], { database: database({ writes: [] }) });
     expect(r.code, r.out).toBe(0);
-    expect(statSync(join(dir, 'out/fafa-production-deletions-20270120T040000Z.json')).mode & 0o777).toBe(0o600);
+    const file = join(dir, 'out/fafa-production-deletions-20270120T040000Z.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(parseDeletions(readFileSync(file, 'utf8'), header)).toMatchObject({ exportedAt: AT, source: SOURCE });
+  });
+
+  it.each<[string, (b: Body) => void, RegExp]>([
+    ['別的環境', (b) => { b.environment = 'staging'; }, /不是同一個環境/],
+    ['別的資料庫', (b) => { b.source = 'x'; }, /不是同一個資料庫來的/],
+    ['比備份還舊', (b) => { b.exportedAt = '2027-01-01T00:00:00.000000Z'; }, /比備份還舊/],
+    ['時間格式不對', (b) => { b.exportedAt = '昨天'; }, /匯出時間不對/],
+    ['不認得的種類', (b) => { b.deletions[0]!.kind = 'short'; }, /deletions 第 1 筆看不懂/],
+    ['種類是物件內建的名稱', (b) => { b.review[0]!.action = 'constructor'; }, /review 第 1 筆看不懂/],
+    ['活動編號不對', (b) => { b.deletions[1]!.event_id = 'x'; }, /deletions 第 2 筆看不懂/],
+    ['多了欄位', (b) => { b.events[0]!.name = '尾牙'; }, /events 第 1 筆看不懂/],
+    ['少了欄位', (b) => { delete b.events[0]!.active; }, /events 第 1 筆看不懂/],
+    ['開通狀態不是是非', (b) => { b.events[0]!.active = 'false'; }, /events 第 1 筆看不懂/],
+    ['少了一整段', (b) => { (b as Partial<Body>).events = undefined; }, /少了內容/],
+    ['順序亂掉', (b) => { b.deletions.reverse(); }, /順序或時間不對/],
+    ['紀錄比匯出時間還晚', (b) => { b.review[0]!.at = '2027-02-01T00:00:00.000000Z'; }, /順序或時間不對/],
+    ['整場刪掉的活動還在', (b) => { b.events.push({ id: E(2), date: '2027-01-22', active: false }); }, /第 2 筆矛盾：寫著整場刪掉，活動卻還在/],
+    ['刪掉之後又有紀錄', (b) => { b.deletions.push({ id: '6', event_id: E(2), kind: 'winners', at: '2027-01-19T07:00:00.000000Z' }); }, /第 3 筆矛盾/],
+    ['活動重複', (b) => { b.events.push({ ...b.events[0]! }); }, /重複的活動/],
+  ])('擋下：%s', (_name, change, message) => {
+    const b = body();
+    expect(parseDeletions(seal(b), header)).toMatchObject({ exportedAt: AT });
+    change(b);
+    expect(() => parseDeletions(seal(b), header)).toThrow(message);
+  });
+
+  it('內容被改過、不是清單：停，錯誤不帶內容', () => {
+    expect(() => parseDeletions(seal(body()).replace('"trial"', '"host_delete"'), header)).toThrow(/雜湊不符/);
+    expect(() => parseDeletions('尾牙', header)).toThrow('刪除清單不是正確的檔案。');
+    expect(() => parseDeletions('null', header)).toThrow(/格式不對/);
   });
 });
 

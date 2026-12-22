@@ -3,8 +3,8 @@
 // 格式見 scripts/staging.example.json、scripts/production.example.json。
 // 設定檔只記金鑰「放在哪個檔案」，不記金鑰本身。
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
+import { expandPath } from './io.mjs';
 
 export const PLACEHOLDER = '0'.repeat(32);
 export const ENVIRONMENTS = {
@@ -14,7 +14,13 @@ export const ENVIRONMENTS = {
 const FIELDS = ['url', 'accountId', 'hyperdriveId', 'supabaseRef'];
 /** Supabase 連線池的主機（session 模式）。資料庫密碼只送到這種位址。 */
 export const POOLER_HOST = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
-const home = (p) => p.replace(/^~(?=\/)/, homedir());
+/** age 的公鑰（收件者）。備份只需要公鑰；私鑰只在還原時用。 */
+const RECIPIENT = /^age1[0-9a-z]{50,}$/;
+export const recipientsOf = (v) => {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',').map((x) => x.trim()) : [];
+  if (!list.length || !list.every((x) => typeof x === 'string' && RECIPIENT.test(x))) throw new Error('備份的收件者要是 age 的公鑰（age1 開頭），可以有好幾個。');
+  return list;
+};
 
 /** 檢查設定內容；少了欄位、還是範例值、拿錯環境、或網址不是 https 都停下來。 */
 export function parseConfig(raw, environment) {
@@ -30,6 +36,9 @@ export function parseConfig(raw, environment) {
   if (!/^https:\/\/[^/]+$/.test(v.url)) throw new Error(`${label}設定檔的 url 要是 https 網址，結尾不加斜線。`);
   if (!/^[a-z0-9]+$/.test(v.supabaseRef)) throw new Error(`${label}設定檔的 supabaseRef 格式不對。`);
   if (v.dbHost !== undefined && !POOLER_HOST.test(v.dbHost)) throw new Error(`${label}設定檔的 dbHost 要是 Supabase 連線池的主機名稱。`);
+  if (v.backupRecipient !== undefined || environment === 'production') {
+    try { recipientsOf(v.backupRecipient); } catch { throw new Error(`${label}設定檔的 backupRecipient 要是 age 的公鑰（age1 開頭），可以寫成清單。`); }
+  }
   if (environment === 'production' && !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v.url)) throw new Error('正式環境設定檔的 url 只能是小寫的網域，不加連接埠。');
   if (environment === 'production' && v.url.endsWith('.workers.dev')) throw new Error('正式環境要用自己的網域，不能用 workers.dev 的網址。');
   return v;
@@ -47,27 +56,25 @@ export function assertSeparate(production, staging) {
   if (same.length) throw new Error(`正式環境和測試環境的設定相同：${same.join('、')}。兩邊的設定檔可能拿錯，停止。`);
 }
 
-export function loadConfig(environment) {
+/** optional：檔案不存在時回 null（正式環境還沒建立時）；存在但讀不到、內容不對，照樣停。 */
+export function loadConfig(environment, { optional = false } = {}) {
   const { label, variable } = ENVIRONMENTS[environment];
-  const file = resolve(home(process.env[variable] || `~/.config/fafa-live/${environment}.json`));
+  const file = expandPath(process.env[variable] || `~/.config/fafa-live/${environment}.json`);
   let raw;
-  try { raw = readFileSync(file, 'utf8'); } catch { throw new Error(`找不到${label}設定檔：${file}（格式見 scripts/${environment}.example.json）。`); }
+  try { raw = readFileSync(file, 'utf8'); } catch (e) {
+    if (optional && e.code === 'ENOENT' && !process.env[variable]) return null;
+    throw new Error(`找不到${label}設定檔：${file}（格式見 scripts/${environment}.example.json）。`);
+  }
   const config = parseConfig(raw, environment);
-  const beside = (p) => resolve(dirname(file), home(p));
-  const secretPath = (name) => {
-    const path = config.secretFiles?.[name];
-    if (typeof path !== 'string' || !path) throw new Error(`${label}設定檔的 secretFiles 少了 ${name}。`);
-    return beside(path);
-  };
+  const beside = (p) => expandPath(p, dirname(file));
   return {
     ...config,
     /** 讀一把金鑰（cloudflareToken、supabaseToken、roomSecret、dbPassword）。錯誤訊息只寫名稱，不印內容。 */
     secret(name) {
-      const path = secretPath(name);
-      try { return readFileSync(path, 'utf8').trim(); } catch { throw new Error(`讀不到金鑰檔：${name}。`); }
+      const path = config.secretFiles?.[name];
+      if (typeof path !== 'string' || !path) throw new Error(`${label}設定檔的 secretFiles 少了 ${name}。`);
+      try { return readFileSync(beside(path), 'utf8').trim(); } catch { throw new Error(`讀不到金鑰檔：${name}。`); }
     },
-    /** 金鑰檔的位置：只給要自己讀檔的工具用（備份加密的 age） */
-    secretPath,
     /** 資料庫憑證的根憑證（PEM）在哪個檔案；測試環境可以沒有 */
     caPath: config.dbCaFile === undefined ? null : beside(config.dbCaFile),
   };

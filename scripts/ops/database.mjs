@@ -1,5 +1,6 @@
 // 維運工具連資料庫與套用 migration 的部分。
 // 密碼只從環境變數（supabase CLI）或連線設定（pg）帶，不放進指令列參數：同一台電腦的其他程式看得到指令列。
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +23,12 @@ export function localConnection(io, database) {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error('本機資料庫的位址不是這台電腦，停止。');
   return { host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port), database: database ?? url.pathname.slice(1), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), caPath: null, tls: false };
 }
+
+/**
+ * 這是哪一個資料庫的識別：同一個 Supabase 專案（或同一台本機資料庫）永遠一樣，換了就不同。
+ * 備份與刪除清單都記著它，才知道兩個檔案是不是同一個資料庫來的。只存雜湊，看不出專案代號。
+ */
+export const sourceId = (conn) => createHash('sha256').update(JSON.stringify(['fafa-source', conn.tls ? conn.user : `${conn.host}:${conn.port}`, conn.database])).digest('hex');
 
 /** 開一條連線做事，做完關掉。fn 收到的 query 直接回傳資料列。 */
 export async function withDatabase(conn, fn) {

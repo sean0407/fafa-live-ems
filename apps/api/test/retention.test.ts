@@ -188,6 +188,31 @@ describe('到期自動刪除（AC-PLT-06）', () => {
   });
 });
 
+describe('還原之後先保留、等人確認的活動', () => {
+  it('保留期間內到期也不刪，過了保留的時間才刪；應用程式角色改不了這兩欄', async () => {
+    const kept = await fullEvent('改過日期的', '2000-01-10');
+    await admin("update events set purge_hold_until = '2001-05-01T00:00:00+08:00' where id = $1", [kept.id]);
+    const trial = (await api('POST', '/api/events', { name: '後來才付款的', date: '2027-01-22' })).json.event as { id: string };
+    await admin("update events set created_at = '2000-01-01T00:00:00+08:00', trial_hold_until = '2000-03-01T00:00:00+08:00' where id = $1", [trial.id]);
+    const alive = async () => (await admin('select 1 from events where id = $1', [trial.id])).length;
+    await run('2000-02-20T00:00:00+08:00');
+    expect(await alive()).toBe(1);
+    // 名單與中獎清冊都已經到期，但還在保留期間
+    await run('2001-04-02T00:00:00+08:00');
+    expect(await alive()).toBe(0);
+    expect(await left(kept.id)).toMatchObject({ attendees: 2, winners: 1 });
+    await run('2001-05-01T00:00:00+08:00');
+    expect(await left(kept.id)).toMatchObject({ attendees: 0, winners: 0 });
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set trial_hold_until = now(), purge_hold_until = now()'))).rejects.toThrow(/permission denied/);
+  });
+
+  it('主辦看到的試用刪除日期會跟著延後', async () => {
+    const ev = (await api('POST', '/api/events', { name: '保留中的試用', date: '2027-01-22' })).json.event as { id: string };
+    await admin("update events set trial_hold_until = '2099-01-01T00:00:00Z' where id = $1", [ev.id]);
+    expect((await api('GET', `/api/events/${ev.id}/data`)).json.trialDeleteAt).toMatch(/^2099-01-01/);
+  });
+});
+
 describe('主辦提早刪除（AC-PLT-06）', () => {
   it('只有擁有者能刪，要打對活動名稱；已開通的清掉個資與清冊姓名、清房間暫存', async () => {
     const ev = await fullEvent('提早刪除', '2027-01-22');

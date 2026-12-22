@@ -27,7 +27,9 @@
     "check:env": "node scripts/check-env.mjs",
     "db:backup": "node scripts/db-backup.mjs",
     "db:deletions": "node scripts/db-deletions.mjs",
-    "db:restore": "node scripts/db-restore.mjs"
+    "db:restore": "node scripts/db-restore.mjs",
+    "db:restore-confirm": "node scripts/db-restore-confirm.mjs",
+    "db:verify": "node scripts/db-verify.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

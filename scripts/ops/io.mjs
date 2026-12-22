@@ -1,9 +1,18 @@
 // 維運工具對外的動作都經過這裡：跑其他程式、連網路、問問題、輸出。測試換成假的，就不會真的連外。
 import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+/** 使用者給的位置：開頭的 ~ 換成家目錄（引號裡或「--參數=~/…」時 shell 不會幫忙換），再換成絕對路徑。 */
+export const expandPath = (p, base = process.cwd()) => resolve(base, p.replace(/^~(?=\/|$)/, homedir()));
+
+/** 寫一個新檔：只有自己能讀；同名的檔案或捷徑已經存在就停，不覆寫、不跟著捷徑走。 */
+export const writeNew = (path, data) => writeFileSync(path, data, { flag: 'wx', mode: 0o600 });
 
 /**
  * 輸出前遮掉不該出現的內容：已知的值（帳號代號、專案代號、金鑰……）加上看起來像編號、信箱、連線字串的字。
@@ -21,6 +30,8 @@ export function redact(text, values = []) {
 
 /** 資料庫的錯誤只留代碼：訊息裡可能帶著資料內容或主機。自己丟的錯（沒有代碼）照原文。 */
 export function plainError(e, values = []) {
+  // JSON 解析錯誤的訊息會帶一段原文
+  if (e instanceof SyntaxError) return '內容的格式不對，讀不懂。';
   const code = e?.code;
   if (typeof code === 'string' && /^E[A-Z_]+$|^[A-Z_]*CERT[A-Z_]*$|^UNABLE_/.test(code)) return `連線或讀寫檔案失敗（${code}）。`;
   if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `資料庫回報錯誤（代碼 ${code}）。`;

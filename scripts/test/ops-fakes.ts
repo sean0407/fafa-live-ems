@@ -8,8 +8,8 @@ import { join } from 'node:path';
 export const HEAD = 'c'.repeat(40);
 export const OLD = '1'.repeat(40);
 const POOLER = 'aws-1-ap-northeast-1.pooler.supabase.com';
-export const production = { environment: 'production', url: 'https://live.example.test', accountId: 'acc-production', hyperdriveId: 'ab'.repeat(16), supabaseRef: 'prodref', dbHost: POOLER, dbCaFile: 'ca.pem' };
-export const staging = { environment: 'staging', url: 'https://staging.example.test', accountId: 'acc-staging', hyperdriveId: 'cd'.repeat(16), supabaseRef: 'stagref', dbHost: POOLER };
+export const production = { environment: 'production', url: 'https://live.example.test', accountId: 'acc-production', hyperdriveId: 'ab'.repeat(16), supabaseRef: 'prodref', dbHost: POOLER, dbCaFile: 'ca.pem', backupRecipient: [`age1${'q'.repeat(58)}`] };
+export const staging = { environment: 'staging', url: 'https://staging.example.test', accountId: 'acc-staging', hyperdriveId: 'cd'.repeat(16), supabaseRef: 'stagref', dbHost: POOLER, backupRecipient: `age1${'p'.repeat(58)}` };
 const prodSecrets = { cloudflareToken: 'prod-cf-token', supabaseToken: 'prod-sb-token', roomSecret: 'prod-room', dbPassword: 'prod-db-password' };
 const stagingSecrets = { cloudflareToken: 'staging-cf-token', supabaseToken: 'staging-sb-token', roomSecret: 'staging-room', dbPassword: 'staging-db-password' };
 /** 任何輸出都不能出現的字 */
@@ -66,6 +66,9 @@ export function world() {
       role: { strong: false, login: true, groups: 0, owned: 0 },
       tables: [{ t: 'events', rls: true, registered: true }],
       open: [] as string[],
+      /** 有欄位層級授權的表、資料庫裡的觸發 */
+      columns: [] as string[],
+      triggers: ['draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims'].map((t) => ({ t, name: `${t}_append_only`, enabled: true, internal: false })),
     },
     pushFails: null as 'dry' | 'real' | 'silent' | null,
     pushNames: null as string[] | null,
@@ -82,15 +85,18 @@ export function world() {
     out: [] as string[], asked: [] as string[], calls: [] as string[], methods: [] as string[],
     runs: [] as { cmd: string; args: string[]; opts: { env?: Record<string, string>; bare?: boolean } }[],
     wranglerRan: false,
-    load(this: void, _environment: string): unknown { return undefined; },
+    /** 這台電腦有沒有正式環境設定檔 */
+    hasProduction: true,
+    load(this: void, _environment: string, _opts?: { optional?: boolean }): unknown { return undefined; },
   };
 }
 export type World = ReturnType<typeof world>;
 
 export function fakeIo(w: World) {
-  w.load = (environment) => {
+  w.load = (environment, opts) => {
+    if (environment === 'production' && !w.hasProduction) { if (opts?.optional) return null; throw new Error('找不到正式環境設定檔'); }
     const [config, secrets] = environment === 'production' ? [w.production, w.secrets] : [w.staging, stagingSecrets];
-    return { ...config, caPath: environment === 'production' ? '/ca.pem' : null, secret: (n: string) => (secrets as Record<string, string>)[n], secretPath: () => '/key' };
+    return { ...config, caPath: environment === 'production' ? '/ca.pem' : null, secret: (n: string) => (secrets as Record<string, string>)[n] };
   };
   const ok = (out = '') => ({ status: 0, out, err: '', missing: false });
   const bad = (err = '', status = 1) => ({ status, out: '', err, missing: false });
@@ -107,6 +113,7 @@ export function fakeIo(w: World) {
   }
   function run(cmd: string, args: string[], opts: World['runs'][number]['opts'] = {}) {
     const line = args.join(' ');
+    if (cmd === 'supabase' && line === 'status -o json') return ok('{"DB_URL":"postgresql://postgres:postgres@127.0.0.1:1/postgres"}');
     w.calls.push(`${cmd} ${line}`);
     w.runs.push({ cmd, args, opts });
     if (cmd === 'git') return git(line);
@@ -178,6 +185,8 @@ export function fakeDatabase(w: World) {
       if (text.includes('pg_auth_members')) return [w.db.role];
       if (text.includes('relrowsecurity')) return w.db.tables;
       if (text.includes('has_function_privilege')) return w.db.open.map((proname) => ({ proname }));
+      if (text.includes('has_any_column_privilege')) return w.db.columns.map((t) => ({ t }));
+      if (text.includes('tgenabled')) return w.db.triggers;
       if (text.includes('has_table_privilege')) return [];
       throw new Error(`沒有準備這個查詢：${text.slice(0, 80)}`);
     });
