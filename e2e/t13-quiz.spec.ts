@@ -156,6 +156,9 @@ test('個人模式：重新整理、斷線、換手機都回到進度；頒獎�
   await expect(p1b.getByTestId('quiz-result')).toHaveAttribute('data-ok', 'true', BACK);
   await expect(p1b.getByTestId('quiz-score')).toHaveText(score!);
   await expect(p1.getByTestId('attendee-elsewhere')).toBeVisible();
+  // AC-UXD-06 ⑪：說清楚發生什麼事，並給「改用這支手機」
+  await expect(p1.getByTestId('attendee-elsewhere')).toContainText('你已經在另一支手機開啟了。');
+  await expect(p1.getByRole('button', { name: '改用這支手機' })).toBeVisible();
   await expectMobileLayoutOk(p1);
   await shot(p1, 't13-phone-elsewhere-320');
   await p1.waitForTimeout(2_000);

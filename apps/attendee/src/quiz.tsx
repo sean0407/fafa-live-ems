@@ -171,10 +171,10 @@ export function QuizCard({ who, view, result, ack, restored, offset, online, sen
         {answered && q && chosen && (
           <p style="margin:0" data-testid="quiz-chosen" data-state={answered.state}>
             你選了 <strong>{chosen.letter}　{q.options[answered.c]}</strong>
-            {answered.state === 'sending' ? '（送出中…）' : answered.state === 'no' ? (answered.why === 'late' ? '（太晚了，這次不算）' : '（這一題已經結束，沒有算到）') : '（已送出）'}
+            {answered.state === 'sending' ? '（送出中…）' : answered.state === 'no' ? (answered.why === 'late' ? '（太晚了，這次不算，請等下一題）' : '（這一題已經結束，沒有算到，請等下一題）') : '（已送出）'}
           </p>
         )}
-        {!answered && (view.phase === 'closing' || view.phase === 'closed') && <p style="margin:0">時間到，這一題你沒有作答。</p>}
+        {!answered && (view.phase === 'closing' || view.phase === 'closed') && <p style="margin:0">時間到，這一題你沒有作答。請看大螢幕，等下一題。</p>}
         {(view.phase === 'open' || view.phase === 'closing' || view.phase === 'closed') && answered && <p class="muted" style="margin:0">等主持人公布答案。</p>}
         {showResult && (
           <div class="quiz-result" data-testid="quiz-result" data-ok={mineResult.voided ? 'void' : String(mineResult.ok)}>

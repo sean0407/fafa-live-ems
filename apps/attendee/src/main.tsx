@@ -112,7 +112,7 @@ function gate(fresh = false): Promise<Gate> {
 async function getSession(code: string): Promise<Session> {
   const res = await fetch(`/api/a/${eventCode}/session`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }),
-  });
+  }).catch(() => { throw new Error('網路不穩，正在重新連線，請稍候。'); });
   const body = (await res.json().catch(() => ({}))) as Session & { error?: string };
   if (res.status === 400 || res.status === 404) {
     // QR 無效或已重新產生：重試也不會成功，清掉這支手機存的舊碼。
@@ -367,7 +367,7 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
   if (!info) return <main class="page"><p class="muted" role="status" data-testid="attendee-waiting">載入中…</p></main>;
 
   const blocked =
-    info.checkin === 'closed' ? '活動已經結束。'
+    info.checkin === 'closed' ? '活動已經結束，不能再報到。有問題請洽現場工作人員。'
     : info.mode === 'off' ? '請掃描座位卡上的個人 QR，或到報到站請工作人員協助。'
     : info.checkin === 'before' ? '活動還沒開放報到，請稍後再試。'
     : info.mode === 'dynamic' && !validPass() ? '請用手機的相機掃描現場大螢幕上的 QR 再報到（截圖或舊的 QR 不能用）。'
@@ -638,7 +638,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
               </>
             ) : (
               <>
-                <p style="margin:0">{session.checkin === 'before' ? '活動還沒開放報到。' : session.checkin === 'closed' ? '活動已經結束。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p>
+                <p style="margin:0">{session.checkin === 'before' ? '活動還沒開放報到，請稍後再試。' : session.checkin === 'closed' ? '活動已經結束，謝謝參與。領獎請洽現場工作人員。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p>
                 {session.checkin === 'before' && <button disabled={reloading} onClick={() => void reload()}>{reloading ? '讀取中…' : '重新整理'}</button>}
                 {checkinError && <p class="error" role="alert" style="margin:0">{checkinError}</p>}
               </>

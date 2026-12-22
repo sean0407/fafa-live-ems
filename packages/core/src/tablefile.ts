@@ -98,7 +98,7 @@ export const TABLE_FILE_MESSAGES: Record<TableFileProblem, string> = {
   too_many_rows: '這個檔案超過 5,000 列，請分開匯入或洽詢我們。',
   not_xlsx: '這個檔案打不開。請確認是 Excel 的 .xlsx 檔或 .csv 檔。',
   too_large: '這個檔案太大了（上限 5 MB）。請只留名單需要的欄位再試一次。',
-  no_sheet: '這個 Excel 檔裡找不到工作表。',
+  no_sheet: '這個 Excel 檔裡找不到工作表。請用 Excel 重新另存成 .xlsx 再試一次。',
   old_or_locked: '這個檔案是舊版的 .xls 或有設密碼。請用 Excel 另存成 .xlsx（不設密碼）再匯入。',
   too_wide: '這個檔案的欄位太多了（最多 60 欄）。請只留名單需要的欄位再試一次。',
   bad_csv: '這個 CSV 檔的雙引號沒有成對，讀不出正確的欄位。請用 Excel 重新另存成 CSV 或 .xlsx 再試一次。',

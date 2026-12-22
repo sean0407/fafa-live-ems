@@ -5,7 +5,7 @@ import '@fafa/ui/phone.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { NETWORK_MESSAGE, supabase } from './supabase';
 import { Login } from './Login';
 import { Dashboard } from './Dashboard';
 import { Cards } from './Cards';
@@ -19,14 +19,29 @@ const platform = /^\/app\/platform\/?$/.test(location.pathname);
 
 function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // 第一次就連不上：說清楚並給重試，不停在「載入中」
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    let stop = false;
     let unsub: (() => void) | undefined;
-    void supabase().then(async (sb) => {
-      setSession((await sb.auth.getSession()).data.session);
+    setFailed(false);
+    supabase().then(async (sb) => {
+      const { data } = await sb.auth.getSession();
+      if (stop) return;
+      setSession(data.session);
       unsub = sb.auth.onAuthStateChange((_e, s) => setSession(s)).data.subscription.unsubscribe;
-    });
-    return () => unsub?.();
-  }, []);
+    }).catch(() => { if (!stop) setFailed(true); });
+    return () => { stop = true; unsub?.(); };
+  }, [attempt]);
+  if (failed) {
+    return (
+      <main className="page"><div className="card stack">
+        <p className="error" role="alert" style={{ margin: 0 }}>{NETWORK_MESSAGE}</p>
+        <div className="row"><button className="primary" onClick={() => setAttempt((n) => n + 1)}>再試一次</button></div>
+      </div></main>
+    );
+  }
   if (session === undefined) return <main className="page"><p className="muted">載入中…</p></main>;
   if (!session) return <Login />;
   // 換了登入帳號就整個重來，不沿用前一個帳號的平台資料

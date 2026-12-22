@@ -2,11 +2,23 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 let client: Promise<SupabaseClient> | null = null;
 
+export const NETWORK_MESSAGE = '連不上網路，請確認網路後再試一次。';
+/** 連不上時丟看得懂的訊息：瀏覽器自己的是英文（Failed to fetch）。 */
+async function netFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new ApiError(NETWORK_MESSAGE, 0, 'network');
+  }
+}
+
 /** 設定由伺服器提供，不寫死在程式裡。 */
 export function supabase(): Promise<SupabaseClient> {
-  client ??= fetch('/api/config')
-    .then((r) => r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>)
+  client ??= netFetch('/api/config')
+    .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>; })
     .then((cfg) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey));
+  // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
+  client.catch(() => { client = null; });
   return client;
 }
 
@@ -45,7 +57,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   if (org) headers.set('x-org-id', org);
   // 表單（含檔案）的 content-type 要讓瀏覽器自己帶（裡面有分隔字串）
   if (init.body && !(init.body instanceof FormData) && !headers.has('content-type')) headers.set('content-type', 'application/json');
-  const res = await fetch(`/api${path}`, { ...init, headers });
+  const res = await netFetch(`/api${path}`, { ...init, headers });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
     if (body.code === 'not_member') window.dispatchEvent(new Event(MEMBERSHIP_EVENT));

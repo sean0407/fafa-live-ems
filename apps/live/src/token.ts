@@ -2,9 +2,19 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { deviceId } from './device';
 
+const NETWORK_MESSAGE = '連不上網路，請確認網路後再試一次。';
+/** 連不上時丟看得懂的訊息：瀏覽器自己的是英文（Failed to fetch）。沒有 status，呼叫的人用它分辨「沒連上」。 */
+async function netFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' });
+  }
+}
+
 let sb: Promise<SupabaseClient> | null = null;
 function supabase() {
-  sb ??= fetch('/api/config')
+  sb ??= netFetch('/api/config')
     .then((r) => r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>)
     .then((c) => createClient(c.supabaseUrl, c.supabasePublishableKey));
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
@@ -23,7 +33,7 @@ export async function fetchRoomToken(eventId: string, role: 'console' | 'stage')
   // 沒有網路時登入狀態可能更新不了：那不是「沒登入」，等一下再試
   if (!data.session && (error || !navigator.onLine)) throw new Error('無法連線，請稍後再試。');
   if (!data.session) throw new FatalConnectError('請先在後台登入，再從後台開啟控台。');
-  const res = await fetch(`/api/events/${eventId}/room-token`, {
+  const res = await netFetch(`/api/events/${eventId}/room-token`, {
     method: 'POST',
     headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },
     // 控台帶上這台裝置的編號：主控權綁定裝置
@@ -40,7 +50,7 @@ export async function fetchRoomToken(eventId: string, role: 'console' | 'stage')
 export async function hostPost<T>(path: string, body: unknown): Promise<T> {
   const { data } = await (await supabase()).auth.getSession();
   if (!data.session) throw new Error('請先在後台登入。');
-  const res = await fetch(`/api${path}`, {
+  const res = await netFetch(`/api${path}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),

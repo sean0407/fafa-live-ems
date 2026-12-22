@@ -551,7 +551,7 @@ function ResultCard({ result }: { result: Result }) {
       {a && <span>{[a.department, a.employeeNo, a.category && a.category !== 'employee' ? CATEGORY_LABELS[a.category] : null].filter(Boolean).join('・')}</span>}
       {a?.note && <span className="result-note">備註：{a.note}</span>}
       {result.offline && <span className="result-note" data-testid="result-offline">記在這台裝置上，網路恢復後自動上傳。</span>}
-      {result.kind === 'duplicate' && result.at && <span>先前在 {time(result.at)} 報到{result.station ? `（${result.station}）` : ''}</span>}
+      {result.kind === 'duplicate' && result.at && <span>先前在 {time(result.at)} 報到{result.station ? `（${result.station}）` : ''}，不用再報到。</span>}
       {result.kind === 'not_found' && <span>這個 QR 無效，或已經重新產生。可以改用「搜尋」找人。</span>}
       {result.kind === 'not_open' && <span>主辦開放報到後才能受理。</span>}
       {result.kind === 'error' && <span>{result.message}</span>}

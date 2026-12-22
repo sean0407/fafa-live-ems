@@ -179,6 +179,8 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
 
   // 時間到 → 收答案計分 → 截止；公布答案
   await expect(qc.getByTestId('quiz-phase')).toHaveText('已截止', SLOW);
+  // AC-UXD-06 ⑩：作答時間已過，說清楚接下來做什麼
+  await expect(phones[4]!.getByText('時間到，這一題你沒有作答。請看大螢幕，等下一題。')).toBeVisible();
   const answers = await dbAdmin('select a.choice, a.correct, a.points from quiz_answers a join quiz_games g on g.id = a.game_id where g.event_id = $1 order by a.correct desc, a.points desc', [eventId]);
   expect(answers).toHaveLength(4);
   expect(answers.filter((a) => a.correct)).toHaveLength(3);

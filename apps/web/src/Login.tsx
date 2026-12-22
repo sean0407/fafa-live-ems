@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { supabase } from './supabase';
+import { NETWORK_MESSAGE, supabase } from './supabase';
+
+/** 沒連上（不是 Email 或驗證碼的問題）：登入服務沒有回應時狀態是 0 或沒有。 */
+const offline = (e: { status?: number }) => !navigator.onLine || !e.status;
 
 export function Login() {
   const [email, setEmail] = useState('');
@@ -11,24 +14,34 @@ export function Login() {
   async function send(e: FormEvent) {
     e.preventDefault();
     setBusy(true); setError('');
-    const sb = await supabase();
-    const { error } = await sb.auth.signInWithOtp({
-      email: email.trim(),
-      // 測試環境的信件只有登入連結（免費方案不能改信件範本），點了會回到這裡並自動登入。
-      options: { emailRedirectTo: `${location.origin}/app/` },
-    });
-    setBusy(false);
-    if (error) setError('驗證碼寄送失敗，請確認 Email 後再試一次。');
-    else setSent(true);
+    try {
+      const sb = await supabase();
+      const { error } = await sb.auth.signInWithOtp({
+        email: email.trim(),
+        // 測試環境的信件只有登入連結（免費方案不能改信件範本），點了會回到這裡並自動登入。
+        options: { emailRedirectTo: `${location.origin}/app/` },
+      });
+      if (!error) setSent(true);
+      else setError(offline(error) ? NETWORK_MESSAGE : error.status === 429 ? '寄送太頻繁了，請等一分鐘再試。' : '驗證碼寄送失敗，請確認 Email 後再試一次。');
+    } catch {
+      setError(NETWORK_MESSAGE);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function verify(e: FormEvent) {
     e.preventDefault();
     setBusy(true); setError('');
-    const sb = await supabase();
-    const { error } = await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
-    setBusy(false);
-    if (error) setError('驗證碼不對或已過期，請重新輸入，或重寄一次。');
+    try {
+      const sb = await supabase();
+      const { error } = await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
+      if (error) setError(offline(error) ? NETWORK_MESSAGE : '驗證碼不對或已過期，請重新輸入，或重寄一次。');
+    } catch {
+      setError(NETWORK_MESSAGE);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

@@ -27,6 +27,7 @@ import { homePage } from './site/home.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { openTierCache } from './site/tiers.js';
 import { recordError } from './errors.js';
+import { NO_EVENT, RULE_ERRORS } from './messages.js';
 import { routePath } from 'hono/route';
 import { ROOM_TOKEN_SECONDS } from './room-rules.js';
 
@@ -79,122 +80,6 @@ function err(message: string, status: 400 | 401 | 403 | 404 | 409 | 413, code?: 
   return Response.json({ error: message, ...(code ? { code } : {}) }, { status });
 }
 
-/** 資料庫函式用「fafa:代碼」回報的規則錯誤，對應成中文訊息與狀態碼。 */
-const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> = {
-  not_signed_in: ['請重新登入。', 401],
-  not_member: ['你不是這個組織的成員。', 403],
-  not_owner: ['只有組織的擁有者可以做這件事。', 403],
-  bad_email: ['Email 格式不正確。', 400],
-  already_member: ['這個人已經是成員了。', 409],
-  too_many_invites: ['等待接受的邀請太多了，請先撤回一些。', 409],
-  invite_not_found: ['這個邀請已經失效。', 404],
-  use_leave: ['不能移除自己。要離開請用「離開組織」。', 400],
-  member_not_found: ['找不到這位成員。', 404],
-  last_owner: ['組織至少要有一位擁有者，請先把另一位成員設為擁有者。', 409],
-  already_owner: ['一個帳號只能擁有一個組織。', 409],
-  bad_role: ['角色不正確。', 400],
-  bad_color: ['顏色格式不正確。', 400],
-  bad_theme: ['沒有這個主題。主題只有號外、轉播、摸彩券三種。', 400],
-  bad_winner_display: ['得獎者顯示方式不正確。', 400],
-  bad_draw_rules: [`抽獎規則最多 ${DRAW_RULES_MAX_LINES} 行、${DRAW_RULES_MAX_CHARS} 個字。`, 400],
-  bad_asset: ['不支援這種圖片。', 400],
-  event_not_found: ['找不到這場活動。', 404],
-  event_closed: ['活動已經結束或過了使用期限，現在只能查看與匯出。', 409],
-  already_open: ['這場活動已經開放報到了。', 409],
-  roster_limit: ['超過這場活動的人數上限。試用活動最多 20 人；開通後依購買的人數級距（現場新增可以多 10%）。', 409],
-  import_not_found: ['這次匯入已經失效（可能有人開始了新的匯入，或放太久了）。請重新選擇檔案。', 404],
-  import_too_many: ['一次最多匯入 5,000 人。', 400],
-  import_bad_rows: ['匯入的資料格式不正確，請重新選擇檔案。', 400],
-  import_incomplete: ['檔案還沒有完整上傳，請重新選擇檔案再試一次。', 409],
-  import_duplicates: ['檔案裡有重複的員工編號，請修正後重新匯入。', 409],
-  import_bad_choices: ['「同一人」的選擇已經對不上目前的名單，請重新預覽。', 409],
-  roster_changed: ['名單在你預覽之後有變動，請重新預覽再匯入。', 409],
-  nothing_to_undo: ['沒有可以復原的匯入。', 409],
-  undo_stale: ['在你按下復原之前，又有人匯入了新的名單。請看過最新的匯入結果再決定要不要復原。', 409],
-  undo_conflict: ['這次匯入新增或更新的人，之後又被改過了；復原會蓋掉那些修改，所以沒有復原。', 409],
-  station_revoked: ['這個報到站已經停用或過期，請向主辦索取連結，重新輸入 PIN。', 401],
-  station_expired: ['這個報到站的登入過期了，請重新輸入 PIN。', 401],
-  bad_sync: ['補傳的資料格式不正確，請更新這一頁後再試。', 400],
-  reconcile_not_found: ['找不到這一筆對帳，請重新整理。', 404],
-  reconcile_decided: ['這一筆已經有人決定過了，請重新整理看結果。', 409],
-  sync_limit: ['這台報到站補傳的筆數超過上限。請匯出同步檔交給主辦。', 409],
-  checkin_not_open: ['活動還沒開放報到。', 409],
-  attendee_not_found: ['找不到這位參加者，名單可能剛被修改，請重新搜尋。', 404],
-  bad_checkin_id: ['這筆資料的編號不正確，請重新操作一次。', 400],
-  not_checked_in: ['這位參加者目前沒有報到。', 409],
-  too_many_links: ['報到站連結最多 20 個，請先停用不用的連結。', 409],
-  too_many_pairings: ['等待配對的舞台太多了，請等幾分鐘再試。', 409],
-  is_rehearsal: ['這是彩排用的分身，不能再開一層彩排。', 409],
-  pack_expired: ['活動日已經過了，名單不再下載到這台電腦。', 409],
-  rehearsal_changed: ['這一輪彩排已經被結束，現在的是另一輪。請重新整理後再確認。', 409],
-  event_offline: ['現場現在是離線進行，線上的抽獎與問答先停用。回到線上後再操作。', 409],
-  link_not_found: ['找不到這個連結，或已經停用。', 404],
-  bad_open_time: ['自動開放的時間要在現在之後、一年以內。', 400],
-  bad_option: ['設定的內容不正確。', 400],
-  confirm_name: ['請輸入完整的活動名稱來確認刪除。', 400],
-  scope_changed: ['這場活動的刪除範圍剛剛變了（例如訂單狀態改變），請重新看一次會刪什麼再確認。', 409],
-  already_purged: ['這場活動的個資都已經刪除了。', 409],
-  support_not_granted: ['主辦沒有開啟支援模式，或已經過期、被關閉。', 403],
-  draw_not_open: ['開放報到之後才能抽獎。', 409],
-  control_lost: ['主控權已經由另一台控台接手，這台現在只能看。', 409],
-  not_holder: ['這台控台沒有主控權，只能看。要操作請先取得主控權。', 409],
-  control_held: ['主控權剛剛換到另一台了，請看過目前的狀態再決定要不要接手。', 409],
-  draw_pending: ['上一輪抽獎還沒揭曉，請先揭曉。', 409],
-  draw_changed: ['獎項設定或符合資格的人數剛剛變了，請看過新的內容再確認一次。', 409],
-  request_conflict: ['這個動作剛剛已經送出過，但內容不一樣。請按「重新讀取」看目前的狀態，再操作一次。', 409],
-  prize_changed: ['這個獎項剛剛被別人改過，請看過最新的內容再改。', 409],
-  prize_not_found: ['找不到這個獎項，可能已經被刪除，請重新整理。', 404],
-  prize_exhausted: ['這個獎項已經抽完了。', 409],
-  pool_empty: ['現在沒有符合資格的人可以抽。請確認報到人數與這個獎項的資格設定。', 409],
-  draw_not_found: ['找不到這一輪抽獎，請重新整理。', 404],
-  draw_cancelled: ['這一輪抽獎已經取消。', 409],
-  bad_prize: ['獎項的內容不正確，請檢查名稱、數量與每次抽幾位。', 400],
-  too_many_prizes: ['獎項數量已經到上限。', 409],
-  draw_revealed: ['這一輪已經揭曉，不能整輪取消。要更正請作廢得獎者。', 409],
-  redraw_needed: ['這個獎項剩下的名額是作廢空出來的，請用「重抽」來補。', 409],
-  no_vacancy: ['這個獎項現在沒有作廢空出來的缺額可以重抽。', 409],
-  winner_not_found: ['找不到這位得獎者，請重新整理。', 404],
-  winner_claimed: ['這位得獎者已經領獎了。要作廢請先到報到站取消領取。', 409],
-  bad_claim_id: ['這筆資料的編號不正確，請重新操作一次。', 400],
-  not_claimed: ['這個獎目前沒有標示為已領取。', 409],
-  claim_changed: ['這一筆領取已經被別台取消或重新標示過了，請重新搜尋後再確認。', 409],
-  prize_quantity_low: ['數量不能少於這個獎項已經抽出的人數。', 409],
-  prize_in_use: ['這個獎項已經抽過，不能刪除（紀錄要留著）。', 409],
-  quiz_not_found: ['找不到這份題庫，可能已經被刪除，請重新整理。', 404],
-  quiz_changed: ['這份題庫剛剛被別人改過，請重新整理，看過最新的內容再改。', 409],
-  bad_quiz: ['題庫名稱要 1 到 40 個字。', 400],
-  too_many_quizzes: ['一場活動最多 30 份題庫。', 409],
-  bad_question: ['題目的內容不正確，請檢查後再存。', 400],
-  question_not_found: ['找不到這一題，可能已經被刪除，請重新整理。', 404],
-  quiz_not_open: ['開放報到之後才能開始問答。', 409],
-  quiz_empty: ['這份題庫還沒有題目。', 409],
-  quiz_running: ['已經有一場問答在進行，請先結束它。', 409],
-  team_tables: ['名單上的桌次不到 2 桌，沒辦法依桌次分隊。請改用自訂隊名。', 409],
-  team_too_many: ['名單上的桌次超過 60 桌，請改用自訂隊名。', 409],
-  team_clash: ['名單上有桌次轉成隊名後重複（例如「5」和「第 5 桌」）或超過 20 字，請改用自訂隊名，或先到名單把桌次統一。', 409],
-  quiz_in_use: ['這份題庫正在進行問答，結束後才能修改或刪除。', 409],
-  quiz_stale: ['畫面上的狀態不是最新的（可能剛按過，或另一台控台操作了），已經更新，請看過再按。', 409],
-  quiz_state: ['現在不能做這個動作，請看畫面上目前的步驟。', 409],
-  not_platform_admin: ['你沒有平台管理的權限。', 403],
-  tier_closed: ['這個人數級距還沒開放自助下單，請與我們聯絡。', 409],
-  tier_too_small: ['名單人數已經超過這個級距，請選更大的級距。', 409],
-  order_open: ['這場活動已經有一張還沒付款的訂單。要改級距或加購，請先取消那一張。', 409],
-  already_paid: ['這場活動已經開通了。要升級人數級距請與我們聯絡。', 409],
-  order_not_found: ['找不到這張訂單，請重新整理。', 404],
-  order_closed: ['這張訂單已經付款或取消，不能再改。', 409],
-  order_reported: ['已經回報匯款的訂單不能自己取消（錢可能已經匯出）。要改級距或退款，請與我們聯絡。', 409],
-  order_not_reported: ['主辦還沒回報匯款末五碼，請等對方回報後再對帳確認。', 409],
-  order_changed: ['主辦剛更正了匯款末五碼，請重新整理後再對帳。', 409],
-  event_expired: ['這場活動的日期已經過了使用期限，不能再開通。要開通請先把活動日期改到今天以後。', 409],
-  bad_last5: ['請輸入匯款帳號的末五碼（5 個數字）。', 400],
-  bad_tier: ['沒有這個人數級距。', 400],
-  bad_addon: ['加購項目不正確。', 400],
-  bad_discount: ['折扣設定不正確。', 400],
-  org_not_found: ['找不到這個組織。', 404],
-  tier_evidence: ['開放級距要填壓測報告（300 字以內）與已經做過的實機彩排日期（不能是未來的日期）。', 400],
-  import_too_many_asks: ['檔案裡有太多列和名單上的人同名、系統分不出是不是同一個人。請在檔案補上員工編號（或部門）再匯入。', 409],
-};
-
 function ruleError(e: unknown): Response | null {
   const m = /^fafa:([a-z_]+)$/.exec((e as { message?: string })?.message ?? '');
   const hit = m && RULE_ERRORS[m[1]!];
@@ -208,7 +93,7 @@ function ruleError(e: unknown): Response | null {
 function dataError(e: unknown, duplicate: string): Response | null {
   const code = (e as { code?: string })?.code ?? '';
   if (code === '23505') return err(duplicate, 409, 'duplicate');
-  if (code === '23514' || code.startsWith('22') || code === '21000') return err('資料格式不正確，或含有系統不收的內容（例如身分證字號）。', 400, 'bad_data');
+  if (code === '23514' || code.startsWith('22') || code === '21000') return err('資料格式不正確，或含有系統不收的內容（例如身分證字號）。請修正後再試一次。', 400, 'bad_data');
   return null;
 }
 
@@ -618,7 +503,7 @@ async function consoleToken(c: Context<{ Bindings: Env; Variables: Vars }>): Pro
   const raw = /^Room (\S{20,600})$/.exec(c.req.header('authorization') ?? '')?.[1];
   const token = raw ? await verifyRoomToken(secretFromString(c.env.ROOM_SECRET), raw, Math.floor(Date.now() / 1000)) : null;
   if (!UUID.test(eventId) || !token || token.e !== eventId || !token.u || !UUID.test(token.u)) return err('請重新登入。', 401);
-  if (token.r !== 'console') return err('只有控台可以操作抽獎。', 403, 'forbidden');
+  if (token.r !== 'console') return err('只有控台可以操作抽獎，請從後台開啟控台。', 403, 'forbidden');
   return { user: token.u, device: typeof token.d === 'string' && DEVICE.test(token.d) ? token.d : null };
 }
 
@@ -800,7 +685,7 @@ const pairBeginLimited = (c: Context<{ Bindings: Env; Variables: Vars }>, eventI
 app.post('/api/stage/pair', async (c) => {
   if (await pairLimited(c)) return Response.json({ error: '太頻繁了，請稍後再試。', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': '5' } });
   const body = await jsonBody(c, 1024);
-  if (typeof body.event !== 'string' || !UUID.test(body.event)) return err('找不到這場活動。', 404);
+  if (typeof body.event !== 'string' || !UUID.test(body.event)) return err(NO_EVENT, 404);
   if (typeof body.secret !== 'string' || !PAIR_SECRET.test(body.secret)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   if (await pairBeginLimited(c, body.event)) return Response.json({ error: '太頻繁了，請稍後再試。', code: 'rate_limited' }, { status: 429, headers: { 'retry-after': '30' } });
   // 來源位址只存加了密鑰的雜湊：IPv4 只有 43 億種，單純的雜湊查表就能還原
@@ -839,7 +724,7 @@ app.post('/api/live/:eventId/stage/pair', async (c) => {
   const eventId = c.req.param('eventId');
   const body = await jsonBody(c, 1024);
   const code = typeof body.code === 'string' ? body.code.replace(/\s/g, '') : '';
-  if (!/^[0-9]{6}$/.test(code)) return err('配對碼是 6 個數字。', 400, 'bad_code');
+  if (!/^[0-9]{6}$/.test(code)) return err('配對碼是 6 個數字，請看舞台畫面再輸入一次。', 400, 'bad_code');
   const v = await liveCall<{ ok: boolean; id?: string }>(c, 'select app.stage_pair_confirm($1, $2, $3) as v', [eventId, user, code]);
   if (v instanceof Response) return v;
   if (!v.ok) return err('配對碼不對，或已經過期。請看舞台畫面上現在的配對碼再輸入一次。', 409, 'pair_mismatch');
@@ -1196,10 +1081,10 @@ const busy = () => Response.json({ error: '現在人數較多，請稍等幾秒�
 
 app.get('/api/look/:eventId', async (c) => {
   const eventId = c.req.param('eventId');
-  if (!UUID.test(eventId)) return err('找不到這場活動。', 404);
+  if (!UUID.test(eventId)) return err(NO_EVENT, 404);
   if (!(await lookAllowed(c))) return busy();
   const [row] = await queryOnce<{ name: string; look: LookRow }>(c.env, 'select name, look from app.event_look($1)', [eventId]);
-  if (!row) return err('找不到這場活動。', 404);
+  if (!row) return err(NO_EVENT, 404);
   const res = c.json({ name: row.name, look: publicLook(buildLook(eventId, row.look)) });
   res.headers.set('cache-control', 'no-store');
   return res;
@@ -1215,7 +1100,7 @@ app.get('/api/look/:eventId/:file', async (c) => {
   const m = /^(logo|bg|bg_small|seatmap)-([0-9a-f]{16})$/.exec(file);
   // 獎項圖片：prize-獎項編號-指紋
   const pm = m ? null : /^(prize|question)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
-  if (!UUID.test(eventId) || (!m && !pm)) return err('找不到這張圖。', 404);
+  if (!UUID.test(eventId) || (!m && !pm)) return err('找不到這張圖，請重新整理。', 404);
   let hit;
   try {
     hit = await assetCache.get(`${eventId}/${file}`, async () => {
@@ -1230,7 +1115,7 @@ app.get('/api/look/:eventId/:file', async (c) => {
     if (e instanceof RateLimited) return busy();
     throw e;
   }
-  if (!hit) return err('找不到這張圖。', 404);
+  if (!hit) return err('找不到這張圖，請重新整理。', 404);
   return new Response(hit.bytes, {
     headers: {
       'content-type': hit.type,
@@ -1295,11 +1180,11 @@ app.post('/api/station/:eventCode/login', async (c) => {
     case 'ok':
       return c.json({ token: r.token });
     case 'bad_pin':
-      return Response.json({ error: `PIN 不正確，還可以再試 ${r.attempts_left} 次。`, code: 'bad_pin', attemptsLeft: r.attempts_left }, { status: 401 });
+      return Response.json({ error: `PIN 不正確，還可以再試 ${r.attempts_left} 次。忘記的話請問主辦。`, code: 'bad_pin', attemptsLeft: r.attempts_left }, { status: 401 });
     case 'locked': {
       const seconds = Math.max(1, r.retry_after ?? 600);
       return Response.json(
-        { error: `PIN 輸錯太多次，請 ${Math.ceil(seconds / 60)} 分鐘後再試。`, code: 'locked', retryAfter: seconds },
+        { error: `PIN 輸錯太多次，請 ${Math.ceil(seconds / 60)} 分鐘後再試，或請主辦確認 PIN。`, code: 'locked', retryAfter: seconds },
         { status: 429, headers: { 'retry-after': String(seconds) } },
       );
     }
@@ -1612,7 +1497,7 @@ auth.onError((e, c) => {
  * 每個請求都重新查成員資格，被移除後馬上失效；資料庫的資料列權限會再檢查一次。
  */
 async function resolveOrg(env: Env, userId: string, requested: string | undefined, eventId: string | undefined): Promise<OrgRef | Response> {
-  if (requested !== undefined && !UUID.test(requested)) return err('你不是這個組織的成員。', 403, 'not_member');
+  if (requested !== undefined && !UUID.test(requested)) return err('你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403, 'not_member');
   const { orgs, eventOrg } = await withTx(env, { userId }, async (q) => ({
     orgs: await q<OrgRef & Record<string, unknown>>(
       `select o.id, o.name, m.role from orgs o join org_members m on m.org_id = o.id
@@ -1625,10 +1510,10 @@ async function resolveOrg(env: Env, userId: string, requested: string | undefine
       : null,
   }));
   if (requested) {
-    return orgs.find((o) => o.id === requested) ?? err('你不是這個組織的成員。', 403, 'not_member');
+    return orgs.find((o) => o.id === requested) ?? err('你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403, 'not_member');
   }
   // 指名要某場活動卻沒有任何組織：多半是剛被移除的人開著的控台，講清楚原因
-  if (orgs.length === 0 && eventId) return err('你不是這個組織的成員。', 403, 'not_member');
+  if (orgs.length === 0 && eventId) return err('你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403, 'not_member');
   return orgs.find((o) => o.id === eventOrg) ?? orgs[0] ?? err('請先建立組織。', 403, 'no_org');
 }
 
@@ -1745,7 +1630,7 @@ orgScoped.post('/events', async (c) => {
 /** 修改活動的名稱、日期、開始時間。 */
 orgScoped.patch('/events/:id', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as { name?: unknown; date?: unknown; startsAt?: unknown };
   const input = eventNameAndDate(body);
   if (input instanceof Response) return input;
@@ -1755,7 +1640,7 @@ orgScoped.patch('/events/:id', async (c) => {
     const m = typeof body.startsAt === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(body.startsAt) : null;
     if (!m || !isRealDate(m[1]!) || Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 59 || Number(m[5] ?? 0) > 14 || Number(m[6] ?? 0) > 59
         || Number.isNaN(Date.parse(body.startsAt as string))) {
-      return err('開始時間不正確。', 400);
+      return err('開始時間不正確，請重新選擇。', 400);
     }
     startsAt = new Date(body.startsAt as string).toISOString();
   }
@@ -1768,8 +1653,8 @@ orgScoped.patch('/events/:id', async (c) => {
     await q("select app.audit_write('event.update', $1, '{}')", [id]);
     return 'ok' as const;
   });
-  if (result === 'missing') return err('找不到這場活動。', 404);
-  if (result === 'rehearsal') return err('彩排用的分身不能改名稱與日期（它跟著正式活動）。', 409, 'is_rehearsal');
+  if (result === 'missing') return err(NO_EVENT, 404);
+  if (result === 'rehearsal') return err('彩排用的分身不能改名稱與日期，請到正式活動修改。', 409, 'is_rehearsal');
   if (result === 'closed') return err(RULE_ERRORS.event_closed![0], 409, 'event_closed');
   return c.json({ ok: true });
 });
@@ -1777,7 +1662,7 @@ orgScoped.patch('/events/:id', async (c) => {
 /** 複製活動（AC-PLT-13）：帶走設定，不含名單與紀錄。 */
 orgScoped.post('/events/:id/copy', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const input = eventNameAndDate((await jsonBody(c)) as { name?: unknown; date?: unknown });
   if (input instanceof Response) return input;
   const row = await withTx(c.env, dbCtx(c), async (q) => {
@@ -1796,7 +1681,7 @@ orgScoped.post('/events/:id/copy', async (c) => {
  */
 orgScoped.post('/events/:id/rehearsal', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
   const [row] = await withTx(c.env, dbCtx(c), (q) =>
     q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
@@ -1806,7 +1691,7 @@ orgScoped.post('/events/:id/rehearsal', async (c) => {
 /** 結束彩排：分身整場刪掉（彩排的報到、抽獎、問答紀錄一起），房間與分片存的畫面也清掉。正式活動不受影響。 */
 orgScoped.delete('/events/:id/rehearsal', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   // expect：操作者畫面上看到的那個分身。別人已經結束它又開了新的一輪時，不能把新的刪掉
   // （沒帶的話，有分身時資料庫會回「設定的內容不正確」；找不到活動、沒有分身照原本的回應）
   const given = c.req.query('expect') ?? '';
@@ -1834,7 +1719,7 @@ orgScoped.post('/events/:id/search', async (c) => {
 
 async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: string): Promise<Response> {
   const id = c.req.param('id') ?? '';
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const origin = new URL(c.req.url).origin;
   const search = raw.normalize('NFKC').trim().slice(0, 50);
   // 使用者打的 % 和 _ 當成一般字，不是萬用字元
@@ -1858,7 +1743,7 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
     if (!sec?.secret || !usage) return null;
     return { event, usage, lastImport: lastImport ?? null, rows, secret: new Uint8Array(sec.secret), look: look?.look ?? null, rehearsal: clone?.id ?? null };
   });
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   const attendees = await Promise.all(
     result.rows.map(async (a) => ({
       id: a.id,
@@ -1904,7 +1789,7 @@ async function lookOf(q: Query, eventId: string) {
  */
 orgScoped.put('/events/:id/look', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; winner?: unknown; rules?: unknown };
   const setTheme = body.theme !== undefined;
   const setWinner = body.winner !== undefined;
@@ -1917,7 +1802,7 @@ orgScoped.put('/events/:id/look', async (c) => {
   const show = WINNER_SHOWS.find((s) => s === w.show);
   if (setWinner && (!show || typeof w.mask !== 'boolean')) return err(RULE_ERRORS.bad_winner_display![0], 400, 'bad_winner_display');
   const primary = body.primary === null ? null : normalizeHex(body.primary);
-  if (setColor && body.primary !== null && !primary) return err('顏色格式不正確，請用 #RRGGBB。', 400, 'bad_color');
+  if (setColor && body.primary !== null && !primary) return err('顏色格式不正確，請輸入 # 加 6 碼的色碼，例如 #0C5A47。', 400, 'bad_color');
   const theme = THEMES.find((t) => t === body.theme);
   if (setTheme && !theme) return err(RULE_ERRORS.bad_theme![0], 400, 'bad_theme');
   const look = await withTx(c.env, dbCtx(c), async (q) => {
@@ -1933,11 +1818,11 @@ orgScoped.put('/events/:id/look', async (c) => {
 /** 檢查一張上傳的圖：大小、真的是圖片、尺寸合理。 */
 function checkImage(bytes: Uint8Array, kind: AssetKind): { type: string } | Response {
   const max = ASSET_MAX_BYTES[kind];
-  if (bytes.length < 1) return err('沒有收到圖片。', 400, 'bad_asset');
+  if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
   if (bytes.length > max) return err(`圖片太大了（上限 ${Math.round(max / 1024)} KB）。`, 413, 'too_large');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
-  if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片。', 400, 'bad_asset');
+  if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
   if (Math.max(size.width, size.height) > ASSET_MAX_SIDE[kind]) return err(`圖片的尺寸太大了（最長邊上限 ${ASSET_MAX_SIDE[kind]} 像素）。`, 400, 'bad_asset');
   return { type };
 }
@@ -1945,7 +1830,7 @@ function checkImage(bytes: Uint8Array, kind: AssetKind): { type: string } | Resp
 /** 上傳 logo。內容是圖片本身（不是表單）；瀏覽器已經先縮到上限以內。 */
 orgScoped.put('/events/:id/assets/logo', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const max = ASSET_MAX_BYTES.logo;
   const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB）。`);
   const checked = checkImage(bytes, 'logo');
@@ -1964,7 +1849,7 @@ orgScoped.put('/events/:id/assets/logo', async (c) => {
  */
 orgScoped.put('/events/:id/background', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const max = ASSET_MAX_BYTES.bg + ASSET_MAX_BYTES.bg_small + 8 * 1024;
   const raw = await readCapped(c, max, `圖片太大了（上限 ${Math.round(ASSET_MAX_BYTES.bg / 1024)} KB）。`);
   const form = await new Response(raw, { headers: { 'content-type': c.req.header('content-type') ?? '' } }).formData().catch(() => null);
@@ -1990,8 +1875,8 @@ orgScoped.put('/events/:id/background', async (c) => {
 orgScoped.delete('/events/:id/assets/:kind', async (c) => {
   const id = c.req.param('id');
   const kind = c.req.param('kind');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
-  if (kind !== 'logo' && kind !== 'bg' && kind !== 'seatmap') return err('不支援這種圖片。', 400, 'bad_asset');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (kind !== 'logo' && kind !== 'bg' && kind !== 'seatmap') return err('不支援這種圖片，請換成 PNG、JPEG 或 WebP。', 400, 'bad_asset');
   const look = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.delete_event_asset($1, $2)', [id, kind]);
     return lookOf(q, id);
@@ -2003,7 +1888,7 @@ orgScoped.delete('/events/:id/assets/:kind', async (c) => {
 /** 後台新增一位參加者。 */
 orgScoped.post('/events/:id/attendees', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
   const checked = checkRosterRow({
@@ -2039,11 +1924,11 @@ orgScoped.post('/events/:id/attendees', async (c) => {
  */
 orgScoped.post('/events/:id/open-checkin', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   // 分片數在資料庫裡算（和定時自動開放用同一個算法）
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ shards: number }>('select app.open_checkin($1) as shards', [id]));
   const shards = row?.shards ?? null;
-  if (shards === null) return err('找不到這場活動。', 404);
+  if (shards === null) return err(NO_EVENT, 404);
   return c.json({ ok: true, shards });
 });
 
@@ -2051,16 +1936,16 @@ orgScoped.post('/events/:id/open-checkin', async (c) => {
 
 orgScoped.get('/events/:id/checkin', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.checkin_summary($1) as v', [id]));
-  if (!row?.v) return err('找不到這場活動。', 404);
+  if (!row?.v) return err(NO_EVENT, 404);
   return c.json(row.v);
 });
 
 /** 自助報到（關閉／固定 QR／動態 QR）與歡迎牆顯示剛報到的人（不顯示／遮名／全名）。 */
 orgScoped.put('/events/:id/live-options', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
   if (typeof body.selfCheckin !== 'string' || typeof body.welcomeNames !== 'string') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   await withTx(c.env, dbCtx(c), (q) => q('select app.set_live_options($1, $2, $3)', [id, body.selfCheckin, body.welcomeNames]));
@@ -2072,12 +1957,12 @@ orgScoped.put('/events/:id/live-options', async (c) => {
 /** 控台的報到看板：報到率（全部與各部門）與還沒到的人。部門放在請求內容。 */
 orgScoped.post('/events/:id/checkin/board', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 4096);
   const department = typeof body.department === 'string' ? body.department.slice(0, 60) : null;
   const limit = typeof body.limit === 'number' && Number.isInteger(body.limit) ? Math.min(Math.max(body.limit, 1), 3000) : 300;
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.checkin_board($1, $2, $3) as v', [id, department, limit]));
-  if (!row?.v) return err('找不到這場活動。', 404);
+  if (!row?.v) return err(NO_EVENT, 404);
   const res = c.json(row.v);
   res.headers.set('cache-control', 'no-store');
   return res;
@@ -2086,7 +1971,7 @@ orgScoped.post('/events/:id/checkin/board', async (c) => {
 /** 上傳座位圖（參加者頁在桌次下面顯示）。內容是圖片本身；瀏覽器已經先縮到上限以內。 */
 orgScoped.put('/events/:id/assets/seatmap', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const max = ASSET_MAX_BYTES.seatmap;
   const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB）。`);
   const checked = checkImage(bytes, 'seatmap');
@@ -2135,13 +2020,13 @@ async function prizeList(q: Query, eventId: string) {
 
 orgScoped.get('/events/:id/prizes', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => prizeList(q, id))));
 });
 
 orgScoped.post('/events/:id/prizes', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const p = prizeInput(await jsonBody(c));
   if (p instanceof Response) return p;
   return c.json(await withTx(c.env, dbCtx(c), async (q) => {
@@ -2153,7 +2038,7 @@ orgScoped.post('/events/:id/prizes', async (c) => {
 
 orgScoped.put('/events/:id/prizes/order', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
   const ids = Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every((x) => typeof x === 'string' && UUID.test(x)) ? (body.ids as string[]) : null;
   if (!ids) return err(RULE_ERRORS.prize_not_found![0], 400, 'prize_not_found');
@@ -2166,7 +2051,7 @@ orgScoped.put('/events/:id/prizes/order', async (c) => {
 orgScoped.put('/events/:id/prizes/:prizeId', async (c) => {
   const id = c.req.param('id');
   const prizeId = c.req.param('prizeId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(prizeId)) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
   const body = await jsonBody(c);
   const p = prizeInput(body);
@@ -2184,7 +2069,7 @@ orgScoped.put('/events/:id/prizes/:prizeId', async (c) => {
 orgScoped.delete('/events/:id/prizes/:prizeId', async (c) => {
   const id = c.req.param('id');
   const prizeId = c.req.param('prizeId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(prizeId)) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.prize_delete($1, $2)', [id, prizeId]);
@@ -2198,13 +2083,13 @@ orgScoped.delete('/events/:id/prizes/:prizeId', async (c) => {
 orgScoped.put('/events/:id/prizes/:prizeId/image', async (c) => {
   const id = c.req.param('id');
   const prizeId = c.req.param('prizeId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(prizeId)) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
   const bytes = await readCapped(c, PRIZE_IMAGE_MAX_BYTES, `圖片太大了（上限 ${Math.round(PRIZE_IMAGE_MAX_BYTES / 1024)} KB）。`);
-  if (bytes.length < 1) return err('沒有收到圖片。', 400, 'bad_asset');
+  if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
-  if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片。', 400, 'bad_asset');
+  if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
   if (Math.max(size.width, size.height) > PRIZE_IMAGE_MAX_SIDE) return err(`圖片的尺寸太大了（最長邊上限 ${PRIZE_IMAGE_MAX_SIDE} 像素）。`, 400, 'bad_asset');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q("select app.set_prize_image($1, $2, $3, decode($4, 'base64'))", [id, prizeId, type, toBase64(bytes)]);
@@ -2217,7 +2102,7 @@ orgScoped.put('/events/:id/prizes/:prizeId/image', async (c) => {
 orgScoped.delete('/events/:id/prizes/:prizeId/image', async (c) => {
   const id = c.req.param('id');
   const prizeId = c.req.param('prizeId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(prizeId)) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.delete_prize_image($1, $2)', [id, prizeId]);
@@ -2240,7 +2125,7 @@ const QUIZ_NAME = (v: unknown): v is string => TEXT(v, 200);
 /** 這場活動的問答紀錄（新的在前）。 */
 orgScoped.get('/events/:id/quiz-games', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const list = await withTx(c.env, dbCtx(c), async (q) => (await q<{ v: unknown[] }>('select app.quiz_game_list($1) as v', [id]))[0]!.v);
   return noStore(c.json({ games: list }));
 });
@@ -2248,7 +2133,7 @@ orgScoped.get('/events/:id/quiz-games', async (c) => {
 /** 對帳清單（AC-OFF-06）：回線後有六種情況不自動處理，列在這裡由主辦逐筆決定。 */
 orgScoped.get('/events/:id/reconcile', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const items = await withTx(c.env, dbCtx(c), async (q) => (await q<{ v: unknown[] }>('select app.reconcile_list($1) as v', [id]))[0]!.v);
   return noStore(c.json({ items }));
 });
@@ -2256,10 +2141,10 @@ orgScoped.get('/events/:id/reconcile', async (c) => {
 /** 後台匯入控台的備份檔（AC-OFF-06）。 */
 orgScoped.post('/events/:id/control-import', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   // 只能匯入自己組織的活動（別家的回「找不到」，不透露有這場）
   const own = await withTx(c.env, dbCtx(c), async (q) => (await q<{ v: boolean }>('select exists (select 1 from public.events e where e.id = $1) as v', [id]))[0]!.v);
-  if (!own) return err('找不到這場活動。', 404);
+  if (!own) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 24_000_000);
   return importControlFile(c, id, c.get('user').id, body.file);
 });
@@ -2285,7 +2170,7 @@ orgScoped.post('/events/:id/reconcile/:item', async (c) => {
 orgScoped.get('/events/:id/quiz-games/:game/export', async (c) => {
   const id = c.req.param('id');
   const game = c.req.param('game');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(game)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   const data = await withTx(c.env, dbCtx(c), async (q) => {
     const [row] = await q<{ v: ExportData & { event: { name: string; date: string } } }>('select app.quiz_export($1, $2) as v', [id, game]);
@@ -2298,13 +2183,13 @@ orgScoped.get('/events/:id/quiz-games/:game/export', async (c) => {
 
 orgScoped.get('/events/:id/quizzes', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => quizList(q, id))));
 });
 
 orgScoped.post('/events/:id/quizzes', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 4096);
   if (!QUIZ_NAME(body.name)) return err(RULE_ERRORS.bad_quiz![0], 400, 'bad_quiz');
   return c.json(await withTx(c.env, dbCtx(c), async (q) => {
@@ -2316,7 +2201,7 @@ orgScoped.post('/events/:id/quizzes', async (c) => {
 orgScoped.put('/events/:id/quizzes/:quizId', async (c) => {
   const id = c.req.param('id');
   const quizId = c.req.param('quizId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(quizId)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   const body = await jsonBody(c, 4096);
   if (!QUIZ_NAME(body.name)) return err(RULE_ERRORS.bad_quiz![0], 400, 'bad_quiz');
@@ -2330,7 +2215,7 @@ orgScoped.put('/events/:id/quizzes/:quizId', async (c) => {
 orgScoped.delete('/events/:id/quizzes/:quizId', async (c) => {
   const id = c.req.param('id');
   const quizId = c.req.param('quizId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(quizId)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.quiz_delete($1, $2)', [id, quizId]);
@@ -2344,7 +2229,7 @@ orgScoped.delete('/events/:id/quizzes/:quizId', async (c) => {
 orgScoped.put('/events/:id/quizzes/:quizId/questions', async (c) => {
   const id = c.req.param('id');
   const quizId = c.req.param('quizId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(quizId)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   const body = await jsonBody(c, 256 * 1024);
   if (!INT4(body.version)) return err(RULE_ERRORS.quiz_changed![0], 409, 'quiz_changed');
@@ -2370,11 +2255,11 @@ orgScoped.put('/events/:id/quizzes/:quizId/questions', async (c) => {
 orgScoped.post('/events/:id/quizzes/:quizId/copy', async (c) => {
   const id = c.req.param('id');
   const quizId = c.req.param('quizId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(quizId)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   const body = await jsonBody(c, 1024);
   const to = body.to === undefined || body.to === null ? id : body.to;
-  if (typeof to !== 'string' || !UUID.test(to)) return err('找不到這場活動。', 404);
+  if (typeof to !== 'string' || !UUID.test(to)) return err(NO_EVENT, 404);
   return c.json(await withTx(c.env, dbCtx(c), async (q) => {
     const [row] = await q<{ id: string }>('select app.quiz_copy($1, $2, $3) as id', [id, quizId, to]);
     return { id: row!.id, ...(await quizList(q, id)) };
@@ -2385,13 +2270,13 @@ orgScoped.post('/events/:id/quizzes/:quizId/copy', async (c) => {
 orgScoped.put('/events/:id/questions/:questionId/image', async (c) => {
   const id = c.req.param('id');
   const questionId = c.req.param('questionId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(questionId)) return err(RULE_ERRORS.question_not_found![0], 404, 'question_not_found');
   const bytes = await readCapped(c, PRIZE_IMAGE_MAX_BYTES, `圖片太大了（上限 ${Math.round(PRIZE_IMAGE_MAX_BYTES / 1024)} KB）。`);
-  if (bytes.length < 1) return err('沒有收到圖片。', 400, 'bad_asset');
+  if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
-  if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片。', 400, 'bad_asset');
+  if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
   if (Math.max(size.width, size.height) > PRIZE_IMAGE_MAX_SIDE) return err(`圖片的尺寸太大了（最長邊上限 ${PRIZE_IMAGE_MAX_SIDE} 像素）。`, 400, 'bad_asset');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q("select app.set_question_image($1, $2, $3, decode($4, 'base64'))", [id, questionId, type, toBase64(bytes)]);
@@ -2404,7 +2289,7 @@ orgScoped.put('/events/:id/questions/:questionId/image', async (c) => {
 orgScoped.delete('/events/:id/questions/:questionId/image', async (c) => {
   const id = c.req.param('id');
   const questionId = c.req.param('questionId');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(questionId)) return err(RULE_ERRORS.question_not_found![0], 404, 'question_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.delete_question_image($1, $2)', [id, questionId]);
@@ -2416,7 +2301,7 @@ orgScoped.delete('/events/:id/questions/:questionId/image', async (c) => {
 
 orgScoped.put('/events/:id/checkin-options', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
   let opensAt: string | null = null;
   if (body.opensAt !== null && body.opensAt !== undefined) {
@@ -2432,7 +2317,7 @@ orgScoped.put('/events/:id/checkin-options', async (c) => {
 /** 建立報到站連結。連結和 PIN 只在這裡回傳一次，系統只存雜湊，之後查不到。 */
 orgScoped.post('/events/:id/staff-links', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
   const label = typeof body.label === 'string' ? body.label.normalize('NFKC').trim() : '';
   if (label.length < 1 || label.length > 30) return err('請輸入站別名稱（30 字以內），例如「一樓入口」。', 400);
@@ -2443,7 +2328,7 @@ orgScoped.post('/events/:id/staff-links', async (c) => {
     const [link] = await q<{ id: string; key: string; pin: string }>('select * from app.create_staff_link($1, $2)', [id, label]);
     return { code: ev.code, link: link! };
   });
-  if (!made) return err('找不到這場活動。', 404);
+  if (!made) return err(NO_EVENT, 404);
   const res = c.json({
     link: { id: made.link.id, label, url: `${new URL(c.req.url).origin}/live/station/${made.code}#k=${made.link.key}`, pin: made.link.pin },
   }, 201);
@@ -2453,7 +2338,7 @@ orgScoped.post('/events/:id/staff-links', async (c) => {
 
 orgScoped.delete('/events/:id/staff-links/:link', async (c) => {
   const { id, link } = c.req.param();
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(link)) return err(RULE_ERRORS.link_not_found![0], 404, 'link_not_found');
   await withTx(c.env, dbCtx(c), (q) => q('select app.revoke_staff_link($1, $2)', [id, link]));
   return c.json({ ok: true });
@@ -2462,7 +2347,7 @@ orgScoped.delete('/events/:id/staff-links/:link', async (c) => {
 /** 整場重新產生個人 QR：舊的全部失效。 */
 orgScoped.post('/events/:id/codes/regenerate', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ n: number }>('select app.regenerate_codes($1) as n', [id]));
   return c.json({ ok: true, count: row!.n });
 });
@@ -2478,7 +2363,7 @@ const cardBy = (v: string | undefined): CardBy | null => (v === 'table' || v ===
  */
 orgScoped.get('/events/:id/roster/chars', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const result = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ id: string }>('select id from events where id = $1', [id]);
     if (!ev) return null;
@@ -2488,21 +2373,21 @@ orgScoped.get('/events/:id/roster/chars', async (c) => {
          where a.event_id = $1 and ch !~ '^[[:space:]]$') x`, [id]);
     return row?.chars ?? '';
   });
-  if (result === null) return err('找不到這場活動。', 404);
+  if (result === null) return err(NO_EVENT, 404);
   return c.json({ chars: result });
 });
 
 orgScoped.get('/events/:id/cards/groups', async (c) => {
   const id = c.req.param('id');
   const by = cardBy(c.req.query('by'));
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!by) return err('請選擇依桌次或依部門分批。', 400);
   const result = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ name: string }>('select name from events where id = $1', [id]);
     if (!ev) return null;
     return { name: ev.name, groups: await q<{ key: string | null; n: number }>('select key, n from app.event_card_groups($1, $2)', [id, by]) };
   });
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   return c.json({ eventName: result.name, batch: CARD_BATCH, groups: result.groups.map((g) => ({ key: g.key, count: g.n })) });
 });
 
@@ -2514,11 +2399,11 @@ interface CardRow extends Record<string, unknown> {
 orgScoped.get('/events/:id/cards', async (c) => {
   const id = c.req.param('id');
   const by = cardBy(c.req.query('by'));
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!by) return err('請選擇依桌次或依部門分批。', 400);
   const key = c.req.query('none') === '1' ? null : (c.req.query('key') ?? '').slice(0, 60);
   const page = Number(c.req.query('page') ?? '0');
-  if (!Number.isInteger(page) || page < 0 || page > 1000) return err('頁碼不正確。', 400);
+  if (!Number.isInteger(page) || page < 0 || page > 1000) return err('頁碼不正確，請重新整理。', 400);
   const origin = new URL(c.req.url).origin;
   const result = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ code: string; name: string }>('select code, name from events where id = $1', [id]);
@@ -2527,7 +2412,7 @@ orgScoped.get('/events/:id/cards', async (c) => {
     const rows = await q<CardRow>('select * from app.event_cards($1, $2, $3, $4, $5)', [id, by, key, CARD_BATCH + 1, page * CARD_BATCH]);
     return { ev, rows };
   });
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   const res = c.json({
     eventName: result.ev.name,
     more: result.rows.length > CARD_BATCH,
@@ -2548,7 +2433,7 @@ const categoryLabel = (v: string) => (CATEGORY_LABELS as Record<string, string>)
 /** 匯出每個人的個人連結（給主辦自己用 Email、LINE 發）。 */
 orgScoped.get('/events/:id/links/export', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const origin = new URL(c.req.url).origin;
   const result = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ code: string }>('select code from events where id = $1', [id]);
@@ -2557,7 +2442,7 @@ orgScoped.get('/events/:id/links/export', async (c) => {
     await q("select app.audit_write('roster.export_links', $1, $2)", [id, JSON.stringify({ rows: rows.length })]);
     return { ev, rows };
   });
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   return csvFile(toCsv(
     ['員工編號', '姓名', '部門', '桌次', '身分類別', '個人連結'],
     result.rows.map((r) => [r.employee_no ?? '', r.name, r.department ?? '', r.table_label ?? '', categoryLabel(r.category), personalLink(origin, result.ev.code, r.code)]),
@@ -2569,7 +2454,7 @@ const CHECKIN_METHODS: Record<string, string> = { qr: '掃個人 QR', search: '�
 /** 報到明細（AC-CHK-07）：每一筆報到與取消報到。 */
 orgScoped.get('/events/:id/checkins/export', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   type Row = { occurred_at: string; kind: string; effective: boolean; employee_no: string | null; name: string; department: string | null; table_label: string | null; category: string; method: string; station: string | null; source: string };
   const rows = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q('select 1 from events where id = $1', [id]);
@@ -2578,7 +2463,7 @@ orgScoped.get('/events/:id/checkins/export', async (c) => {
     await q("select app.audit_write('checkin.export', $1, $2)", [id, JSON.stringify({ rows: list.length })]);
     return list;
   });
-  if (!rows) return err('找不到這場活動。', 404);
+  if (!rows) return err(NO_EVENT, 404);
   return csvFile(toCsv(
     ['時間（台北）', '動作', '目前狀態', '員工編號', '姓名', '部門', '桌次', '身分類別', '方式', '站別', '來源'],
     rows.map((r) => [
@@ -2622,11 +2507,11 @@ async function draftBelongs(q: Query, batch: string, eventId: string): Promise<b
 
 orgScoped.post('/events/:id/imports', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as { fileName?: unknown; rows?: unknown };
   const rows = Number.isInteger(body.rows) ? (body.rows as number) : 0;
-  if (rows < 1) return err('這個檔案裡沒有名單。', 400);
-  if (rows > ROSTER_MAX_ROWS) return err('一次最多匯入 5,000 人。', 400, 'import_too_many');
+  if (rows < 1) return err('這個檔案裡沒有名單，請確認有填資料後再匯入。', 400);
+  if (rows > ROSTER_MAX_ROWS) return err('一次最多匯入 5,000 人，請分開匯入。', 400, 'import_too_many');
   // 檔名只是給人看的標記；看起來夾著證號的檔名不存
   const given = typeof body.fileName === 'string' ? body.fileName.slice(0, 200) : '';
   const fileName = containsTwId(given) ? '' : given;
@@ -2728,7 +2613,7 @@ orgScoped.delete('/events/:id/imports/:batch', async (c) => {
 /** 復原最近一次匯入。要指明是哪一次（畫面上看到的那一次）：如果之後又有人匯入，就不會復原錯。 */
 orgScoped.post('/events/:id/imports/undo', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as { batch?: unknown };
   if (typeof body.batch !== 'string' || !UUID.test(body.batch)) return err('請重新整理頁面，確認要復原的是哪一次匯入。', 400, 'undo_stale');
   try {
@@ -2746,14 +2631,14 @@ orgScoped.post('/events/:id/imports/undo', async (c) => {
 /** 控台與舞台的連線憑證。T01 只有控台與由控台開啟的舞台；主控權與配對碼在 T08、T14。 */
 orgScoped.post('/events/:id/room-token', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as { role?: unknown; device?: unknown };
   const role = body.role === 'stage' ? 'stage' : body.role === 'console' ? 'console' : null;
-  if (!role) return err('角色不正確。', 400);
+  if (!role) return err('角色不正確，請重新整理後再選一次。', 400);
   // 控台帶上這台裝置的編號（主控權綁定裝置）；格式不對就當作沒帶（只能看）
   const device = role === 'console' && typeof body.device === 'string' && DEVICE.test(body.device) ? body.device : undefined;
   const exists = await withTx(c.env, dbCtx(c), (q) => q('select 1 from events where id = $1', [id]));
-  if (exists.length === 0) return err('找不到這場活動。', 404);
+  if (exists.length === 0) return err(NO_EVENT, 404);
   // 憑證帶使用者編號與簽發時間：成員被移除時，房間可以切斷他的連線、擋下他移除前拿到的憑證。
   // 簽發時間用「確認成員資格之前」的時間：就算移除剛好發生在確認之後、簽章之前，這張憑證也算移除前簽發的。
   const issuedAt = c.get('startedAt');
@@ -2827,7 +2712,7 @@ const eventIdsSql = `select id from events order by abs(event_date - (now() at t
 
 orgScoped.delete('/members/:userId', async (c) => {
   const target = c.req.param('userId');
-  if (!UUID.test(target)) return err('找不到這位成員。', 404, 'member_not_found');
+  if (!UUID.test(target)) return err('找不到這位成員，可能已經被移除。請重新整理。', 404, 'member_not_found');
   const eventIds = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.remove_member($1)', [target]);
     return (await q<{ id: string }>(eventIdsSql)).map((r) => r.id);
@@ -2839,9 +2724,9 @@ orgScoped.delete('/members/:userId', async (c) => {
 
 orgScoped.patch('/members/:userId', async (c) => {
   const target = c.req.param('userId');
-  if (!UUID.test(target)) return err('找不到這位成員。', 404, 'member_not_found');
+  if (!UUID.test(target)) return err('找不到這位成員，可能已經被移除。請重新整理。', 404, 'member_not_found');
   const body = (await jsonBody(c)) as { role?: unknown };
-  if (body.role !== 'owner' && body.role !== 'member') return err('角色不正確。', 400, 'bad_role');
+  if (body.role !== 'owner' && body.role !== 'member') return err('角色不正確，請重新整理後再選一次。', 400, 'bad_role');
   await withTx(c.env, dbCtx(c), (q) => q('select app.set_member_role($1, $2)', [target, body.role]));
   return c.json({ ok: true });
 });
@@ -2896,12 +2781,12 @@ async function auditFilter(
   c: { req: { query(k: string): string | undefined }; get(k: 'org'): OrgRef },
   q: Query,
 ): Promise<{ event: string | null; before: string | null } | Response> {
-  if (c.get('org').role !== 'owner') return err('只有組織的擁有者可以做這件事。', 403, 'not_owner');
+  if (c.get('org').role !== 'owner') return err('只有組織的擁有者可以做這件事，請找擁有者操作。', 403, 'not_owner');
   const event = c.req.query('event') ?? null;
   const before = c.req.query('before') ?? null;
-  if (event !== null && !UUID.test(event)) return err('找不到這場活動。', 404);
-  if (before !== null && !/^\d{1,18}$/.test(before)) return err('參數不正確。', 400);
-  if (event !== null && (await q('select 1 from events where id = $1', [event])).length === 0) return err('找不到這場活動。', 404);
+  if (event !== null && !UUID.test(event)) return err(NO_EVENT, 404);
+  if (before !== null && !/^\d{1,18}$/.test(before)) return err('參數不正確，請重新整理後再試一次。', 400);
+  if (event !== null && (await q('select 1 from events where id = $1', [event])).length === 0) return err(NO_EVENT, 404);
   return { event, before };
 }
 
@@ -2932,9 +2817,9 @@ async function winnerRoster(q: Query, eventId: string): Promise<{ ev: { name: st
 /** 後台的得獎清冊畫面。 */
 orgScoped.get('/events/:id/winners', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const result = await withTx(c.env, dbCtx(c), (q) => winnerRoster(q, id));
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   // 欄位不叫 winners：流程測試規定揭曉前任何回應都不能有 winners 欄位（這裡揭曉前是空的，但規則保持單純）
   return noStore(c.json({
     rows: result.rows.map((r) => ({
@@ -2947,13 +2832,13 @@ orgScoped.get('/events/:id/winners', async (c) => {
 
 orgScoped.get('/events/:id/winners/export', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const result = await withTx(c.env, dbCtx(c), async (q) => {
     const r = await winnerRoster(q, id);
     if (r) await q("select app.audit_write('winners.export', $1, $2)", [id, JSON.stringify({ rows: r.rows.length })]);
     return r;
   });
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   return csvFile(toCsv(
     ['活動', '日期', '輪次', '獎項', '姓名', '員工編號', '部門', '身分類別', '獎品類型', '價值（元）', '價值依據', '提供者', '抽出方式', '狀態', '領取時間（台北）', '領取站別', '來源'],
     result.rows.map((r) => [
@@ -2979,7 +2864,7 @@ function auditReason(r: { record: string; draw_kind: string; reason: string | nu
 
 orgScoped.get('/events/:id/draws/export', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   type Row = {
     at: string; record: string; draw_seq: string; prize_name: string; round: number; draw_kind: string; prize_kind: string;
     drawn: number | null; pool_size: number | null; pool_hash: string | null; rules: unknown; rng: string | null;
@@ -2994,7 +2879,7 @@ orgScoped.get('/events/:id/draws/export', async (c) => {
     await q("select app.audit_write('draw_audit.export', $1, $2)", [id, JSON.stringify({ rows: list.length })]);
     return list;
   });
-  if (!rows) return err('找不到這場活動。', 404);
+  if (!rows) return err(NO_EVENT, 404);
   return csvFile(toCsv(
     ['時間（台北）', '紀錄', '抽獎序號', '獎項', '輪次', '抽出方式', '抽出人數', '獎池人數', '獎池指紋', '規則快照', '亂數來源', '得獎者', '員工編號', '原因', '放回獎池', '操作人', '來源'],
     rows.map((r) => [
@@ -3093,7 +2978,7 @@ app.get('/api/pricing', async (c) => {
 
 orgScoped.get('/events/:id/order', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const result = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ status: string; trial: boolean; event_date: string; rehearsal_of: string | null; attendee_limit: number | null; usable_until: string | null }>(
       `select status, activated_at is null as trial, event_date::text as event_date, rehearsal_of, attendee_limit,
@@ -3106,7 +2991,7 @@ orgScoped.get('/events/:id/order', async (c) => {
     const orders = await q<OrderRow>('select * from orders where event_id = $1 order by created_at desc limit 20', [id]);
     return { ev, roster: usage?.roster ?? 0, discount: org?.discount ?? 'none', tiers, orders };
   });
-  if (!result) return err('找不到這場活動。', 404);
+  if (!result) return err(NO_EVENT, 404);
   return noStore(c.json({
     trial: result.ev.trial, status: result.ev.status, rehearsal: result.ev.rehearsal_of !== null,
     limit: result.ev.attendee_limit, usableUntil: result.ev.usable_until,
@@ -3118,7 +3003,7 @@ orgScoped.get('/events/:id/order', async (c) => {
 
 orgScoped.post('/events/:id/order', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
   if (!tierOf(body.tier)) return err(RULE_ERRORS.bad_tier![0], 400, 'bad_tier');
   const addons = body.addons ?? [];
@@ -3190,7 +3075,7 @@ export { wipeRooms };
 
 orgScoped.get('/events/:id/data', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const row = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ name: string; trial: boolean; purge_at: string; winners_at: string; trial_at: string | null; purged_at: string | null; winners_purged_at: string | null; rehearsal_of: string | null; locked: boolean }>(
       `select name, activated_at is null as trial, app.purge_due(event_date) as purge_at, app.winners_due(event_date) as winners_at,
@@ -3201,7 +3086,7 @@ orgScoped.get('/events/:id/data', async (c) => {
     const [g] = await q<{ until: string }>('select expires_at as until from support_grants where event_id = $1 and closed_at is null and expires_at > now() order by opened_at desc limit 1', [id]);
     return { ev, support: g?.until ?? null };
   });
-  if (!row || row.ev.rehearsal_of) return err('找不到這場活動。', 404);
+  if (!row || row.ev.rehearsal_of) return err(NO_EVENT, 404);
   const { ev } = row;
   return c.json({
     purgeAt: ev.purge_at, winnersPurgeAt: ev.winners_at, trialDeleteAt: ev.trial_at,
@@ -3217,7 +3102,7 @@ orgScoped.get('/events/:id/data', async (c) => {
 
 orgScoped.post('/events/:id/delete', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (c.get('org').role !== 'owner') return err(RULE_ERRORS.not_owner![0], 403, 'not_owner');
   const body = await c.req.json<{ confirmName?: unknown; whole?: unknown }>().catch(() => ({} as { confirmName?: unknown; whole?: unknown }));
   const name = typeof body.confirmName === 'string' ? body.confirmName : null;
@@ -3231,17 +3116,17 @@ orgScoped.post('/events/:id/delete', async (c) => {
 
 orgScoped.post('/events/:id/support', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await c.req.json<{ hours?: unknown }>().catch(() => ({} as { hours?: unknown }));
   const hours = body.hours === undefined ? 24 : body.hours;
-  if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > 72) return err('支援模式的時間要是 1 到 72 小時。', 400, 'bad_option');
+  if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > 72) return err('支援模式的時間要是 1 到 72 小時，請重新選擇。', 400, 'bad_option');
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ until: string }>('select app.support_open($1, $2) as until', [id, hours]));
   return c.json({ ok: true, until: row!.until });
 });
 
 orgScoped.delete('/events/:id/support', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   await withTx(c.env, dbCtx(c), (q) => q('select app.support_close($1)', [id]));
   return c.json({ ok: true });
 });
@@ -3371,7 +3256,7 @@ auth.get('/platform/today', async (c) => {
 // 支援模式期間讀名單與中獎資料（AC-PLT-07）：每次都記在組織的操作紀錄
 auth.get('/platform/events/:id/support', async (c) => {
   const id = c.req.param('id');
-  if (!UUID.test(id)) return err('找不到這場活動。', 404);
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
   const [row] = await platformTx(c, (q) => q<{ v: unknown }>('select app.support_view($1) as v', [id]));
   return c.json(row!.v as object, 200, { 'cache-control': 'no-store' });
 });
@@ -3382,7 +3267,7 @@ app.route('/api', auth);
 // ---------------------------------------------------------------- 即時連線
 app.get('/ws/r/:eventId', async (c) => {
   const eventId = c.req.param('eventId');
-  if (!UUID.test(eventId)) return err('找不到這場活動。', 404);
+  if (!UUID.test(eventId)) return err(NO_EVENT, 404);
   if (c.req.header('upgrade') !== 'websocket') return new Response('需要 WebSocket', { status: 426 });
   const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
   const headers = new Headers(c.req.raw.headers);
@@ -3394,7 +3279,7 @@ app.get('/ws/r/:eventId', async (c) => {
 app.get('/ws/a/:eventId/:shard', async (c) => {
   const eventId = c.req.param('eventId');
   const shard = Number(c.req.param('shard'));
-  if (!UUID.test(eventId) || !Number.isInteger(shard) || shard < 0 || shard >= MAX_SHARDS) return err('找不到這場活動。', 404);
+  if (!UUID.test(eventId) || !Number.isInteger(shard) || shard < 0 || shard >= MAX_SHARDS) return err(NO_EVENT, 404);
   if (c.req.header('upgrade') !== 'websocket') return new Response('需要 WebSocket', { status: 426 });
   const stub = c.env.ROOM_SHARD.get(c.env.ROOM_SHARD.idFromName(`${eventId}:${shard}`), { locationHint: 'apac' });
   const headers = new Headers(c.req.raw.headers);
