@@ -9,7 +9,7 @@ import { rollbackProduction } from '../rollback-production.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { checkEnv } from '../check-env.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { AUTH_LIMITS, authProblems, OTP, workerCrons, workerName } from '../ops/env-checks.mjs';
+import { AUTH_LIMITS, authProblems, hiddenFromSearch, OTP, workerCrons, workerName } from '../ops/env-checks.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { assertSeparate, loadConfig, parseConfig } from '../ops/env-config.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
@@ -409,6 +409,18 @@ describe('環境設定檢查', () => {
     ['登入次數放太寬', (x) => { x.auth.rate_limit_verify = 3000; }, /沒過　登入.*核對驗證碼的上限是 3000/],
     ['沒有自己的寄信服務', (x) => { x.auth.smtp_host = null; }, /沒過　登入.*寄信服務/],
     ['查不到登入設定', (x) => { x.auth = null as never; }, /沒過　登入的次數限制與設定：查不到/],
+    ['workers.dev 的回答少了預覽網址', (x) => { x.subdomain = { enabled: false } as never; }, /沒過　workers\.dev.*查不到/],
+    ['workers.dev 的回答是 null', (x) => { x.subdomain = { enabled: null, previews_enabled: null } as never; }, /沒過　workers\.dev.*查不到/],
+    ['workers.dev 整個沒回答', (x) => { x.subdomain = null as never; }, /沒過　workers\.dev.*查不到/],
+    ['密鑰清單是 null', (x) => { x.workerSecrets = null as never; }, /沒過　Worker 的密鑰都設了：查不到/],
+    ['登入設定少了欄位', (x) => { x.auth = { ...x.auth, mailer_otp_exp: null, rate_limit_otp: undefined, external_anonymous_users_enabled: undefined } as never; }, /沒過　登入.*登入與註冊的上限是 沒設定.*有效時間.*匿名登入/],
+    ['線上的網站查不到資料庫', (x) => { x.guard = 500; }, /沒過　線上的網站查得到資料庫/],
+    ['應用程式角色不允許登入', (x) => { x.db.role.login = false; }, /沒過　應用程式角色的登入屬性已開啟（這一項沒有驗證密碼）/],
+    ['只授權了某幾個欄位', (x) => { x.db.columns = ['attendees']; }, /沒過　匿名與一般登入者沒有任何欄位的權限：attendees/],
+    ['抽獎紀錄的保護被關掉', (x) => { x.db.triggers[0]!.enabled = false; }, /沒過　抽獎與領獎紀錄不可竄改的觸發都啟用：draws/],
+    ['抽獎紀錄的保護不見了', (x) => { x.db.triggers.pop(); }, /沒過　抽獎與領獎紀錄不可竄改的觸發都啟用：prize_claims/],
+    ['外鍵檢查被關掉', (x) => { x.db.triggers.push({ t: 'attendees', name: 'RI_x', enabled: false, internal: true }); }, /沒過　沒有被關掉的觸發與外鍵檢查：attendees 的外鍵/],
+    ['資料庫剛還原、還沒確認', (x) => { x.db.state = { status: 'review', todo: ['a'], detail: {}, deployed: false }; }, /沒過　不是還沒確認的還原資料庫：這個資料庫剛還原/],
     ['workers.dev 還開著', (x) => { x.subdomain.enabled = true; }, /沒過　workers\.dev/],
     ['首頁還標 noindex', (x) => { x.home = '<meta name="robots" content="noindex">'; }, /沒過　可以讓搜尋引擎收錄/],
     ['少了安全標頭', (x) => { delete x.headers['content-security-policy']; }, /沒過　安全標頭齊全/],
@@ -423,6 +435,22 @@ describe('環境設定檢查', () => {
     const r = await run(checkEnv, ['--target', 'production']);
     expect([r.code, r.out]).toEqual([1, expect.stringMatching(message)]);
     expect(r.out).toMatch(/正式環境有 \d+ 項沒過/);
+  });
+
+  it('測試環境的設定檔其實是正式環境：停', async () => {
+    w.staging.supabaseRef = w.production.supabaseRef;
+    expect((await run(checkEnv, ['--target', 'staging'])).out).toMatch(/設定相同：資料庫/);
+  });
+
+  it('不讓搜尋引擎收錄的標記：屬性順序、引號、大小寫都認得；註解與別的標記不算', () => {
+    const hidden = (html: string, tag?: string) => hiddenFromSearch(new Headers(tag ? { 'x-robots-tag': tag } : {}), html);
+    for (const html of [
+      '<meta name="robots" content="noindex">', '<meta content="noindex, nofollow" name="robots">', "<meta name='robots' content='noindex'>", '<META NAME=robots CONTENT=noindex>',
+      '<meta\n  content="NOINDEX"\n  data-x="a>b"\n  name="Robots" />', '<meta name="googlebot" content="none">',
+    ]) expect(hidden(html), html).toBe(true);
+    for (const html of ['', '<meta name="robots" content="index, follow">', '<!-- <meta name="robots" content="noindex"> -->', '<meta name="description" content="noindex 是什麼">', '<meta name="robots" content="max-snippet:-1"><p>noindex</p>']) expect(hidden(html), html).toBe(false);
+    expect(hidden('', 'googlebot: noindex')).toBe(true);
+    expect(hidden('', 'nofollow')).toBe(false);
   });
 
   it('登入限制的標準和 supabase/config.jsonc 相同', () => {

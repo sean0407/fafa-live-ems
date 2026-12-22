@@ -1,9 +1,10 @@
 // 環境設定檢查：只讀，不改任何東西。每一項回傳 {name, ok, detail}，detail 是白話，不含金鑰與編號。
 import { appliedMigrations, planMigrations } from './database.mjs';
 import { appRoleLogin, databaseChecks } from './db-checks.mjs';
-import { appHyperdriveProblem, baseWranglerConfig, cloudflare, supabaseApi } from './deploy.mjs';
+import { appHyperdriveProblem, baseWranglerConfig, cloudflare, databaseAnswer, supabaseApi } from './deploy.mjs';
 import { ENVIRONMENTS } from './env-config.mjs';
 import { plainError } from './io.mjs';
+import { assertUsable, restoreState } from './restore-state.mjs';
 
 /** Worker 一定要有的密鑰（部署腳本會寫進去） */
 export const REQUIRED_SECRETS = ['ROOM_SECRET', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'];
@@ -32,8 +33,8 @@ export function authProblems(auth, config, environment) {
     const v = auth[key];
     if (!(typeof v === 'number' && v > 0 && v <= max)) bad.push(`${label}的上限是 ${typeof v === 'number' ? v : '沒設定'}，要在 1～${max}`);
   }
-  if (!(auth.mailer_otp_exp > 0 && auth.mailer_otp_exp <= OTP.seconds)) bad.push('驗證碼的有效時間超過 10 分鐘');
-  if (!(auth.mailer_otp_length >= OTP.digits)) bad.push('驗證碼少於 6 位');
+  if (!(typeof auth.mailer_otp_exp === 'number' && auth.mailer_otp_exp > 0 && auth.mailer_otp_exp <= OTP.seconds)) bad.push('驗證碼的有效時間超過 10 分鐘，或查不到');
+  if (!(typeof auth.mailer_otp_length === 'number' && auth.mailer_otp_length >= OTP.digits)) bad.push('驗證碼少於 6 位，或查不到');
   if (auth.external_anonymous_users_enabled !== false) bad.push('匿名登入沒有關閉');
   let site = null;
   try { site = new URL(auth.site_url).origin; } catch { /* 沒設定 */ }
@@ -59,11 +60,25 @@ export const SECURITY_HEADERS = {
 };
 export const missingHeaders = (headers) => Object.entries(SECURITY_HEADERS).filter(([k, re]) => !re.test(headers.get(k) ?? '')).map(([k]) => k);
 
+/** 一個標籤的屬性：順序、大小寫、單引號、雙引號、沒有引號都認得 */
+function attributes(tag) {
+  const out = {};
+  for (const m of tag.matchAll(/([a-z][a-z0-9:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) out[m[1].toLowerCase()] ??= m[2] ?? m[3] ?? m[4];
+  return out;
+}
+const blocksIndex = (rules) => /(^|[\s,:])(noindex|none)(?=$|[\s,])/i.test(rules ?? '');
+/** 這一頁有沒有叫搜尋引擎不要收錄：看標頭，也看每一個 robots 標記。註解裡的不算。 */
+export function hiddenFromSearch(headers, html) {
+  if (blocksIndex(headers.get('x-robots-tag'))) return true;
+  return [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi)].map((m) => attributes(m[0]))
+    .some((a) => ['robots', 'googlebot', 'bingbot'].includes((a.name ?? '').toLowerCase()) && blocksIndex(a.content));
+}
+
 export async function siteCheck(io, config, environment) {
   const res = await io.fetch(`${config.url}/`, { cache: 'no-store', redirect: 'manual' });
   if (res.status !== 200) return [{ name: '網域打得開首頁', ok: false, detail: `回應 ${res.status}` }];
   const missing = missingHeaders(res.headers);
-  const hidden = /noindex/i.test(res.headers.get('x-robots-tag') ?? '') || /<meta[^>]+name="robots"[^>]+noindex/i.test(await res.text());
+  const hidden = hiddenFromSearch(res.headers, await res.text());
   const want = environment !== 'production';
   return [
     { name: '網域打得開首頁', ok: true, detail: '' },
@@ -80,7 +95,9 @@ export async function environmentChecks({ io, config, environment, database, fil
   const one = (name, fn) => attempt(name, fn, values);
   const out = [
     await one('Worker 的密鑰都設了', async () => {
-      const have = new Set((await cloudflare(io, config, `${script()}/secrets`)).map((s) => s.name));
+      const list = await cloudflare(io, config, `${script()}/secrets`);
+      if (!Array.isArray(list)) return { ok: false, detail: '查不到（Cloudflare 的回答格式不對）' };
+      const have = new Set(list.map((s) => s.name));
       const missing = REQUIRED_SECRETS.filter((s) => !have.has(s));
       return { ok: missing.length === 0, detail: missing.length ? `少了 ${missing.join('、')}` : '' };
     }),
@@ -94,14 +111,27 @@ export async function environmentChecks({ io, config, environment, database, fil
     }),
     ...environment === 'production' ? [await one('workers.dev 的網址已關閉', async () => {
       const s = await cloudflare(io, config, `${script()}/subdomain`);
-      return { ok: s.enabled === false && s.previews_enabled !== true, detail: s.enabled === false && s.previews_enabled !== true ? '' : '還能從 workers.dev 進來，重新部署一次' };
+      // 兩個都要明確說是關的：少了欄位或是 null，就是查不到，不能當成關了
+      if (typeof s?.enabled !== 'boolean' || typeof s.previews_enabled !== 'boolean') return { ok: false, detail: '查不到有沒有關閉（Cloudflare 的回答少了欄位）' };
+      const off = !s.enabled && !s.previews_enabled;
+      return { ok: off, detail: off ? '' : '還能從 workers.dev 進來，重新部署一次' };
     })] : [],
   ];
   const site = await one('網域打得開首頁', async () => ({ list: await siteCheck(io, config, environment) }));
   out.push(...site.list ?? [site]);
+  // 線上的網站經 Hyperdrive 用應用程式角色查一次資料庫：密碼、連線、函式權限有一樣不對就答不出來
+  out.push(await one('線上的網站查得到資料庫（應用程式角色真的連得上）', async () => {
+    const { answered } = await databaseAnswer(io, config.url);
+    return { ok: answered, detail: answered ? '' : '網站答不出來：檢查應用程式角色的密碼，和 Hyperdrive 存的是不是同一組' };
+  }));
   const db = await one('連得上資料庫', async () => ({
     ok: true, detail: '',
     list: await database(async (query) => [
+      await one('不是還沒確認的還原資料庫', async () => {
+        const state = await restoreState(query);
+        try { assertUsable(state?.status === 'confirmed' ? null : state); } catch (e) { return { ok: false, detail: e.message }; }
+        return { ok: true, detail: '' };
+      }),
       ...await databaseChecks(query),
       await appRoleLogin(query),
       await one('migration 都套用了', async () => {

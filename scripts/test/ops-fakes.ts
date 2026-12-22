@@ -171,7 +171,7 @@ export function fakeIo(w: World) {
       if (url.pathname.endsWith('/scripts/fafa-live/deployments')) return typeof w.history === 'number' ? Response.json({ success: false, errors: [{ code: w.history }] }, { status: w.history === 10007 ? 404 : 500 }) : reply({ deployments: w.history });
       const version = /\/scripts\/fafa-live\/versions\/([^/]+)$/.exec(url.pathname);
       if (version) return reply({ id: version[1], resources: { bindings: w.bindings[version[1]!] } });
-      if (url.pathname.endsWith('/scripts/fafa-live/secrets')) return reply(w.workerSecrets.map((name) => ({ name, type: 'secret_text' })));
+      if (url.pathname.endsWith('/scripts/fafa-live/secrets')) return reply(w.workerSecrets && w.workerSecrets.map((name) => ({ name, type: 'secret_text' })));
       if (url.pathname.endsWith('/scripts/fafa-live/schedules')) return reply({ schedules: w.schedules });
       if (url.pathname.endsWith('/scripts/fafa-live/subdomain')) return reply(w.subdomain);
     }

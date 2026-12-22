@@ -4,14 +4,14 @@
 import { fileURLToPath } from 'node:url';
 import { connectionOf, localMigrations, withDatabase } from './ops/database.mjs';
 import { environmentChecks } from './ops/env-checks.mjs';
-import { assertSeparate, ENVIRONMENTS, loadConfig } from './ops/env-config.mjs';
+import { ENVIRONMENTS, loadConfig } from './ops/env-config.mjs';
 import { command, parseFlags, realIo } from './ops/io.mjs';
+import { configFor } from './db-backup.mjs';
 
 export async function checkEnv(argv, { io = realIo, load = loadConfig, database = withDatabase, files = localMigrations() } = {}) {
   const { target } = parseFlags(argv, { values: ['target'] });
   if (!Object.hasOwn(ENVIRONMENTS, target ?? '')) throw new Error('請用 --target 指定 staging 或 production。');
-  const config = load(target);
-  if (target === 'production') assertSeparate(config, load('staging'));
+  const config = configFor(io, target, load);
   const list = await environmentChecks({ io, config, environment: target, files, database: async (fn) => database(connectionOf(config), fn) });
   for (const c of list) io.log(`${c.ok ? '通過' : '沒過'}　${c.name}${c.detail ? `：${c.detail}` : ''}`);
   const bad = list.filter((c) => !c.ok).length;
