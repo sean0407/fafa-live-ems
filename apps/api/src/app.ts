@@ -277,7 +277,7 @@ app.post('/api/a/prizes', async (c) => {
 });
 
 // ---------------------------------------------------------------- 自助報到（AC-CHK-04）
-// 員工編號、姓名、個人碼、動態 QR 的短碼、手機識別碼都放在請求內容，不放網址。
+// 員工編號、姓名、驗證碼、個人碼、動態 QR 的短碼、手機識別碼都放在請求內容，不放網址。
 
 /** 活動現在能不能報到：還沒開放、開放中、已結束。 */
 function checkinPhase(status: string): 'before' | 'open' | 'closed' {
@@ -346,7 +346,7 @@ app.post('/api/a/:eventCode/gate', async (c) => {
   if (!/^[a-z0-9]{6,12}$/.test(eventCode)) return err('找不到這場活動，請重新掃描 QR。', 404);
   const body = await jsonBody(c, 4096);
   if (!(await selfAllowed(c, eventCode, body.device))) return busy();
-  const [row] = await queryOnce<{ v: { eventId: string; name: string; mode: string; status: string; look: LookRow } | null }>(
+  const [row] = await queryOnce<{ v: { eventId: string; name: string; mode: string; status: string; look: LookRow; verify: boolean } | null }>(
     c.env, 'select app.self_gate($1) as v', [eventCode],
   );
   const v = row?.v;
@@ -360,6 +360,8 @@ app.post('/api/a/:eventCode/gate', async (c) => {
   }
   const res = c.json({
     eventName: v.name, mode: v.mode, checkin: checkinPhase(v.status), look: publicLook(buildLook(v.eventId, v.look)),
+    // 這場有人設了驗證碼，手機才提供「用驗證碼報到」
+    ...(v.verify ? { verify: true } : {}),
     ...(pass ? { pass } : {}),
   });
   res.headers.set('cache-control', 'no-store');
@@ -367,7 +369,7 @@ app.post('/api/a/:eventCode/gate', async (c) => {
 });
 
 /**
- * 自助報到。兩種身分擇一：員工編號＋姓名（還沒有身分的手機），或個人碼（掃過座位卡的手機按「我到了」）。
+ * 自助報到。兩種身分擇一：員工編號、姓名、驗證碼其中兩項（還沒有身分的手機），或個人碼（掃過座位卡的手機按「我到了」）。
  * id 由手機產生，同一次送出重送不會變兩筆。
  */
 app.post('/api/a/:eventCode/self-checkin', async (c) => {
@@ -382,6 +384,7 @@ app.post('/api/a/:eventCode/self-checkin', async (c) => {
   type Result = { status: string; result?: string; left?: number; retryAfter?: number; eventId?: string; attendeeId?: string; name?: string; table?: string | null; code?: string };
   let v: Result | undefined;
   const byCode = typeof body.code === 'string';
+  const verifyCode = typeof body.verifyCode === 'string' ? body.verifyCode.slice(0, 40) : '';
   try {
     if (byCode) {
       const parsed = parsePersonalCode(body.code as string);
@@ -391,8 +394,8 @@ app.post('/api/a/:eventCode/self-checkin', async (c) => {
     } else {
       const employeeNo = typeof body.employeeNo === 'string' ? body.employeeNo.slice(0, 60) : '';
       const name = typeof body.name === 'string' ? body.name.slice(0, 120) : '';
-      [v] = (await queryOnce<{ v: Result }>(c.env, 'select app.self_checkin($1, $2, $3, $4, $5, $6) as v',
-        [eventCode, employeeNo, name, device ?? '', body.id, passOk])).map((r) => r.v);
+      [v] = (await queryOnce<{ v: Result }>(c.env, 'select app.self_checkin($1, $2, $3, $4, $5, $6, $7) as v',
+        [eventCode, employeeNo, name, device ?? '', body.id, passOk, verifyCode])).map((r) => r.v);
     }
   } catch (e) {
     const known = ruleError(e) ?? dataError(e, '資料重複了，請重新操作一次。');
@@ -406,8 +409,11 @@ app.post('/api/a/:eventCode/self-checkin', async (c) => {
       return c.json({ result: v.result, name: v.name, table: v.table ?? null, ...(byCode ? {} : { code: v.code }) });
     }
     case 'mismatch':
-      // 不管員工編號存不存在都回一樣的話
-      return Response.json({ error: '員工編號或姓名不符，請再確認一次。還是不行的話，請到報到站請工作人員協助。', code: 'mismatch', left: v.left ?? 0 }, { status: 401 });
+      // 不管員工編號存不存在、是哪一項不對，都回一樣的話（只看送來的是哪一種報到方式，不看名單）
+      return Response.json({
+        error: verifyCode.trim() ? '資料不符，請再確認一次。還是不行的話，請到報到站請工作人員協助。' : '員工編號或姓名不符，請再確認一次。還是不行的話，請到報到站請工作人員協助。',
+        code: 'mismatch', left: v.left ?? 0,
+      }, { status: 401 });
     case 'locked': {
       const seconds = Math.max(1, v.retryAfter ?? 60);
       return Response.json(
@@ -1750,8 +1756,9 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
     if (!event) return null;
     const [usage] = await q<{ trial: boolean; roster_limit: number; roster: number; total: number }>('select * from app.roster_usage($1)', [id]);
     const [lastImport] = await q<{ batch: string; applied_at: string; summary: Record<string, number>; can_undo: boolean }>('select * from app.import_last($1)', [id]);
-    const rows = await q<{ id: string; short_id: number; name: string; employee_no: string | null; department: string | null; table_label: string | null; category: string; source: string; code_version: number }>(
-      `select id, short_id, name, employee_no, department, table_label, category, source, code_version
+    const rows = await q<{ id: string; short_id: number; name: string; employee_no: string | null; department: string | null; table_label: string | null; category: string; source: string; code_version: number; has_verify: boolean }>(
+      `select id, short_id, name, employee_no, department, table_label, category, source, code_version,
+              exists (select 1 from attendee_verify_codes v where v.attendee_id = attendees.id) as has_verify
        from attendees
        where event_id = $1
          and ($2 = '%%' or app.norm_key(name) like $2 or lower(coalesce(employee_no, '')) like $2)
@@ -1774,6 +1781,8 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
       table: a.table_label,
       category: a.category,
       source: a.source,
+      // 只說有沒有設，內容與雜湊都不出資料庫
+      hasVerifyCode: a.has_verify,
       link: personalLink(origin, result.event.code, await signPersonalCode(result.secret, a.short_id, a.code_version)),
     })),
   );
@@ -1924,6 +1933,7 @@ orgScoped.post('/events/:id/attendees', async (c) => {
     diet: str(body.diet),
     tags: [],
     note: str(body.note),
+    verify_code: str(body.verifyCode),
   });
   if ('error' in checked) return err(checked.error === '沒有姓名，或姓名超過 100 個字。' ? '請輸入姓名（100 字以內）。' : checked.error, 400);
   try {

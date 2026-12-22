@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_TEMPLATE } from '../src/roster';
+import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_TEMPLATE, VERIFY_CODE_CLEAR } from '../src/roster';
 
 const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註'];
 
 describe('名單欄位對應', () => {
   it('範本檔的標題全部對得上', () => {
     const m = guessMapping(ROSTER_TEMPLATE.header);
-    expect(Object.values(m)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(Object.values(m)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(ROSTER_TEMPLATE.header.at(-1)).toBe('驗證碼');
+    // 驗證碼開頭的 0 不能被 Excel 吃掉；每一欄都有寬度與說明
+    expect(ROSTER_TEMPLATE.textColumns).toContain(10);
+    expect(ROSTER_TEMPLATE.widths).toHaveLength(ROSTER_TEMPLATE.header.length);
+    expect(ROSTER_TEMPLATE.help.map((r) => r[0])).toEqual(expect.arrayContaining(ROSTER_TEMPLATE.header));
   });
   it('常見的別名、多餘的空白與括號、欄位順序不同都對得上；對不上的留空', () => {
     const m = guessMapping(['Name', ' 工號 (必填)', 'Dept.', '座位', '生日']);
@@ -29,7 +34,7 @@ describe('名單逐列檢查（AC-CHK-01）', () => {
     expect(r.problems).toEqual([]);
     expect(r.rows[0]).toEqual({
       row_no: 1, employee_no: '00123', name: '王小明', department: '業務部', table_label: '第 1 桌', category: 'employee',
-      lottery_eligible: true, hire_date: '2020-01-05', diet: '素', tags: ['主管', '資深'], note: '坐輪椅',
+      lottery_eligible: true, hire_date: '2020-01-05', diet: '素', tags: ['主管', '資深'], note: '坐輪椅', verify_code: null,
     });
     expect(r.rows[1]).toMatchObject({ employee_no: null, category: 'family', lottery_eligible: false });
     expect(r.lines).toEqual([2, 3]);
@@ -73,6 +78,39 @@ describe('名單逐列檢查（AC-CHK-01）', () => {
   });
 });
 
+describe('名單的驗證碼（AC-CHK-04）', () => {
+  const head = ['姓名', '員編', '驗證碼'];
+  const build = (rows: string[][]) => buildRoster([head, ...rows], guessMapping(head));
+
+  it('標題的幾種寫法都對得上，不會和員工編號搶同一欄', () => {
+    for (const h of ['驗證碼', '報到碼', '驗證碼（選填）', 'Verify Code', 'verification_code']) {
+      const m = guessMapping(['姓名', '編號', h]);
+      expect([m.employeeNo, m.verifyCode], h).toEqual([1, 2]);
+    }
+    expect(guessMapping(['姓名', '編號']).verifyCode).toBeNull();
+  });
+  it('全形、大小寫、空白用同一套正規化；留空與「清除」原樣交給伺服器', () => {
+    const r = build([['甲', '1', ' ａb　１２ '], ['乙', '2', ''], ['丙', '3', ' 清 除 '], ['丁', '4', '0012']]);
+    expect(r.problems).toEqual([]);
+    expect(r.rows.map((x) => x.verify_code)).toEqual(['AB12', null, VERIFY_CODE_CLEAR, '0012']);
+  });
+  it('太短、太長、有符號、像身分證字號的逐列標出；說明裡不會出現驗證碼', () => {
+    const codes = ['912', 'Z'.repeat(21), 'AB-7788', '1.2E+11', 'A123456789'];
+    const r = build(codes.map((c, i) => [`員工${i}`, `E${i}`, c]));
+    expect(r.problems.map((p) => p.line)).toEqual([2, 3, 4, 5, 6]);
+    expect(r.problems[0]!.message).toContain('4～20 個英文字母或數字');
+    expect(r.problems[4]!.message).toContain('身分證字號');
+    for (const c of codes) expect(JSON.stringify(r.problems)).not.toContain(c);
+  });
+  it('姓名和驗證碼都一樣（忽略全形、大小寫、空白）會標出；同名不同碼、不同名同碼可以', () => {
+    const r = build([['陳 怡君', '1', 'ab12'], ['陳怡君', '2', 'AB34'], ['林怡君', '3', 'AB12'], ['陳怡君', '4', 'ＡＢ１２'], ['陳怡君', '5', '']]);
+    expect(r.problems).toEqual([{ line: 5, message: '姓名和驗證碼都和第 2 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。' }]);
+  });
+  it('標題寫「身分證後四碼」的欄照樣擋下', () => {
+    expect(findIdNumberColumns([['姓名', '身分證後四碼'], ['甲', '6789']])).toHaveLength(1);
+  });
+});
+
 describe('身分證欄位偵測（AC-PLT-11）', () => {
   it('標題寫身分證、居留證的欄會被擋，不管有沒有內容', () => {
     expect(findIdNumberColumns([['姓名', '身分證字號'], ['甲', '']])).toEqual([{ column: 1, label: '「身分證字號」（B 欄）' }]);
@@ -90,9 +128,12 @@ describe('身分證欄位偵測（AC-PLT-11）', () => {
 });
 
 describe('伺服器端的單列檢查', () => {
-  const ok = { row_no: 1, employee_no: 'a 01', name: ' 甲 ', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: '2020-01-05', diet: null, tags: ['x'], note: null };
+  const ok = { row_no: 1, employee_no: 'a 01', name: ' 甲 ', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: '2020-01-05', diet: null, tags: ['x'], note: null, verify_code: ' ab１2 ' };
   it('整理過的資料：編號正規化、姓名去空白', () => {
-    expect(checkRosterRow(ok)).toEqual({ row: { ...ok, employee_no: 'A01', name: '甲' } });
+    expect(checkRosterRow(ok)).toEqual({ row: { ...ok, employee_no: 'A01', name: '甲', verify_code: 'AB12' } });
+    // 舊版頁面送來的列沒有這一欄：當成沒填
+    const { verify_code: _, ...old } = ok;
+    expect(checkRosterRow(old)).toMatchObject({ row: { verify_code: null } });
   });
   it('不信任送來的內容：型別不對、太長、類別不在清單、借用物件內建名稱、日期不存在都擋', () => {
     const bad = (patch: Record<string, unknown>) => 'error' in checkRosterRow({ ...ok, ...patch });
@@ -111,6 +152,8 @@ describe('伺服器端的單列檢查', () => {
     expect(bad({ note: 'x'.repeat(201) })).toBe(true);
     expect(bad({ employee_no: 'A123456789' })).toBe(true);
     expect(bad({ note: '證號 A123456789' })).toBe(true);
+    for (const v of ['123', 'x'.repeat(21), 'ab-12', '驗證碼一二', 1234, ['1234'], 'A123456789', 'a 123 456 789']) expect(bad({ verify_code: v }), String(v)).toBe(true);
+    for (const v of ['', null, '1234', 'x'.repeat(20), VERIFY_CODE_CLEAR]) expect(bad({ verify_code: v }), String(v)).toBe(false);
     expect('error' in checkRosterRow(null)).toBe(true);
     expect('error' in checkRosterRow([ok])).toBe(true);
   });

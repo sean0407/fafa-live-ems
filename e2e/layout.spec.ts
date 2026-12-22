@@ -45,7 +45,7 @@ for (const width of [320, 375]) {
     const EVENT_NAME = `超長活動名稱測試：2027 年度全體同仁暨眷屬尾牙晚會與年度績優表揚典禮 ${width}-${Date.now()}`;
     await createEvent(page, EVENT_NAME);
     for (let i = 0; i < 12; i++) {
-      await addAttendee(page, { name: `${LONG_NAME}${i}`, employeeNo: `E${String(i).padStart(9, '0')}`, table: `第 ${i + 1} 桌靠舞台左側貴賓區` });
+      await addAttendee(page, { name: `${LONG_NAME}${i}`, employeeNo: `E${String(i).padStart(9, '0')}`, table: `第 ${i + 1} 桌靠舞台左側貴賓區`, ...(i === 3 ? { verifyCode: 'LAYOUT88' } : {}) });
     }
     await expectMobileLayoutOk(page);
     const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
@@ -54,21 +54,25 @@ for (const width of [320, 375]) {
     await page.getByRole('button', { name: '修改活動' }).click();
     await expectMobileLayoutOk(page);
     await page.getByRole('button', { name: '取消' }).click();
-    const header = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註'];
-    const person = (i: number, name = `${LONG_NAME}${i}`) => [`LONGEMPLOYEENUMBER${i}`, name, '亞太區企業客戶暨策略夥伴發展事業群第二處', '舞台左側貴賓區第 12 桌', '員工', '是', '2020/1/5', '不吃牛也不吃海鮮', '主管,資深,十年以上', '需要輪椅動線，請安排靠走道的位置並通知現場工作人員協助'];
-    await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('超長檔名的名單檔案－2027 年度全體同仁暨眷屬尾牙晚會（最終版）（確認版）v3.csv', [header, ...[1, 2, 3].map((i) => person(i, i === 2 ? '' : undefined)), person(1)]));
+    const header = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註', '驗證碼'];
+    const person = (i: number, name = `${LONG_NAME}${i}`, verifyCode = '') => [`LONGEMPLOYEENUMBER${i}`, name, '亞太區企業客戶暨策略夥伴發展事業群第二處', '舞台左側貴賓區第 12 桌', '員工', '是', '2020/1/5', '不吃牛也不吃海鮮', '主管,資深,十年以上', '需要輪椅動線，請安排靠走道的位置並通知現場工作人員協助', verifyCode];
+    await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('超長檔名的名單檔案－2027 年度全體同仁暨眷屬尾牙晚會（最終版）（確認版）v3.csv', [header, ...[1, 2, 3].map((i) => person(i, i === 2 ? '' : undefined)), person(1), person(4, undefined, 'AB-1')]));
     await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeVisible();
     await expectMobileLayoutOk(page);
     await page.getByRole('button', { name: '上傳並預覽' }).click();
     await expect(page.getByTestId('row-problems')).toBeVisible();
     await expectMobileLayoutOk(page);
+    await shot(page.getByTestId('roster-import'), `layout-${width}-import-problems`);
     await page.getByRole('button', { name: '選別的檔案' }).click();
     // 和名單上的人同名：預覽會逐列問是不是同一人
-    await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('ok.csv', [header, ...[0, 1, 2, 3].map((i) => person(i))]));
+    await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('ok.csv', [header, ...[0, 1, 2, 3].map((i) => person(i, undefined, i === 3 ? 'LAYOUT88' : ''))]));
     await page.getByRole('button', { name: '上傳並預覽' }).click();
     await expect(page.getByTestId('import-preview')).toBeVisible();
     await expect(page.getByTestId('import-ask')).toBeVisible();
+    // 和名單上的人同名、驗證碼也一樣
+    await expect(page.getByTestId('code-clashes')).toBeVisible();
     await expectMobileLayoutOk(page);
+    await shot(page.getByTestId('roster-import'), `layout-${width}-import-preview`);
     await page.getByRole('button', { name: '確認匯入' }).scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: '取消' }).click();
     await expect(page.getByLabel('選擇名單檔案')).toBeVisible();
@@ -223,6 +227,17 @@ for (const width of [320, 375]) {
     await selfPage.getByRole('button', { name: '報到', exact: true }).click();
     await expect(selfPage.getByRole('alert')).toBeVisible();
     await expectMobileLayoutOk(selfPage);
+    // 這場有人設了驗證碼：可以換成用驗證碼報到
+    await shot(selfPage.locator('body'), `layout-${width}-self-form`);
+    await selfPage.getByRole('button', { name: '用驗證碼報到' }).click();
+    await selfPage.getByLabel('員工編號').fill('');
+    await selfPage.getByLabel('驗證碼').fill('WWWWWWWWWWWWWWWWWWWW');
+    await expectMobileLayoutOk(selfPage);
+    await selfPage.getByRole('button', { name: '報到', exact: true }).click();
+    await expect(selfPage.getByRole('alert')).toHaveText('資料不符，請再確認一次。還是不行的話，請到報到站請工作人員協助。');
+    await expectMobileLayoutOk(selfPage);
+    await shot(selfPage.locator('body'), `layout-${width}-self-verify`);
+    await selfPage.getByRole('button', { name: '用員工編號＋姓名報到' }).click();
     await selfPage.getByLabel('員工編號').fill('E000000003');
     await selfPage.getByLabel('姓名').fill(`${LONG_NAME}3`);
     await selfPage.getByRole('button', { name: '報到', exact: true }).click();

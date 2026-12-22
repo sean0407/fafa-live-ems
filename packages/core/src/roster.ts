@@ -4,16 +4,17 @@
  */
 import { containsTwId, isTwId } from './idnumber.js';
 import type { Table } from './tablefile.js';
+import { normalizeForMatch } from './text.js';
 
 export const ROSTER_MAX_ROWS = 5000;
 export const ROSTER_BATCH = 500;
 
-export const ROSTER_FIELDS = ['employeeNo', 'name', 'department', 'table', 'category', 'lotteryEligible', 'hireDate', 'diet', 'tags', 'note'] as const;
+export const ROSTER_FIELDS = ['employeeNo', 'name', 'department', 'table', 'category', 'lotteryEligible', 'hireDate', 'diet', 'tags', 'note', 'verifyCode'] as const;
 export type RosterField = (typeof ROSTER_FIELDS)[number];
 
 export const ROSTER_FIELD_LABELS: Record<RosterField, string> = {
   employeeNo: '員工編號', name: '姓名', department: '部門', table: '桌次', category: '身分類別',
-  lotteryEligible: '抽獎資格', hireDate: '到職日', diet: '葷素', tags: '標籤', note: '備註',
+  lotteryEligible: '抽獎資格', hireDate: '到職日', diet: '葷素', tags: '標籤', note: '備註', verifyCode: '驗證碼',
 };
 
 /** 標題列常見的寫法（比對前會去掉空白、轉小寫、全形轉半形）。 */
@@ -28,6 +29,7 @@ const HEADER_SYNONYMS: Record<RosterField, string[]> = {
   diet: ['葷素', '飲食', '餐點', '餐別', '飲食習慣', 'diet', 'meal'],
   tags: ['標籤', '分組', '群組', 'tags', 'tag', 'group'],
   note: ['備註', '附註', '說明', 'note', 'notes', 'remark', 'remarks', 'memo'],
+  verifyCode: ['驗證碼', '報到驗證碼', '報到碼', 'verifycode', 'verificationcode', 'checkincode'],
 };
 
 export const CATEGORY_LABELS = { employee: '員工', family: '眷屬', vendor: '廠商', guest: '來賓' } as const;
@@ -54,7 +56,13 @@ export interface RosterRow {
   diet: string | null;
   tags: string[];
   note: string | null;
+  /** 自助報到的驗證碼。null：檔案沒填，名單上原本的留著；VERIFY_CODE_CLEAR：清掉原本的。資料庫只存用活動金鑰算的雜湊。 */
+  verify_code: string | null;
 }
+
+/** 重新匯入時，驗證碼欄填這兩個字就把原本的清掉（留空是保留）。驗證碼只能是英數字，不會和它撞在一起。 */
+export const VERIFY_CODE_CLEAR = '清除';
+const VERIFY_CODE = /^[A-Z0-9]{4,20}$/;
 
 const clean = (s: string | undefined): string => (s ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 const key = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[\s_\-./()（）:：*＊]+/g, '');
@@ -64,6 +72,9 @@ export function normalizeEmployeeNo(input: string | null | undefined): string | 
   const s = (input ?? '').normalize('NFKC').replace(/\s+/g, '').toUpperCase();
   return s === '' ? null : s;
 }
+
+/** 驗證碼的比對方式和員工編號相同：全形轉半形、去掉空白、英文轉大寫。 */
+export const normalizeVerifyCode = normalizeEmployeeNo;
 
 /** 日期：2020-01-05、2020/1/5、2020.1.5、20200105；也接受民國年（109/1/5）。看不懂回傳 undefined。 */
 export function parseDate(input: string): string | null | undefined {
@@ -158,6 +169,7 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
   const lines: number[] = [];
   const problems: RowProblem[] = [];
   const seen = new Map<string, number>();
+  const seenCodes = new Map<string, number>();
   const cell = (r: string[], f: RosterField) => (mapping[f] === null ? '' : clean(r[mapping[f]!]));
 
   for (let i = 1; i < table.length; i++) {
@@ -208,6 +220,19 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
     }
     if (tags.some((t) => /[{}"\\]/.test(t))) bad('標籤裡不能有 { } " \\ 這幾個符號。');
 
+    // 說明裡不寫出驗證碼：畫面上不能出現
+    const verifyCode = normalizeVerifyCode(cell(raw, 'verifyCode'));
+    if (verifyCode && verifyCode !== VERIFY_CODE_CLEAR) {
+      if (containsTwId(verifyCode)) bad('驗證碼看起來是身分證字號或居留證號。系統不收這些號碼，請換成別的再匯入。');
+      else if (!VERIFY_CODE.test(verifyCode)) bad('驗證碼要是 4～20 個英文字母或數字。開頭的 0 不見了的話，請在 Excel 把那一欄設成「文字」格式再存檔。');
+      else if (name !== '') {
+        const who = `${normalizeForMatch(name)}\n${verifyCode}`;
+        const first = seenCodes.get(who);
+        if (first !== undefined) bad(`姓名和驗證碼都和第 ${first} 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。`);
+        else seenCodes.set(who, line);
+      }
+    }
+
     const before = problems.length;
     rows.push({
       row_no: rows.length + 1,
@@ -221,6 +246,7 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
       diet: diet || null,
       tags,
       note: note || null,
+      verify_code: verifyCode,
     });
     lines.push(line);
     // 最後用伺服器收資料時的同一套檢查再看一次：這裡過了，上傳就不會因為格式被退回
@@ -271,13 +297,16 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
   if (!Array.isArray(o.tags) || o.tags.length > 10 || o.tags.some((t) => typeof t !== 'string')) return { error: '標籤不正確。' };
   const tags = [...new Set((o.tags as string[]).map((t) => clean(t)).filter(Boolean))];
   if (tags.join(',').length > 200 || tags.some((t) => /[,{}"\\]/.test(t))) return { error: '標籤不正確。' };
-  if (containsTwId([employeeNo, name, department, tableLabel, diet, note, ...tags].filter(Boolean).join(' | '))) {
+  const verifyRaw = text(o.verify_code, 80);
+  const verifyCode = normalizeVerifyCode(verifyRaw);
+  if (verifyRaw === undefined || (verifyCode && verifyCode !== VERIFY_CODE_CLEAR && !VERIFY_CODE.test(verifyCode))) return { error: '驗證碼要是 4～20 個英文字母或數字。' };
+  if (containsTwId([employeeNo, name, department, tableLabel, diet, note, verifyCode, ...tags].filter(Boolean).join(' | '))) {
     return { error: '有像身分證字號或居留證號的內容。系統不收這些號碼，請移除後再匯入。' };
   }
   return {
     row: {
       row_no: o.row_no as number, employee_no: employeeNo, name, department, table_label: tableLabel,
-      category: o.category as Category, lottery_eligible: o.lottery_eligible, hire_date: hireDate, diet, tags, note,
+      category: o.category as Category, lottery_eligible: o.lottery_eligible, hire_date: hireDate, diet, tags, note, verify_code: verifyCode,
     },
   };
 }
@@ -285,9 +314,9 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
 /** 範本檔的內容：第一張是要填的名單，第二張是填寫說明。 */
 export const ROSTER_TEMPLATE = {
   header: ROSTER_FIELDS.map((f) => ROSTER_FIELD_LABELS[f]),
-  widths: [14, 14, 16, 10, 12, 10, 14, 10, 18, 24],
-  /** 設成文字格式的欄：員工編號、桌次（「01」不會變成 1）。 */
-  textColumns: [0, 3],
+  widths: [14, 14, 16, 10, 12, 10, 14, 10, 18, 24, 14],
+  /** 設成文字格式的欄：員工編號、桌次、驗證碼（「01」不會變成 1）。 */
+  textColumns: [0, 3, 10],
   help: [
     ['欄位', '要不要填', '說明'],
     ['員工編號', '選填', '眷屬、來賓沒有編號可以留空。開頭的 0 會保留。同一份名單不能重複。'],
@@ -300,6 +329,7 @@ export const ROSTER_TEMPLATE = {
     ['葷素', '選填', '例如 葷、素、不吃牛。報到時會顯示給工作人員看。'],
     ['標籤', '選填', '多個用逗號隔開，例如「主管,資深」。'],
     ['備註', '選填', '報到時會顯示給工作人員看。最多 200 個字。'],
+    ['驗證碼', '選填', '自助報到時可以代替員工編號或姓名。4～20 個英文字母或數字，同名的人不能一樣。重新匯入時留空會保留原本的，填「清除」就拿掉。'],
     ['', '', ''],
     ['請不要放身分證字號、居留證號', '', '系統不收這些號碼，偵測到會擋下整份檔案。'],
     ['第一列（標題）請保留', '', '欄位順序可以調整，也可以刪掉用不到的欄。'],

@@ -27,7 +27,7 @@ export interface EventRow {
   /** 付款時的活動日：改到比它晚才算改期 */
   paid_date?: string | null;
 }
-interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; category: Category; source: 'import' | 'manual' | 'walk_in'; link: string }
+interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; category: Category; source: 'import' | 'manual' | 'walk_in'; hasVerifyCode: boolean; link: string }
 interface Usage { trial: boolean; limit: number; roster: number; total: number }
 interface LastImport { batch: string; appliedAt: string; summary: { added: number; updated: number; removed: number }; canUndo: boolean }
 interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null; attendees: Attendee[]; search: string; look: Look; /** 這場活動現在的彩排分身 */ rehearsal?: string | null }
@@ -306,12 +306,12 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         {!data.search && usage.total > data.attendees.length && <p className="muted" style={{ margin: 0 }}>只顯示前 {data.attendees.length} 位，其他人請用搜尋。</p>}
         <div className="table-wrap">
           <table>
-            <thead><tr><th>姓名</th><th>員工編號</th><th>部門</th><th>桌次</th><th>身分</th><th>個人連結</th></tr></thead>
+            <thead><tr><th>姓名</th><th>員工編號</th><th>部門</th><th>桌次</th><th>身分</th><th>驗證碼</th><th>個人連結</th></tr></thead>
             <tbody>
               {data.attendees.map((a) => (
                 <tr key={a.id} data-testid="attendee-row">
                   <td>{a.name}{SOURCE_LABELS[a.source] && <span className="tag">{SOURCE_LABELS[a.source]}</span>}</td>
-                  <td>{a.employeeNo ?? '—'}</td><td>{a.department ?? '—'}</td><td>{a.table ?? '—'}</td><td>{CATEGORY_LABELS[a.category] ?? a.category}</td>
+                  <td>{a.employeeNo ?? '—'}</td><td>{a.department ?? '—'}</td><td>{a.table ?? '—'}</td><td>{CATEGORY_LABELS[a.category] ?? a.category}</td><td>{a.hasVerifyCode ? '有' : '—'}</td>
                   <td className="link"><a href={a.link} data-testid="personal-link">{a.link}</a></td>
                 </tr>
               ))}
@@ -370,7 +370,7 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
 }
 
 function AddAttendee({ eventId, onAdded }: { eventId: string; onAdded: () => void }) {
-  const empty = { name: '', employeeNo: '', department: '', table: '', category: 'employee' as Category };
+  const empty = { name: '', employeeNo: '', department: '', table: '', category: 'employee' as Category, verifyCode: '' };
   const [v, setV] = useState(empty);
   const { error, busy, run } = useAsync();
   function add(e: FormEvent) {
@@ -394,6 +394,7 @@ function AddAttendee({ eventId, onAdded }: { eventId: string; onAdded: () => voi
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
           </select>
         </label>
+        <label>驗證碼（選填，自助報到用）<input maxLength={20} autoComplete="off" value={v.verifyCode} onChange={(e) => setV({ ...v, verifyCode: e.target.value })} /></label>
       </div>
       <div className="row"><button className="primary" disabled={busy}>新增</button></div>
       {error && <p className="error" role="alert">{error}</p>}
