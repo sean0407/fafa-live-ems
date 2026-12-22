@@ -764,6 +764,12 @@ describe('設定、看板、歡迎牆（AC-CHK-06）', () => {
     expect(maskName('𠮷野家')).toBe('𠮷○家');
     expect(maskName('Alexandria Montgomery')).toBe('A○○○y');
     // 只有一個字的也遮：選了遮名，大螢幕上就不會有任何人的全名
+    // 中間只有空白或符號：不能頭尾都露出來
+    expect(maskName('A B')).toBe('A○');
+    expect(maskName('王 明')).toBe('王○');
+    expect(maskName('J. K')).toBe('J○');
+    // 遮過的再遮一次不變（離線時控台先遮，舞台畫面會再遮一次）
+    for (const n of ['王小明', '李華', 'Alexandria Montgomery', 'A B', '王', '王○明']) expect(maskName(maskName(n))).toBe(maskName(n));
     expect(maskName('王')).toBe('○');
     expect(maskName('  ')).toBe('');
   });

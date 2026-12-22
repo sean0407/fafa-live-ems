@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { DEFAULT_RULES, writeXlsx } from '@fafa/core';
+import { DEFAULT_RULES } from '@fafa/core';
+import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
 import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl } from './helpers';
 

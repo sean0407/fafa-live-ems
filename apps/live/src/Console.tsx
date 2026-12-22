@@ -5,6 +5,7 @@ import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } 
 import { localChannel, OfflineCard, useOfflineData, type LocalMessage } from './offline';
 import { MustUpdate, usePwa } from './pwa';
 import { staleLocalOffline } from './offline-store';
+import { maskForStage } from './stage-mask';
 import { StagePairs } from './StagePairs';
 import { useEventLook } from './look';
 import { useImageLoad, useStageImages } from './stage-images';
@@ -392,9 +393,11 @@ export function Console({ eventId }: { eventId: string }) {
     };
     return () => { channel.current = null; ch.close(); };
   }, [eventId]);
+  // 遮名的設定照這台存的離線資料；沒有就當作要遮
+  const stageMask = data.local?.pack.look.winner?.mask;
   const stateNow = useRef((): LocalMessage => ({ t: 'state', scene: null, offline: null }));
-  stateNow.current = () => ({ t: 'state', scene, image, offline: offSource ? { source: offSource } : null, ...(offSource ? { draw: stageLocal.draw, team: stageLocal.team, board: stageLocal.board } : {}) });
-  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, offSource, stageLocal]);
+  stateNow.current = () => ({ t: 'state', scene, image, offline: offSource ? { source: offSource } : null, ...(offSource ? maskForStage(stageLocal, stageMask) : {}) });
+  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, offSource, stageLocal, stageMask]);
   // 離線時在這台操作的畫面（抽獎、舞台模式問答）
   const offlineHere = !!offline && mine && data.local !== null;
   const shownDraw = draw;

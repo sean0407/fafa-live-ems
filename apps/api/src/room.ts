@@ -232,6 +232,8 @@ export class EventRoom extends DurableObject<Env> {
         ...(paired ? { pairing: paired, pairOkAt: Date.now() } : {}),
         ...(token.r === 'console' && token.d ? { holderKey: await sha256Hex(token.d) } : {}),
       };
+      // 舞台連上時正顯示抽獎：遮名的設定可能在抽完之後改過（通知沒送到），重新問一次；問不到就當作要遮
+      const hideNames = next.role === 'stage' && state.draw && state.draw.phase !== 'ready' ? await this.wantsMask(state.eventId) : null;
       // 上面等過資料庫與儲存空間，這段時間可能剛好收到移除通知、憑證到期或連線關了：寫入身分之前再確認一次。
       // 從這裡到寫入身分之間不能再有任何等待。
       if (isRevokedToken(this.revoked ?? {}, revokeKey(token), token.i!)) {
@@ -243,6 +245,7 @@ export class EventRoom extends DurableObject<Env> {
         return;
       }
       if (ws.readyState !== WebSocket.OPEN) return;
+      if (hideNames !== null && state.draw && state.draw.phase !== 'ready') state.draw = { ...state.draw, mask: hideNames };
       ws.serializeAttachment(next);
       const { s: scene, ...which } = sceneOf(state, next.role);
       this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, state.draw ?? null), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
@@ -630,6 +633,25 @@ export class EventRoom extends DurableObject<Env> {
     for (const role of DRAW_ROLES) this.broadcastLocal({ t: 'draw', d: drawFor(role, next), last: state.drawLast }, [role]);
     if (toDraw) await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene });
     return true;
+  }
+
+  /** 這場活動的得獎者要不要遮名。問不到（逾時、連不上）算要遮：寧可多遮，不能露出全名。 */
+  private async wantsMask(eventId: string): Promise<boolean> {
+    try {
+      return (await this.db<boolean>("select coalesce(look->'winner'->>'mask', '') = 'true' as v from app.event_look($1)", [eventId])) !== false;
+    } catch (e) {
+      this.report('winner_mask', e);
+      return true;
+    }
+  }
+
+  /** 主辦改了遮名（API 在資料庫寫好之後呼叫）：正在顯示的抽獎馬上照新的設定重送給舞台。 */
+  async maskChanged(eventId: string, mask: boolean): Promise<void> {
+    const state = await this.load();
+    if (!state || state.eventId !== eventId || !state.draw || state.draw.phase === 'ready' || state.draw.mask === mask) return;
+    state.draw = { ...state.draw, mask };
+    await this.ctx.storage.put('state', state);
+    this.broadcastLocal({ t: 'draw', d: drawFor('stage', state.draw), last: state.drawLast }, ['stage']);
   }
 
   /** 分片房間第一次有參加者連上時登記，回傳目前狀態。 */

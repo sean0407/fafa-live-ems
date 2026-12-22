@@ -183,7 +183,8 @@ export const drawExpired = (view: DrawView | null | undefined, savedAt: number |
 export function drawFor(role: RoomRole | null, view: DrawView | null): DrawView | null {
   if (!view || view.phase === 'ready') return view;
   const { mask, ...rest } = view;
-  if (!mask || role === 'console') return rest;
+  // 只有明確說不用遮才給全名：沒有這個欄位（很久以前存的、漏帶的）當作要遮
+  if (mask === false || role === 'console') return rest;
   return rest.phase === 'spinning'
     ? { ...rest, sample: rest.sample.map(maskName) }
     : { ...rest, winners: rest.winners.map((w) => ({ ...w, n: maskName(w.n) })) };

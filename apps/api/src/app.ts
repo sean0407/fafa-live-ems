@@ -1873,6 +1873,8 @@ orgScoped.put('/events/:id/look', async (c) => {
     if (setRules) await q('select app.set_draw_rules($1, $2)', [id, rules]);
     return lookOf(q, id);
   });
+  // 舞台可能正顯示著得獎者：照新的設定重送（送不到的話，舞台下次連上時房間會重新問）
+  if (setWinner) later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).maskChanged(id, w.mask as boolean));
   return c.json({ look });
 });
 

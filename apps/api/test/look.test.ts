@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, signPersonalCode } from '@fafa/core';
 import { solidPng } from './png';
-import { call, limiter } from './api-client';
+import { call, limiter, masks } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T05 主視覺（AC-PLT-09、AC-PLT-13）：主色、logo、背景圖的設定、公開讀取、複製。需要本機 Supabase。
@@ -471,6 +471,8 @@ describe('舞台上的得獎者顯示（T11b）', () => {
         expect((await lookOf(ev.id)).look).toMatchObject({ winner: { show, mask } });
       }
     }
+    // 每次改都通知房間（正在顯示的得獎者要馬上照新的設定）；改別的不通知
+    expect(masks.filter((m) => m.eventId === ev.id).map((m) => m.mask)).toEqual([true, false, true, false, true, false, true, false]);
     // 只改得獎者顯示：主題與主色不動
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', primary: '#e5182a' } })).status).toBe(200);
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { winner: { show: 'name_no', mask: true } } })).json.look)

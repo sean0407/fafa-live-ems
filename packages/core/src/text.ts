@@ -18,5 +18,7 @@ export function maskName(name: string): string {
   // 只有一個字的也遮起來：選了遮名就不會有人的全名出現在大螢幕上
   if (chars.length <= 1) return chars.length ? '○' : '';
   if (chars.length === 2) return `${chars[0]}○`;
+  // 中間只有空白或符號（「A B」「王 明」）：遮中間等於沒遮，改成只留第一個字
+  if (!chars.slice(1, -1).some((ch) => /[\p{L}\p{N}\p{Co}]/u.test(ch))) return `${chars[0]}○`;
   return `${chars[0]}${'○'.repeat(Math.min(chars.length - 2, 3))}${chars[chars.length - 1]}`;
 }

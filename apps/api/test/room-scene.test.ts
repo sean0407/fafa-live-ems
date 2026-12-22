@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { secretFromString, signRoomToken } from '@fafa/core';
 import { queryOnce } from '../src/db.js';
 import { EventRoom } from '../src/room.js';
+import { drawFor } from '../src/room-rules.js';
 import type { Env } from '../src/env.js';
 
 // 房間物件切換場景的先後順序（AC-LIV-01）：資料庫的回應由測試決定什麼時候到。不需要資料庫，也不需要 Workers 環境。
@@ -17,7 +18,7 @@ const KEY = 'k'.repeat(64);
 const USER = '44444444-4444-4444-8444-444444444444';
 const SECRET = 'test-room-secret-test-room-secret';
 
-type Sent = { t: string; s?: string; i?: string };
+type Sent = { t: string; s?: string; i?: string; d?: unknown; draw?: unknown };
 function socket(role: 'console' | 'stage' | 'station' | null, holderKey?: string) {
   const sent: Sent[] = [];
   let att: object = { role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 600, ...(holderKey ? { holderKey } : {}) };
@@ -237,5 +238,48 @@ describe('房間：有人連上時，現在顯示的圖片已經被刪掉了（�
     const ws = await r.join('station');
     expect(ws.sent[0]).toMatchObject({ t: 'welcome', scene: 'image' });
     expect(JSON.stringify(ws.sent)).not.toContain(REF);
+  });
+});
+
+describe('抽完之後才改遮名（AC-DRW-12，補審回歸）', () => {
+  const draw = { phase: 'revealed', prize: { id: 'p', name: '頭獎' }, count: 1, id: 'd', seq: 1, round: 1, winners: [{ id: 'w', n: '王小明', d: '' }], mask: false };
+  const text = (v: unknown) => JSON.stringify(v ?? null);
+
+  it('正在顯示得獎者時打開遮名：舞台馬上收到遮好的；控台不受影響；關掉再重送全名', async () => {
+    const r = makeRoom({ scene: 'draw', draw });
+    await r.room.maskChanged(EVENT, true);
+    const sent = r.stage.sent.filter((m) => m.t === 'draw');
+    expect(sent).toHaveLength(1);
+    expect(text(sent[0])).toContain('王○明');
+    expect(text(sent[0])).not.toContain('王小明');
+    expect(r.holder.sent.filter((m) => m.t === 'draw')).toEqual([]);
+    await r.room.maskChanged(EVENT, true); // 沒變就不重送
+    expect(r.stage.sent.filter((m) => m.t === 'draw')).toHaveLength(1);
+    await r.room.maskChanged(EVENT, false);
+    expect(text(r.stage.sent.at(-1))).toContain('王小明');
+  });
+
+  it('房間裡的抽獎沒有遮名設定（舊資料）：舞台拿到遮好的，控台拿全名', () => {
+    const { mask: _mask, ...old } = draw;
+    expect(text(drawFor('stage', old as never))).toContain('王○明');
+    expect(text(drawFor('stage', old as never))).not.toContain('王小明');
+    expect(text(drawFor('console', old as never))).toContain('王小明');
+  });
+
+  it('通知沒送到：舞台重新連上時重新問設定，拿到遮好的；問不到也遮；控台照樣看全名', async () => {
+    const reply = (mask: () => boolean) => vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => {
+      if (sql.includes('event_members')) return [{ id: USER }];
+      if (sql.includes("'mask'")) return [{ v: mask() }];
+      return [{ v: sql.includes('welcome_feed') ? null : LIVE }];
+    }) as never);
+    const welcomeOf = async (role: 'console' | 'stage') => text((await makeRoom({ scene: 'draw', draw }).join(role)).sent.find((m) => m.t === 'welcome'));
+    for (const mask of [() => true, () => { throw new Error('連不上'); }]) {
+      reply(mask);
+      expect(await welcomeOf('stage')).toContain('王○明');
+      expect(await welcomeOf('stage')).not.toContain('王小明');
+      expect(await welcomeOf('console')).toContain('王小明');
+    }
+    reply(() => false);
+    expect(await welcomeOf('stage')).toContain('王小明');
   });
 });
