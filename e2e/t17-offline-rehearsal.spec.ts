@@ -130,6 +130,11 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-ready')).toBeVisible({ timeout: 30_000 });
 
+  // 音效要先點一下才會出聲（瀏覽器的規定）
+  const sound = stage.getByTestId('stage-sound');
+  if ((await sound.getAttribute('data-ready')) !== 'true') await stage.getByTestId('stage-sound-unlock').click();
+  await expect(sound).toHaveAttribute('data-ready', 'true');
+
   // ---- 現場網路斷了 ----
   for (const c of [a.ctx, b.ctx, context, phoneContext]) await c.setOffline(true);
   down = true;
@@ -173,6 +178,9 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await round('開始抽獎');
   await expect(draw.getByTestId('draw-winners').locator('li')).toHaveCount(2);
   await expect(stage.getByTestId('draw-winner')).toHaveCount(2);
+  // 離線也有音效：轉動時一路響，揭曉時響揭曉（AC-LIV-05）
+  await expect(sound).toHaveAttribute('data-last', 'reveal');
+  expect(Number(await sound.getAttribute('data-count'))).toBeGreaterThan(1);
   // 第一位不在場：作廢，重抽補上
   await draw.getByTestId('draw-winners').locator('li').first().getByRole('button', { name: '作廢' }).click();
   await draw.getByRole('button', { name: '確定作廢' }).click();

@@ -13,6 +13,9 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E00123' });
   await addAttendee(page, { name: `林${ODD}君`, employeeNo: 'E00456' });
+  // 真的罕見字：𠮷、龘 一般電腦顯示得出來，不能誤報；U+30000 這一區幾乎沒有字型收錄，要列出來（AC-DRW-12）
+  await addAttendee(page, { name: '𠮷田龘', employeeNo: 'E00789' });
+  await addAttendee(page, { name: '陳𰀀', employeeNo: 'E00790' });
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   // 顯示格式：預設姓名＋部門；改成姓名＋末三碼、遮名，範例跟著變
@@ -35,7 +38,9 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   // 字型檢查：私人使用區的字列為顯示不出來；一般的字不列
   const check = page.getByTestId('font-check');
   await check.getByTestId('font-check-run').click();
-  await expect(check.getByTestId('font-check-missing')).toHaveText(`${ODD}（U+E000）`);
+  await expect(check.getByTestId('font-check-missing')).toContainText(`${ODD}（U+E000）`);
+  await expect(check.getByTestId('font-check-missing')).toContainText('（U+30000）');
+  for (const ok of ['𠮷', '龘']) await expect(check.getByTestId('font-check-missing'), ok).not.toContainText(ok);
   await expect(check.getByTestId('font-check-result')).not.toContainText('王');
   await shot(page, 't11b-admin-font-check');
 
