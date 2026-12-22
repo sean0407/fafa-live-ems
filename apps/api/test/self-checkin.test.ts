@@ -344,9 +344,40 @@ describe('自助報到：驗證碼（AC-CHK-04）', () => {
     expect(kept).toHaveLength(2);
     for (const k of kept) expect(k.t).not.toContain('王小明');
     expect(await admin("select 1 from self_checkin_failures where event_id = $1 and key_hash = any(array[extensions.digest('name:王小明', 'sha256'), extensions.digest('王小明', 'sha256')])", [ev.id])).toHaveLength(0);
+    const keyed = (secretOf: string) => admin(`select 1 from self_checkin_failures f, event_secrets s where f.event_id = $1 and f.kind = 'name' and s.event_id = $2
+      and f.key_hash = extensions.hmac(convert_to('fafa-self-name:王小明', 'UTF8'), s.secret, 'sha256')`, [ev.id, secretOf]);
+    expect(await keyed(ev.id)).toHaveLength(1);
+    expect(await keyed((await makeEvent([])).id)).toHaveLength(0);
     await admin("update self_checkin_failures set locked_until = now() - interval '1 second' where event_id = $1", [ev.id]);
     expect((await self(ev.code, { name: '王小明', verifyCode: 'TREE88' })).json.result).toBe('ok');
-    expect(await admin("select 1 from self_checkin_failures where event_id = $1 and kind = 'name'", [ev.id])).toHaveLength(1);
+    // 成功不清姓名那一筆（同名的人會幫對方歸零），放超過 10 分鐘自己過期
+    expect(await admin("select 1 from self_checkin_failures where event_id = $1 and kind = 'name'", [ev.id])).toHaveLength(2);
+    await admin("update self_checkin_failures set updated_at = now() - interval '11 minutes' where event_id = $1", [ev.id]);
+    expect((await self(ev.code, { name: '王小明', verifyCode: 'BAD777' })).json.left).toBe(4);
+  });
+
+  it('同名的人不能互相把次數歸零：用自己的驗證碼報到成功（含重複報到），姓名的次數照樣留著；手機的那一份會清', async () => {
+    const ev = await makeEvent(CODED);
+    const d = device();
+    // 猜另一位陳怡君的驗證碼 4 次，再用自己的報到成功
+    for (let i = 0; i < 4; i++) expect((await self(ev.code, { device: d, name: '陳怡君', verifyCode: `BAD00${i}` })).json.left).toBe(4 - i);
+    expect((await self(ev.code, { device: d, name: '陳怡君', verifyCode: 'MOON11' })).json).toMatchObject({ result: 'ok', table: 'C1' });
+    expect((await self(ev.code, { device: d, name: '陳怡君', verifyCode: 'MOON11' })).json).toMatchObject({ result: 'duplicate', table: 'C1' });
+    expect(await admin('select kind, failures from self_checkin_failures where event_id = $1', [ev.id])).toEqual([{ kind: 'name', failures: 4 }]);
+    const fifth = await self(ev.code, { device: d, name: '陳怡君', verifyCode: 'BAD004' });
+    expect([fifth.status, fifth.json.code]).toEqual([429, 'locked']);
+    // 員工編號只對到一個人，照原本的：成功就清掉
+    for (let i = 0; i < 4; i++) await self(ev.code, { employeeNo: 'E001', verifyCode: `BAD00${i}` });
+    expect((await self(ev.code, { employeeNo: 'E001', verifyCode: 'TREE88' })).json.result).toBe('ok');
+    expect((await self(ev.code, { employeeNo: 'E001', verifyCode: 'BAD004' })).json.left).toBe(4);
+  });
+
+  it('部署途中的舊版 API 只送 6 個參數：員工編號＋姓名照樣能報到', async () => {
+    const ev = await makeEvent(CODED);
+    const old = async (emp: string, name: string) => (await one<{ v: { status: string; name?: string } }>({}, 'select app.self_checkin($1, $2, $3, $4, $5, $6) as v', [ev.code, emp, name, device(), uuid(), false])).v;
+    expect(await old('E001', '王小明')).toMatchObject({ status: 'ok', name: '王小明' });
+    expect(await old('E001', '王大明')).toMatchObject({ status: 'mismatch' });
+    expect(await old('', '王小明')).toMatchObject({ status: 'mismatch' });
   });
 
   it('同一支手機每次換姓名、換方式猜，也是 5 次就停；員工編號的次數不管搭配姓名或驗證碼都算在一起', async () => {
@@ -440,10 +471,38 @@ describe('自助報到：驗證碼（AC-CHK-04）', () => {
     await importRows(ev.id, [{ employee_no: 'E1', name: '甲', verify_code: `${secret}Z` }, { employee_no: 'E2', name: '乙', verify_code: secret }]);
     expect((await self(ev.code, { name: '乙', verifyCode: secret })).json.result).toBe('ok');
     expect((await self(ev.code, { name: '甲', verifyCode: secret })).status).toBe(401);
+    // 失敗的也要留下痕跡再掃：太短、有符號、像證號、同名同碼（新增與匯入各一次）；再加一筆成功的手動新增
+    const short = Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => 'GHJKLMNPQRSTUVWXYZ'[b % 18]).join('');
+    const draft = async (row: Record<string, unknown>) => {
+      const batch = (await api('POST', `/api/events/${ev.id}/imports`, { fileName: 'x.csv', rows: 1 })).json.batch as string;
+      const put = await api('PUT', `/api/events/${ev.id}/imports/${batch}/rows`, { rows: [{ row_no: 1, category: 'employee', lottery_eligible: true, tags: [], ...row }] });
+      return { batch, put };
+    };
+    const failed: [string, number, Awaited<ReturnType<typeof call>>][] = [];
+    for (const bad of [short, `${secret}-1`, `${secret}${secret}`]) {
+      failed.push(['新增', 400, await api('POST', `/api/events/${ev.id}/attendees`, { name: '丙', verifyCode: bad })]);
+      failed.push(['匯入', 400, (await draft({ name: '丙', verify_code: bad })).put]);
+    }
+    failed.push(['新增同名同碼', 409, await api('POST', `/api/events/${ev.id}/attendees`, { name: '乙', verifyCode: secret })]);
+    const clash = await draft({ name: '乙', department: '別的部門', verify_code: secret });
+    expect(clash.put.status).toBe(200);
+    const pre = await api('POST', `/api/events/${ev.id}/imports/${clash.batch}/preview`, {});
+    expect((pre.json.preview as { codeClashes: unknown[] }).codeClashes).toHaveLength(1);
+    failed.push(['預覽', 200, pre]);
+    failed.push(['匯入同名同碼', 409, await api('POST', `/api/events/${ev.id}/imports/${clash.batch}/apply`, { remove: false, rosterVersion: (pre.json.preview as { rosterVersion: number }).rosterVersion })]);
+    expect((await api('POST', `/api/events/${ev.id}/attendees`, { name: '丁', verifyCode: `${secret}M` })).status).toBe(201);
+
     const hashes = (await admin<{ h: Buffer }>('select code_hash as h from attendee_verify_codes where event_id = $1', [ev.id])).map((r) => r.h);
-    expect(hashes).toHaveLength(2);
+    expect(hashes).toHaveLength(3);
     const forms = [secret, ...hashes.flatMap((h) => [h.toString('hex'), h.toString('base64'), h.toString('base64url')])].map((s) => s.toLowerCase());
     const clean = (where: string, text: string) => { for (const f of forms) expect(text.toLowerCase().includes(f), `${where} 裡有驗證碼或雜湊`).toBe(false); };
+    for (const [where, status, r] of failed) {
+      expect(r.status, `${where} ${r.text.slice(0, 200)}`).toBe(status);
+      clean(where, r.text);
+      expect(r.text.includes(short), `${where} 裡有驗證碼`).toBe(false);
+    }
+    // 沒收下的短碼也不留在紀錄或暫存裡
+    for (const t of ['audit_log', 'error_events', 'import_batches', 'import_rows', 'attendees']) expect(await admin(`select 1 from ${t} x where x::text like $1 limit 1`, [`%${short}%`]), t).toEqual([]);
 
     const link = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '入口' })).json.link as { url: string; pin: string };
     const station = (await call('POST', `/api/station/${ev.code}/login`, { body: { key: link.url.split('#k=')[1], pin: link.pin, name: '測試機' } })).json.token as string;
@@ -469,12 +528,13 @@ describe('自助報到：驗證碼（AC-CHK-04）', () => {
       expect(r.status, `${where} ${r.text.slice(0, 200)}`).toBe(200);
       clean(where, r.text);
     }
-    expect((pages.名單.json.attendees as { hasVerifyCode: boolean }[]).map((a) => a.hasVerifyCode)).toEqual([true, true]);
-    // 資料庫：明碼哪裡都沒有；雜湊只在自己的表與復原用的快照（兩張表應用程式角色都讀不到）
+    expect((pages.名單.json.attendees as { hasVerifyCode: boolean }[]).map((a) => a.hasVerifyCode)).toEqual([true, true, true]);
+    // 資料庫：明碼哪裡都沒有；雜湊只在自己的表、暫存列與復原用的快照（應用程式角色都讀不到）
     const tables = (await admin<{ t: string }>("select table_name as t from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).map((r) => r.t);
     expect(tables).toContain('error_events');
     for (const t of tables) {
-      const allowed = ['attendee_verify_codes', 'import_batches'].includes(t);
+      // 暫存列也有雜湊：剛剛那份同名同碼的草稿還沒取消
+      const allowed = ['attendee_verify_codes', 'import_batches', 'import_rows'].includes(t);
       const hits = await admin(`select 1 from "${t}" x where lower(x::text) like any($1) limit 1`, [(allowed ? forms.slice(0, 1) : forms).map((f) => `%${f}%`)]);
       expect(hits, `${t} 裡有驗證碼或雜湊`).toEqual([]);
     }

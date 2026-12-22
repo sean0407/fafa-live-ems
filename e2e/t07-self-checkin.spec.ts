@@ -269,11 +269,21 @@ test('驗證碼：匯入沒有員工編號的名單，手機用姓名＋驗證�
   await expect(phone.getByTestId('self-form')).toBeVisible();
   await expect(phone.getByLabel('驗證碼')).toHaveCount(0);
   await phone.getByRole('button', { name: '用驗證碼報到' }).click();
+  await expect(phone.getByTestId('self-form')).toContainText('員工編號和姓名填其中一項就可以；兩項都填的話，兩項都要對。');
   const submit = phone.getByRole('button', { name: '報到', exact: true });
   for (const [name, code] of [['王小明', 'moon22'], ['沒有這個人', 'moon22'], ['李小華', 'moon22']] as const) {
     await phone.getByLabel('姓名').fill(name);
     await phone.getByLabel('驗證碼').fill(code);
+    // 先把請求攔住：上一輪的提示要已經收起來，之後看到的才是這一次的
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await phone.route('**/self-checkin', async (route) => { await held; await route.continue(); }, { times: 1 });
     await submit.click();
+    await expect(phone.getByRole('button', { name: '報到中…' })).toBeVisible();
+    await expect(phone.getByRole('alert')).toHaveCount(0);
+    const answered = phone.waitForResponse((r) => r.url().endsWith('/self-checkin'));
+    release();
+    expect((await answered).status()).toBe(401);
     await expect(phone.getByRole('alert')).toHaveText('資料不符，請再確認一次。還是不行的話，請到報到站請工作人員協助。');
     await expect(submit).toBeEnabled();
   }

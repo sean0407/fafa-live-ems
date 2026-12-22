@@ -385,7 +385,7 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
         </section>
       ) : (
         <form class="card stack" onSubmit={(e) => void submit(e)} data-testid="self-form">
-          {verifyCode !== null && <p style="margin:0">員工編號和姓名填一項就好。</p>}
+          {verifyCode !== null && <p style="margin:0">員工編號和姓名填其中一項就可以；兩項都填的話，兩項都要對。</p>}
           <label>員工編號
             <input value={employeeNo} onInput={(e) => setEmployeeNo((e.target as HTMLInputElement).value)} required={verifyCode === null || !name.trim()} maxLength={40}
               autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck={false} enterkeyhint="next" />

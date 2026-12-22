@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   buildRoster, CATEGORY_LABELS, columnName, decodeText, findIdNumberColumns, guessMapping, parseCsv,
-  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR,
+  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
   type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Table,
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
@@ -90,6 +90,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
   }
 
   function check(s: Extract<Step, { at: 'map' }>) {
+    if (verifyCodeConflict(s.mapping)) return; // 畫面上已經說明，按鈕也按不下去
     const built = buildRoster(s.table, s.mapping);
     if (built.rows.length === 0) { setStep({ ...s, problems: [{ line: 0, message: '這個檔案裡沒有名單。請確認「姓名」那一欄有填資料，再重新選擇檔案。' }] }); return; }
     if (built.problems.length > 0) { setStep({ ...s, problems: built.problems }); return; }
@@ -201,6 +202,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
             ))}
           </div>
           {step.mapping.name === null && <p className="error">請選擇「姓名」在哪一欄。</p>}
+          {verifyCodeConflict(step.mapping) && <p className="error" role="alert" data-testid="verify-conflict">{verifyCodeConflict(step.mapping)}</p>}
           {(() => {
             // 檔案是最新的名單：沒對應到的欄位，重新匯入時名單上已經有的人那一欄會被清空（抽獎資格、身分類別回到預設）。
             // 驗證碼例外：沒有這一欄就保留原本的
@@ -227,7 +229,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
             按下「上傳並預覽」後，名單會先傳到伺服器暫存，和現在的名單比對出差異給你看；在你按「確認匯入」之前不會改動名單，取消就會刪掉暫存的資料。
           </p>
           <div className="row">
-            <button type="button" className="primary" disabled={busy || step.mapping.name === null} onClick={() => check(step)}>上傳並預覽</button>
+            <button type="button" className="primary" disabled={busy || step.mapping.name === null || verifyCodeConflict(step.mapping) !== null} onClick={() => check(step)}>上傳並預覽</button>
             <button type="button" disabled={busy} onClick={reset}>選別的檔案</button>
           </div>
         </>

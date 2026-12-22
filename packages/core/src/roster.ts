@@ -62,7 +62,7 @@ export interface RosterRow {
 
 /** 重新匯入時，驗證碼欄填這兩個字就把原本的清掉（留空是保留）。驗證碼只能是英數字，不會和它撞在一起。 */
 export const VERIFY_CODE_CLEAR = '清除';
-const VERIFY_CODE = /^[A-Z0-9]{4,20}$/;
+const VERIFY_CODE = /^[A-Z0-9]{6,20}$/;
 
 const clean = (s: string | undefined): string => (s ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 const key = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[\s_\-./()（）:：*＊]+/g, '');
@@ -113,6 +113,18 @@ export function guessMapping(header: string[]): Mapping {
     }
   }
   return mapping;
+}
+
+/**
+ * 驗證碼不能和其他欄位對應到檔案的同一欄：原文會存進那個欄位（例如備註），顯示在畫面上、跟著匯出。
+ * 有的話回傳說明（只寫欄位名稱與第幾欄，不寫內容），沒有回傳 null。
+ */
+export function verifyCodeConflict(mapping: Mapping): string | null {
+  const column = mapping.verifyCode;
+  if (column === null) return null;
+  const others = ROSTER_FIELDS.filter((f) => f !== 'verifyCode' && mapping[f] === column);
+  if (others.length === 0) return null;
+  return `「驗證碼」和${others.map((f) => `「${ROSTER_FIELD_LABELS[f]}」`).join('')}對應到檔案的同一欄（${columnName(column)} 欄），驗證碼會被存成看得到的資料。請把其中一個改成別的欄，或選「（不匯入）」。`;
 }
 
 export function columnName(index: number): string {
@@ -168,6 +180,8 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
   const rows: RosterRow[] = [];
   const lines: number[] = [];
   const problems: RowProblem[] = [];
+  const conflict = verifyCodeConflict(mapping);
+  if (conflict) return { rows, lines, problems: [{ line: 0, message: conflict }] };
   const seen = new Map<string, number>();
   const seenCodes = new Map<string, number>();
   const cell = (r: string[], f: RosterField) => (mapping[f] === null ? '' : clean(r[mapping[f]!]));
@@ -224,7 +238,7 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
     const verifyCode = normalizeVerifyCode(cell(raw, 'verifyCode'));
     if (verifyCode && verifyCode !== VERIFY_CODE_CLEAR) {
       if (containsTwId(verifyCode)) bad('驗證碼看起來是身分證字號或居留證號。系統不收這些號碼，請換成別的再匯入。');
-      else if (!VERIFY_CODE.test(verifyCode)) bad('驗證碼要是 4～20 個英文字母或數字。開頭的 0 不見了的話，請在 Excel 把那一欄設成「文字」格式再存檔。');
+      else if (!VERIFY_CODE.test(verifyCode)) bad('驗證碼要是 6～20 個英文字母或數字。開頭的 0 不見了的話，請在 Excel 把那一欄設成「文字」格式再存檔。');
       else if (name !== '') {
         const who = `${normalizeForMatch(name)}\n${verifyCode}`;
         const first = seenCodes.get(who);
@@ -299,7 +313,7 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
   if (tags.join(',').length > 200 || tags.some((t) => /[,{}"\\]/.test(t))) return { error: '標籤不正確。' };
   const verifyRaw = text(o.verify_code, 80);
   const verifyCode = normalizeVerifyCode(verifyRaw);
-  if (verifyRaw === undefined || (verifyCode && verifyCode !== VERIFY_CODE_CLEAR && !VERIFY_CODE.test(verifyCode))) return { error: '驗證碼要是 4～20 個英文字母或數字。' };
+  if (verifyRaw === undefined || (verifyCode && verifyCode !== VERIFY_CODE_CLEAR && !VERIFY_CODE.test(verifyCode))) return { error: '驗證碼要是 6～20 個英文字母或數字。' };
   if (containsTwId([employeeNo, name, department, tableLabel, diet, note, verifyCode, ...tags].filter(Boolean).join(' | '))) {
     return { error: '有像身分證字號或居留證號的內容。系統不收這些號碼，請移除後再匯入。' };
   }
@@ -329,7 +343,7 @@ export const ROSTER_TEMPLATE = {
     ['葷素', '選填', '例如 葷、素、不吃牛。報到時會顯示給工作人員看。'],
     ['標籤', '選填', '多個用逗號隔開，例如「主管,資深」。'],
     ['備註', '選填', '報到時會顯示給工作人員看。最多 200 個字。'],
-    ['驗證碼', '選填', '自助報到時可以代替員工編號或姓名。4～20 個英文字母或數字，同名的人不能一樣。重新匯入時留空會保留原本的，填「清除」就拿掉。'],
+    ['驗證碼', '選填', '自助報到時可以代替員工編號或姓名。6～20 個英文字母或數字，同名的人不能一樣。重新匯入時留空會保留原本的，填「清除」就拿掉。'],
     ['', '', ''],
     ['請不要放身分證字號、居留證號', '', '系統不收這些號碼，偵測到會擋下整份檔案。'],
     ['第一列（標題）請保留', '', '欄位順序可以調整，也可以刪掉用不到的欄。'],

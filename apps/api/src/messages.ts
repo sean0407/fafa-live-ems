@@ -33,7 +33,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   import_bad_rows: ['匯入的資料格式不正確，請重新選擇檔案。', 400],
   import_incomplete: ['檔案還沒有完整上傳，請重新選擇檔案再試一次。', 409],
   import_duplicates: ['檔案裡有重複的員工編號，請修正後重新匯入。', 409],
-  bad_verify_code: ['驗證碼要是 4～20 個英文字母或數字，請修改後再試一次。', 400],
+  bad_verify_code: ['驗證碼要是 6～20 個英文字母或數字，請修改後再試一次。', 400],
   verify_code_taken: ['會有兩個同名的人用一樣的驗證碼，報到時分不出是誰，所以沒有改名單。請把其中一個人的驗證碼改成不一樣的。', 409],
   import_bad_choices: ['「同一人」的選擇已經對不上目前的名單，請重新預覽。', 409],
   roster_changed: ['名單在你預覽之後有變動，請重新預覽再匯入。', 409],

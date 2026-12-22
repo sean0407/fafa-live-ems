@@ -67,6 +67,12 @@ for (const width of [320, 375]) {
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('超長檔名的名單檔案－2027 年度全體同仁暨眷屬尾牙晚會（最終版）（確認版）v3.csv', [header, ...[1, 2, 3].map((i) => person(i, i === 2 ? '' : undefined)), person(1), person(4, undefined, 'AB-1')]));
     await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeVisible();
     await expectMobileLayoutOk(page);
+    // 驗證碼和備註對應到同一欄的說明
+    await page.getByLabel('備註在哪一欄').selectOption('10');
+    await expect(page.getByTestId('verify-conflict')).toBeVisible();
+    await expectMobileLayoutOk(page);
+    await shot(page.getByTestId('roster-import'), `layout-${width}-import-conflict`);
+    await page.getByLabel('備註在哪一欄').selectOption('9');
     await page.getByRole('button', { name: '上傳並預覽' }).click();
     await expect(page.getByTestId('row-problems')).toBeVisible();
     await expectMobileLayoutOk(page);

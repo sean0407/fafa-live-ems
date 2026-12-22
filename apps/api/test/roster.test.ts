@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { containsTwId, DEFAULT_RULES, isTwId, signPersonalCode } from '@fafa/core';
 import { call } from './api-client';
@@ -493,34 +494,34 @@ describe('名單的驗證碼（AC-CHK-04）', () => {
   it('重新匯入：留空或沒有這一欄就保留，有填就更新，填「清除」就拿掉；只改驗證碼也算更新；沒變的不算', async () => {
     const ev = await makeEvent();
     const row = (n: number, verify_code?: string | null) => ({ row_no: n, employee_no: `E${n}`, name: `員工${n}`, ...(verify_code === undefined ? {} : { verify_code }) });
-    await importList(ev.id, [row(1, 'AAAA1'), row(2, 'AAAA2'), row(3, 'AAAA3'), row(4, 'AAAA4'), row(5)]);
-    const h = await hashes(ev.id, ['AAAA1', 'AAAA2', 'AAAA3', 'AAAA4', 'BBBB3', 'CCCC5']);
-    const s = await stage(ev.id, [row(1), row(2, null), row(3, 'BBBB3'), row(4, '清除'), row(5, 'CCCC5'), row(6, '清除')]);
+    await importList(ev.id, [row(1, 'AAAA11'), row(2, 'AAAA22'), row(3, 'AAAA33'), row(4, 'AAAA44'), row(5)]);
+    const h = await hashes(ev.id, ['AAAA11', 'AAAA22', 'AAAA33', 'AAAA44', 'BBBB33', 'CCCC55']);
+    const s = await stage(ev.id, [row(1), row(2, null), row(3, 'BBBB33'), row(4, '清除'), row(5, 'CCCC55'), row(6, '清除')]);
     expect(await preview(s.batch)).toMatchObject({ added: 1, updated: 3, unchanged: 2, codeClashes: [] });
     expect(await apply(s.batch, s.version)).toMatchObject({ added: 1, updated: 3 });
-    const after = { 員工1: 'AAAA1', 員工2: 'AAAA2', 員工3: 'BBBB3', 員工4: null, 員工5: 'CCCC5', 員工6: null };
+    const after = { 員工1: 'AAAA11', 員工2: 'AAAA22', 員工3: 'BBBB33', 員工4: null, 員工5: 'CCCC55', 員工6: null };
     expect(await codes(ev.id, h)).toEqual(after);
     // 同一份再匯一次：填了一樣的驗證碼、對沒有的人填「清除」都不算變動
-    const again = await stage(ev.id, [row(1), row(2, 'aaaa 2'), row(3, 'BBBB3'), row(4, '清除'), row(5), row(6)]);
+    const again = await stage(ev.id, [row(1), row(2, 'aaaa 22'), row(3, 'BBBB33'), row(4, '清除'), row(5), row(6)]);
     expect(await preview(again.batch)).toMatchObject({ added: 0, updated: 0, unchanged: 6 });
     // 改名、改編號，驗證碼跟著人走
     await importList(ev.id, [{ ...row(1), name: '員工1改名' }], { remove: false });
-    expect(await codes(ev.id, h)).toMatchObject({ 員工1改名: 'AAAA1' });
+    expect(await codes(ev.id, h)).toMatchObject({ 員工1改名: 'AAAA11' });
   });
 
   it('復原：更新的改回原本的、清掉與移除的放回來、新增的一起刪掉；用完的快照不留雜湊', async () => {
     const ev = await makeEvent();
     await importList(ev.id, [
-      { row_no: 1, employee_no: 'E1', name: '甲', verify_code: 'OLD11' }, { row_no: 2, employee_no: 'E2', name: '乙', verify_code: 'OLD22' },
-      { row_no: 3, employee_no: 'E3', name: '丙', verify_code: 'OLD33' }, { row_no: 4, employee_no: 'E4', name: '丁' },
+      { row_no: 1, employee_no: 'E1', name: '甲', verify_code: 'OLD111' }, { row_no: 2, employee_no: 'E2', name: '乙', verify_code: 'OLD222' },
+      { row_no: 3, employee_no: 'E3', name: '丙', verify_code: 'OLD333' }, { row_no: 4, employee_no: 'E4', name: '丁' },
     ]);
-    const h = await hashes(ev.id, ['OLD11', 'OLD22', 'OLD33', 'NEW11', 'NEW44', 'NEW55']);
+    const h = await hashes(ev.id, ['OLD111', 'OLD222', 'OLD333', 'NEW111', 'NEW444', 'NEW555']);
     const before = await codes(ev.id, h);
     await importList(ev.id, [
-      { row_no: 1, employee_no: 'E1', name: '甲', verify_code: 'NEW11' }, { row_no: 2, employee_no: 'E2', name: '乙', verify_code: '清除' },
-      { row_no: 3, employee_no: 'E4', name: '丁', verify_code: 'NEW44' }, { row_no: 4, employee_no: 'E5', name: '戊', verify_code: 'NEW55' },
+      { row_no: 1, employee_no: 'E1', name: '甲', verify_code: 'NEW111' }, { row_no: 2, employee_no: 'E2', name: '乙', verify_code: '清除' },
+      { row_no: 3, employee_no: 'E4', name: '丁', verify_code: 'NEW444' }, { row_no: 4, employee_no: 'E5', name: '戊', verify_code: 'NEW555' },
     ]);
-    expect(await codes(ev.id, h)).toEqual({ 甲: 'NEW11', 乙: null, 丁: 'NEW44', 戊: 'NEW55' });
+    expect(await codes(ev.id, h)).toEqual({ 甲: 'NEW111', 乙: null, 丁: 'NEW444', 戊: 'NEW555' });
     expect(await undo(ev.id)).toEqual({ removed: 1, restored: 1, reverted: 3, total: 4 });
     expect(await codes(ev.id, h)).toEqual(before);
     const [b] = await admin<{ t: string }>('select string_agg(b::text, $2) as t from import_batches b where event_id = $1', [ev.id, '\n']);
@@ -529,27 +530,27 @@ describe('名單的驗證碼（AC-CHK-04）', () => {
 
   it('姓名和驗證碼都一樣：檔案裡的、和名單上留著的人撞到的，預覽都標出列號，而且不能套用', async () => {
     const ev = await makeEvent();
-    await add(ev.id, { name: '陳怡君', employee_no: 'M1', verify_code: 'SAME1' });
-    await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '林志明', verify_code: 'SAME2' }], { remove: false });
+    await add(ev.id, { name: '陳怡君', employee_no: 'M1', verify_code: 'SAME11' });
+    await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '林志明', verify_code: 'SAME22' }], { remove: false });
     // 第 1、3 列互撞；第 2 列撞到後台新增的人（不會被移除）；第 4 列撞到先前匯入、這次不在檔案裡的人（可以移除）；第 5 列同名不同碼，沒事
     const s = await stage(ev.id, [
-      { row_no: 1, employee_no: 'A1', name: '王 小明', verify_code: 'dup99' }, { row_no: 2, employee_no: 'A2', name: '陳怡君', verify_code: 'SAME1' },
-      { row_no: 3, employee_no: 'A3', name: '王小明', verify_code: 'ＤＵＰ99' }, { row_no: 4, employee_no: 'A4', name: '林志明', verify_code: 'SAME2' },
-      { row_no: 5, employee_no: 'A5', name: '王小明', verify_code: 'DUP98' },
+      { row_no: 1, employee_no: 'A1', name: '王 小明', verify_code: 'dup999' }, { row_no: 2, employee_no: 'A2', name: '陳怡君', verify_code: 'SAME11' },
+      { row_no: 3, employee_no: 'A3', name: '王小明', verify_code: 'ＤＵＰ999' }, { row_no: 4, employee_no: 'A4', name: '林志明', verify_code: 'SAME22' },
+      { row_no: 5, employee_no: 'A5', name: '王小明', verify_code: 'DUP988' },
     ]);
     const p = await preview(s.batch);
     expect(p.codeClashes).toEqual([{ rows: [1, 3], kept: 0, removable: 0 }, { rows: [2], kept: 1, removable: 0 }, { rows: [4], kept: 0, removable: 1 }]);
-    expect(JSON.stringify(p)).not.toMatch(/dup99|same[12]/i);
-    for (const h of Object.values(await hashes(ev.id, ['DUP99', 'SAME1', 'SAME2']))) expect(JSON.stringify(p)).not.toContain(h);
+    expect(JSON.stringify(p)).not.toMatch(/dup999|same(11|22)/i);
+    for (const h of Object.values(await hashes(ev.id, ['DUP999', 'SAME11', 'SAME22']))) expect(JSON.stringify(p)).not.toContain(h);
     const before = await roster(ev.id);
     await expect(apply(s.batch, s.version)).rejects.toThrow('fafa:verify_code_taken');
     expect(await roster(ev.id)).toEqual(before);
     // 只和「可以移除的人」撞到：選移除就能匯入，選留著不行
-    const only = await stage(ev.id, [{ row_no: 1, employee_no: 'A4', name: '林志明', verify_code: 'SAME2' }]);
+    const only = await stage(ev.id, [{ row_no: 1, employee_no: 'A4', name: '林志明', verify_code: 'SAME22' }]);
     await expect(apply(only.batch, only.version, { remove: false })).rejects.toThrow('fafa:verify_code_taken');
     expect(await apply(only.batch, only.version, { remove: true })).toMatchObject({ added: 1, removed: 1 });
     // 留空保留的驗證碼也算：改名之後和別人撞到
-    const renamed = await stage(ev.id, [{ row_no: 1, employee_no: 'A4', name: '林志明' }, { row_no: 2, employee_no: 'A6', name: '林志明', verify_code: 'SAME2' }]);
+    const renamed = await stage(ev.id, [{ row_no: 1, employee_no: 'A4', name: '林志明' }, { row_no: 2, employee_no: 'A6', name: '林志明', verify_code: 'SAME22' }]);
     expect((await preview(renamed.batch)).codeClashes).toEqual([{ rows: [1, 2], kept: 0, removable: 0 }]);
   });
 
@@ -565,18 +566,18 @@ describe('名單的驗證碼（AC-CHK-04）', () => {
 
   it('資料庫自己也檢查格式與證號；後台新增可以帶驗證碼，同名同碼擋下、整筆不寫入', async () => {
     const ev = await makeEvent();
-    for (const bad of ['123', 'AB-12', 'x'.repeat(21), 'A123456789']) {
+    for (const bad of ['1234', '12345', 'AB-1234', 'x'.repeat(21), 'A123456789']) {
       await expect(stage(ev.id, [{ row_no: 1, name: '甲', verify_code: bad }]), bad).rejects.toThrow('fafa:bad_verify_code');
       await expect(add(ev.id, { name: '甲', verify_code: bad }), bad).rejects.toThrow('fafa:bad_verify_code');
     }
     expect(await roster(ev.id)).toEqual([]);
     const api = (body: unknown) => call('POST', `/api/events/${ev.id}/attendees`, { user: owner, org: ctx.orgId, body });
-    expect((await api({ name: '甲', verifyCode: ' one1 ' })).status).toBe(201);
-    expect((await api({ name: '甲', verifyCode: 'TWO22' })).status).toBe(201);
-    expect((await api({ name: '乙', verifyCode: 'ONE1' })).status).toBe(201);
-    const taken = await api({ name: ' 甲', verifyCode: 'ONE1' });
+    expect((await api({ name: '甲', verifyCode: ' one111 ' })).status).toBe(201);
+    expect((await api({ name: '甲', verifyCode: 'TWO222' })).status).toBe(201);
+    expect((await api({ name: '乙', verifyCode: 'ONE111' })).status).toBe(201);
+    const taken = await api({ name: ' 甲', verifyCode: 'ONE111' });
     expect([taken.status, taken.json.code]).toEqual([409, 'verify_code_taken']);
-    for (const verifyCode of ['12', 'A123456789', '有中文字']) {
+    for (const verifyCode of ['1234', '12345', 'A123456789', '有中文字在裡面']) {
       const res = await api({ name: '丙', verifyCode });
       expect(res.status).toBe(400);
       expect(res.text).not.toContain(verifyCode);
@@ -586,9 +587,31 @@ describe('名單的驗證碼（AC-CHK-04）', () => {
     expect(list.map((a) => [a.name, a.hasVerifyCode])).toEqual([['甲', true], ['甲', true], ['乙', true], ['丁', false]]);
   });
 
+  it('migration 檔頭的回滾步驟：復原用的快照裡的雜湊清得掉，其他復原資料都還在', async () => {
+    const sql = readFileSync(new URL('../../../supabase/migrations/20261231000029_verify_code.sql', import.meta.url), 'utf8');
+    const lines = sql.split('\n');
+    const at = lines.findIndex((l) => /^--\s+update public\.import_batches b/.test(l));
+    expect(at, '回滾說明沒有清掉 import_batches.before 的 verify_hash').toBeGreaterThan(0);
+    const end = lines.findIndex((l, i) => i >= at && l.trimEnd().endsWith(';'));
+    const cleanup = lines.slice(at, end + 1).map((l) => l.replace(/^--\s*/, '')).join('\n');
+
+    const ev = await makeEvent();
+    await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '甲', verify_code: 'OLD111' }, { row_no: 2, employee_no: 'E2', name: '乙', verify_code: 'OLD222' }]);
+    await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '甲改', verify_code: 'NEW111' }, { row_no: 2, employee_no: 'E3', name: '丙' }]);
+    const before = async () => (await admin<{ b: { removed: Record<string, unknown>[]; updated: Record<string, unknown>[]; hashes: unknown } }>("select before as b from import_batches where event_id = $1 and status = 'applied'", [ev.id]))[0]!.b;
+    const was = await before();
+    expect([...was.removed, ...was.updated].filter((r) => r.verify_hash)).toHaveLength(2);
+    // 只跑這一場，不動其他測試的資料
+    await admin(cleanup.replace(/;\s*$/, ` and b.event_id = '${ev.id}'`));
+    const without = (list: Record<string, unknown>[]) => list.map(({ verify_hash: _, ...rest }) => rest);
+    expect(await before()).toEqual({ ...was, removed: without(was.removed), updated: without(was.updated) });
+    expect(JSON.stringify(await before())).not.toContain('verify_hash');
+    expect(await undo(ev.id)).toMatchObject({ removed: 1, restored: 1, reverted: 1 });
+  });
+
   it('複製活動不帶名單，也就沒有驗證碼', async () => {
     const ev = await makeEvent();
-    await add(ev.id, { name: '甲', verify_code: 'ONE1' });
+    await add(ev.id, { name: '甲', verify_code: 'ONE111' });
     const { id } = await one<{ id: string }>(ctx, "select app.copy_event($1, $2, '複製的', '2027-02-01') as id", [ev.id, `t${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`]);
     expect(await admin('select 1 from attendee_verify_codes where event_id = $1', [id])).toEqual([]);
   });

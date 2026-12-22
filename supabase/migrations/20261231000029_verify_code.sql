@@ -15,10 +15,16 @@
 -- 1. drop function app.self_checkin(text, text, text, text, uuid, boolean, text)，重建 20261215000009 的 app.self_checkin 與它的權限；
 --    app.self_gate 換回 20261215000009；app.add_attendee 換回 20261215000008；
 --    app.import_add_rows、import_preview、import_apply、import_undo 換回 20261215000006；app.rehearsal_start 換回 20261229000027。
--- 2. drop function app.verify_secret(uuid), app.verify_hash(bytea, text), app.verify_code_ok(text), app.verify_code_clash(uuid)。
--- 3. drop table public.attendee_verify_codes；delete from public.data_registry where table_name = 'attendee_verify_codes'；
+-- 2. 清掉復原用快照裡的雜湊（其他復原資料留著，「復原這次匯入」照樣能用）。要在第 1 步之後做，不然新的匯入又會寫進來：
+--    update public.import_batches b
+--      set before = b.before
+--        || jsonb_build_object('updated', (select coalesce(jsonb_agg(x - 'verify_hash' order by n), '[]'::jsonb) from jsonb_array_elements(b.before->'updated') with ordinality as t(x, n)))
+--        || jsonb_build_object('removed', (select coalesce(jsonb_agg(x - 'verify_hash' order by n), '[]'::jsonb) from jsonb_array_elements(b.before->'removed') with ordinality as t(x, n)))
+--      where b.before is not null;
+-- 3. drop function app.verify_secret(uuid), app.verify_hash(bytea, text), app.verify_code_ok(text), app.verify_code_clash(uuid)。
+-- 4. drop table public.attendee_verify_codes；delete from public.data_registry where table_name = 'attendee_verify_codes'；
 --    alter table public.import_rows drop column verify_hash, drop column verify_clear；drop index public.attendees_name_key_idx。
--- 4. delete from public.self_checkin_failures where kind = 'name'，再把 self_checkin_failures_kind_check 改回 ('emp', 'device')。
+-- 5. delete from public.self_checkin_failures where kind = 'name'，再把 self_checkin_failures_kind_check 改回 ('emp', 'device')。
 
 create table public.attendee_verify_codes (
   attendee_id uuid primary key,
@@ -65,10 +71,10 @@ language sql immutable set search_path = public, extensions, pg_temp as $$
   select hmac(convert_to('fafa-verify-code:' || p_code, 'UTF8'), p_secret, 'sha256')
 $$;
 
--- 整理過的驗證碼能不能收：4～20 個英數字，而且不是身分證字號、居留證號。與 packages/core/src/roster.ts 相同。
+-- 整理過的驗證碼能不能收：6～20 個英數字，而且不是身分證字號、居留證號。與 packages/core/src/roster.ts 相同。
 create function app.verify_code_ok(p_code text) returns boolean
 language sql immutable set search_path = public, pg_temp as $$
-  select coalesce(p_code ~ '^[A-Z0-9]{4,20}$' and not app.contains_tw_id(p_code), false)
+  select coalesce(p_code ~ '^[A-Z0-9]{6,20}$' and not app.contains_tw_id(p_code), false)
 $$;
 
 -- 這場活動有沒有兩個人姓名和驗證碼都一樣（報到時分不出是誰）。新增、匯入、復原寫完之後檢查，有就整筆取消。
@@ -532,7 +538,7 @@ end $$;
 -- 用員工編號＋姓名、員工編號＋驗證碼、或姓名＋驗證碼報到。比對時忽略全形半形、大小寫與空白；三項都給的話三項都要對。
 -- 和 20261215000009 相同，多了 p_verify（預設 null，部署途中的舊版 API 照樣呼叫得到）。回傳的 status 不變：
 --   mismatch 一律不說是哪一項不對，也不說名單上有沒有這個人、是不是有兩個人同名。
--- 次數：給了員工編號就依員工編號計算；只給姓名＋驗證碼的依姓名計算。手機的那一份照舊。
+-- 次數：給了員工編號就依員工編號計算；只給姓名＋驗證碼的依姓名計算（成功也不歸零）。手機的那一份照舊。
 --   查得到、查不到、驗證碼不對、同名分不出來，走的都是同一段：算一次雜湊、查一次、記兩筆次數。
 drop function app.self_checkin(text, text, text, text, uuid, boolean);
 create function app.self_checkin(p_code text, p_emp text, p_name text, p_device text, p_id uuid, p_pass_ok boolean, p_verify text default null) returns jsonb
@@ -622,8 +628,10 @@ begin
     return jsonb_build_object('status', 'mismatch', 'left', 5 - v_worst);
   end if;
 
+  -- 姓名那一筆成功也不清：同名的人可以用自己的驗證碼報到，把猜別人的次數歸零。留著自然過期（10 分鐘）。
+  -- 員工編號只對到一個人，照舊清掉
   delete from public.self_checkin_failures
-    where event_id = e.id and ((kind = 'device' and key_hash = v_keys[1]) or (kind = v_kinds[2] and key_hash = v_keys[2]));
+    where event_id = e.id and ((kind = 'device' and key_hash = v_keys[1]) or (kind = 'emp' and not v_by_name and key_hash = v_keys[2]));
   return app.self_checkin_done(e, v_attendee, p_id);
 end $$;
 
