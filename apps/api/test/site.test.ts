@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ADDONS, EARLY_BIRD_END, ntd, TIERS, type TierKey } from '@fafa/core';
@@ -5,6 +6,7 @@ import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
 import { homePage } from '../src/site/home.js';
 import { openTierCache } from '../src/site/tiers.js';
+import { SHOTS } from '../src/site/shots.js';
 import { BACKUP_DAYS, dataProcessingPage, privacyPage, termsPage } from '../src/site/legal.js';
 
 // T20（AC-PLT-10、AC-PLT-14）：官網與法務頁是伺服器輸出的完整 HTML。不需要資料庫。
@@ -111,6 +113,53 @@ describe('官網（T20）', () => {
     for (const b of GUIDE_BUTTONS) {
       expect(guide, b).toContain(`「${b}」`);
       expect(src, b).toContain(b);
+    }
+  });
+
+  it('產品畫面：每一張都有檔案、有替代文字、寫好寬高、只有第一張馬上載；單張 80 KB、全部 500 KB 以內', async () => {
+    const dir = new URL('apps/api/public/site/', root);
+    const files = Object.values(SHOTS).flat();
+    // 資料夾裡的就是頁面用到的這些，沒有換下來忘了刪的
+    expect(readdirSync(dir).sort()).toEqual(files.map((f) => f.file).sort());
+    let total = 0;
+    for (const { file, width, height } of files) {
+      const body = readFileSync(new URL(file, dir));
+      total += body.length;
+      expect(body.length, file).toBeLessThan(80 * 1024);
+      // 瀏覽器會留一個星期：內容變了檔名就要變，所以檔名最後是內容的指紋（重跑 scripts/site-shots.mjs 會換）
+      expect(file).toMatch(new RegExp(`^[a-z-]+-${width}-${createHash('sha256').update(body).digest('hex').slice(0, 8)}\\.webp$`));
+      // 寬高和檔案一致，圖還沒到時留的位置才對、不變形（WebP 帶色彩描述的格式：寬高減一放在第 24、27 個位元組）
+      expect(body.toString('latin1', 8, 16), file).toBe('WEBPVP8X');
+      expect([body.readUIntLE(24, 3) + 1, body.readUIntLE(27, 3) + 1], file).toEqual([width, height]);
+    }
+    expect(total).toBeLessThan(500 * 1024);
+    const assets = read('design/ASSETS.md');
+    for (const name of Object.keys(SHOTS)) expect(assets, name).toContain(`\`${name}\``);
+
+    const page = await home(['t100']);
+    const imgs = [...page.matchAll(/<img [^>]*>/g)].map(([m]) => m!);
+    const used = new Set<string>();
+    for (const img of imgs) {
+      const src = /src="\/site\/([^"]+)"/.exec(img)?.[1];
+      const shot = files.find((f) => f.file === src);
+      expect(shot, img).toBeDefined();
+      expect(img).toContain(`width="${shot!.width}" height="${shot!.height}"`);
+      expect(/ alt="([^"]*)"/.exec(img)?.[1]?.length, img).toBeGreaterThan(9);
+      for (const [, f] of img.matchAll(/\/site\/([a-z0-9-]+\.webp)/g)) used.add(f!);
+    }
+    // 每一張都用到了
+    expect([...used].sort()).toEqual(files.map((f) => f.file).sort());
+    expect(imgs.map((i) => i.includes('loading="lazy"'))).toEqual(imgs.map((_, i) => i > 0));
+  });
+
+  it('官網不連到別的網站：樣式、圖片、字型都是自己的', async () => {
+    for (const [path, page] of Object.entries(await all())) {
+      const urls = [...page.matchAll(/(?:src=|href=|url\()["']?([^"')\s>]+)/g)].map(([, u]) => u!);
+      expect(urls.length, path).toBeGreaterThan(5);
+      for (const u of urls) expect(u, path).toMatch(/^(\/(?!\/)|#|data:)/);
+      for (const [, set] of page.matchAll(/srcset="([^"]+)"/g)) for (const u of set!.split(', ')) expect(u, path).toMatch(/^\/site\//);
+      // 網頁裡用到的檔案真的有
+      for (const u of urls.filter((x) => /^\/(fonts|site)\//.test(x))) expect(() => readFileSync(new URL(`apps/api/public${u}`, root)), u).not.toThrow();
     }
   });
 

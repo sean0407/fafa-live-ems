@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 // T20（AC-PLT-10、AC-PLT-14）：關掉 JavaScript 也讀得到官網；價格表開放的級距和下單頁讀的是同一份。
@@ -28,4 +29,58 @@ test('官網：關閉 JavaScript 讀得到介紹與價格，開放的級距和�
   // 不存在的網址不會變成首頁
   expect((await request.get('/no-such-page')).status()).toBe(404);
   await ctx.close();
+});
+
+// T28：產品畫面都載得到、不變形，各種寬度不能橫向捲動；整頁只連自己的網站。設 SHOTS=資料夾 會存整頁截圖，存完要打開看過。
+test('官網：320 到 1920 寬度都不橫向捲動，圖片都載得到、不變形、可以留在瀏覽器裡，沒有外部連線 @layout', async ({ browser, request, baseURL }) => {
+  test.setTimeout(120_000);
+  for (const width of [320, 375, 768, 1280, 1920]) {
+    for (const path of ['/', '/guide']) {
+      const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 700 });
+      const page = await ctx.newPage();
+      const outside: string[] = [];
+      page.on('request', (r) => { if (/^http/.test(r.url()) && new URL(r.url()).origin !== new URL(baseURL!).origin) outside.push(r.url()); });
+      await page.goto(path);
+      // 首屏以外的圖捲到才載：一路捲到底
+      const broken = await page.evaluate(async () => {
+        for (let y = 0; y < document.documentElement.scrollHeight; y += 400) { window.scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 30)); }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        const bad: string[] = [];
+        for (const img of Array.from(document.images)) {
+          await img.decode().catch(() => bad.push(`${img.src} 載不到`));
+          if (Math.abs(img.clientWidth / img.clientHeight - img.naturalWidth / img.naturalHeight) > 0.02) bad.push(`${img.src} 變形了`);
+        }
+        return bad;
+      });
+      expect(broken, `${path} ${width}`).toEqual([]);
+      const { scroll, client, squeezed } = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,
+        // 一行只剩兩三個字的長條
+        squeezed: Array.from(document.querySelectorAll('main *')).filter((el) => {
+          const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
+          const b = el.getBoundingClientRect();
+          const size = parseFloat(getComputedStyle(el).fontSize);
+          return [...own].length >= 8 && b.width > 0 && getComputedStyle(el).display !== 'inline' && b.width < size * 5;
+        }).map((el) => (el.textContent ?? '').slice(0, 12)),
+      }));
+      expect(scroll, `${path} ${width}：不能橫向捲動`).toBeLessThanOrEqual(client);
+      expect(squeezed, `${path} ${width}：字被擠成直排`).toEqual([]);
+      expect(outside, `${path} ${width}：連到別的網站`).toEqual([]);
+      if (process.env.SHOTS) {
+        mkdirSync(process.env.SHOTS, { recursive: true });
+        writeFileSync(`${process.env.SHOTS}/site-${path.slice(1) || 'home'}-${width}.png`, await page.screenshot({ fullPage: true }));
+      }
+      if (path === '/' && width === 1280) {
+        const srcs = await page.evaluate(() => Array.from(document.images).map((i) => new URL(i.currentSrc).pathname));
+        expect(srcs.length).toBeGreaterThan(9);
+        for (const src of srcs) {
+          const res = await request.get(src);
+          expect(res.status(), src).toBe(200);
+          expect(res.headers()['content-type'], src).toBe('image/webp');
+          expect(res.headers()['cache-control'], src).toBe('public, max-age=604800');
+        }
+      }
+      await ctx.close();
+    }
+  }
 });
