@@ -169,7 +169,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
     // 在 LINE 裡打開：說明要改用其他瀏覽器（AC-UXD-07）
     await station.evaluate(() => Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone) Safari Line/14.9.0' }));
     await station.getByTestId('scanner-blocked').getByRole('button', { name: '再試一次' }).click();
-    await friendly(station.getByTestId('scanner-blocked'), '改用手機內建的瀏覽器或 Chrome');
+    await friendly(station.getByTestId('scanner-blocked'), '改用 Chrome 或手機原本的瀏覽器');
     await expectMobileLayoutOk(station);
   });
 
