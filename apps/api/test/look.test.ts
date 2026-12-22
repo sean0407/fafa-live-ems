@@ -606,8 +606,8 @@ describe('自訂的領獎說明（AC-DRW-13）', () => {
 
   it('別的組織的人改不了；不是成員直接叫資料庫函式也沒用；活動結束後不能改', async () => {
     const ev = await makeEvent();
-    for (const org of [other.orgId, orgId]) {
-      expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org, body: { claim: '偷改' } })).status, org).toBeGreaterThanOrEqual(403);
+    for (const [org, status] of [[other.orgId, 404], [orgId, 403]] as const) {
+      expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org, body: { claim: '偷改' } })).status, org).toBe(status);
     }
     expect((await call('PUT', `/api/events/${ev.id}/look`, { body: { claim: '偷改' } })).status).toBe(401);
     for (const ctx of [{ userId: other.user.id, orgId }, { userId: other.user.id, orgId: other.orgId }, {}]) {

@@ -123,6 +123,26 @@ export class ShardCore {
     return 'queued';
   }
 
+  /** 正在作答的那一題（過了截止就不算）；還不知道目前狀態是 undefined。 */
+  openQuiz(): QuizWindow | null | undefined {
+    if (!this.snapshot) return undefined;
+    const w = this.snapshot.quiz;
+    return w && this.deps.now() <= w.end ? w : null;
+  }
+
+  /** 這些連著的人裡有幾個這一題還沒作答（同一人連了兩條只算一次）。答案還沒寫進去的也算還沒，和回報的已作答人數才對得起來。 */
+  waitingOf(round: number, connected: Iterable<string>): number {
+    let n = 0;
+    for (const a of new Set(connected)) if (this.answered.get(`${a}:${round}`) !== 'stored') n += 1;
+    return n;
+  }
+
+  /** 這一題已經寫入幾個答案（物件剛醒來時先從暫存讀回）。 */
+  async storedCount(round: number): Promise<number> {
+    await this.ensureLoaded();
+    return this.stored.get(round) ?? 0;
+  }
+
   hasPending(): boolean {
     return this.pending.length > 0;
   }

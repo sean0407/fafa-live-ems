@@ -412,7 +412,7 @@ export const lastSeq = (base: OfflineBase, s: OfflineState): number => s.draws.r
 /** 轉動中的畫面。sample 是動畫用的名字：只有舞台視窗要（控台的是空的），不寫進紀錄。 */
 export function spinningView(s: OfflineState, d: OffDraw, sample: string[] = []): OfflineDrawView {
   // 自動揭曉只有這台離線抽的那一輪才有：線上開始的那一輪離線時揭曉不了
-  const auto = d.offline ? autoRevealOf(d.snap.autoReveal, d.at, d.epoch) : null;
+  const auto = d.offline ? autoRevealOf(d.snap.autoReveal, d.epoch, d.at) : null;
   return { phase: 'spinning', prize: drawPrizeView(s, d), count: d.count, id: d.id, seq: d.seq, round: d.round, sample, ...(d.kind === 'redraw' ? { redraw: true } : {}), ...(auto ? { auto } : {}) };
 }
 /** 舞台動畫用的名字：從名單（已報到的）隨機取最多 60 個，和抽出的結果無關。 */

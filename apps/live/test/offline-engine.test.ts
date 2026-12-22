@@ -101,11 +101,14 @@ describe('離線抽獎引擎', () => {
     const started = await startRound(e);
     const view = started.view as Extract<DrawView, { phase: 'spinning' }>;
     const at = Date.parse((await e.snapshot()).records[0]!.at);
-    expect(view.auto).toEqual({ at: at + 8000, epoch: 4 });
+    expect(view.auto).toEqual({ s: 8, at: at + 8000, epoch: 4 });
     expect(JSON.stringify(started)).not.toContain('來賓');
     // 之後離線資料裡的秒數變了，已經開始的那一輪照開始時記下來的
     local.pack.prizes[0]!.autoReveal = 30;
-    expect(consoleResume(await engineFor(local).snapshot())).toMatchObject({ id: view.id, auto: { at: at + 8000, epoch: 4 } });
+    expect(consoleResume(await engineFor(local).snapshot())).toMatchObject({ id: view.id, auto: { s: 8, at: at + 8000, epoch: 4 } });
+    // 倒數到了自己送的揭曉：紀錄上看得出來；自己按的不帶
+    await e.call('draw/reveal', { draw: view.id, epoch: 4, auto: true });
+    expect(JSON.parse((await e.snapshot()).records[1]!.data)).toMatchObject({ draw: view.id, auto: true });
     // 手動的（舊版資料包沒有這個欄位也是）
     const manual = (await startRound(engineFor(makeLocal()))).view;
     expect(manual).toMatchObject({ phase: 'spinning' });

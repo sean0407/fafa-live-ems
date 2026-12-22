@@ -1074,7 +1074,9 @@ describe('領獎說明與自動揭曉', () => {
   const NOTE = '請到舞台左側服務台，九點半前領獎';
   const boardOf = async (eventId: string) =>
     (await call('POST', `/api/live/${eventId}/stage/board`, { headers: { authorization: `Room ${await token(eventId, 'stage')}` } })).json as { rules: string[] };
-  type Auto = { auto?: { at: number; epoch: number }; prize: Record<string, unknown> };
+  type Auto = { auto?: { s: number; epoch: number; at?: number }; prize: Record<string, unknown> };
+  const revealAudit = (eventId: string, draw: string) =>
+    admin<{ detail: Record<string, unknown> }>("select detail from audit_log where event_id = $1 and action = 'draw.reveal' and detail->>'draw' = $2", [eventId, draw]);
   const autoOf = async (eventId: string, prize: string) =>
     ((await api('GET', `/api/events/${eventId}/prizes`)).json.prizes as { id: string; autoReveal: number | null }[]).find((x) => x.id === prize)!.autoReveal;
   const edit = async (eventId: string, prize: string, body: Record<string, unknown>) =>
@@ -1145,7 +1147,7 @@ describe('領獎說明與自動揭曉', () => {
     expect((await admin<{ n: number | null }>('select auto_reveal as n from prizes where id = $1', [prize]))[0]!.n).toBeNull();
   });
 
-  it('開始的回應帶揭曉的時刻與主控世代，但沒有得獎者；時間到了伺服器不會自己揭曉；重送同一次開始是同一個時刻', async () => {
+  it('開始的回應與送給房間的畫面帶秒數與主控世代，但沒有得獎者、也沒有時刻（房間送出去時才算）；時間到了伺服器不會自己揭曉', async () => {
     const ev = await makeEvent(people(30));
     const prize = await addPrize(ev.id, { quantity: 6, perDraw: 3, autoReveal: 3 } as PrizeInput);
     const board = await live(ev.id, 'board');
@@ -1157,9 +1159,9 @@ describe('領獎說明與自動揭曉', () => {
     const s = await start(ev.id, prize, body);
     expect(s.status, s.text).toBe(200);
     const id = viewOf(s).id;
-    const [row] = await admin<{ ms: string; snap: number }>("select floor(extract(epoch from started_at) * 1000) as ms, (rules->'prize'->'autoReveal')::int as snap from draws where id = $1", [id]);
-    expect(row!.snap).toBe(3);
-    expect((s.json.view as Auto).auto).toEqual({ at: Number(row!.ms) + 3000, epoch: 0 });
+    expect(await admin("select (rules->'prize'->'autoReveal')::int as snap from draws where id = $1", [id])).toEqual([{ snap: 3 }]);
+    // 審查回歸：不能用資料庫交易開始的時間算揭曉的時刻（等抽獎鎖時會早很多）
+    expect((s.json.view as Auto).auto).toEqual({ s: 3, epoch: 0 });
     // 送給房間的也有（控台重新整理靠它接著倒數）；兩份都沒有得獎者
     const sent = staged.slice(before).map((x) => x.view as (Auto & View) | null).filter((v) => v?.phase === 'spinning');
     expect(sent).toHaveLength(1);
@@ -1167,11 +1169,11 @@ describe('領獎說明與自動揭曉', () => {
     const leak = JSON.stringify([s.json, { ...sent[0], sample: [] }]);
     expect(leak).not.toContain('winners');
     for (const w of await winnersOf(id)) for (const secret of [w.attendee_id, w.employee_no!, w.name]) expect(leak).not.toContain(secret);
-    // 重送：同一輪、同一個時刻
+    // 重送：同一輪（時刻由房間記著，不會重新起算）
     const again = await start(ev.id, prize, body);
     expect(again.json).toMatchObject({ repeat: true, view: { id, auto: (s.json.view as Auto).auto } });
     // 時間到了：沒有人送揭曉就還是沒揭曉
-    await new Promise((r) => setTimeout(r, Math.max(0, (s.json.view as Auto).auto!.at - Date.now()) + 500));
+    await new Promise((r) => setTimeout(r, 3_500));
     expect(await admin('select 1 from draw_actions where draw_id = $1', [id])).toHaveLength(0);
     expect((await live(ev.id, 'board')).json.pending).toBe(id);
     // 兩個視窗同時送揭曉：只有一筆紀錄，兩邊拿到同一份名單
@@ -1184,7 +1186,31 @@ describe('領獎說明與自動揭曉', () => {
     const m = await start(ev.id, manual);
     expect(viewOf(m)).not.toHaveProperty('auto');
     await reveal(ev.id, viewOf(m).id);
-  });
+  }, 30_000);
+
+  it('操作紀錄看得出是倒數到了自己送的還是自己按的；這個標記不影響能不能揭曉', async () => {
+    const ev = await makeEvent(people(6));
+    const prize = await addPrize(ev.id, { quantity: 6, autoReveal: 5 } as PrizeInput);
+    const marks: unknown[] = [];
+    for (const body of [{ auto: true }, {}, { auto: false }, { auto: 'yes' }, { auto: 1 }]) {
+      const id = viewOf(await start(ev.id, prize)).id;
+      // 帶了標記也一樣要對得上世代
+      expect((await live(ev.id, 'reveal', { draw: id, epoch: 7, ...body })).json.code).toBe('control_lost');
+      expect((await live(ev.id, 'reveal', { draw: id, epoch: 0, ...body })).status).toBe(200);
+      // 之後再送一次不會多記，也改不了原本的標記
+      expect((await live(ev.id, 'reveal', { draw: id, epoch: 0, auto: true })).status).toBe(200);
+      const rows = await revealAudit(ev.id, id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.detail).toMatchObject({ draw: id, prize });
+      marks.push(rows[0]!.detail.auto);
+    }
+    expect(marks).toEqual([true, undefined, undefined, undefined, undefined]);
+    // 匯出的操作紀錄寫得出來；舊版 API 用四個參數呼叫資料庫函式照樣可以
+    expect((await api('GET', `/api/audit/export?event=${ev.id}`)).text).toContain('自動揭曉：是');
+    const old = viewOf(await start(ev.id, prize)).id;
+    await one({}, 'select app.draw_reveal($1, $2, $3, 0) as v', [ev.id, owner.id, old]);
+    expect((await revealAudit(ev.id, old))[0]!.detail).not.toHaveProperty('auto');
+  }, 30_000);
 
   it('接手之後，舊主控的倒數送出的揭曉會被擋下，什麼都沒寫入', async () => {
     const ev = await makeEvent(people(5));

@@ -868,12 +868,12 @@ app.post('/api/live/:eventId/draw/start', async (c) => {
   if (typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch) || !INT4(body.version) || !INT4(body.count)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   // version、count 是操作者在確認框看到的那一份；和現在的不一樣就不抽（不是用來指定結果：只能讓這次開始被拒絕）
   // redraw：這一輪補的是作廢空出來的缺額（決定抽幾位與怎麼標示，不能影響抽到誰）
-  const v = await liveCall<DrawRow & { sample: string[]; repeat: boolean; redraw: boolean; state: 'reveal' | 'cancel' | null; startedAt?: number; epoch?: number }>(
+  const v = await liveCall<DrawRow & { sample: string[]; repeat: boolean; redraw: boolean; state: 'reveal' | 'cancel' | null; epoch?: number }>(
     c, `select app.draw_start($1, $2, $3, ${gate(9, 4)}, $5, $6, $7, $8) as v`, [eventId, user, body.prize, body.epoch, body.request, body.version, body.count, body.redraw === true, held.device]);
   if (v instanceof Response) return v;
   if (v.state === 'cancel') return err(RULE_ERRORS.draw_cancelled![0], 409, 'draw_cancelled');
-  // 這個獎項設了自動揭曉：把揭曉的時刻給控台，由主控的那台倒數、到了送出揭曉（伺服器不會自己揭曉）
-  const auto = autoRevealOf(v.prize.autoReveal, v.startedAt, v.epoch);
+  // 這個獎項設了自動揭曉：由主控的那台倒數、到了送出揭曉（伺服器不會自己揭曉）。揭曉的時刻由房間在送出轉動畫面時算好
+  const auto = autoRevealOf(v.prize.autoReveal, v.epoch);
   const view: DrawView = { phase: 'spinning', prize: drawPrize(eventId, v.prize), count: v.count, id: v.draw, seq: Number(v.seq), round: v.round, sample: v.sample, ...(v.redraw ? { redraw: true } : {}), ...(auto ? { auto } : {}) };
   // 這一輪已經揭曉過（控台重送了舊的請求）：不把舞台退回轉動中
   const stage = v.state === 'reveal' ? true : await stageDraw(c, eventId, view);
@@ -889,7 +889,8 @@ app.post('/api/live/:eventId/draw/reveal', async (c) => {
   const body = await jsonBody(c, 1024);
   if (typeof body.draw !== 'string' || !UUID.test(body.draw)) return err(RULE_ERRORS.draw_not_found![0], 404, 'draw_not_found');
   if (!INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
-  const v = await liveCall<RevealedRow>(c, `select app.draw_reveal($1, $2, $3, ${gate(5, 4)}) as v`, [eventId, user, body.draw, body.epoch, held.device]);
+  // auto：控台說這是倒數到了自己送的。只記進操作紀錄給人看，不影響能不能揭曉
+  const v = await liveCall<RevealedRow>(c, `select app.draw_reveal($1, $2, $3, ${gate(5, 4)}, $6) as v`, [eventId, user, body.draw, body.epoch, held.device, body.auto === true]);
   if (v instanceof Response) return v;
   drawChanged(c, eventId, v.draw);
   // 這場有離線抽獎時，線上揭曉也可能造成名額超出、重複中獎：重掃一次對帳（沒有離線抽獎時很快就回來）
@@ -2927,7 +2928,7 @@ const actorOf = (r: { action: string; actor_user_id: string | null; actor_email:
   r.action === 'support.access' ? `平台支援人員（${(r.actor_user_id ?? '').slice(0, 8)}）` : who(r.actor_user_id, r.actor_email) ?? '系統';
 
 /** 匯出的「細節」只列這幾個欄位；人是誰一律看「操作人」「對象」兩欄（那裡會遮蔽已離開的人），不輸出完整的使用者編號。 */
-const AUDIT_DETAIL_LABELS: Record<string, string> = { role: '角色', from: '原本', to: '改為', rows: '筆數', truncated: '有截斷', tier: '級距', total: '金額', discount: '折扣', by: '操作者', kind: '種類', attendees: '參加者', winners: '得獎者', hours: '小時', name: '名稱', source: '報到資料' };
+const AUDIT_DETAIL_LABELS: Record<string, string> = { role: '角色', from: '原本', to: '改為', rows: '筆數', truncated: '有截斷', tier: '級距', total: '金額', discount: '折扣', by: '操作者', kind: '種類', attendees: '參加者', winners: '得獎者', hours: '小時', name: '名稱', source: '報到資料', auto: '自動揭曉' };
 /** 離線期間抽獎用的報到資料（AC-OFF-02）：選「全部名單都算已到」是放寬規則，匯出要看得出來 */
 const ATTENDANCE_LABELS: Record<string, string> = { synced: '已同步的報到', all: '全部名單都算已到' };
 function auditDetailText(detail: Record<string, unknown> | null): string {

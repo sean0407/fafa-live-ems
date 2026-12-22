@@ -231,3 +231,34 @@ describe('重連時還原已選的答案（AC-QUZ-05）', () => {
     expect(await again.choiceOf('p1', 1)).toBeNull();
   });
 });
+
+describe('連著、還沒作答的人數（舞台的作答進度）', () => {
+  it('作答過的不算；同一個人連了兩條只算一次；還沒寫進去的答案先不算作答，和回報的人數對得起來', async () => {
+    const d = deps();
+    const core = new ShardCore(d);
+    await core.current();
+    expect(core.waitingOf(1, ['p1', 'p2', 'p2', 'p3'])).toBe(3);
+    await core.submit('p1', 1, 2, 'a', 500, () => {});
+    expect([core.waitingOf(1, ['p1', 'p2', 'p3']), await core.storedCount(1)]).toEqual([3, 0]);
+    await core.flush();
+    expect([core.waitingOf(1, ['p1', 'p2', 'p3']), await core.storedCount(1)]).toEqual([2, 1]);
+    // 沒作答就離線的人不在名單裡，自然不算；作答後離線的人算在已作答
+    expect(core.waitingOf(1, [])).toBe(0);
+    // 上一題作答過，這一題還沒
+    expect(core.waitingOf(2, ['p1'])).toBe(1);
+  });
+  it('物件重啟後從暫存讀回誰作答過；過了截止就不是作答中；還不知道狀態時說不知道', async () => {
+    const d = deps();
+    const before = new ShardCore(d);
+    await before.submit('p1', 1, 2, 'a', 500, () => {});
+    await before.flush();
+    const core = new ShardCore(d);
+    expect(core.openQuiz()).toBeUndefined();
+    expect(await core.storedCount(1)).toBe(1);
+    expect(core.waitingOf(1, ['p1', 'p2'])).toBe(1);
+    await core.current();
+    expect(core.openQuiz()).toEqual(OPEN);
+    d.clock.now = 10_001;
+    expect(core.openQuiz()).toBeNull();
+  });
+});

@@ -9,7 +9,10 @@
 -- 自動揭曉
 -- * prizes.auto_reveal：開始後幾秒自動揭曉（3～30）；null 是手動。只有後台設定的一般獎項能設，現場加碼、指定頒獎一律手動。
 -- * 時間到了由主控的控台送出和按「揭曉」同一個請求（app.draw_reveal，權限、主控、世代的檢查都不變）。
---   資料庫不會自己揭曉，也沒有新的揭曉函式；開始的回應（app.draw_start）只多了開始時間與世代，一樣不含得獎者。
+--   資料庫不會自己揭曉，也不知道幾點該揭曉：揭曉的時刻由房間在轉動畫面送出的那一刻算（這裡的 started_at 是交易開始的時間，
+--   等抽獎鎖時會早很多，不能拿來倒數）。開始的回應（app.draw_start）只多了開始時的主控世代，一樣不含得獎者。
+-- * app.draw_reveal 多一個 p_auto：控台說這一次是倒數到了自己送的。只記進操作紀錄給人看，不影響任何判斷（控台說的不能當真）。
+--   有預設值，舊版 API 用四個參數呼叫照樣可以。
 -- * 開始時把秒數記進 draws.rules 的獎項快照（和 animation 一樣），之後改獎項不影響已經開始的那一輪。
 --
 -- 下面「其餘同某某」的函式都是原樣抄過來，只加了標明的欄位。
@@ -17,13 +20,21 @@
 -- 上線順序：先套用這個 migration，再部署 API（新版 API 會呼叫 app.set_claim_note、app.prize_set_auto_reveal）。
 --   舊版 API 配新的資料庫可以照常用：多出來的欄位它不讀，存獎項時也不會動到 auto_reveal。
 --
--- 回滾（先回滾前端與 API，再回滾資料庫）：
+-- 回滾：
+--   一般情況只退前端與 API，這個 migration 留著不動：舊版不讀多出來的欄位，已經設定的秒數與領獎說明都還在，之後再上新版就接著用。
+--   真的要連資料庫一起退（先退前端與 API）：移除欄位會失去每個獎項設定的秒數，而且救不回來，要先備份：
+--     create table public.prizes_auto_reveal_backup as select id, auto_reveal from public.prizes where auto_reveal is not null;
+--     alter table public.prizes_auto_reveal_backup enable row level security;
+--     revoke all on public.prizes_auto_reveal_backup from anon, authenticated, fafa_app;
+--   然後：
 --   1. app.look_json 換回 20261226000024 的版本、app.stage_board 換回 20261227000025 的版本；
 --      app.prize_public、app.draw_prize_snapshot、app.draw_start 換回 20261215000011 的版本；app.prize_list 換回 20261215000012 的版本；
 --      app.offline_pack 換回 20261219000017 的版本、app.copy_setup 換回 20261230000028 的版本。
---   2. drop function app.set_claim_note(uuid, text), app.prize_set_auto_reveal(uuid, uuid, integer)。
---   3. alter table public.prizes drop column auto_reveal。
---   settings 裡的 claim_note、draws.rules 裡的 autoReveal 留著沒有影響（舊版不讀它）。
+--   2. drop function app.draw_reveal(uuid, uuid, uuid, integer, boolean)，再執行 20261215000011 的 app.draw_reveal，
+--      並重新設權限：revoke all ... from public, anon, authenticated; grant execute ... to fafa_app。
+--   3. drop function app.set_claim_note(uuid, text), app.prize_set_auto_reveal(uuid, uuid, integer)。
+--   4. alter table public.prizes drop column auto_reveal。
+--   settings 裡的 claim_note、draws.rules 裡的 autoReveal、操作紀錄裡的 auto 留著沒有影響（舊版不讀它）。
 
 -- 領獎說明 -----------------------------------------------------------------------
 -- 其餘同 20261226000024
@@ -178,7 +189,7 @@ begin
       from public.prizes p where p.event_id = p_event and p.kind in ('normal', 'bonus')), '[]'::jsonb));
 end $$;
 
--- 其餘同 20261215000011。快照多記 autoReveal；回應多帶開始時間（毫秒）與世代，控台用它倒數
+-- 其餘同 20261215000011。快照多記 autoReveal；回應多帶開始時的主控世代
 create or replace function app.draw_start(p_event uuid, p_user uuid, p_prize uuid, p_epoch integer, p_request uuid, p_version integer, p_expect integer, p_redraw boolean) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -207,7 +218,7 @@ begin
     if v_draw.prize_id is distinct from p_prize or v_draw.kind <> (case when v_redraw then 'redraw' else 'draw' end) then raise exception 'fafa:request_conflict'; end if;
     return jsonb_build_object('draw', v_draw.id, 'seq', v_draw.seq, 'round', v_draw.round, 'count', v_draw.count,
       'pool', v_draw.pool_size, 'prize', app.draw_prize_view(v_draw), 'sample', '[]'::jsonb, 'repeat', true, 'redraw', v_draw.kind = 'redraw',
-      'startedAt', floor(extract(epoch from v_draw.started_at) * 1000), 'epoch', v_draw.control_epoch,
+      'epoch', v_draw.control_epoch,
       'state', (select x.action from public.draw_actions x where x.draw_id = v_draw.id));
   end if;
 
@@ -268,8 +279,37 @@ begin
 
   return jsonb_build_object('draw', v_draw.id, 'seq', v_draw.seq, 'round', v_draw.round, 'count', v_count,
     'pool', cardinality(v_pool), 'prize', app.draw_prize_view(v_draw), 'sample', v_sample, 'repeat', false, 'redraw', v_redraw, 'state', null,
-    'startedAt', floor(extract(epoch from v_draw.started_at) * 1000), 'epoch', v_draw.control_epoch);
+    'epoch', v_draw.control_epoch);
 end $$;
+
+-- 其餘同 20261215000011。p_auto 只記進操作紀錄（「自動揭曉」），不影響任何判斷
+drop function app.draw_reveal(uuid, uuid, uuid, integer);
+create function app.draw_reveal(p_event uuid, p_user uuid, p_draw uuid, p_epoch integer, p_auto boolean default false) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_org uuid := app.live_org(p_event, p_user);
+  v_epoch integer;
+  v_draw public.draws;
+  v_action text;
+begin
+  select e.control_epoch into v_epoch from public.events e where e.id = p_event for share;
+  perform pg_advisory_xact_lock(hashtextextended('fafa:draw:' || p_event::text, 0));
+  select * into v_draw from public.draws d where d.id = p_draw and d.event_id = p_event;
+  if not found then raise exception 'fafa:draw_not_found'; end if;
+  select x.action into v_action from public.draw_actions x where x.draw_id = p_draw;
+  if v_action = 'cancel' then raise exception 'fafa:draw_cancelled'; end if;
+  if v_action is null then
+    if p_epoch is null or v_epoch <> p_epoch then raise exception 'fafa:control_lost'; end if;
+    insert into public.draw_actions (draw_id, org_id, event_id, action, actor_user_id, control_epoch)
+      values (p_draw, v_org, p_event, 'reveal', p_user, v_epoch);
+    insert into public.audit_log (org_id, event_id, actor_user_id, action, detail)
+      values (v_org, p_event, p_user, 'draw.reveal', jsonb_build_object('draw', p_draw, 'prize', v_draw.prize_id, 'round', v_draw.round)
+              || case when p_auto then jsonb_build_object('auto', true) else '{}'::jsonb end);
+  end if;
+  return app.draw_revealed_view(v_draw);
+end $$;
+revoke all on function app.draw_reveal(uuid, uuid, uuid, integer, boolean) from public, anon, authenticated;
+grant execute on function app.draw_reveal(uuid, uuid, uuid, integer, boolean) to fafa_app;
 
 -- 其餘同 20261219000017
 create or replace function app.offline_pack(p_event uuid, p_user uuid, p_device text) returns jsonb

@@ -167,7 +167,8 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       case 'draw/reveal': {
         const plan = planReveal(s, String(b.draw), o.epoch());
         if (!plan.ok) throw fail(plan.error);
-        if (plan.kind) { sameEpoch(b); snap = await commit(snap, plan.kind, plan.data); }
+        // auto：倒數到了自己送的（只記著給人看，和線上的操作紀錄一樣）
+        if (plan.kind) { sameEpoch(b); snap = await commit(snap, plan.kind, b.auto === true ? { ...plan.data, auto: true } : plan.data); }
         const d = snap.state.draws.find((x) => x.id === b.draw) as OffDraw;
         return { view: asDrawView(revealedView(snap.state, d)), stage: true };
       }

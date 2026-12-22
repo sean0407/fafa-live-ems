@@ -90,7 +90,7 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
       )}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
       {ready && <OfflineTeam call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
-      {ready && <DrawPanel eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} skew={0} />}
+      {ready && <DrawPanel eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" />}
       {ready && <OfflineClaims call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
     </div>
   );

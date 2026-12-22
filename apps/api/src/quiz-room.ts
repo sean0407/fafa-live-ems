@@ -130,30 +130,34 @@ export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count
 }
 
 /**
- * 各分片這一題連著的手機數（作答進度條的分母）。不另外問：出題的廣播本來就會送到每一片，分片順便回報；之後每回報一次已作答人數也帶一次。
- * 每一片取這一題看過的最大值：作答後鎖屏、斷線的人也算在內，比例不會因此跳高。
+ * 各分片這一題連著、還沒作答的人數（分片編號 → [人數, 回報的時間]）。作答進度條的分母＝已作答的人＋這些人：
+ * 作答後離線的人算在已作答，還沒作答就離線的人不算，剩下的人全部答完就是滿格。
+ * 不另外問：出題的廣播本來就會送到每一片，分片順便回報；之後每寫一批答案、作答中有人連上或離線時分片自己回報。
  */
-export interface QuizPhones { round: number; by: Record<string, number> }
+export interface QuizWaiting { round: number; by: Record<string, [number, number]> }
 
-/** 出題的廣播送完（got：每一片回報的手機數，送不到的是 null）：每一片都回報了才算數；有一片不知道就整題不顯示進度條（回 null）。 */
-export function phonesFrom(round: number, got: ReadonlyMap<number, number | null>): QuizPhones | null {
-  const by: Record<string, number> = {};
+/** 出題的廣播送完（got：每一片回報的人數，送不到的是 null）：每一片都回報了才算數；有一片不知道就整題不顯示進度條（回 null）。 */
+export function waitingFrom(round: number, got: ReadonlyMap<number, number | null>): QuizWaiting | null {
+  const by: QuizWaiting['by'] = {};
   for (const [i, n] of got) {
     if (n === null) return null;
-    by[i] = n;
+    by[i] = [n, 0];
   }
   return { round, by };
 }
 
-/** 分片回報已作答人數時順便帶的手機數。這一題還不知道其他分片的（或不是這一題的）就不記。回傳有沒有變。 */
-export function notePhones(phones: QuizPhones | null | undefined, round: number, shard: number, n: number | undefined): boolean {
-  if (!phones || phones.round !== round || n === undefined || n <= (phones.by[shard] ?? 0)) return false;
-  phones.by[shard] = n;
-  return true;
+/** 分片之後的回報：照分片回報的時間，晚到的舊回報不收。這一題還不知道其他分片的（或不是這一題的）就不記。回傳有沒有變。 */
+export function noteWaiting(waiting: QuizWaiting | null | undefined, round: number, shard: number, n: number | undefined, at: number): boolean {
+  if (!waiting || waiting.round !== round || n === undefined) return false;
+  const old = waiting.by[shard];
+  if (old && at < old[1]) return false;
+  waiting.by[shard] = [n, at];
+  return old?.[0] !== n;
 }
 
-export const phonesTotal = (phones: QuizPhones | null | undefined, round: number): number | undefined =>
-  (phones && phones.round === round ? Object.values(phones.by).reduce((a, b) => a + b, 0) : undefined);
+/** 這一題現在可以作答的人數；不知道是 undefined。 */
+export const phonesTotal = (waiting: QuizWaiting | null | undefined, round: number, answered: number): number | undefined =>
+  (waiting && waiting.round === round ? Object.values(waiting.by).reduce((sum, [n]) => sum + n, answered) : undefined);
 
 /** 分片用來檢查答案的作答時段（只有作答中與時間到、還在收答案的時候）。 */
 export function quizWindow(rq: RoomQuiz | null | undefined): QuizWindow | null {

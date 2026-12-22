@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { drawFor, canReceive, helloOverdue, HELLO_TIMEOUT_MS, isHolder, nextControl, hostTokenComplete, hostsToClose, PAIR_UNVERIFIED_MS, revokeKey, isRevokedToken } from '../src/room-rules';
+import { nextDraw, type DrawView } from '@fafa/protocol';
+import { stampDraw, drawFor, canReceive, helloOverdue, HELLO_TIMEOUT_MS, isHolder, nextControl, hostTokenComplete, hostsToClose, PAIR_UNVERIFIED_MS, revokeKey, isRevokedToken } from '../src/room-rules';
 
 describe('房間連線規則', () => {
   it('憑證到期的連線收不到廣播', () => {
@@ -276,6 +277,28 @@ describe('配對的舞台（T14，AC-LIV-02）', () => {
   });
 });
 
+describe('自動揭曉的時刻由房間算（審查回歸：等資料庫鎖的時間不能算進倒數）', () => {
+  const prize = { id: 'p', name: '頭獎', kind: 'normal', animation: 'slot' } as never;
+  const started = (sample: string[] = []): DrawView => ({ phase: 'spinning', prize, count: 1, id: 'd', seq: 1, round: 1, sample, auto: { s: 3, epoch: 2 } });
+  const autoOf = (v: DrawView | null | 'keep') => (v && v !== 'keep' && v.phase === 'spinning' ? v.auto : undefined);
+  it('把轉動畫面送出去的那一刻才起算；沒設自動揭曉的、其他階段不動', () => {
+    expect(autoOf(stampDraw(started(), 50_000))).toEqual({ s: 3, epoch: 2, at: 53_000 });
+    const manual: DrawView = { ...started(), auto: undefined } as DrawView;
+    expect(stampDraw(manual, 50_000)).toBe(manual);
+    expect(stampDraw(null, 50_000)).toBeNull();
+  });
+  it('同一輪重送開始：還是原本的時刻，不會重新起算', () => {
+    const room = stampDraw(started(['甲']), 50_000);
+    const again = nextDraw(room, started(), 1);
+    expect(autoOf(stampDraw(again as DrawView, 90_000))).toEqual({ s: 3, epoch: 2, at: 53_000 });
+  });
+  it('控台：請求的回應（沒有時刻）比房間的通知早到或晚到，最後都是房間算的那一個', () => {
+    const room = stampDraw(started(['甲']), 50_000)!;
+    expect(autoOf(nextDraw(started(), room, 1))).toMatchObject({ at: 53_000 });
+    expect(autoOf(nextDraw(room, started(), 1))).toMatchObject({ at: 53_000 });
+  });
+});
+
 describe('抽獎畫面依角色分送（審查回歸：遮名不讓全名到舞台，AC-DRW-12）', () => {
   const prize = { id: 'p', name: '頭獎', kind: 'normal', animation: 'slot' } as never;
   const spin = { phase: 'spinning' as const, prize, count: 1, id: 'd', seq: 1, round: 1, sample: ['王小明', '林美君'], mask: true };
@@ -288,7 +311,7 @@ describe('抽獎畫面依角色分送（審查回歸：遮名不讓全名到舞�
     for (const role of ['stage', 'console'] as const) expect(drawFor(role, shown)).not.toHaveProperty('mask');
   });
   it('自動揭曉的時刻只給控台；舞台拿不到（它等揭曉的訊息，不自己倒數）；房間記著的那一份不動', () => {
-    const auto = { at: 123, epoch: 2 };
+    const auto = { s: 3, at: 123, epoch: 2 };
     for (const mask of [true, false]) {
       const view = { ...spin, mask, auto };
       expect(drawFor('console', view)).toMatchObject({ auto });

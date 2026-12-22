@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, applyTeamCommand, closeFlow, newFlow, newTeamFlow, tickFlow, type QuizFlow, type TeamCommand, type TeamFlow } from '@fafa/core';
-import { boardOf, currentGame, decideStart, isTeamFlow, notePhones, phonesFrom, phonesTotal, podiumOf, quizView, quizWindow, resultsOf, scoreAnswers, teamView, type RoomQuiz, type RoomTeam, type Standings } from '../src/quiz-room';
+import { boardOf, currentGame, decideStart, isTeamFlow, noteWaiting, phonesTotal, podiumOf, quizView, quizWindow, resultsOf, scoreAnswers, teamView, waitingFrom, type RoomQuiz, type RoomTeam, type Standings } from '../src/quiz-room';
 
 const questions: RoomQuiz['questions'] = [
   { id: '11111111-1111-4111-8111-111111111111', kind: 'single', text: '公司幾歲？', options: ['10', '15', '20'], answer: 1, limit: 10, points: 'standard', image: 'abcdef0123456789' },
@@ -227,24 +227,32 @@ describe('審查回歸：頒獎台與舞台模式的進度', () => {
   });
 });
 
-describe('作答進度的分母：這一題連著的手機數', () => {
+describe('作答進度的分母：已作答的人加上連著還沒作答的人', () => {
   it('出題的廣播每一片都回報才算數；有一片送不到就不知道', () => {
-    expect(phonesTotal(phonesFrom(3, new Map([[0, 12], [1, 0], [2, 30]])), 3)).toBe(42);
-    expect(phonesFrom(3, new Map([[0, 12], [1, null]]))).toBeNull();
-    expect(phonesTotal(null, 3)).toBeUndefined();
+    expect(phonesTotal(waitingFrom(3, new Map([[0, 12], [1, 0], [2, 30]])), 3, 0)).toBe(42);
+    expect(waitingFrom(3, new Map([[0, 12], [1, null]]))).toBeNull();
+    expect(phonesTotal(null, 3, 5)).toBeUndefined();
     // 上一題的不拿來用
-    expect(phonesTotal(phonesFrom(2, new Map([[0, 12]])), 3)).toBeUndefined();
+    expect(phonesTotal(waitingFrom(2, new Map([[0, 12]])), 3, 0)).toBeUndefined();
   });
-  it('之後回報已作答人數時順便更新：只往上（作答完鎖屏的人不扣掉）；後來才有人連上的分片也算', () => {
-    const p = phonesFrom(3, new Map([[0, 12], [1, 5]]))!;
-    expect(notePhones(p, 3, 0, 15)).toBe(true);
-    expect(notePhones(p, 3, 1, 2)).toBe(false);
-    expect(notePhones(p, 3, 4, 3)).toBe(true);
-    expect(phonesTotal(p, 3)).toBe(23);
-    // 不是這一題的、舊版分片沒帶的、還不知道總數的：不記
-    expect(notePhones(p, 4, 0, 99)).toBe(false);
-    expect(notePhones(p, 3, 0, undefined)).toBe(false);
-    expect(notePhones(null, 3, 0, 99)).toBe(false);
-    expect(phonesTotal(p, 3)).toBe(23);
+  it('審查回歸：還沒作答就離線的人不再算進分母，剩下的人全部答完就是滿格', () => {
+    const w = waitingFrom(3, new Map([[0, 4]]))!;
+    // 3 個人作答，1 個還連著
+    noteWaiting(w, 3, 0, 1, 100);
+    expect(phonesTotal(w, 3, 3)).toBe(4);
+    // 那一個離線了
+    expect(noteWaiting(w, 3, 0, 0, 200)).toBe(true);
+    expect(phonesTotal(w, 3, 3)).toBe(3);
+  });
+  it('後來才有人連上的分片也算；晚到的舊回報、不是這一題的、舊版分片沒帶的都不收', () => {
+    const w = waitingFrom(3, new Map([[0, 12]]))!;
+    expect(noteWaiting(w, 3, 4, 3, 100)).toBe(true);
+    expect(noteWaiting(w, 3, 0, 9, 200)).toBe(true);
+    expect(noteWaiting(w, 3, 0, 11, 150)).toBe(false);
+    expect(noteWaiting(w, 3, 0, 9, 300)).toBe(false);
+    expect(noteWaiting(w, 4, 0, 99, 400)).toBe(false);
+    expect(noteWaiting(w, 3, 0, undefined, 400)).toBe(false);
+    expect(noteWaiting(null, 3, 0, 99, 400)).toBe(false);
+    expect(phonesTotal(w, 3, 0)).toBe(12);
   });
 });

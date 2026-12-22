@@ -675,7 +675,7 @@ describe('離線時舞台的規則與得獎者總覽（T11c）', () => {
     expect(log.state.prizes.map((p) => p.autoReveal)).toEqual([5, null, null]);
     log.start(uid(501));
     expect(JSON.parse(log.records[0]!.data)).toMatchObject({ snap: { autoReveal: 5 } });
-    expect(resumeView(log.state)).toMatchObject({ phase: 'spinning', auto: { at: Date.parse('2026-12-20T10:00:05.000Z'), epoch: 3 } });
+    expect(resumeView(log.state)).toMatchObject({ phase: 'spinning', auto: { s: 5, at: Date.parse('2026-12-20T10:00:05.000Z'), epoch: 3 } });
     log.run(planReveal(log.state, log.state.draws[0]!.id));
     log.start(uid(502));
     expect(resumeView(log.state)).toMatchObject({ phase: 'spinning' });

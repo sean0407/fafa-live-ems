@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl } from './helpers';
 
 // 領獎說明（AC-DRW-13）、每個獎項的自動揭曉、舞台的作答進度條。
@@ -95,7 +95,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   const phoneCtx = await browser.newContext({ viewport: { width: 375, height: 720 }, isMobile: true });
   const phone = await phoneCtx.newPage();
   await phone.goto(link!);
-  await expect(phone.getByTestId('attendee-scene')).not.toHaveAttribute('data-scene', '');
+  await expect(phone.getByTestId('attendee-scene')).toHaveAttribute('data-scene', /.+/);
 
   const { consolePage, stage } = await openConsole(organizer, page);
   await consolePage.getByRole('button', { name: '抽獎規則', exact: true }).click();
@@ -110,11 +110,6 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await expect(draw.getByTestId('draw-confirm')).toContainText('開始後 3 秒會自動揭曉。');
   await draw.getByRole('button', { name: '確定開始' }).click();
-  await expect(auto).toHaveAttribute('data-do', 'wait');
-  // 倒數的時候控台、舞台、手機都沒有得獎者
-  await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
-  await expect(draw).not.toContainText('王小明');
-  await expect(phone.getByTestId('attendee-prize')).toHaveCount(0);
   await expect(draw.getByTestId('draw-result')).toContainText('王小明');
   await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-settled', 'true');
   await expect(stage.getByTestId('draw-winner')).toContainText('王小明');
@@ -143,6 +138,17 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
     select gen_random_uuid(), w.id, w.org_id, w.event_id, 'claim', 'search', 'online' from winners w where w.draw_id = $1`, [first.id]);
   await phone.reload();
   await expect(phone.getByTestId('attendee-prize')).toHaveAttribute('data-state', 'claimed');
+  await expect(phone.getByTestId('prize-claim')).toHaveCount(0);
+
+  // 作廢的獎也不顯示（作廢的當事人只看到說明請洽工作人員）
+  await dbAdmin(`insert into prize_claims (id, winner_id, org_id, event_id, kind, method, source)
+    select gen_random_uuid(), w.id, w.org_id, w.event_id, 'cancel', 'search', 'online' from winners w where w.draw_id = $1`, [first.id]);
+  await phone.reload();
+  await expect(phone.getByTestId('prize-claim')).toHaveCount(1);
+  await dbAdmin(`insert into winner_actions (winner_id, org_id, event_id, action, reason, return_to_pool, actor_user_id, control_epoch)
+    select w.id, w.org_id, w.event_id, 'void', 'mistake', true, d.actor_user_id, d.control_epoch from winners w join draws d on d.id = w.draw_id where d.id = $1`, [first.id]);
+  await phone.reload();
+  await expect(phone.getByTestId('attendee-prize')).toHaveAttribute('data-state', 'void');
   await expect(phone.getByTestId('prize-claim')).toHaveCount(0);
 
   // ---- 第 2 輪：按「先不要自動揭曉」，時間過了也不揭曉；重新整理還記得；自己按才揭曉 ----
@@ -176,6 +182,12 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
 
   // ---- 第 4 輪（30 秒）：重新整理後接著倒數；手機寬度放得下；打開「整輪取消」就停下倒數；照樣能取消 ----
   await start(consolePage, /二獎/);
+  await expect(auto).toHaveAttribute('data-do', 'wait');
+  // 倒數的時候控台、舞台、手機都沒有得獎者（手機上只有第 1 輪領過的那一個）
+  await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
+  await expect(draw).not.toContainText('王小明');
+  await expect(stage.getByTestId('draw-winner')).toHaveCount(0);
+  await expect(phone.getByTestId('attendee-prize').filter({ hasText: '二獎' })).toHaveCount(0);
   await consolePage.waitForTimeout(2_000);
   await consolePage.reload();
   await expect(auto).toHaveAttribute('data-do', 'wait');
@@ -222,6 +234,174 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await phoneCtx.close();
   await other.close();
   await organizer.close();
+});
+
+/** 自動揭曉的邊界（審查回歸）：一場只有一個人的活動，頭獎 3 秒、二獎 9 秒自動揭曉；控台與舞台都開好。 */
+async function edge(browser: Browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // 測試用的開關：把這台電腦的時間往前撥、讓瀏覽器的儲存空間寫不進去（none／local／all）
+  await context.addInitScript(() => {
+    const w = window as unknown as { __jump: number };
+    w.__jump = 0;
+    const real = Date.now.bind(Date);
+    Date.now = () => real() + w.__jump;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      const mode = document.cookie.match(/fafaStore=(\w+)/)?.[1];
+      if (key.startsWith('fafa.autostop.') && (mode === 'all' || (mode === 'local' && this === localStorage))) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  const page = await context.newPage();
+  const eventName = `自動揭曉邊界 ${Date.now()}`;
+  await loginAndCreateOrg(page);
+  await createEvent(page, eventName);
+  await addAttendee(page, { name: '王小明', employeeNo: 'E001' });
+  const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
+  await addPrize(page, { name: '頭獎', quantity: 20, auto: 3 });
+  await addPrize(page, { name: '二獎', quantity: 20, auto: 9 });
+  await openCheckin(page);
+  const { consolePage, stage } = await openConsole(context, page);
+  const draw = consolePage.getByTestId('draw-panel');
+  const auto = draw.getByTestId('draw-auto');
+  const revealButton = draw.getByRole('button', { name: '揭曉', exact: true });
+  /** 自己按「揭曉」：揭曉一次，操作紀錄上不是自動的。 */
+  const byHand = async () => {
+    await revealButton.click();
+    await expect(draw.getByTestId('draw-result')).toBeVisible();
+    expect((await lastDraw(eventId)).reveals).toBe(1);
+    expect(await marked()).toBe(false);
+  };
+  const marked = async () => (await dbAdmin("select coalesce((detail->>'auto')::boolean, false) as auto from audit_log where event_id = $1 and action = 'draw.reveal' order by id desc limit 1", [eventId]))[0]!.auto;
+  /** 等到最後一輪開始之後過了幾秒。 */
+  const until = (seconds: number) => expect.poll(async () => (await dbAdmin('select extract(epoch from clock_timestamp() - max(started_at))::float8 as s from draws where event_id = $1', [eventId]))[0]!.s as number, SLOW).toBeGreaterThan(seconds);
+  return { context, page, eventId, consolePage, stage, draw, auto, revealButton, byHand, marked, until };
+}
+
+test('自動揭曉（審查回歸）：等資料庫鎖的時間不算進倒數，畫面開始轉之後還是完整的秒數；操作紀錄標明是自動的', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page, eventId, stage, draw, marked } = await edge(browser);
+  // 開始抽的時候資料庫的抽獎鎖被別人拿著 5 秒：畫面開始轉之後還是完整的 3 秒才揭曉
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await draw.getByRole('button', { name: '開始抽獎' }).click();
+  await expect(draw.getByTestId('draw-confirm')).toBeVisible();
+  const locked = dbAdmin("select pg_advisory_xact_lock(hashtextextended('fafa:draw:' || $1::text, 0)), pg_sleep(5)", [eventId]);
+  await page.waitForTimeout(500);
+  await draw.getByRole('button', { name: '確定開始' }).click();
+  await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
+  const spunAt = Date.now();
+  await locked;
+  await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'revealed');
+  expect(Date.now() - spunAt).toBeGreaterThan(2_500);
+  const slow = await lastDraw(eventId);
+  expect(slow.reveals).toBe(1);
+  // 從交易開始算：等鎖的 4 秒多加上完整的 3 秒
+  expect(slow.ms!).toBeGreaterThan(6_500);
+  expect(await marked()).toBe(true);
+  await context.close();
+});
+
+test('自動揭曉（審查回歸）：倒數中電腦的時間被往前撥，不會提早揭曉；重新整理後用伺服器時間重新對', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, eventId, consolePage, draw, auto } = await edge(browser);
+  // 倒數到一半，電腦的時間被往前撥到剛好「時間到」：不提早揭曉，改成手動；重新整理後用伺服器時間重新對
+  await start(consolePage, /二獎/);
+  const left = Number(await draw.getByTestId('draw-auto-left').textContent());
+  await consolePage.evaluate((ms) => { (window as unknown as { __jump: number }).__jump = ms; }, left * 1000);
+  await expect(auto).toContainText('時間剛剛變動過');
+  expect((await lastDraw(eventId)).reveals).toBe(0);
+  await consolePage.reload();
+  await expect(auto).toHaveAttribute('data-do', 'wait');
+  await draw.getByRole('button', { name: '先不要自動揭曉' }).click();
+  await context.close();
+});
+
+test('自動揭曉（審查回歸）：兩個分頁看到同一個時刻；一個停下來，另一個也停', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, eventId, consolePage, auto, byHand, until } = await edge(browser);
+  await start(consolePage, /二獎/);
+  // 同一輪在另一個分頁看到的是同一個時刻
+  const twin = await context.newPage();
+  await twin.goto(consolePage.url());
+  await expect(twin.getByTestId('draw-auto')).toHaveAttribute('data-do', 'wait');
+  await expect(auto).toHaveAttribute('data-do', 'wait');
+  const [a, b] = await Promise.all([consolePage, twin].map(async (p) => Number(await p.getByTestId('draw-auto-left').textContent())));
+  expect(Math.abs(a! - b!)).toBeLessThanOrEqual(1);
+  // 一個分頁停下來，另一個也停；時間過了兩個都不送
+  await twin.getByRole('button', { name: '先不要自動揭曉' }).click();
+  await expect(auto).toHaveAttribute('data-do', 'manual');
+  await until(12);
+  expect((await lastDraw(eventId)).reveals).toBe(0);
+  await twin.close();
+  await byHand();
+  await context.close();
+});
+
+test('自動揭曉（審查回歸）：時間到的時候還不能送，等到能送已經過期就不送', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, eventId, consolePage, auto, byHand, until } = await edge(browser);
+  // 時間到的時候還不能送（面板的資料讀不回來），等到能送已經過期：不送，請操作者按
+  await start(consolePage, /頭獎/);
+  let release = (): void => undefined;
+  const held = new Promise<void>((r) => { release = r; });
+  await consolePage.route('**/draw/board', async (route) => { await held; await route.continue(); });
+  await consolePage.reload();
+  await until(7);
+  release();
+  await expect(auto).toContainText('已經過了自動揭曉的時間');
+  await consolePage.waitForTimeout(1_000);
+  expect((await lastDraw(eventId)).reveals).toBe(0);
+  await consolePage.unroute('**/draw/board');
+  await byHand();
+  await context.close();
+});
+
+test('自動揭曉（審查回歸）：自己按了揭曉但沒送成功，時間到了也不會再自動送一次', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, eventId, consolePage, draw, auto, revealButton, byHand, until } = await edge(browser);
+  // 自己按了揭曉但沒送成功：時間到了也不會再自動送一次；同一台的另一個分頁也不會
+  let tries = 0;
+  await consolePage.route('**/draw/reveal', async (route) => { tries += 1; await route.abort(); });
+  await start(consolePage, /二獎/);
+  await revealButton.click();
+  await expect(draw.getByRole('alert')).toBeVisible();
+  await expect(auto).toHaveAttribute('data-do', 'manual');
+  await until(12);
+  expect(tries).toBe(1);
+  expect((await lastDraw(eventId)).reveals).toBe(0);
+  await consolePage.unroute('**/draw/reveal');
+  await byHand();
+  await context.close();
+});
+
+test('自動揭曉（審查回歸）：停下來記不進 localStorage 時改記在分頁裡；兩個都記不住就講明白', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, eventId, consolePage, draw, auto, byHand, until } = await edge(browser);
+  // 停下來的記號寫不進 localStorage：改記在這個分頁，重新整理還是停著；兩個都寫不進去就講明白
+  const mode = (m: string) => consolePage.evaluate((v) => { document.cookie = `fafaStore=${v}; path=/`; }, m);
+  await mode('local');
+  await start(consolePage, /二獎/);
+  await draw.getByRole('button', { name: '先不要自動揭曉' }).click();
+  await expect(auto).toContainText('這一輪不會自動揭曉');
+  await consolePage.reload();
+  await expect(auto).toHaveAttribute('data-do', 'manual');
+  await until(12);
+  expect((await lastDraw(eventId)).reveals).toBe(0);
+  await byHand();
+  await mode('all');
+  await start(consolePage, /二獎/);
+  await draw.getByRole('button', { name: '先不要自動揭曉' }).click();
+  await expect(auto).toContainText('重新整理後會恢復倒數');
+  await until(12);
+  expect((await lastDraw(eventId)).reveals).toBe(0);
+  for (const width of [320, 375]) {
+    await consolePage.setViewportSize({ width, height: 740 });
+    await expectMobileLayoutOk(consolePage);
+    await draw.scrollIntoViewIfNeeded();
+    await shot(consolePage, `t27-console-unsaved-${width}`);
+  }
+  await byHand();
+  await context.close();
 });
 
 test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到寫一筆揭曉紀錄；舞台規則用同一句領獎說明', async ({ browser }) => {
@@ -277,7 +457,7 @@ test('舞台的作答進度條：分母是連著的手機數，隨作答往前�
   const ev = (await dbAdmin('select id, org_id from events where name = $1', [eventName]))[0] as { id: string; org_id: string };
   const quiz = (await dbAdmin('insert into quizzes (org_id, event_id, name, position) values ($1, $2, $3, 1) returning id', [ev.org_id, ev.id, '暖身題']))[0]!.id as string;
   await dbAdmin(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
-    values ($1, $2, $3, 1, 'truefalse', '尾牙在晚上舉行', '["對","錯"]', 0, 60, 'standard')`, [ev.org_id, ev.id, quiz]);
+    values ($1, $2, $3, 1, 'truefalse', '尾牙在晚上舉行', '["對","錯"]', 0, 90, 'standard')`, [ev.org_id, ev.id, quiz]);
   await openCheckin(page);
   const { consolePage, stage } = await openConsole(organizer, page);
   await stage.setViewportSize({ width: 1920, height: 1080 });
@@ -286,12 +466,14 @@ test('舞台的作答進度條：分母是連著的手機數，隨作答往前�
   for (const link of links.slice(0, 4)) {
     const phone = await (await browser.newContext({ viewport: { width: 375, height: 700 }, isMobile: true })).newPage();
     await phone.goto(link);
-    await expect(phone.getByTestId('attendee-scene')).not.toHaveAttribute('data-scene', '');
+    await expect(phone.getByTestId('attendee-scene')).toHaveAttribute('data-scene', /.+/);
     phones.push(phone);
   }
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByRole('button', { name: '開始問答' }).click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'lobby');
+  // 每一支都真的連上了（收到問答開始的通知）才出題
+  for (const phone of phones) await expect(phone.getByTestId('attendee-quiz')).toHaveAttribute('data-phase', 'lobby');
   await qc.getByTestId('quiz-main').click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'open', SLOW);
   const bar = stage.getByTestId('stage-quiz-progress');
@@ -303,10 +485,21 @@ test('舞台的作答進度條：分母是連著的手機數，隨作答往前�
   await expect(stage.getByTestId('stage-quiz-count')).toContainText('3');
   await expect.poll(() => bar.evaluate((el) => Math.round((el.firstElementChild!.getBoundingClientRect().width / el.clientWidth) * 100))).toBeGreaterThan(65);
   await shot(stage, 't27-stage-progress');
+  // 審查回歸：第四個人沒作答就離線，剩下的人都答完了：滿格；他回來又變回四分之三，答了才滿格
+  const back = links[3]!;
+  await phones[3]!.goto('about:blank');
+  await expect(bar).toHaveAttribute('aria-valuenow', '100');
+  await expect(stage.getByTestId('stage-quiz-count')).toContainText('3');
+  await phones[3]!.goto(back);
+  await expect(phones[3]!.getByTestId('quiz-option')).toHaveCount(2);
+  await expect(bar).toHaveAttribute('aria-valuenow', '75');
+  // 作答完才離線的人照樣算
+  await phones[0]!.goto('about:blank');
   await phones[3]!.getByTestId('quiz-option').nth(1).click();
   await expect(bar).toHaveAttribute('aria-valuenow', '100');
+  await expect(stage.getByTestId('stage-quiz-count')).toContainText('4');
   // 手機的畫面與訊息都沒有人數
-  await expect(phones[0]!.getByTestId('stage-quiz-progress')).toHaveCount(0);
+  await expect(phones[1]!.getByTestId('stage-quiz-progress')).toHaveCount(0);
   await qc.getByRole('button', { name: '提前結束本題' }).click();
   await expect(qc.getByTestId('quiz-phase')).toHaveText('已截止', SLOW);
   await qc.getByTestId('quiz-main').click();
