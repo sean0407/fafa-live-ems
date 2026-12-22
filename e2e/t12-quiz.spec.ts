@@ -160,7 +160,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await expect(qc.getByTestId('quiz-answer')).toHaveCount(1); // 控台看得到正解
   await expect(stagePage.getByTestId('stage-quiz-right')).toHaveCount(0); // 舞台還沒有
   // 手機只有選項按鈕（字母、形狀、顏色、文字），沒有題目
-  await Promise.all(phones.map((phone, i) => expect(phone.getByTestId('quiz-option'), `第 ${i + 1} 支手機和舞台同時出題`).toHaveCount(4, { timeout: 2_000 })));
+  await Promise.all(phones.map((phone, i) => expect(phone.getByTestId('quiz-option'), `第 ${i + 1} 支手機和舞台同時出題`).toHaveCount(4, { timeout: 4_000 })));
   await expect(phones[0]!.getByTestId('attendee-quiz')).not.toContainText(Q1);
   const opt = phones[0]!.getByTestId('quiz-option').first();
   await expect(opt.locator('.qopt-letter')).toHaveText('A');

@@ -53,7 +53,8 @@ describe('活動日過後自動清除（AC-OFF-03）', () => {
     await savePack(old, pack([], { date: '2098-01-22' }), null, await before(old));
     await appendRecord(old, crypto.randomUUID(), checkin(1));
     await savePack(later, pack([], { date: '2098-03-22' }), null, await before(later));
-    const dayEnd = Date.parse('2098-01-23T00:00:00+08:00');
+    // 和程式一樣用這台裝置的當地時間
+    const dayEnd = new Date('2098-01-23T00:00:00').getTime();
     expect(await sweepStations(dayEnd + 23 * 3600_000)).not.toContain(old);
     expect(await hasStationPack(old)).toBe(true);
     expect(await sweepStations(dayEnd + 25 * 3600_000)).toContain(old);

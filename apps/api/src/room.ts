@@ -85,6 +85,9 @@ export type TeamCommandResult =
   | { ok: true; view: TeamView }
   | { ok: false; error: 'stale' | 'bad_state' | 'bad_option' | 'no_game' | 'control_lost' | 'event_closed' | 'event_offline'; view?: TeamView };
 
+/** 控台問連線人數時，多久內共用同一個結果 */
+const PHONES_CACHE_MS = 10_000;
+
 /**
  * 每場活動一個的房間物件：活動當下的唯一真相。
  * T01 只有舞台場景；抽獎、問答、主控權在後續任務加入（design.md 第 5、6 節）。
@@ -943,6 +946,22 @@ export class EventRoom extends DurableObject<Env> {
     let attendees = 0; let missing = 0;
     for (const c of counts) { if (c.status === 'fulfilled') attendees += c.value; else missing += 1; }
     return { hosts: this.ctx.getWebSockets().length, attendees, missing };
+  }
+
+  /**
+   * 控台上的「N 支手機連線中」（AC-LIV-04）。只問有手機連過的分片；結果共用 PHONES_CACHE_MS，
+   * 好幾台控台同時開著也不會一直把休眠的分片叫醒。
+   */
+  private phonesNow: { at: number; value: Promise<{ attendees: number; missing: number }> } | null = null;
+  phones(eventId: string): Promise<{ attendees: number; missing: number }> {
+    const now = Date.now();
+    if (!this.phonesNow || now - this.phonesNow.at >= PHONES_CACHE_MS) this.phonesNow = { at: now, value: this.askPhones(eventId) };
+    return this.phonesNow.value;
+  }
+  private async askPhones(eventId: string): Promise<{ attendees: number; missing: number }> {
+    const counts = await Promise.allSettled(((await this.load())?.shards ?? []).map((i) =>
+      withTimeout(this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${eventId}:${i}`), { locationHint: 'apac' }).connections(), 2000, '分片逾時')));
+    return counts.reduce((sum, c) => (c.status === 'fulfilled' ? { ...sum, attendees: sum.attendees + c.value } : { ...sum, missing: sum.missing + 1 }), { attendees: 0, missing: 0 });
   }
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {

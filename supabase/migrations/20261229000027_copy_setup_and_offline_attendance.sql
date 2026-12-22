@@ -1,9 +1,8 @@
--- 驗收對照補的缺口（2026-12-22）：
+-- 驗收對照補的兩個缺口（2026-12-22）：
 -- 1. 複製活動要帶獎項與題庫（AC-PLT-13）：原本只帶設定與主視覺。做法和彩排分身相同，抽成 app.copy_setup 共用。
 -- 2. 離線期間選「全部名單都算已到」要記進規則快照（AC-OFF-02）：draws.rules 多一個 attendance（all／synced）。
 --    只影響之後補傳的紀錄；以前補傳的可以從 control_records.data 的 source 查到。
--- 3. 控台要看得到目前連線人數（AC-LIV-04）：app.live_shards 回傳這場有幾個連線分片，人數由 API 問各分片。
--- 回滾：把 copy_event、rehearsal_start 換回 20261224000022 的版本、control_apply 換回 20261220000018 的版本，再 drop function app.copy_setup(uuid, uuid), app.live_shards(uuid, uuid)。
+-- 回滾：把 copy_event、rehearsal_start 換回 20261224000022 的版本、control_apply 換回 20261220000018 的版本，再 drop function app.copy_setup(uuid, uuid)。
 
 -- 把一場活動後台設定的獎項與題庫（含圖片）帶到同公司的另一場。複製活動與開始彩排共用；只在伺服器函式裡呼叫。
 create function app.copy_setup(p_from uuid, p_to uuid) returns void
@@ -252,13 +251,3 @@ begin
     end if;
   end if;
 end $$;
-
--- 控台問連線人數用：這位使用者還能操作這場活動才回（live_org 會擋下別家公司、已移除的成員）。還沒開放報到時照目前名單人數算，和手機連線用的同一個算法。
-create function app.live_shards(p_event uuid, p_user uuid) returns integer
-language plpgsql stable security definer set search_path = public, pg_temp as $$
-begin
-  perform app.live_org(p_event, p_user);
-  return (select coalesce(e.shard_count, app.checkin_shards(e.id)) from public.events e where e.id = p_event);
-end $$;
-revoke all on function app.live_shards(uuid, uuid) from public, anon, authenticated;
-grant execute on function app.live_shards(uuid, uuid) to fafa_app;

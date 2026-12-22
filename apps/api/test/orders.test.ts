@@ -302,7 +302,10 @@ describe('使用期限（AC-PLT-05）', () => {
   };
   const move = (ev: string, date: string, confirmReschedule = true) => api('PATCH', `/api/events/${ev}`, { name: '改期', date, confirmReschedule });
   const until = async (ev: string) => (await api('GET', `/api/events/${ev}/order`)).json.usableUntil;
-  const seen = async (ev: string) => (await api('GET', `/api/events/${ev}`)).json.event as { can_reschedule: boolean; paid_date: string | null; event_date: string };
+  const seen = async (ev: string) => {
+    const e = (await api('GET', `/api/events/${ev}`)).json.event as { can_reschedule: boolean; paid_date: string | null; event_date: string };
+    return { ...e, event_date: e.event_date.slice(0, 10) };
+  };
   // 全部從同一個「今天」算：測試跑到一半過了午夜也不會差一天
   const TODAY = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
   const day = (n: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
@@ -321,7 +324,7 @@ describe('使用期限（AC-PLT-05）', () => {
     expect((await move(ev, first, false)).json).toMatchObject({ extended: false });
     expect((await move(ev, day(10), false)).json).toMatchObject({ extended: false });
     // 提前之後改回來、或改到付款時的活動日以內：也不算，期限不會縮短（審查回歸）
-    expect((await move(ev, day(20))).json).toMatchObject({ extended: false });
+    expect((await move(ev, day(20), false)).json).toMatchObject({ extended: false });
     expect([await until(ev), (await seen(ev)).can_reschedule]).toEqual([end(first), true]);
     // 一年的上限從付款時的活動日算，不是現在的日期
     res = await move(ev, day(30 + 367));
@@ -340,18 +343,29 @@ describe('使用期限（AC-PLT-05）', () => {
     expect(await until(ev)).toBe(end(second));
   });
 
+  it('兩位管理員先後確認不同的日期：後按的人會被擋下，不會蓋掉剛改好的（審查回歸）', async () => {
+    const ev = await paidEvent('兩人改期', day(30));
+    expect((await move(ev, day(90))).json).toMatchObject({ extended: true });
+    const res = await move(ev, day(60));
+    expect([res.status, res.json.code]).toEqual([409, 'reschedule_changed']);
+    expect([(await seen(ev)).event_date, await until(ev)]).toEqual([day(90), end(day(90))]);
+  });
+
   it('剛好一年可以，多一天不行', async () => {
     const ev = await paidEvent('一年', day(30));
     expect((await move(ev, new Date(Date.parse(`${yearAfter(day(30))}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10))).json.code).toBe('reschedule_range');
     expect((await move(ev, yearAfter(day(30)))).json).toMatchObject({ extended: true });
   });
 
-  it('閏日：付款時的活動日是 2028-02-29，最晚到 2029-02-28', async () => {
+  it('閏日：付款時的活動日是 2 月 29 日，最晚到隔年 2 月 28 日', async () => {
+    // 下一個還沒到的閏日
+    let year = Number(TODAY.slice(0, 4));
+    while (year % 4 !== 0 || (year % 100 === 0 && year % 400 !== 0) || `${year}-02-29` <= TODAY) year += 1;
     const ev = await paidEvent('閏日', day(30));
-    await admin("update events set event_date = '2028-02-29', usable_until = app.usable_until('2028-02-29') where id = $1", [ev]);
-    expect((await seen(ev)).paid_date).toBe('2028-02-29');
-    expect((await move(ev, '2029-03-01')).json.code).toBe('reschedule_range');
-    expect((await move(ev, '2029-02-28')).json).toMatchObject({ extended: true });
+    await admin('update events set event_date = $2, usable_until = app.usable_until($2::date) where id = $1', [ev, `${year}-02-29`]);
+    expect((await seen(ev)).paid_date).toBe(`${year}-02-29`);
+    expect((await move(ev, `${year + 1}-03-01`)).json.code).toBe('reschedule_range');
+    expect((await move(ev, `${year + 1}-02-28`)).json).toMatchObject({ extended: true });
   });
 
   it('付款時的活動日到了以後：先小改再大改也繞不過去（審查回歸）', async () => {
@@ -420,7 +434,7 @@ describe('使用期限（AC-PLT-05）', () => {
     expect((await move(ev, day(80))).json).toMatchObject({ opens: null });
     // 提前之後那個時間已經過了：取消自動開放，不會一改就馬上開放
     await admin('update events set checkin_opens_at = $2 where id = $1', [ev, at(20)]);
-    expect((await move(ev, day(10))).json).toMatchObject({ opens: 'cancelled' });
+    expect((await move(ev, day(10), false)).json).toMatchObject({ opens: 'cancelled' });
     expect(await opens()).toBeNull();
     expect((await admin<{ s: string }>('select status as s from events where id = $1', [ev]))[0]!.s).toBe('draft');
   });

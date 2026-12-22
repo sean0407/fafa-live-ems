@@ -599,10 +599,11 @@ app.post('/api/live/:eventId/connections', async (c) => {
   const t = await consoleToken(c);
   if (t instanceof Response) return t;
   const eventId = c.req.param('eventId');
-  const shards = await liveCall<number>(c, 'select app.live_shards($1, $2) as v', [eventId, t.user]);
-  if (shards instanceof Response) return shards;
+  // 還能操作這場活動的人才給（別家公司、已移除的成員在這裡擋下）
+  const allowed = await liveCall<ControlRow>(c, 'select app.live_control($1, $2, $3) as v', [eventId, t.user, t.device]);
+  if (allowed instanceof Response) return allowed;
   try {
-    const v = await roomCall(c, eventId, (room) => room.stats(eventId, shards) as Promise<{ attendees: number; missing: number }>);
+    const v = await roomCall(c, eventId, (room) => room.phones(eventId) as Promise<{ attendees: number; missing: number }>);
     return noStore(c.json({ attendees: v.attendees, partial: v.missing > 0 }));
   } catch {
     return roomDown();
@@ -2792,7 +2793,7 @@ function auditDetailText(detail: Record<string, unknown> | null): string {
   return Object.entries(AUDIT_DETAIL_LABELS)
     .filter(([key]) => detail && detail[key] !== undefined && detail[key] !== false
       // source 這個名字別的動作也用（新增的方式）：只有離線的報到資料才列
-      && (key !== 'source' || String(detail[key]) in ATTENDANCE_LABELS))
+      && (key !== 'source' || Object.hasOwn(ATTENDANCE_LABELS, String(detail[key]))))
     .map(([key, label]) => `${label}：${detail![key] === true ? '是' : key === 'source' ? ATTENDANCE_LABELS[String(detail![key])] : String(detail![key])}`)
     .join('；');
 }

@@ -24,7 +24,7 @@ interface Control { epoch: number; holder: 'me' | 'other' | 'none'; status: stri
 /** 斷線多久之後建議切換離線（只建議，不會自己切） */
 const SUGGEST_AFTER_MS = 10_000;
 /** 多久問一次目前有幾支手機連著（每次都要問過所有分片，不必太密） */
-const PHONES_EVERY_MS = 15_000;
+const PHONES_EVERY_MS = 30_000;
 /** 請求沒送到伺服器（沒有網路、等太久），不是伺服器拒絕 */
 /** 沒連著線時，問伺服器最多等這麼久就當作連不上（現場不能為了一個多半會失敗的請求等十幾秒） */
 const OFFLINE_TRY_MS = 3_000;
@@ -39,7 +39,7 @@ export function Console({ eventId }: { eventId: string }) {
   /** 接手的確認框：開著的時候記著當時看到的世代編號（確認的是「從那一台接手」） */
   const [takeover, setTakeover] = useState<number | null>(null);
   const [scene, setScene] = useState<Scene | null>(null);
-  /** 目前連著的手機數（連線正常時每 15 秒問一次；問不到就不顯示舊的數字） */
+  /** 目前連著的手機數（連線正常時每 30 秒問一次；問不到就不顯示舊的數字） */
   const [phones, setPhones] = useState<{ attendees: number; partial: boolean } | null>(null);
   const [error, setError] = useState('');
   /** 確定不能用了（沒有權限、活動不見了、要重新登入、版本太舊）：操作區與離線區塊收起來。暫時連不上不算。 */
@@ -184,9 +184,10 @@ export function Console({ eventId }: { eventId: string }) {
     return () => c.close();
   }, [eventId]);
 
-  // 目前連線人數：連著線才問；問不到就收起來，不留舊的數字
+  // 目前連線人數：連著線、沒有切離線才問（離線進行時手機不能參加，寫人數會誤會）；問不到就收起來，不留舊的數字
+  const askPhones = status === 'online' && roomOffline === false;
   useEffect(() => {
-    if (status !== 'online') { setPhones(null); return; }
+    if (!askPhones) { setPhones(null); return; }
     let stop = false;
     const ask = async () => {
       if (document.visibilityState !== 'visible') return;
@@ -197,8 +198,11 @@ export function Console({ eventId }: { eventId: string }) {
     };
     void ask();
     const timer = setInterval(() => void ask(), PHONES_EVERY_MS);
-    return () => { stop = true; clearInterval(timer); };
-  }, [eventId, status]);
+    // 從別的分頁切回來時馬上更新
+    const shown = () => void ask();
+    document.addEventListener('visibilitychange', shown);
+    return () => { stop = true; clearInterval(timer); document.removeEventListener('visibilitychange', shown); };
+  }, [eventId, askPhones]);
 
   async function openStage() {
     const w = window.open('', '_blank');
@@ -398,7 +402,7 @@ export function Console({ eventId }: { eventId: string }) {
           {offline && <span className="tag offline-tag" data-testid="console-offline">離線</span>}
           {view && <span className="status" data-holder={view.holder} data-confirmed={confirmed} data-testid="control-state">{view.holder === 'me' ? (confirmed ? '這台是主控' : '這台是主控（上次連線時；現在無法確認）') : view.holder === 'other' ? '只能看' : '還沒開場'}</span>}
           <span className="status" data-s={status} data-testid="console-status">{STATUS_LABELS[status]}</span>
-          {status === 'online' && phones && <span className="status" data-testid="console-phones">{phones.partial ? '至少 ' : ''}{phones.attendees} 支手機連線中</span>}
+          {askPhones && phones && <span className="status" data-testid="console-phones">{phones.partial ? '至少 ' : ''}{phones.attendees} 支手機連線中</span>}
         </span>
       </header>
       {error && <p className="error" role="alert">{error}</p>}

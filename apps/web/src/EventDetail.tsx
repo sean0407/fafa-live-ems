@@ -187,7 +187,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
             onCancel={() => setPanel('none')}
             onSubmit={(v, confirmed) => act(async () => {
               const r = await api<{ extended?: boolean; opens?: 'moved' | 'cancelled' | null }>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify({ name: v.name, date: v.date, startsAt: v.time ? `${v.date}T${v.time}:00+08:00` : null, confirmReschedule: confirmed }) });
-              return `${r.extended ? '已改期，使用期限也一起延長了。' : '已儲存。'}${r.opens === 'moved' ? '自動開放報到的時間也跟著改了，請到報到設定確認。' : r.opens === 'cancelled' ? '原本設定的自動開放時間已經過了，所以取消了；要自動開放請到報到設定重新設定。' : ''}`;
+              return `${r.extended ? '已改期，使用期限也一起延長了。' : '已儲存。'}${r.opens === 'moved' ? '自動開放報到的時間也跟著改了，請到報到設定確認。' : r.opens === 'cancelled' ? '改期後的自動開放時間已經過了，所以取消了；要自動開放請到報到設定重新設定。' : ''}`;
             })}
           />
         )}

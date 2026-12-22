@@ -82,12 +82,11 @@ begin
       -- 不能延長了：活動日整天還在使用期限內才讓他改，不然活動當天會變成只能查看
       elsif app.usable_until(p_date) - interval '7 days' > e.usable_until then
         raise exception 'fafa:reschedule_refused';
-      -- 他確認的是「改期並延長期限」，但資格剛剛沒了（例如別人開放了報到）：不要默默只改日期
-      elsif p_confirm is true then
-        raise exception 'fafa:reschedule_changed';
       end if;
     end if;
   end if;
+  -- 他確認的是「改期並延長期限」，但狀態剛剛變了（別人開放了報到，或先改到更晚的日期）：不要默默只改日期
+  if p_confirm is true and not v_moved then raise exception 'fafa:reschedule_changed'; end if;
 
   if e.status = 'draft' and e.checkin_opens_at is not null then
     -- 順延同樣的天數；提前之後如果已經過了，就取消自動開放（不會一改日期就馬上開放）

@@ -83,8 +83,7 @@ describe('主控權（AC-OFF-07）', () => {
 
   it('目前連線人數（AC-LIV-04）：控台問得到；房間沒回應是 503；別家公司、舞台的憑證都擋下', async () => {
     const ev = await makeEvent();
-    const [{ n }] = await admin<{ n: number }>('select shard_count as n from events where id = $1', [ev.id]) as [{ n: number }];
-    expect((await live(ev.id, 'connections', A)).json).toEqual({ attendees: 10 * n, partial: false });
+    expect((await live(ev.id, 'connections', A)).json).toEqual({ attendees: 12, partial: false });
     // 不是主控的控台也看得到
     expect((await live(ev.id, 'connections', B, {}, member.id)).status).toBe(200);
     expect((await live(ev.id, 'connections', A, {}, other.id)).status).toBe(401);
