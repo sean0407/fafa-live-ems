@@ -121,6 +121,8 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 剛被刪掉的舞台圖片編號（不會重複使用）：切換和刪除交錯時，不會切到已經刪掉的那一張 */
   private goneImages = new Set<string>();
+  /** 每條控台連線最後一次按的場景是第幾次：連按時先按的那次查得比較慢，也不會蓋掉後按的 */
+  private picks = new WeakMap<WebSocket, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -265,6 +267,8 @@ export class EventRoom extends DurableObject<Env> {
       // 只有主控的那台能切換場景（AC-OFF-07）。每次都向資料庫問現在的主控：接手的通知可能沒送到這個房間，
       // 只看房間自己記的會一直放行已經被接手的舊主控。資料庫暫時問不到時才用房間記的（現場不能因此完全切不了場景）。
       // 不是主控就不切：把現在的場景送回去，控台的畫面會跟著改回來，連線不切斷（它還可以看）。
+      const turn = (this.picks.get(ws) ?? 0) + 1;
+      this.picks.set(ws, turn);
       // 自訂圖片：同時確認這張還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。
       const [live, there] = await Promise.all([this.liveNow(state), msg.i ? this.imageThere(state.eventId, msg.i) : true]);
       if (!isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
@@ -272,8 +276,10 @@ export class EventRoom extends DurableObject<Env> {
         this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state) });
         return;
       }
-      // 圖片已經不在了：不切，請控台重讀清單，並把現在的場景送回去
-      if (!there) {
+      // 等資料庫的時候同一台又按了別的場景：以後按的為準
+      if (this.picks.get(ws) !== turn) return;
+      // 圖片已經不在了（剛剛等資料庫的時候被刪掉的也算）：不切，請控台重讀清單，並把現在的場景送回去
+      if (!there || (msg.i && this.goneImages.has(msg.i.slice(0, 36)))) {
         this.send(ws, { t: 'images' });
         this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state) });
         return;
@@ -295,13 +301,11 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 這張舞台圖片還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
   private async imageThere(eventId: string, ref: string): Promise<boolean> {
-    const id = ref.slice(0, 36);
     try {
-      const there = await this.db<boolean>('select app.stage_image_exists($1, $2, $3) as v', [eventId, id, ref.slice(37)]);
-      return there === true && !this.goneImages.has(id);
+      return (await this.db<boolean>('select app.stage_image_exists($1, $2, $3) as v', [eventId, ref.slice(0, 36), ref.slice(37)])) === true;
     } catch (e) {
       this.report('stage_image', e);
-      return !this.goneImages.has(id);
+      return true;
     }
   }
 

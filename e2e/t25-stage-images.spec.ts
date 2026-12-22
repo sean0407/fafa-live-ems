@@ -189,6 +189,8 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   await stage.waitForTimeout(1_500);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
   await expect(stage.getByTestId('stage-picture')).toHaveCount(0);
+  // 請求一直卡著：不會永遠停在上一個畫面，幾秒後回到待機；之後載到了還是會換上（審查回歸）
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   release();
   await expectPicture(stage, 800 / 450);
 

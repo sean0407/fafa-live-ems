@@ -8,6 +8,8 @@ const LIST_REFRESH_MS = 60_000;
 const LIST_TIMEOUT_MS = 8_000;
 /** 圖片沒載到，多久再試一次。 */
 const IMAGE_RETRY_MS = 5_000;
+/** 圖片這麼久還沒載入好，就先當作載不到（回到待機）；之後載到了還是會換上。 */
+const IMAGE_SLOW_MS = 8_000;
 
 export interface ImageList { images: StageImage[]; /** 這一份是什麼時候開始問的 */ asked: number }
 
@@ -72,11 +74,13 @@ export function useImageLoad(url: string | null): ImageLoad {
     if (!url) { setDone(null); return; }
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
+    // 請求卡住（既不成功也不失敗）時，舞台不能一直停在上一個畫面
+    const slow = setTimeout(() => setDone((d) => (d?.url === url ? d : { url, ok: false })), IMAGE_SLOW_MS);
     const load = () => {
       const img = new Image();
       img.src = url;
       img.decode().then(
-        () => { if (!stop) setDone({ url, ok: true }); },
+        () => { if (!stop) { clearTimeout(slow); setDone({ url, ok: true }); } },
         () => {
           if (stop) return;
           setDone({ url, ok: false });
@@ -85,7 +89,7 @@ export function useImageLoad(url: string | null): ImageLoad {
       );
     };
     load();
-    return () => { stop = true; clearTimeout(timer); };
+    return () => { stop = true; clearTimeout(timer); clearTimeout(slow); };
   }, [url]);
   return !url || done?.url !== url ? 'loading' : done.ok ? 'ready' : 'failed';
 }
