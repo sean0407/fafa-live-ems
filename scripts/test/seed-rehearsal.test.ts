@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildRoster, guessMapping, parseCsv } from '@fafa/core';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { codesCsv, parseArgs, QUESTIONS, splitPrizes, verifyCodes } from '../seed-rehearsal.mjs';
+import { codesCsv, outDir, parseArgs, QUESTIONS, splitPrizes, verifyCodes } from '../seed-rehearsal.mjs';
 
 // 實機彩排的假資料（AC-SCL-04）：參數、驗證碼、名額、題目。真的寫進資料庫的部分在 apps/api/test/seed-rehearsal.test.ts
 
@@ -19,7 +19,13 @@ describe('seed-rehearsal', () => {
     expect(() => parseArgs(['--owner', 'a@b.test', '--date', day(-1)])).toThrow(/不能是過去/);
     for (const size of ['5', '101', 'x']) expect(() => parseArgs([...ok, '--size', size])).toThrow(/6～100/);
     expect(() => parseArgs([...ok, '--what', '1'])).toThrow(/不認得/);
-    expect(() => parseArgs([...ok, '--size'])).toThrow(/不認得/);
+    expect(() => parseArgs([...ok, '--size'])).toThrow(/--size 後面要接內容/);
+  });
+
+  it('驗證碼的 CSV 不會存進版控的資料夾', () => {
+    expect(outDir('rehearsal-out')).toMatch(/\/rehearsal-out$/);
+    expect(outDir('/tmp/somewhere')).toBe('/tmp/somewhere');
+    for (const bad of ['docs', '.', 'rehearsal-out-2', 'scripts/rehearsal']) expect(() => outDir(bad), bad).toThrow(/rehearsal-out/);
   });
 
   it('驗證碼 6 碼、不重複、沒有容易看錯的字；CSV 可以直接匯入', () => {

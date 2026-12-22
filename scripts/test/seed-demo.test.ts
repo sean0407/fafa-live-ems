@@ -30,6 +30,7 @@ describe('seed-demo 連線目的地（審查回歸）', () => {
     expect(() => checkTarget('local', 'postgresql://postgres:postgres@127.0.0.1:55622/postgres')).not.toThrow();
     expect(() => checkTarget('local', 'postgresql://postgres:postgres@db.example.test:5432/postgres')).toThrow(/不是這台電腦/);
     expect(() => checkTarget('local', undefined)).toThrow(/不完整/);
+    expect(() => checkTarget('local', 'postgresql://postgres:postgres@127.0.0.1:55622/postgres?host=db.example.test')).toThrow(/不能帶參數/);
     expect(() => checkTarget('staging', 'postgresql://postgres.demoref@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres', 'demoref')).not.toThrow();
     expect(() => checkTarget('staging', 'postgresql://postgres.demoref@evil.example.test:5432/postgres', 'demoref')).toThrow(/不是測試環境/);
     expect(() => checkTarget('staging', 'postgresql://postgres.otherproject@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres', 'demoref')).toThrow(/不是測試環境/);

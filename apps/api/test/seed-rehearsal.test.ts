@@ -47,4 +47,23 @@ describe('實機彩排的假資料', () => {
     expect((await self({ name: p.name, verifyCode: 'WRONG9' })).status).not.toBe(200);
     expect((await api('POST', `/api/events/${made.main.id}/attendees`, { name: '後來加的人' })).status).toBe(201);
   });
+
+  it('獎項規則：前三輪每人只中一次、要報到；斷網時抽的可以重複中；第二場不必報到、一次 50 位', async () => {
+    const rules = (id: string) => admin("select quantity as q, per_draw as n, (rules->>'requireCheckedIn')::boolean as here, (rules->>'excludeWinners')::boolean as once from prizes where event_id = $1 order by position", [id]);
+    expect(await rules(made.main.id)).toEqual([...Array.from({ length: 3 }, () => ({ q: 10, n: 10, here: true, once: true })), { q: 3, n: 3, here: true, once: false }]);
+    expect(await rules(made.many.id)).toEqual(Array.from({ length: 3 }, () => ({ q: 50, n: 50, here: false, once: false })));
+  });
+
+  it('中途出錯：整筆取消，不留半套資料', async () => {
+    const user = await createUser('seed-rehearsal-fail');
+    const org = (await asApp({ userId: user.id }, async (c) => (await c.query('select app.create_org($1) as id', ['中途失敗公司'])).rows[0] as { id: string })).id;
+    await expect(asAdmin(async (c) => {
+      await c.query('begin');
+      try {
+        await seedRehearsal(c, { user: user.id, org, date, size: 12 });
+        throw new Error('存不了驗證碼');
+      } catch (e) { await c.query('rollback'); throw e; }
+    })).rejects.toThrow('存不了驗證碼');
+    for (const t of ['events', 'attendees', 'attendee_verify_codes', 'prizes', 'questions', 'question_images', 'stage_images']) expect(await admin(`select 1 from ${t} where org_id = $1`, [org]), t).toEqual([]);
+  });
 });

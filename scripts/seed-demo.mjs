@@ -60,6 +60,8 @@ export function eventCode() {
 export function checkTarget(target, raw, supabaseRef) {
   let url;
   try { url = new URL(raw ?? ''); } catch { throw new Error('連線設定不完整，停止。'); }
+  // 網址後面的參數可以改掉前面核對過的主機：一律不收
+  if (url.search !== '') throw new Error('連線設定不能帶參數，停止。');
   if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') throw new Error('連線設定不是資料庫網址，停止。');
   if (target === 'local') {
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !url.port) throw new Error('本機資料庫的位址不是這台電腦，停止。');

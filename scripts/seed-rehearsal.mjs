@@ -9,7 +9,7 @@
 // * 只接受本機與測試環境，連線目的地的檢查和 seed-demo 同一套。
 import { createHash, randomInt } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { connection, eventCode, fakeRoster } from './seed-demo.mjs';
@@ -22,7 +22,8 @@ export function parseArgs(argv) {
   const keys = { '--target': 'target', '--size': 'size', '--date': 'date', '--owner': 'owner', '--out': 'out' };
   for (let i = 0; i < argv.length; i += 2) {
     const k = keys[argv[i]];
-    if (!k || argv[i + 1] === undefined) throw new Error(`不認得的參數：${argv[i]}`);
+    if (!k) throw new Error(`不認得的參數：${argv[i]}`);
+    if (argv[i + 1] === undefined) throw new Error(`${argv[i]} 後面要接內容。`);
     out[k] = k === 'size' ? Number(argv[i + 1]) : argv[i + 1];
   }
   if (!['local', 'staging'].includes(out.target)) throw new Error('--target 只能是 local 或 staging（正式環境不能建立假資料）。');
@@ -33,6 +34,14 @@ export function parseArgs(argv) {
   // 日期過了的活動會被排程當成到期，名單可能馬上被刪
   if (out.date < new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)) throw new Error('彩排日期不能是過去。');
   return out;
+}
+
+/** 驗證碼的 CSV 存在哪裡：在專案裡的話只能放 rehearsal-out/（不進版控），免得不小心提交 */
+export function outDir(out) {
+  const dir = resolve(root, out);
+  const inside = relative(root, dir);
+  if (!inside.startsWith('..') && inside.split('/')[0] !== 'rehearsal-out') throw new Error('--out 在專案裡只能放 rehearsal-out/，或指定專案以外的資料夾。');
+  return dir;
 }
 
 /** 驗證碼：6 碼，不用容易看錯的字（0、O、1、I、L）；同一批不重複 */
@@ -95,23 +104,23 @@ export async function seedRehearsal(client, { user, org, date, size }) {
   const quota = splitPrizes(size);
   const prizes = [['第一輪：拉霸', quota[0], 'slot', {}], ['第二輪：翻牌牆', quota[1], 'cards', {}], ['第三輪：彩球機', quota[2], 'balls', {}], ['斷網時抽', 3, 'slot', { excludeWinners: false }]];
   for (const [i, [name, quantity, animation, rules]] of prizes.entries()) {
-    await q('insert into prizes (org_id, event_id, name, quantity, per_draw, position, animation, rules) values ($1, $2, $3, $4, $4, $5, $6, $7::jsonb)', [org, main.id, name, quantity, i, animation, rulesOf(rules)]);
+    await q('insert into prizes (org_id, event_id, name, quantity, per_draw, position, animation, rules) values ($1, $2, $3, $4, $4, $5, $6, $7::jsonb)', [org, main.id, name, quantity, i + 1, animation, rulesOf(rules)]);
   }
 
-  const quiz = (await q("insert into quizzes (org_id, event_id, name, position) values ($1, $2, '彩排 10 題', 0) returning id", [org, main.id])).rows[0].id;
+  const quiz = (await q("insert into quizzes (org_id, event_id, name, position) values ($1, $2, '彩排 10 題', 1) returning id", [org, main.id])).rows[0].id;
   for (const [i, x] of QUESTIONS.entries()) {
     const { id } = (await q(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
-      values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 20, 'standard') returning id`, [org, main.id, quiz, i, x.kind, x.text, JSON.stringify(x.options), x.answer])).rows[0];
+      values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, 20, 'standard') returning id`, [org, main.id, quiz, i + 1, x.kind, x.text, JSON.stringify(x.options), x.answer])).rows[0];
     if (x.image) { const b = file(x.image); await q("insert into question_images (question_id, org_id, event_id, content_type, bytes, hash) values ($1, $2, $3, 'image/png', $4, $5)", [id, org, main.id, b, sha(b)]); }
   }
   for (const [i, [name, f]] of STAGE_IMAGES.entries()) {
     const b = file(f);
-    await q("insert into stage_images (org_id, event_id, name, position, content_type, bytes, hash) values ($1, $2, $3, $4, 'image/jpeg', $5, $6)", [org, main.id, name, i, b, sha(b)]);
+    await q("insert into stage_images (org_id, event_id, name, position, content_type, bytes, hash) values ($1, $2, $3, $4, 'image/jpeg', $5, $6)", [org, main.id, name, i + 1, b, sha(b)]);
   }
 
-  const many = await createEvent(q, org, '50 人揭曉測試', date, fakeRoster(60));
+  const many = await createEvent(q, org, '50 人揭曉測試', date, fakeRoster(60).map((p) => ({ ...p, table: `第 ${p.table.replace('桌', ' 桌')}` })));
   for (const [i, [name, animation]] of [['拉霸 50 位', 'slot'], ['翻牌牆 50 位', 'cards'], ['彩球機 50 位', 'balls']].entries()) {
-    await q('insert into prizes (org_id, event_id, name, quantity, per_draw, position, animation, rules) values ($1, $2, $3, 50, 50, $4, $5, $6::jsonb)', [org, many.id, name, i, animation, rulesOf({ requireCheckedIn: false, excludeWinners: false })]);
+    await q('insert into prizes (org_id, event_id, name, quantity, per_draw, position, animation, rules) values ($1, $2, $3, 50, 50, $4, $5, $6::jsonb)', [org, many.id, name, i + 1, animation, rulesOf({ requireCheckedIn: false, excludeWinners: false })]);
   }
   return { main, many, people };
 }
@@ -120,6 +129,7 @@ export const codesCsv = (people) => `\ufeff${[['員工編號', '姓名', '部門
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  const dir = outDir(args.out);
   const client = new pg.Client(connection(args.target));
   await client.connect();
   try {
@@ -132,7 +142,6 @@ async function main() {
     if (!org) throw new Error('這個帳號還沒有自己擁有的組織：請先在畫面上建立組織。');
     const made = await seedRehearsal(client, { user: user.id, org: org.org_id, date: args.date, size: args.size });
     // 先把驗證碼存好再提交：存不了就整筆取消，不會留下沒人知道驗證碼的活動
-    const dir = resolve(root, args.out);
     mkdirSync(dir, { recursive: true });
     const path = join(dir, `驗證碼-${args.date}-${made.main.code}.csv`);
     writeFileSync(path, codesCsv(made.people), { mode: 0o600 });
