@@ -13,6 +13,14 @@ for (const width of [320, 375]) {
     const ctx = await browser.newContext({ viewport: { width, height: 640 }, isMobile: true });
     const page = await ctx.newPage();
 
+    // 官網與法務頁（T20）
+    for (const path of ['/', '/guide', '/terms', '/privacy', '/data-processing']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expectMobileLayoutOk(page);
+      await shot(page.locator('body'), `layout-${width}-site-${path.slice(1) || 'home'}`);
+    }
+
     await page.goto('/app/');
     await expect(page.getByRole('heading', { name: '發發互動 後台登入' })).toBeVisible();
     await expectMobileLayoutOk(page);

@@ -127,6 +127,11 @@ async function fingerprintOfA(): Promise<string> {
 
 // 公開的入口要明講為什麼公開；沒列在這裡的 /api 路徑一律必須登入。
 const PUBLIC: Record<string, string> = {
+  'GET /': '官網首頁：價格表與開放的級距，沒有活動資料（site.test.ts）',
+  'GET /guide': '快速上手，固定的文字',
+  'GET /terms': '服務條款草稿，固定的文字',
+  'GET /privacy': '隱私權政策草稿，固定的文字',
+  'GET /data-processing': '個資委託處理說明草稿，固定的文字',
   'GET /api/health': '健康檢查，不含資料',
   'GET /api/ops/deploy-check': '只回答能不能部署',
   'GET /api/config': '前端要用的公開設定',

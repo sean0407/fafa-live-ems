@@ -20,6 +20,12 @@ test('全站無障礙檢查：登入、後台、平台、參加者、控台、�
   const found: string[] = [];
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
+  for (const path of ['/', '/guide', '/terms', '/privacy', '/data-processing']) {
+    await page.goto(path);
+    found.push(...await axe(page, `官網 ${path}`));
+  }
+  // 官網的顏色已經定案，對比也要過
+  expect(contrast, '官網的色彩對比').toEqual([]);
   await page.goto('/app/');
   await expect(page.getByLabel('Email')).toBeVisible();
   found.push(...await axe(page, '登入'));
