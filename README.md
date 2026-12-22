@@ -36,7 +36,8 @@ npm run dev           # 建置前端並啟動，打開 http://localhost:8787/app
 | `npm run seed:demo -- --owner <登入的 Email>` | 建立一場示範活動（假名單、3 個獎項） |
 | `npm run seed:rehearsal -- --owner <登入的 Email> --date <彩排日期>` | 建立實機彩排用的兩場假活動，並存一份驗證碼 CSV 到 `rehearsal-out/`（不進版控） |
 | `npm run check:env -- --target staging` | 檢查測試或正式環境的設定（只讀） |
-| `npm run db:backup`、`db:deletions`、`db:restore` | 備份、匯出刪除清單、還原到空的資料庫 |
+| `npm run db:backup`、`db:verify`、`db:deletions` | 備份、確認備份解得開、匯出刪除清單 |
+| `npm run db:restore`、`db:restore-confirm` | 還原到空的資料庫、處理完之後解除「等人確認」 |
 
 正式環境的建立、部署、撤回、備份與還原見 `docs/runbook/production.md`。
 
