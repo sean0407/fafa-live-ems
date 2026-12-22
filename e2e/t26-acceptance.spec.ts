@@ -116,7 +116,8 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await page.getByRole('button', { name: '儲存主色' }).click();
   await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
   await page.getByLabel('現場新增的來賓可以參加抽獎').check();
-  await expect(page.getByLabel('現場新增的來賓可以參加抽獎')).toBeChecked();
+  await page.getByRole('button', { name: '儲存報到設定' }).click();
+  await expect.poll(async () => (await dbAdmin('select walk_in_lottery as v from events where id = $1', [eventId]))[0]!.v).toBe(true);
   // 名單 3 人、一個獎（2 位）、一份一題的題庫
   const quizId = (await dbAdmin(`with e as (select id, org_id from events where id = $1),
     a as (insert into attendees (org_id, event_id, short_id, employee_no, name, source) select org_id, id, g, 'E00' || g, '同仁' || g, 'manual' from e, generate_series(1, 3) g),
