@@ -117,7 +117,7 @@ describe('logo 與背景圖', () => {
     ] as const) {
       const res = await api('PUT', `/api/events/${ev.id}/assets/logo`, { raw });
       expect(res.status, name).toBe(400);
-      expect(res.json.error, name).toBe('只能上傳 PNG、JPEG 或 WebP 圖片。');
+      expect(res.json.error, name).toBe('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。');
     }
     expect((await api('PUT', `/api/events/${ev.id}/assets/logo`, { raw: new Uint8Array(0) })).status).toBe(400);
     expect((await api('PUT', `/api/events/${ev.id}/assets/logo`, { body: {} })).status).toBe(400);

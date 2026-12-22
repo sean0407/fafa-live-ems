@@ -89,7 +89,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
 
   function check(s: Extract<Step, { at: 'map' }>) {
     const built = buildRoster(s.table, s.mapping);
-    if (built.rows.length === 0) { setStep({ ...s, problems: [{ line: 0, message: '這個檔案裡沒有名單。' }] }); return; }
+    if (built.rows.length === 0) { setStep({ ...s, problems: [{ line: 0, message: '這個檔案裡沒有名單。請確認「姓名」那一欄有填資料，再重新選擇檔案。' }] }); return; }
     if (built.problems.length > 0) { setStep({ ...s, problems: built.problems }); return; }
     void run(async () => {
       setStep({ at: 'uploading', fileName: s.fileName, sent: 0, total: built.rows.length });

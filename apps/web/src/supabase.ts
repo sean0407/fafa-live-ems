@@ -1,8 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { NETWORK_MESSAGE } from './auth-problem';
 
 let client: Promise<SupabaseClient> | null = null;
 
-export const NETWORK_MESSAGE = '連不上網路，請確認網路後再試一次。';
 /** 連不上時丟看得懂的訊息：瀏覽器自己的是英文（Failed to fetch）。 */
 async function netFetch(url: string, init?: RequestInit): Promise<Response> {
   try {
@@ -18,8 +18,9 @@ export function supabase(): Promise<SupabaseClient> {
     .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>; })
     .then((cfg) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey));
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
-  client.catch(() => { client = null; });
-  return client;
+  const mine = client;
+  mine.catch(() => { if (client === mine) client = null; });
+  return mine;
 }
 
 // 目前選的組織：一個人可能被邀請進多個組織。只是「我想看哪一個」，伺服器每次都會重新確認成員資格。

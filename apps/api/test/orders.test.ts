@@ -2,10 +2,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ADDONS, quote, TIERS, type AddonKey, type OrgDiscount, type TierKey } from '@fafa/core';
 import { call, env } from './api-client';
 import { runScheduled } from '../src/scheduled.js';
-import { asAdmin, asApp, createUser, type TestUser } from './local-db';
+import { asAdmin, asApp, createUser, ownsPastEvents, type TestUser } from './local-db';
 
 // T18：價格表、下單、匯款開通、使用期限、平台後台（AC-PLT-03、04、05、12、14）。需要本機 Supabase。
 // 級距的開放狀態是整個平台共用的：這個檔案自己開、自己關，其他測試不會下單。
+
+ownsPastEvents();
 
 let owner: TestUser;
 let orgId: string;

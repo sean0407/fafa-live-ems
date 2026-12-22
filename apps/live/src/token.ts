@@ -15,7 +15,7 @@ async function netFetch(url: string, init?: RequestInit): Promise<Response> {
 let sb: Promise<SupabaseClient> | null = null;
 function supabase() {
   sb ??= netFetch('/api/config')
-    .then((r) => r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>)
+    .then((r) => { if (!r.ok) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' }); return r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>; })
     .then((c) => createClient(c.supabaseUrl, c.supabasePublishableKey));
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
   sb.catch(() => { sb = null; });

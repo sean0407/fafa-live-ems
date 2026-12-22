@@ -1,8 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { NETWORK_MESSAGE, supabase } from './supabase';
-
-/** 沒連上（不是 Email 或驗證碼的問題）：登入服務沒有回應時狀態是 0 或沒有。 */
-const offline = (e: { status?: number }) => !navigator.onLine || !e.status;
+import { authMessage, NETWORK_MESSAGE } from './auth-problem';
+import { supabase } from './supabase';
 
 export function Login() {
   const [email, setEmail] = useState('');
@@ -22,7 +20,7 @@ export function Login() {
         options: { emailRedirectTo: `${location.origin}/app/` },
       });
       if (!error) setSent(true);
-      else setError(offline(error) ? NETWORK_MESSAGE : error.status === 429 ? '寄送太頻繁了，請等一分鐘再試。' : '驗證碼寄送失敗，請確認 Email 後再試一次。');
+      else setError(authMessage(error, '驗證碼寄送失敗，請確認 Email 後再試一次。'));
     } catch {
       setError(NETWORK_MESSAGE);
     } finally {
@@ -36,7 +34,7 @@ export function Login() {
     try {
       const sb = await supabase();
       const { error } = await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
-      if (error) setError(offline(error) ? NETWORK_MESSAGE : '驗證碼不對或已過期，請重新輸入，或重寄一次。');
+      if (error) setError(authMessage(error, '驗證碼不對或已過期，請重新輸入，或重寄一次。'));
     } catch {
       setError(NETWORK_MESSAGE);
     } finally {

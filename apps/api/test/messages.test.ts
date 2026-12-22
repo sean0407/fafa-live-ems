@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { TABLE_FILE_MESSAGES } from '@fafa/core';
+import { OFFLINE_ERRORS, TABLE_FILE_MESSAGES } from '@fafa/core';
 import { NO_EVENT, RULE_ERRORS } from '../src/messages.js';
 
 // AC-UXD-06：錯誤訊息都是繁體中文白話，說發生什麼事、現在該怎麼做，不出現程式的錯誤碼。不需要資料庫。
 
-/** 有告訴使用者下一步，或說清楚限制在哪裡（照著改就會過）。 */
-const NEXT_STEP = /請|不用|最多|要是|才能|改用/;
+/** 有告訴使用者下一步（只說限制不算）。 */
+const NEXT_STEP = /請|不用|可以先|改用/;
 /** 看得懂的英文：產品名稱、檔案格式、單位。其他英文字多半是漏出來的錯誤碼。 */
-const KNOWN = /Email|QR|PIN|Excel|CSV|PNG|JPEG|WebP|MB|xlsx?|csv|N\/A|0C5A47/g;
+const KNOWN = /Email|QR|PIN|Excel|CSV|PNG|JPEG|WebP|MB|KB|xlsx?|csv|N\/A|0C5A47/g;
 
 function check(name: string, text: string): string[] {
   const out: string[] = [];
@@ -24,13 +24,21 @@ describe('錯誤訊息（AC-UXD-06）', () => {
     expect(check('NO_EVENT', NO_EVENT)).toEqual([]);
   });
 
+  it('離線時控台用的那一份也一樣', () => {
+    expect(Object.entries(OFFLINE_ERRORS).flatMap(([k, text]) => check(k, text))).toEqual([]);
+  });
+
   it('讀檔失敗的訊息也一樣', () => {
     expect(Object.entries(TABLE_FILE_MESSAGES).flatMap(([k, text]) => check(k, text))).toEqual([]);
   });
 
   it('直接寫在 API 裡的訊息也一樣', () => {
     const src = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
-    const inline = [...src.matchAll(/\berr\('([^']+)'/g), ...src.matchAll(/\berror: '([^']+)'/g)].map((m) => m[1]!);
+    // 反引號的（帶數字的 PIN、次數限制）把 ${…} 換成數字再檢查
+    const inline = [...src.matchAll(/\b(?:err\(|error: )(['`])((?:(?!\1).)+)\1/g)].map((m) => m[2]!)
+      // 「第 N 題：＋題目檢查的說明」整句由 core 的 quiz.ts 給
+      .filter((t) => !t.endsWith('：${r.error}'))
+      .map((t) => t.replace(/\$\{[^}]*\}/g, '5'));
     expect(inline.length).toBeGreaterThan(30);
     expect([...new Set(inline)].flatMap((text) => check('app.ts', text))).toEqual([]);
   });

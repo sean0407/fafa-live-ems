@@ -215,7 +215,7 @@ describe('開放報到（AC-CHK-03）', () => {
       await station(token, 'POST', '/api/station/walk-in', { id: uuid(), name: '來賓' }),
     ]) {
       expect(res.status).toBe(409);
-      expect(res.json).toEqual({ error: '活動還沒開放報到。', code: 'checkin_not_open' });
+      expect(res.json).toEqual({ error: '活動還沒開放報到，請等主辦開放後再試。', code: 'checkin_not_open' });
     }
     expect(await events(ev.id)).toEqual([]);
   });
@@ -297,11 +297,11 @@ describe('報到站連結與 PIN（AC-CHK-03）', () => {
     for (const left of [4, 3, 2, 1]) {
       const res = await login(ev.code, link, wrong);
       expect(res.status).toBe(401);
-      expect(res.json).toEqual({ error: `PIN 不正確，還可以再試 ${left} 次。`, code: 'bad_pin', attemptsLeft: left });
+      expect(res.json).toEqual({ error: `PIN 不正確，還可以再試 ${left} 次。忘記的話請問主辦。`, code: 'bad_pin', attemptsLeft: left });
     }
     const fifth = await login(ev.code, link, wrong);
     expect(fifth.status).toBe(429);
-    expect(fifth.json).toEqual({ error: 'PIN 輸錯太多次，請 10 分鐘後再試。', code: 'locked', retryAfter: 600 });
+    expect(fifth.json).toEqual({ error: 'PIN 輸錯太多次，請 10 分鐘後再試，或請主辦確認 PIN。', code: 'locked', retryAfter: 600 });
     expect(fifth.headers.get('retry-after')).toBe('600');
     const right = await login(ev.code, link, link.pin);
     expect(right.status).toBe(429);

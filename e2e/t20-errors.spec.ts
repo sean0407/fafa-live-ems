@@ -45,6 +45,24 @@ test('後台連不上網路：打開時、登入時都說中文並能重試，�
   await expect(page.getByRole('button', { name: '寄驗證碼給我' })).toBeEnabled();
 });
 
+test('登入過、憑證過期時剛好斷線：不會被當成沒登入；網路好了按再試一次就接上（審查回歸）', async ({ page }) => {
+  await loginAndCreateOrg(page);
+  // 讓存著的登入憑證過期：重新打開時一定要向登入服務更新
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k))!;
+    const v = JSON.parse(localStorage.getItem(key)!) as Record<string, unknown>;
+    localStorage.setItem(key, JSON.stringify({ ...v, expires_at: Math.floor(Date.now() / 1000) - 60, expires_in: 0 }));
+  });
+  await page.route('**/auth/v1/token**', (r) => r.abort());
+  await page.reload();
+  // 登入服務的套件會自己重試一陣子才放棄
+  await expect(page.getByRole('alert')).toHaveText('連不上網路，請確認網路後再試一次。', { timeout: 45_000 });
+  await expect(page.getByLabel('Email')).toHaveCount(0);
+  await page.unroute('**/auth/v1/token**');
+  await page.getByRole('button', { name: '再試一次' }).click();
+  await expect(page.getByRole('button', { name: '登出' })).toBeVisible();
+});
+
 test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC-UXD-06）', async ({ page, browser }) => {
   test.setTimeout(150_000);
   const eventName = `錯誤訊息 ${Date.now()}`;
@@ -65,7 +83,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
 
   await test.step('⑫ 匯入檔格式不對、缺欄位', async () => {
     await page.getByLabel('選擇名單檔案').setInputFiles({ name: '名單.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('這不是 Excel') });
-    await friendly(page.getByRole('alert').first(), '這個檔案打不開。請確認是 Excel 的 .xlsx 檔或 .csv 檔。');
+    await friendly(page.getByRole('alert').filter({ hasText: '這個檔案' }), '這個檔案打不開。請確認是 Excel 的 .xlsx 檔或 .csv 檔。');
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('沒有姓名.csv', [['編號', '單位'], ['1', '業務部']]));
     await expect(page.getByText('請選擇「姓名」在哪一欄。')).toBeVisible();
     await page.getByRole('button', { name: '選別的檔案' }).or(page.getByRole('button', { name: '取消' })).first().click();

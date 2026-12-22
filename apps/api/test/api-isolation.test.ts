@@ -405,7 +405,7 @@ describe('成員', () => {
   it('一般成員做擁有者才能做的事會被擋，並說明原因', async () => {
     const res = await call('POST', '/api/invites', { user: a.member, org: a.orgId, body: { email: 'x@example.test' } });
     expect(res.status).toBe(403);
-    expect(res.json).toMatchObject({ code: 'not_owner', error: '只有組織的擁有者可以做這件事。' });
+    expect(res.json).toMatchObject({ code: 'not_owner', error: '只有組織的擁有者可以做這件事，請找擁有者操作。' });
     expect((await call('DELETE', `/api/members/${a.owner.id}`, { user: a.member, org: a.orgId })).status).toBe(403);
     const list = await call('GET', '/api/members', { user: a.member, org: a.orgId });
     expect(list.status).toBe(200);

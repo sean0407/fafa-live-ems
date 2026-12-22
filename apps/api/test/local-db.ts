@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import pg from 'pg';
+import { afterAll, beforeAll } from 'vitest';
 
 /** 本機 Supabase 的位置（`npm run db:start` 之後才有）。 */
 export const local = (() => {
@@ -38,6 +39,21 @@ export async function asAdmin<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   } finally {
     await c.end();
   }
+}
+
+/**
+ * 會執行「整個資料庫都掃」的排程（過期轉唯讀、到期刪除）的測試檔用：這幾個檔輪流跑，不會改到彼此的活動。
+ * 拿到鎖之後先清掉 2002 年以前的活動（上一個檔案或上一次留下的），排程的筆數斷言才準。只動本機測試資料庫。
+ */
+export function ownsPastEvents(): void {
+  const lock = new pg.Client({ connectionString: local.dbUrl });
+  beforeAll(async () => {
+    await lock.connect();
+    await lock.query('select pg_advisory_lock(20021231)');
+    await lock.query("delete from events where event_date < '2002-01-01' or created_at < '2002-01-01'");
+  }, 120_000);
+  // 連線關掉，鎖就放開
+  afterAll(async () => { await lock.end(); });
 }
 
 export interface TestUser {

@@ -1497,7 +1497,7 @@ auth.onError((e, c) => {
  * 每個請求都重新查成員資格，被移除後馬上失效；資料庫的資料列權限會再檢查一次。
  */
 async function resolveOrg(env: Env, userId: string, requested: string | undefined, eventId: string | undefined): Promise<OrgRef | Response> {
-  if (requested !== undefined && !UUID.test(requested)) return err('你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403, 'not_member');
+  if (requested !== undefined && !UUID.test(requested)) return err(RULE_ERRORS.not_member![0], 403, 'not_member');
   const { orgs, eventOrg } = await withTx(env, { userId }, async (q) => ({
     orgs: await q<OrgRef & Record<string, unknown>>(
       `select o.id, o.name, m.role from orgs o join org_members m on m.org_id = o.id
@@ -1510,10 +1510,10 @@ async function resolveOrg(env: Env, userId: string, requested: string | undefine
       : null,
   }));
   if (requested) {
-    return orgs.find((o) => o.id === requested) ?? err('你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403, 'not_member');
+    return orgs.find((o) => o.id === requested) ?? err(RULE_ERRORS.not_member![0], 403, 'not_member');
   }
   // 指名要某場活動卻沒有任何組織：多半是剛被移除的人開著的控台，講清楚原因
-  if (orgs.length === 0 && eventId) return err('你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403, 'not_member');
+  if (orgs.length === 0 && eventId) return err(RULE_ERRORS.not_member![0], 403, 'not_member');
   return orgs.find((o) => o.id === eventOrg) ?? orgs[0] ?? err('請先建立組織。', 403, 'no_org');
 }
 
@@ -1819,11 +1819,11 @@ orgScoped.put('/events/:id/look', async (c) => {
 function checkImage(bytes: Uint8Array, kind: AssetKind): { type: string } | Response {
   const max = ASSET_MAX_BYTES[kind];
   if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
-  if (bytes.length > max) return err(`圖片太大了（上限 ${Math.round(max / 1024)} KB）。`, 413, 'too_large');
+  if (bytes.length > max) return err(`圖片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`, 413, 'too_large');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
   if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
-  if (Math.max(size.width, size.height) > ASSET_MAX_SIDE[kind]) return err(`圖片的尺寸太大了（最長邊上限 ${ASSET_MAX_SIDE[kind]} 像素）。`, 400, 'bad_asset');
+  if (Math.max(size.width, size.height) > ASSET_MAX_SIDE[kind]) return err(`圖片的尺寸太大了（最長邊上限 ${ASSET_MAX_SIDE[kind]} 像素），請縮小或換一張。`, 400, 'bad_asset');
   return { type };
 }
 
@@ -1832,7 +1832,7 @@ orgScoped.put('/events/:id/assets/logo', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const max = ASSET_MAX_BYTES.logo;
-  const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB）。`);
+  const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`);
   const checked = checkImage(bytes, 'logo');
   if (checked instanceof Response) return checked;
   const look = await withTx(c.env, dbCtx(c), async (q) => {
@@ -1851,7 +1851,7 @@ orgScoped.put('/events/:id/background', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const max = ASSET_MAX_BYTES.bg + ASSET_MAX_BYTES.bg_small + 8 * 1024;
-  const raw = await readCapped(c, max, `圖片太大了（上限 ${Math.round(ASSET_MAX_BYTES.bg / 1024)} KB）。`);
+  const raw = await readCapped(c, max, `圖片太大了（上限 ${Math.round(ASSET_MAX_BYTES.bg / 1024)} KB），請縮小或換一張。`);
   const form = await new Response(raw, { headers: { 'content-type': c.req.header('content-type') ?? '' } }).formData().catch(() => null);
   const part = async (name: string) => {
     const v: unknown = form?.get(name);
@@ -1876,7 +1876,7 @@ orgScoped.delete('/events/:id/assets/:kind', async (c) => {
   const id = c.req.param('id');
   const kind = c.req.param('kind');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  if (kind !== 'logo' && kind !== 'bg' && kind !== 'seatmap') return err('不支援這種圖片，請換成 PNG、JPEG 或 WebP。', 400, 'bad_asset');
+  if (kind !== 'logo' && kind !== 'bg' && kind !== 'seatmap') return err(RULE_ERRORS.bad_asset![0], 400, 'bad_asset');
   const look = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.delete_event_asset($1, $2)', [id, kind]);
     return lookOf(q, id);
@@ -1973,7 +1973,7 @@ orgScoped.put('/events/:id/assets/seatmap', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const max = ASSET_MAX_BYTES.seatmap;
-  const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB）。`);
+  const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`);
   const checked = checkImage(bytes, 'seatmap');
   if (checked instanceof Response) return checked;
   const look = await withTx(c.env, dbCtx(c), async (q) => {
@@ -2085,12 +2085,12 @@ orgScoped.put('/events/:id/prizes/:prizeId/image', async (c) => {
   const prizeId = c.req.param('prizeId');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(prizeId)) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
-  const bytes = await readCapped(c, PRIZE_IMAGE_MAX_BYTES, `圖片太大了（上限 ${Math.round(PRIZE_IMAGE_MAX_BYTES / 1024)} KB）。`);
+  const bytes = await readCapped(c, PRIZE_IMAGE_MAX_BYTES, `圖片太大了（上限 ${Math.round(PRIZE_IMAGE_MAX_BYTES / 1024)} KB），請縮小或換一張。`);
   if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
   if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
-  if (Math.max(size.width, size.height) > PRIZE_IMAGE_MAX_SIDE) return err(`圖片的尺寸太大了（最長邊上限 ${PRIZE_IMAGE_MAX_SIDE} 像素）。`, 400, 'bad_asset');
+  if (Math.max(size.width, size.height) > PRIZE_IMAGE_MAX_SIDE) return err(`圖片的尺寸太大了（最長邊上限 ${PRIZE_IMAGE_MAX_SIDE} 像素），請縮小或換一張。`, 400, 'bad_asset');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q("select app.set_prize_image($1, $2, $3, decode($4, 'base64'))", [id, prizeId, type, toBase64(bytes)]);
     return prizeList(q, id);
@@ -2234,13 +2234,13 @@ orgScoped.put('/events/:id/quizzes/:quizId/questions', async (c) => {
   const body = await jsonBody(c, 256 * 1024);
   if (!INT4(body.version)) return err(RULE_ERRORS.quiz_changed![0], 409, 'quiz_changed');
   if (!Array.isArray(body.questions)) return err(RULE_ERRORS.bad_question![0], 400, 'bad_question');
-  if (body.questions.length > MAX_QUESTIONS) return err(`一份題庫最多 ${MAX_QUESTIONS} 題。`, 400, 'bad_question');
+  if (body.questions.length > MAX_QUESTIONS) return err(`一份題庫最多 ${MAX_QUESTIONS} 題，請分成兩份。`, 400, 'bad_question');
   const list: Question[] = [];
   for (const [i, raw] of (body.questions as unknown[]).entries()) {
     const r = checkQuestion(raw);
     if (!r.ok) return err(`第 ${i + 1} 題：${r.error}`, 400, 'bad_question');
     if (r.q.id !== undefined && !UUID.test(r.q.id)) return err(RULE_ERRORS.bad_question![0], 400, 'bad_question');
-    if (containsTwId(r.q.text) || r.q.options.some(containsTwId)) return err(`第 ${i + 1} 題：題目裡不能放身分證字號。`, 400, 'bad_question');
+    if (containsTwId(r.q.text) || r.q.options.some(containsTwId)) return err(`第 ${i + 1} 題：題目裡不能放身分證字號，請刪掉後再存。`, 400, 'bad_question');
     list.push(r.q);
   }
   const out = await withTx(c.env, dbCtx(c), async (q) => {
@@ -2272,12 +2272,12 @@ orgScoped.put('/events/:id/questions/:questionId/image', async (c) => {
   const questionId = c.req.param('questionId');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(questionId)) return err(RULE_ERRORS.question_not_found![0], 404, 'question_not_found');
-  const bytes = await readCapped(c, PRIZE_IMAGE_MAX_BYTES, `圖片太大了（上限 ${Math.round(PRIZE_IMAGE_MAX_BYTES / 1024)} KB）。`);
+  const bytes = await readCapped(c, PRIZE_IMAGE_MAX_BYTES, `圖片太大了（上限 ${Math.round(PRIZE_IMAGE_MAX_BYTES / 1024)} KB），請縮小或換一張。`);
   if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
   if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
-  if (Math.max(size.width, size.height) > PRIZE_IMAGE_MAX_SIDE) return err(`圖片的尺寸太大了（最長邊上限 ${PRIZE_IMAGE_MAX_SIDE} 像素）。`, 400, 'bad_asset');
+  if (Math.max(size.width, size.height) > PRIZE_IMAGE_MAX_SIDE) return err(`圖片的尺寸太大了（最長邊上限 ${PRIZE_IMAGE_MAX_SIDE} 像素），請縮小或換一張。`, 400, 'bad_asset');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q("select app.set_question_image($1, $2, $3, decode($4, 'base64'))", [id, questionId, type, toBase64(bytes)]);
     return quizList(q, id);
@@ -2511,7 +2511,7 @@ orgScoped.post('/events/:id/imports', async (c) => {
   const body = (await jsonBody(c)) as { fileName?: unknown; rows?: unknown };
   const rows = Number.isInteger(body.rows) ? (body.rows as number) : 0;
   if (rows < 1) return err('這個檔案裡沒有名單，請確認有填資料後再匯入。', 400);
-  if (rows > ROSTER_MAX_ROWS) return err('一次最多匯入 5,000 人，請分開匯入。', 400, 'import_too_many');
+  if (rows > ROSTER_MAX_ROWS) return err(RULE_ERRORS.import_too_many![0], 400, 'import_too_many');
   // 檔名只是給人看的標記；看起來夾著證號的檔名不存
   const given = typeof body.fileName === 'string' ? body.fileName.slice(0, 200) : '';
   const fileName = containsTwId(given) ? '' : given;
@@ -2538,7 +2538,7 @@ orgScoped.put('/events/:id/imports/:batch/rows', async (c) => {
     else { seen.add(checked.row.row_no); clean.push(checked.row); }
   }
   if (problems.length > 0) {
-    return Response.json({ error: `有 ${problems.length} 列資料不正確，沒有匯入。`, code: 'import_bad_rows', problems: problems.slice(0, 50) }, { status: 400 });
+    return Response.json({ error: `有 ${problems.length} 列資料不正確，沒有匯入。請修正後重新選擇檔案。`, code: 'import_bad_rows', problems: problems.slice(0, 50) }, { status: 400 });
   }
   try {
     const staged = await withTx(c.env, dbCtx(c), async (q) => {
@@ -2634,7 +2634,7 @@ orgScoped.post('/events/:id/room-token', async (c) => {
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = (await jsonBody(c)) as { role?: unknown; device?: unknown };
   const role = body.role === 'stage' ? 'stage' : body.role === 'console' ? 'console' : null;
-  if (!role) return err('角色不正確，請重新整理後再選一次。', 400);
+  if (!role) return err(RULE_ERRORS.bad_role![0], 400);
   // 控台帶上這台裝置的編號（主控權綁定裝置）；格式不對就當作沒帶（只能看）
   const device = role === 'console' && typeof body.device === 'string' && DEVICE.test(body.device) ? body.device : undefined;
   const exists = await withTx(c.env, dbCtx(c), (q) => q('select 1 from events where id = $1', [id]));
@@ -2712,7 +2712,7 @@ const eventIdsSql = `select id from events order by abs(event_date - (now() at t
 
 orgScoped.delete('/members/:userId', async (c) => {
   const target = c.req.param('userId');
-  if (!UUID.test(target)) return err('找不到這位成員，可能已經被移除。請重新整理。', 404, 'member_not_found');
+  if (!UUID.test(target)) return err(RULE_ERRORS.member_not_found![0], 404, 'member_not_found');
   const eventIds = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.remove_member($1)', [target]);
     return (await q<{ id: string }>(eventIdsSql)).map((r) => r.id);
@@ -2724,9 +2724,9 @@ orgScoped.delete('/members/:userId', async (c) => {
 
 orgScoped.patch('/members/:userId', async (c) => {
   const target = c.req.param('userId');
-  if (!UUID.test(target)) return err('找不到這位成員，可能已經被移除。請重新整理。', 404, 'member_not_found');
+  if (!UUID.test(target)) return err(RULE_ERRORS.member_not_found![0], 404, 'member_not_found');
   const body = (await jsonBody(c)) as { role?: unknown };
-  if (body.role !== 'owner' && body.role !== 'member') return err('角色不正確，請重新整理後再選一次。', 400, 'bad_role');
+  if (body.role !== 'owner' && body.role !== 'member') return err(RULE_ERRORS.bad_role![0], 400, 'bad_role');
   await withTx(c.env, dbCtx(c), (q) => q('select app.set_member_role($1, $2)', [target, body.role]));
   return c.json({ ok: true });
 });
@@ -2781,7 +2781,7 @@ async function auditFilter(
   c: { req: { query(k: string): string | undefined }; get(k: 'org'): OrgRef },
   q: Query,
 ): Promise<{ event: string | null; before: string | null } | Response> {
-  if (c.get('org').role !== 'owner') return err('只有組織的擁有者可以做這件事，請找擁有者操作。', 403, 'not_owner');
+  if (c.get('org').role !== 'owner') return err(RULE_ERRORS.not_owner![0], 403, 'not_owner');
   const event = c.req.query('event') ?? null;
   const before = c.req.query('before') ?? null;
   if (event !== null && !UUID.test(event)) return err(NO_EVENT, 404);

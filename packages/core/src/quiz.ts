@@ -319,6 +319,6 @@ export function parseQuizTable(table: string[][]): { questions: Question[]; prob
     questions.push(checked.q);
   }
   if (questions.length + problems.length === 0) problems.push({ row: 2, message: '檔案裡沒有題目。' });
-  if (questions.length > MAX_QUESTIONS) problems.push({ row: 1, message: `一份題庫最多 ${MAX_QUESTIONS} 題。` });
+  if (questions.length > MAX_QUESTIONS) problems.push({ row: 1, message: `一份題庫最多 ${MAX_QUESTIONS} 題，請分成兩份。` });
   return { questions, problems };
 }

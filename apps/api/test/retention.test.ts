@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { secretFromString, signRoomToken } from '@fafa/core';
 import { call, holdControl, TEST_DEVICE, wiped } from './api-client';
-import { asAdmin, asApp, createUser, type TestUser } from './local-db';
+import { asAdmin, asApp, createUser, ownsPastEvents, type TestUser } from './local-db';
 import { solidPng } from './png';
 
 // T19：資料保存與刪除（AC-PLT-06）、支援模式（AC-PLT-07）、刪除與支援存取的紀錄（AC-PLT-08）。需要本機 Supabase。
@@ -11,6 +11,8 @@ import { solidPng } from './png';
 const admin = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
 const SECRET = secretFromString('test-room-secret-test-room-secret');
 const H = (c: string) => c.repeat(64);
+
+ownsPastEvents();
 
 let owner: TestUser;
 let member: TestUser;
@@ -22,8 +24,6 @@ const platform = (method: string, path: string, body?: unknown, user = staff) =>
 const run = (at: string) => admin<{ v: { trials: number; events: number; winners: number; wipe: { id: string }[] } }>('select app.retention_run($1) as v', [at]).then((r) => r[0]!.v);
 
 beforeAll(async () => {
-  // 上一次跑這個檔案留下的 2000 年活動先清掉（排程的筆數斷言才準；只動本機測試資料庫）
-  await admin("delete from events where event_date < '2002-01-01' or created_at < '2002-01-01'");
   owner = await createUser('keep');
   orgId = await asApp({ userId: owner.id }, async (c) => (await c.query('select app.create_org($1) as id', ['保存測試公司'])).rows[0].id as string);
   member = await createUser('keep-member');
