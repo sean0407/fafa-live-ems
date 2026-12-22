@@ -173,6 +173,7 @@ const PUBLIC: Record<string, string> = {
   'POST /api/live/:eventId/quiz/command': '控台的連線憑證（主控權、活動狀態都在資料庫確認，quiz.test.ts）',
   'POST /api/live/:eventId/team/command': '控台的連線憑證（別家公司的憑證、主控權、活動狀態都擋下，quiz-t13.test.ts）',
   'POST /api/live/:eventId/control': '控台的連線憑證（別家公司、舞台的憑證都擋下，control.test.ts）',
+  'POST /api/live/:eventId/connections': '控台的連線憑證；只回人數（別家公司、舞台的憑證都擋下，control.test.ts）',
   'POST /api/live/:eventId/control/take': '控台的連線憑證（別家公司、舞台的憑證都擋下，control.test.ts）',
   'POST /api/live/:eventId/offline/pack': '控台的連線憑證，而且要是主控的那台裝置（別家公司、舞台、別台控台都擋下，offline.test.ts）',
   'POST /api/live/:eventId/offline/set': '控台的連線憑證，而且要是主控的那台裝置（offline.test.ts）',

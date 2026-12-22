@@ -593,6 +593,21 @@ app.post('/api/live/:eventId/control', async (c) => {
   return noStore(c.json(v));
 });
 
+/** 目前有幾支手機連著（AC-LIV-04）。partial：有分片沒回應，實際人數可能更多。 */
+app.post('/api/live/:eventId/connections', async (c) => {
+  const t = await consoleToken(c);
+  if (t instanceof Response) return t;
+  const eventId = c.req.param('eventId');
+  const shards = await liveCall<number>(c, 'select app.live_shards($1, $2) as v', [eventId, t.user]);
+  if (shards instanceof Response) return shards;
+  try {
+    const v = await roomCall(c, eventId, (room) => room.stats(eventId, shards) as Promise<{ attendees: number; missing: number }>);
+    return noStore(c.json({ attendees: v.attendees, partial: v.missing > 0 }));
+  } catch {
+    return roomDown();
+  }
+});
+
 /**
  * 開場（還沒有人主控）或接手（別台正在主控，expect 是確認框上看到的世代編號）。
  * 資料庫寫好之後告訴房間：房間擋下非主控的場景切換，並通知其他控台「主控換人了」。

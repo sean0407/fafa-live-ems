@@ -73,6 +73,10 @@ export function env(): Env {
           if (room.down) throw new Error('房間沒有回應');
           offlineSets.push({ eventId, offline });
         },
+        stats: async (_eventId: string, shards: number) => {
+          if (room.down) throw new Error('房間沒有回應');
+          return { hosts: 2, attendees: 10 * shards, missing: 0 };
+        },
         controlSet: async (eventId: string, epoch: number, key: string) => {
           if (room.down) throw new Error('房間沒有回應');
           controls.push({ eventId, epoch, key });

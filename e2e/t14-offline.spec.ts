@@ -227,7 +227,8 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
   await context.setOffline(true);
   down = true;
   for (const close of cut) close();
-  await expect(consolePage.getByTestId('console-status')).not.toHaveText('已連線', { timeout: 30_000 });
+  await expect(consolePage.getByTestId('console-status')).toHaveText('重新連線中', { timeout: 30_000 });
+  await expect(consolePage.getByTestId('console-phones'), '斷線時不留舊的人數').toHaveCount(0);
   await expect(card.getByTestId('offline-suggest')).toBeVisible({ timeout: 30_000 });
   await expect(card).toBeVisible();
   await expect(consolePage.getByTestId('control-area')).toBeVisible();

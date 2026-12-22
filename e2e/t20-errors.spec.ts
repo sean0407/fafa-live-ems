@@ -166,6 +166,11 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
     // 測試用的瀏覽器沒有相機
     await friendly(station.getByTestId('scanner-blocked'), '相機打不開。請在瀏覽器允許這個網頁使用相機');
     await expectMobileLayoutOk(station);
+    // 在 LINE 裡打開：說明要改用其他瀏覽器（AC-UXD-07）
+    await station.evaluate(() => Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone) Safari Line/14.9.0' }));
+    await station.getByTestId('scanner-blocked').getByRole('button', { name: '再試一次' }).click();
+    await friendly(station.getByTestId('scanner-blocked'), '改用 Safari 或 Chrome');
+    await expectMobileLayoutOk(station);
   });
 
   await test.step('⑥ 已經報到過、⑦ 個人 QR 無效（報到站）', async () => {

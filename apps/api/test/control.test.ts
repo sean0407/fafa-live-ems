@@ -81,6 +81,19 @@ describe('主控權（AC-OFF-07）', () => {
     expect(await admin("select action, detail from audit_log where event_id = $1 and action = 'control.take'", [ev.id])).toEqual([{ action: 'control.take', detail: { epoch: 1, takeover: false } }]);
   });
 
+  it('目前連線人數（AC-LIV-04）：控台問得到；房間沒回應是 503；別家公司、舞台的憑證都擋下', async () => {
+    const ev = await makeEvent();
+    const [{ n }] = await admin<{ n: number }>('select shard_count as n from events where id = $1', [ev.id]) as [{ n: number }];
+    expect((await live(ev.id, 'connections', A)).json).toEqual({ attendees: 10 * n, partial: false });
+    // 不是主控的控台也看得到
+    expect((await live(ev.id, 'connections', B, {}, member.id)).status).toBe(200);
+    expect((await live(ev.id, 'connections', A, {}, other.id)).status).toBe(401);
+    expect((await call('POST', `/api/live/${ev.id}/connections`, { body: {}, headers: { authorization: `Room ${await token(ev.id, A, owner.id, 'stage')}` } })).status).toBe(403);
+    room.down = true;
+    expect((await live(ev.id, 'connections', A)).status).toBe(503);
+    room.down = false;
+  });
+
   it('重新整理後主控權還在：同一台再取得一次，世代編號不變；房間沒回應時回 503，再按一次就好', async () => {
     const ev = await makeEvent();
     expect((await live(ev.id, 'control/take', A)).json.epoch).toBe(1);

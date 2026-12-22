@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { visibleRegion } from '../src/Scanner';
+import { inAppBrowser, visibleRegion } from '../src/Scanner';
+
+describe('App 內建的瀏覽器（AC-UXD-07）', () => {
+  it('LINE、Facebook、Instagram、Android WebView 認得出來；Safari、Chrome 不會誤認', () => {
+    for (const ua of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.9.0',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21F79 [FBAN/FBIOS;FBAV/470.0]',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/21F79 Instagram 335.0.0',
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/125.0 Mobile Safari/537.36',
+    ]) expect(inAppBrowser(ua), ua).toBe(true);
+    for (const ua of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    ]) expect(inAppBrowser(ua), ua).toBe(false);
+  });
+});
 
 describe('相機只辨識畫面上看得到的範圍', () => {
   it('橫的影片放進直的框：左右被裁掉的部分不辨識', () => {

@@ -47,6 +47,16 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
   expect(Date.now() - t0).toBeLessThan(1500);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('歡迎牆');
 
+  // 控台看得到目前連線人數（AC-LIV-04）
+  await expect(consolePage.getByTestId('console-phones')).toHaveText('1 支手機連線中', { timeout: 25_000 });
+
+  // 其他每一個場景也都在 1 秒內生效，控台的小預覽一起變（AC-LIV-01）
+  for (const [label, scene] of [['抽獎規則', 'rules'], ['得獎者總覽', 'winners'], ['抽獎', 'draw'], ['問答', 'quiz'], ['全黑', 'blackout'], ['待機', 'standby'], ['歡迎牆', 'welcome']] as const) {
+    await consolePage.getByRole('button', { name: label, exact: true }).click();
+    await expect(stagePage.getByTestId('stage-scene'), label).toHaveAttribute('data-scene', scene, { timeout: 1000 });
+    await expect(consolePage.getByTestId('console-scene')).toHaveText(label);
+  }
+
   // 手機重新整理後不必再掃，仍回到目前畫面
   await phonePage.reload();
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'welcome');

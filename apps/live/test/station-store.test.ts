@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import {
-  appendRecord, applySynced, clearStation, hasStationPack, hereNow, noteHere, readStation, savePack, takeSnapshot,
+  appendRecord, applySynced, clearStation, hasStationPack, hereNow, noteHere, readStation, savePack, sweepStations, takeSnapshot,
   type StationPack,
 } from '../src/station-store';
 
@@ -44,6 +44,22 @@ describe('下載名單和清除交錯', () => {
     expect(second.device).toBe(first.device);
     expect(second.seq).toBe(first.seq + 1);
     expect(second.prev).toBe(first.hash);
+  });
+});
+
+describe('活動日過後自動清除（AC-OFF-03）', () => {
+  it('活動日結束後 24 小時內還在，過了就清掉名單與紀錄；其他場不受影響', async () => {
+    const [old, later] = [code(), code()];
+    await savePack(old, pack([], { date: '2098-01-22' }), null, await before(old));
+    await appendRecord(old, crypto.randomUUID(), checkin(1));
+    await savePack(later, pack([], { date: '2098-03-22' }), null, await before(later));
+    const dayEnd = Date.parse('2098-01-23T00:00:00+08:00');
+    expect(await sweepStations(dayEnd + 23 * 3600_000)).not.toContain(old);
+    expect(await hasStationPack(old)).toBe(true);
+    expect(await sweepStations(dayEnd + 25 * 3600_000)).toContain(old);
+    expect(await hasStationPack(old)).toBe(false);
+    expect((await readStation(old)).records).toEqual([]);
+    expect(await hasStationPack(later)).toBe(true);
   });
 });
 

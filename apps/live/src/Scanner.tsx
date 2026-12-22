@@ -8,6 +8,9 @@ const SCAN_EVERY_MS = 140;
 /** 同一個 QR 要連續這麼多格沒看到（約 1.5 秒），才算「拿開了」，可以再掃一次。 */
 const GONE_FRAMES = 10;
 
+/** LINE、Facebook、Instagram 等 App 內建的瀏覽器：常常不給網頁用相機（AC-UXD-07）。 */
+export const inAppBrowser = (ua: string): boolean => /\bLine\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|; wv\)/i.test(ua);
+
 /** 影片用 object-fit: cover 顯示時，畫面上實際看得到的那一塊（影片座標）。只辨識這一塊，畫面外的 QR 不算。 */
 export function visibleRegion(videoW: number, videoH: number, boxW: number, boxH: number): { x: number; y: number; w: number; h: number } {
   if (!videoW || !videoH || !boxW || !boxH) return { x: 0, y: 0, w: videoW, h: videoH };
@@ -126,7 +129,9 @@ export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
       {state === 'on' && many && <p className="scanner-hint" role="status">畫面裡有兩個以上的 QR，請一次只對準一張。</p>}
       {state === 'blocked' && (
         <div className="scanner-note stack" data-testid="scanner-blocked">
-          <span>相機打不開。請在瀏覽器允許這個網頁使用相機；也可以用下面的欄位輸入，或改用「搜尋」。</span>
+          <span>{inAppBrowser(navigator.userAgent)
+            ? '這個 App 裡的瀏覽器打不開相機。請從選單選「用其他瀏覽器開啟」，改用 Safari 或 Chrome；也可以用下面的欄位輸入，或改用「搜尋」。'
+            : '相機打不開。請在瀏覽器允許這個網頁使用相機；也可以用下面的欄位輸入，或改用「搜尋」。'}</span>
           <div><button type="button" onClick={() => setAttempt((n) => n + 1)}>再試一次</button></div>
         </div>
       )}
