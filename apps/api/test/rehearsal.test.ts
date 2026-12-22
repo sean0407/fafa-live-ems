@@ -28,7 +28,7 @@ async function makeEvent(people = 6) {
   const ev = res.json.event as { id: string; code: string };
   await admin("update events set activated_at = now(), attendee_limit = 100, primary_color = '#123456', theme = 'newspaper', welcome_names = 'full' where id = $1", [ev.id]);
   await admin(`select app.attendee_insert($1, $2, jsonb_build_object('name', '同仁' || g, 'employee_no', 'R' || g, 'department', '業務部', 'table_label', '第 ' || g || ' 桌'), 'manual', $3, null) from generate_series(1, $4::int) g`, [orgId, ev.id, owner.id, people]);
-  const prize = await api('POST', `/api/events/${ev.id}/prizes`, { name: '頭獎', quantity: 2, perDraw: 1, animation: 'slot', provider: '董事長', rules: RULES });
+  const prize = await api('POST', `/api/events/${ev.id}/prizes`, { name: '頭獎', quantity: 2, perDraw: 1, animation: 'slot', provider: '董事長', rules: RULES, autoReveal: 8 });
   expect(prize.status, prize.text).toBe(200);
   const prizeId = prize.json.id as string;
   expect((await api('PUT', `/api/events/${ev.id}/prizes/${prizeId}/image`, undefined, solidPng([9, 9, 9]))).status).toBe(200);
@@ -39,6 +39,7 @@ async function makeEvent(people = 6) {
   const questionId = (qs.json.quizzes as { id: string; questions: { id: string }[] }[]).find((z) => z.id === quizId)!.questions[0]!.id;
   expect((await api('PUT', `/api/events/${ev.id}/questions/${questionId}/image`, undefined, solidPng([7, 7, 7]))).status).toBe(200);
   expect((await api('PUT', `/api/events/${ev.id}/assets/logo`, undefined, solidPng([1, 2, 3]))).status).toBe(200);
+  expect((await api('PUT', `/api/events/${ev.id}/look`, { claim: '請到服務台領獎' })).status).toBe(200);
   return { ...ev, prizeId, quizId };
 }
 /** 正式活動裡所有會被現場操作寫到的表，各有幾筆。 */
@@ -84,8 +85,8 @@ describe('彩排（AC-LIV-03）', () => {
     expect(await admin('select count(*)::int as n from attendees a join attendees b on a.id = b.id where a.event_id = $1 and b.event_id = $2', [ev.id, clone])).toEqual([{ n: 0 }]);
     expect((await footprint(clone)).checkins).toBe(6);
     // 獎項、題庫、圖片
-    expect(await admin('select p.name, p.quantity, p.per_draw, p.provider, p.rules, (select count(*)::int from prize_images i where i.prize_id = p.id) as images from prizes p where event_id = $1', [clone]))
-      .toEqual([{ name: '頭獎', quantity: 2, per_draw: 1, provider: '董事長', rules: RULES, images: 1 }]);
+    expect(await admin('select p.name, p.quantity, p.per_draw, p.provider, p.rules, p.auto_reveal, (select count(*)::int from prize_images i where i.prize_id = p.id) as images from prizes p where event_id = $1', [clone]))
+      .toEqual([{ name: '頭獎', quantity: 2, per_draw: 1, provider: '董事長', rules: RULES, auto_reveal: 8, images: 1 }]);
     expect(await admin('select z.name, (select count(*)::int from questions x where x.quiz_id = z.id) as questions, (select count(*)::int from question_images i where i.event_id = z.event_id) as images from quizzes z where event_id = $1', [clone]))
       .toEqual([{ name: '暖身題', questions: 1, images: 1 }]);
     expect(await admin('select kind from event_assets where event_id = $1', [clone])).toEqual([{ kind: 'logo' }]);
@@ -95,6 +96,8 @@ describe('彩排（AC-LIV-03）', () => {
     expect(((await call('GET', `/api/look/${ev.id}`)).json.look as { rehearsal: boolean }).rehearsal).toBe(false);
     // 分身跟正式的同一個主題（T02a）
     expect(((await call('GET', `/api/look/${clone}`)).json.look as { theme: string }).theme).toBe('newspaper');
+    // 領獎說明也一起帶
+    expect(((await call('GET', `/api/look/${clone}`)).json.look as { claim: string }).claim).toBe('請到服務台領獎');
     // 個人連結：分身的金鑰不同，正式的個人碼在彩排用不了，彩排的也進不了正式的
     const linkOf = async (id: string) => ((await api('GET', `/api/events/${id}`)).json.attendees as { link: string }[])[0]!.link;
     const codeOf = (link: string) => /#t=(.+)$/.exec(link)![1]!;

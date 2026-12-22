@@ -4,7 +4,7 @@ import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
 import { RosterImport } from './RosterImport';
-import { DrawRulesEditor, FontCheckCard, WinnerDisplayEditor } from './WinnerDisplay';
+import { ClaimNoteEditor, DrawRulesEditor, FontCheckCard, WinnerDisplayEditor } from './WinnerDisplay';
 import { LookEditor } from './Look';
 import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
@@ -283,6 +283,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
       <PrizesPanel eventId={id} closed={closed} refresh={loads} />
       <WinnerDisplayEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
       <FontCheckCard eventId={id} theme={data.look.theme} />
+      <ClaimNoteEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
       <DrawRulesEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
 
       <WinnersPanel key={`winners-${purges}`} eventId={id} />

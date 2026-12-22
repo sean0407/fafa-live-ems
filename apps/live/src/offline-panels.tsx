@@ -64,7 +64,8 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
   const teamKey = team ? `${team.game}:${team.step}` : '';
   // 抽獎規則與得獎者總覽（AC-DRW-13）：這台的紀錄算的；紀錄或離線資料一變就重算
   const rules = local.pack.look.rules ?? null;
-  const board = useMemo(() => (snap ? offlineStageBoard(snap.state, rules) : null), [snap, rules]);
+  const claim = local.pack.look.claim ?? null;
+  const board = useMemo(() => (snap ? offlineStageBoard(snap.state, rules, claim) : null), [snap, rules, claim]);
   useEffect(() => {
     let stop = false;
     void engine.stageDraw(draw).then((d) => { if (!stop) stage.current({ draw: d, team, board }); }, () => { if (!stop) stage.current({ draw, team, board }); });
@@ -89,7 +90,7 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
       )}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
       {ready && <OfflineTeam call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
-      {ready && <DrawPanel eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} />}
+      {ready && <DrawPanel eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} skew={0} />}
       {ready && <OfflineClaims call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
     </div>
   );

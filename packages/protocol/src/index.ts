@@ -60,11 +60,12 @@ export type VoidReason = (typeof VOID_REASONS)[number];
  * ready：選好獎項、還沒開始。spinning：結果已經定了、還沒揭曉，這時沒有任何畫面拿得到得獎者；
  * sample 是動畫用的名字，從獎池另外隨機取，和結果無關。revealed：揭曉，這時才有 winners。
  * redraw：這一輪是重抽（補作廢空出來的缺額），舞台會標明。指定頒獎直接是 revealed（prize.kind 是 assigned）。
+ * auto：這一輪設了自動揭曉：at 是揭曉的時刻（伺服器時間，毫秒）、epoch 是開始時的主控世代。只給控台，由主控的那台倒數（packages/core 的 auto-reveal.ts）。
  * mask：只在 API 與房間之間用（這場活動選了遮名）；房間送給舞台前把名字遮好、拿掉這個欄位（drawFor）。
  */
 export type DrawView =
   | { phase: 'ready'; prize: DrawPrize; count: number; eligible: number; redraw?: boolean }
-  | { phase: 'spinning'; prize: DrawPrize; count: number; id: string; seq: number; round: number; sample: string[]; redraw?: boolean; mask?: boolean }
+  | { phase: 'spinning'; prize: DrawPrize; count: number; id: string; seq: number; round: number; sample: string[]; redraw?: boolean; auto?: { at: number; epoch: number }; mask?: boolean }
   | { phase: 'revealed'; prize: DrawPrize; count: number; id: string; seq: number; round: number; winners: DrawWinner[]; redraw?: boolean; mask?: boolean };
 
 /** 問答的階段（流程見 packages/core 的 quiz.ts）。 */
@@ -76,7 +77,7 @@ export interface QuizBoardRow { r: number; n: string; s: number }
 /**
  * 一場問答現在的樣子。控台、舞台、手機看到的欄位不同：
  * - 正解（answer）：控台一直看得到；舞台與手機要到公布答案之後才有（design.md 5.3）。
- * - count（已作答人數）、dist（各選項人數）、board（排行榜）只給控台與舞台。
+ * - count（已作答人數）、phones（這一題連著的手機數）、dist（各選項人數）、board（排行榜）只給控台與舞台。
  * at、end、readyUntil 是伺服器時間（毫秒），手機用校時算出自己的時間。
  * at 是題目出現、開始計時的時間：預備倒數時就有，舞台與手機都倒數到 at 才顯示題目與選項。
  */
@@ -95,6 +96,8 @@ export interface QuizView {
   answer?: number;
   voided?: boolean;
   count?: number;
+  /** 這一題開始後連著的手機數（作答進度的分母）；有分片沒回報時不知道，不帶 */
+  phones?: number;
   dist?: number[];
   board?: QuizBoardRow[];
   /** 只給控台：這一題截止時有幾片沒收到答案（那些人這題沒有分數） */

@@ -46,7 +46,7 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
@@ -412,7 +412,7 @@ describe('公開讀取只給主視覺', () => {
     await asApp({ userId: owner.id, orgId }, (c) => c.query(`select app.add_attendee($1, '{"name": "不該出現的人", "employee_no": "SECRET1"}', 'manual')`, [ev.id]));
     const res = await call('GET', `/api/look/${ev.id}`);
     expect(Object.keys(res.json).sort()).toEqual(['look', 'name']);
-    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
     expect(res.text).not.toContain('不該出現的人');
     expect(res.text).not.toContain(ev.code);
     expect(res.text).not.toContain(orgId);
@@ -430,7 +430,7 @@ describe('公開讀取只給主視覺', () => {
     const code = await signPersonalCode(new Uint8Array(secret), 1, 1);
     const session = async () => (await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look as LookJson;
     expect(await session()).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', trial: true, bg: expect.stringContaining(`/api/look/${ev.id}/bg-`), bgSmall: expect.stringContaining(`/api/look/${ev.id}/bg_small-`) });
-    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
     await admin('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]);
     expect((await session()).trial).toBe(false);
   });
@@ -563,5 +563,72 @@ describe('舞台的抽獎規則文字（T11c，AC-DRW-13）', () => {
       await expect(asApp(ctx, (c) => c.query("select app.set_draw_rules($1, '偷改')", [ev.id])), JSON.stringify(ctx)).rejects.toThrow(/fafa:event_not_found|fafa:not_member|fafa:not_signed_in/);
     }
     expect(await rulesOf(ev.id)).toBeNull();
+  });
+});
+
+describe('自訂的領獎說明（AC-DRW-13）', () => {
+  const noteOf = async (id: string) => (await admin<{ s: unknown }>("select settings->'claim_note' as s from events where id = $1", [id]))[0]!.s;
+  const NOTE = '請到舞台左側服務台，九點半前領獎';
+
+  it('預設沒有；寫了就存整理過的一行；送 null 或空白就拿掉；別的設定不動；記進操作紀錄（不記內容）', async () => {
+    const ev = await makeEvent('領獎說明');
+    expect((await lookOf(ev.id)).look).toMatchObject({ claim: null });
+    const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: `  ${NOTE}　 ` } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json.look).toMatchObject({ claim: NOTE, rules: null, theme: 'ticket' });
+    expect(await noteOf(ev.id)).toBe(NOTE);
+    expect((await call('GET', `/api/look/${ev.id}`)).json.look).toMatchObject({ claim: NOTE });
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: '   ' } })).json.look).toMatchObject({ claim: null });
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: '<b>服務台</b>', rules: '自己寫' } })).json.look).toMatchObject({ claim: '<b>服務台</b>', rules: '自己寫' });
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: null } })).json.look).toMatchObject({ claim: null, rules: '自己寫' });
+    expect(await noteOf(ev.id)).toBeNull();
+    const audit = await admin<{ action: string; detail: Record<string, unknown> }>("select action, detail from audit_log where event_id = $1 and detail->>'item' = 'claim' order by id", [ev.id]);
+    expect(audit.map((a) => a.detail)).toEqual([true, false, true, false].map((custom) => ({ item: 'claim', custom })));
+    expect(new Set(audit.map((a) => a.action))).toEqual(new Set(['event.branding']));
+  });
+
+  it('太長、換行、控制字元、不是文字都不收；跟別的一起送時都不改；資料庫函式自己也擋', async () => {
+    const ev = await makeEvent();
+    for (const claim of ['字'.repeat(81), '第一行\n第二行', 'a\u0007b', 'a\u0085b', 'a\u2028b', 42, ['x'], { a: 1 }, true]) {
+      const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { claim } });
+      expect([res.status, res.json.code], JSON.stringify(claim)).toEqual([400, 'bad_claim_note']);
+    }
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', claim: 'a\u0007b' } })).status).toBe(400);
+    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'ticket', claim: null });
+    for (const text of ['', '   ', ' 前後有空白 ', '第一行\n第二行', 'a\tb', 'a\u009bb', 'a\u2029b', '字'.repeat(81)]) {
+      await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_claim_note($1, $2)', [ev.id, text])), JSON.stringify(text)).rejects.toThrow('fafa:bad_claim_note');
+    }
+    expect(await noteOf(ev.id)).toBeNull();
+    // 剛好 80 個字（罕見字算一個字）：收
+    const full = '𠮷'.repeat(80);
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: full } })).json.look).toMatchObject({ claim: full });
+  });
+
+  it('別的組織的人改不了；不是成員直接叫資料庫函式也沒用；活動結束後不能改', async () => {
+    const ev = await makeEvent();
+    for (const org of [other.orgId, orgId]) {
+      expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org, body: { claim: '偷改' } })).status, org).toBeGreaterThanOrEqual(403);
+    }
+    expect((await call('PUT', `/api/events/${ev.id}/look`, { body: { claim: '偷改' } })).status).toBe(401);
+    for (const ctx of [{ userId: other.user.id, orgId }, { userId: other.user.id, orgId: other.orgId }, {}]) {
+      await expect(asApp(ctx, (c) => c.query("select app.set_claim_note($1, '偷改')", [ev.id])), JSON.stringify(ctx)).rejects.toThrow(/fafa:event_not_found|fafa:not_member|fafa:not_signed_in/);
+    }
+    expect(await noteOf(ev.id)).toBeNull();
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: NOTE } })).status).toBe(200);
+    for (const status of ['ended', 'readonly']) {
+      await admin('update events set status = $2 where id = $1', [ev.id, status]);
+      const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: '改掉' } });
+      expect([res.status, res.json.code], status).toEqual([409, 'event_closed']);
+    }
+    expect(await noteOf(ev.id)).toBe(NOTE);
+  });
+
+  it('複製活動帶走領獎說明；之後改其中一場不影響另一場', async () => {
+    const ev = await makeEvent('有領獎說明的活動');
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: NOTE } });
+    const copyId = ((await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '複製的活動', date: '2028-01-20' } })).json.event as { id: string }).id;
+    expect((await lookOf(copyId)).look).toMatchObject({ claim: NOTE });
+    await api('PUT', `/api/events/${copyId}/look`, { body: { claim: null } });
+    expect((await lookOf(ev.id)).look).toMatchObject({ claim: NOTE });
   });
 });

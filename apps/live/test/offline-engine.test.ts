@@ -94,6 +94,30 @@ describe('離線抽獎引擎', () => {
     expect(consoleResume(after)?.phase).toBe('revealed');
   });
 
+  it('設了自動揭曉的獎項：揭曉的時刻由紀錄的開始時間算，重開瀏覽器還是同一個時刻；手動的、線上開始的那一輪沒有', async () => {
+    const local = makeLocal();
+    local.pack.prizes[0]!.autoReveal = 8;
+    const e = engineFor(local);
+    const started = await startRound(e);
+    const view = started.view as Extract<DrawView, { phase: 'spinning' }>;
+    const at = Date.parse((await e.snapshot()).records[0]!.at);
+    expect(view.auto).toEqual({ at: at + 8000, epoch: 4 });
+    expect(JSON.stringify(started)).not.toContain('來賓');
+    // 之後離線資料裡的秒數變了，已經開始的那一輪照開始時記下來的
+    local.pack.prizes[0]!.autoReveal = 30;
+    expect(consoleResume(await engineFor(local).snapshot())).toMatchObject({ id: view.id, auto: { at: at + 8000, epoch: 4 } });
+    // 手動的（舊版資料包沒有這個欄位也是）
+    const manual = (await startRound(engineFor(makeLocal()))).view;
+    expect(manual).toMatchObject({ phase: 'spinning' });
+    expect(manual).not.toHaveProperty('auto');
+    // 線上開始、還沒揭曉的那一輪：離線時揭曉不了，也不倒數
+    const remote = makeLocal({ pending: true, pendingDraw: { id: uid(800), p: uid(501), seq: 1, round: 1, count: 1, kind: 'draw', name: '頭獎' } });
+    remote.pack.prizes[0]!.autoReveal = 8;
+    const resumed = consoleResume(await engineFor(remote).snapshot());
+    expect(resumed).toMatchObject({ phase: 'spinning', id: uid(800) });
+    expect(resumed).not.toHaveProperty('auto');
+  });
+
   it('報到資料來源選「全部名單都算已到」：沒報到的人也在獎池；寫進那一輪的紀錄', async () => {
     const local = makeLocal();
     const e = engineFor(local, { source: 'all' });

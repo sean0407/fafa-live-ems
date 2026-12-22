@@ -10,7 +10,7 @@ import {
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
-import { boardOf, currentGame, isTeamFlow, podiumOf, decideStart, quizView, quizWindow, resultsOf, scoreAnswers, teamView, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest } from './quiz-room.js';
+import { boardOf, currentGame, isTeamFlow, notePhones, phonesFrom, phonesTotal, podiumOf, decideStart, quizView, quizWindow, resultsOf, scoreAnswers, teamView, type DbGame, type QuizPhones, type RoomQuiz, type RoomTeam, type Standings, type StartRequest } from './quiz-room.js';
 
 const FANOUT_TIMEOUT_MS = 3_000;
 /** 報到人數有變時等這麼久再向資料庫問一次：尖峰時每秒幾十筆報到，合起來只問幾次（歡迎牆 2 秒內更新，AC-CHK-06）。 */
@@ -63,6 +63,8 @@ interface RoomState {
   quizEndedAt?: number;
   /** 各分片這一題已經收到幾個答案：分片編號 → [第幾次出題, 人數]（存起來，房間重啟後控台不會看到 0） */
   quizCounts?: Record<string, [number, number]>;
+  /** 這一題各分片連著的手機數（作答進度條的分母）；不知道就沒有 */
+  quizPhones?: QuizPhones | null;
   /** 進行中（或剛結束）的舞台模式問答 */
   team?: RoomTeam | null;
   /** 舞台模式問答結束的時間（放太久就收起來） */
@@ -251,7 +253,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), phonesTotal(state.quizPhones, state.quiz.flow.round)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
       // 通知沒送到而房間記的是舊設定：改過來，其他已經連著的舞台也一起重送
@@ -712,6 +714,7 @@ export class EventRoom extends DurableObject<Env> {
         state.team = null;
       }
       state.quizCounts = {};
+      state.quizPhones = null;
       delete state.quizEndedAt;
       this.collected = null;
       this.lastStandings = null;
@@ -738,7 +741,7 @@ export class EventRoom extends DurableObject<Env> {
       const state = await this.load();
       const rq = state?.eventId === eventId ? state.quiz : null;
       if (!state || !rq || rq.game !== game) return { ok: false, error: 'no_game' } as const;
-      const view = () => quizView(state.quiz!, eventId, 'console', this.answeredCount(state.quiz!));
+      const view = () => quizView(state.quiz!, eventId, 'console', this.answeredCount(state.quiz!), phonesTotal(state.quizPhones, state.quiz!.flow.round));
       // 進頒獎台時決定要揭曉哪幾個名次（完整排名裡有人的第 1 到 3 名）
       const next = applyCommand(rq.flow, cmd, step, Date.now(), podiumTiers((rq.podium ?? rq.board ?? []).map((r) => r.r)));
       if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
@@ -830,14 +833,19 @@ export class EventRoom extends DurableObject<Env> {
     }
   }
 
-  /** 分片回報這一題已經收到幾個答案（每寫一批回報一次）。 */
-  async quizCount(eventId: string, shard: number, round: number, n: number): Promise<void> {
+  /** 分片回報這一題已經收到幾個答案（每寫一批回報一次），順便帶那一片現在連著幾支手機。 */
+  async quizCount(eventId: string, shard: number, round: number, n: number, phones?: number): Promise<void> {
     const state = await this.load();
     if (!state || state.eventId !== eventId || !state.quiz || state.quiz.flow.round !== round) return;
     const counts = (state.quizCounts ??= {});
     const old = counts[shard];
-    if (old && old[0] === round && old[1] >= n) return;
-    counts[shard] = [round, n];
+    const more = notePhones(state.quizPhones, round, shard, phones);
+    if (old && old[0] === round && old[1] >= n) { if (!more) return; } else counts[shard] = [round, n];
+    this.sendCountsSoon();
+  }
+
+  /** 人數合併起來，最多每 COUNT_EVERY_MS 送一次給控台與舞台。 */
+  private sendCountsSoon(): void {
     this.countTimer ??= setTimeout(() => {
       this.countTimer = null;
       const s = this.state;
@@ -1016,15 +1024,21 @@ export class EventRoom extends DurableObject<Env> {
   private async broadcastQuiz(state: RoomState): Promise<void> {
     this.sendQuizLocal(state);
     const rq = state.quiz;
-    await this.broadcast(state, { t: 'quiz', seq: state.seq, v: rq ? quizView(rq, state.eventId, 'attendee') : null }, false);
+    const got = await this.broadcast(state, { t: 'quiz', seq: state.seq, v: rq ? quizView(rq, state.eventId, 'attendee') : null }, false);
+    // 剛出題：每一片在收到廣播時回報了連著幾支手機，記下來當作答進度的分母
+    if (rq && rq.flow.phase === 'open' && state.quiz === rq && state.quizPhones?.round !== rq.flow.round) {
+      state.quizPhones = phonesFrom(rq.flow.round, got);
+      if (state.quizPhones) this.sendCountsSoon();
+    }
     await this.armQuiz(state);
   }
 
   private sendQuizLocal(state: RoomState): void {
     const rq = state.quiz;
     const n = rq ? this.answeredCount(rq) : 0;
+    const phones = rq ? phonesTotal(state.quizPhones, rq.flow.round) : undefined;
     for (const role of QUIZ_ROLES) {
-      this.broadcastLocal({ t: 'quiz', v: rq ? quizView(rq, state.eventId, role as 'console' | 'stage', n) : null }, [role]);
+      this.broadcastLocal({ t: 'quiz', v: rq ? quizView(rq, state.eventId, role as 'console' | 'stage', n, phones) : null }, [role]);
     }
   }
 
@@ -1150,6 +1164,7 @@ export class EventRoom extends DurableObject<Env> {
           if (!state.quiz?.endSynced) return;
           state.quiz = null;
           delete state.quizCounts;
+          delete state.quizPhones;
           state.seq += 1;
           await this.ctx.storage.put('state', state);
           await this.broadcastQuiz(state);
@@ -1217,8 +1232,8 @@ export class EventRoom extends DurableObject<Env> {
     if (current === null || current > at) await this.ctx.storage.setAlarm(at);
   }
 
-  /** 送給直接連在這裡的控台、舞台、報到站，並平行轉給各分片。 */
-  private async broadcast(state: RoomState, message: ServerMessage, local = true): Promise<void> {
+  /** 送給直接連在這裡的控台、舞台、報到站，並平行轉給各分片。回傳每一片連著幾支手機（送不到的是 null）。 */
+  private async broadcast(state: RoomState, message: ServerMessage, local = true): Promise<Map<number, number | null>> {
     const snap = this.snapOf(state);
     if (local) this.broadcastLocal(message);
     // 每個分片最多試 3 次、每次最多等 3 秒；分片會丟掉比手上舊的廣播，所以重送不會倒退。
@@ -1226,16 +1241,17 @@ export class EventRoom extends DurableObject<Env> {
       const stub = this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${state.eventId}:${i}`), { locationHint: 'apac' });
       for (let attempt = 0; ; attempt++) {
         try {
-          await withTimeout(stub.deliver(state.eventId, i, message, snap), FANOUT_TIMEOUT_MS, '分片沒有回應');
-          return;
+          return await withTimeout(stub.deliver(state.eventId, i, message, snap), FANOUT_TIMEOUT_MS, '分片沒有回應');
         } catch (e) {
           if (attempt >= 2) throw e;
           await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
         }
       }
     };
-    const results = await Promise.allSettled((state.shards ?? []).map(send));
+    const shards = [...(state.shards ?? [])];
+    const results = await Promise.allSettled(shards.map(send));
     for (const r of results) if (r.status === 'rejected') console.error('分片轉發失敗', String(r.reason));
+    return new Map(shards.map((i, k) => { const r = results[k]!; return [i, r.status === 'fulfilled' ? r.value ?? null : null]; }));
   }
 
   private broadcastLocal(message: ServerMessage, only?: RoomRole[]): void {

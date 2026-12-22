@@ -287,6 +287,15 @@ describe('抽獎畫面依角色分送（審查回歸：遮名不讓全名到舞�
     expect(drawFor('console', shown)).toMatchObject({ winners: [{ n: '王小明' }] });
     for (const role of ['stage', 'console'] as const) expect(drawFor(role, shown)).not.toHaveProperty('mask');
   });
+  it('自動揭曉的時刻只給控台；舞台拿不到（它等揭曉的訊息，不自己倒數）；房間記著的那一份不動', () => {
+    const auto = { at: 123, epoch: 2 };
+    for (const mask of [true, false]) {
+      const view = { ...spin, mask, auto };
+      expect(drawFor('console', view)).toMatchObject({ auto });
+      expect(drawFor('stage', view)).not.toHaveProperty('auto');
+      expect(view.auto).toBe(auto);
+    }
+  });
   it('沒選遮名照原樣；準備中與收起來不動', () => {
     expect(drawFor('stage', { ...shown, mask: false })).toMatchObject({ winners: [{ n: '王小明' }] });
     expect(drawFor('stage', null)).toBeNull();

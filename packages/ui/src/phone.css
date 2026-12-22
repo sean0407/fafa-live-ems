@@ -68,6 +68,7 @@ main.att { max-width: 480px; padding: 12px; }
 .att .prize-name { overflow-wrap: anywhere; }
 .att .prize-won .prize-name { font-family: var(--f-head); font-weight: 900; line-height: 1.25; }
 .att .redeem-qr { display: block; width: min(100%, 260px); height: auto; margin: 0 auto; border-radius: 8px; }
+.att .prize-claim { margin: 0; padding: 10px 12px; border: 2px dashed currentColor; border-radius: 8px; font-weight: 700; overflow-wrap: anywhere; }
 .att .prize-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; }
 .att .checked-small { font-weight: 700; }
 /* 作答的時候中獎卡收成最上面一條，點了才展開 */

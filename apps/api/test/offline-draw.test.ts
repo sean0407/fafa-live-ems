@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { boardPrize, offlinePool, pendingDraw, replayControl, secretFromString, signRoomToken, type BaseDraw, type BasePending, type BasePerson, type BasePrize, type OfflineBase } from '@fafa/core';
+import { boardPrize, offlinePool, offlineStageBoard, pendingDraw, replayControl, secretFromString, signRoomToken, type BaseDraw, type BasePending, type BasePerson, type BasePrize, type OfflineBase } from '@fafa/core';
 import { call } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
@@ -133,6 +133,22 @@ describe('離線抽獎的資料包與規則比對（AC-OFF-05）', () => {
     await ok(ev, 'draw/cancel', { draw: pending, epoch, reason: 'other' });
     await compare(ev);
   }, 60_000);
+
+  it('資料包帶著每個獎項的自動揭曉秒數與領獎說明：離線抽的那一輪有揭曉的時刻，舞台規則用同一句', async () => {
+    const ev = ((await api('POST', '/api/events', { name: '離線自動揭曉', date: '2027-01-22' })).json.event as { id: string }).id;
+    await admin(`select app.attendee_insert($1, $2, jsonb_build_object('name', '同仁' || g, 'employee_no', 'A' || g), 'manual', $3, null) from generate_series(1, 4) g`, [orgId, ev, owner.id]);
+    const auto = (await api('POST', `/api/events/${ev}/prizes`, { name: '頭獎', quantity: 1, perDraw: 1, animation: 'slot', autoReveal: 7 })).json.id as string;
+    await api('POST', `/api/events/${ev}/prizes`, { name: '二獎', quantity: 1, perDraw: 1, animation: 'slot' });
+    expect((await api('PUT', `/api/events/${ev}/look`, { claim: '到服務台領獎' })).status).toBe(200);
+    expect((await api('POST', `/api/events/${ev}/open-checkin`)).status).toBe(200);
+    expect((await live(ev, 'control/take')).status).toBe(200);
+    const pack = (await ok(ev, 'offline/pack')) as unknown as Pack & { look: { claim: string | null } };
+    expect(pack.prizes.map((p) => [p.name, p.autoReveal])).toEqual([['頭獎', 7], ['二獎', null]]);
+    expect(pack.look.claim).toBe('到服務台領獎');
+    const state = replayControl(baseOf(pack), []);
+    expect(state.prizes.find((p) => p.id === auto)!.autoReveal).toBe(7);
+    expect(offlineStageBoard(state, null, pack.look.claim).rules.at(-1)).toBe('到服務台領獎');
+  });
 
   it('不是主控、或沒有憑證：拿不到離線抽獎的資料', async () => {
     const res = await api('POST', '/api/events', { name: '離線抽獎權限', date: '2027-01-22' });

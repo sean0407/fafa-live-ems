@@ -178,11 +178,13 @@ export const drawExpired = (view: DrawView | null | undefined, savedAt: number |
 
 /**
  * 抽獎畫面要送給哪個角色：活動選了遮名時，舞台拿到的轉動名字與得獎者姓名都先遮好（未遮的姓名不會到舞台那台電腦，AC-DRW-12）；
- * 控台拿完整的（兌獎要核對）。mask 欄位只在 API 與房間之間用，兩邊都拿掉。
+ * 控台拿完整的（兌獎要核對）。mask 欄位只在 API 與房間之間用，兩邊都拿掉。自動揭曉的時刻（auto）只給控台：舞台等揭曉的訊息，不自己倒數。
  */
 export function drawFor(role: RoomRole | null, view: DrawView | null): DrawView | null {
   if (!view || view.phase === 'ready') return view;
-  const { mask, ...rest } = view;
+  const { mask, ...full } = view;
+  const rest = { ...full };
+  if (role !== 'console' && rest.phase === 'spinning') delete rest.auto;
   // 只有明確說不用遮才給全名：沒有這個欄位（很久以前存的、漏帶的）當作要遮
   if (mask === false || role === 'console') return rest;
   return rest.phase === 'spinning'

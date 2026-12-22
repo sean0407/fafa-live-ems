@@ -404,6 +404,13 @@
 :where(.stage-frame)[data-theme="newspaper"] .quiz-opt[data-state="wrong"] { color: var(--mute-ground); border-top-width: .09cqw; }
 .quiz-opt[data-state="wrong"] .quiz-key { background: none; color: inherit; box-shadow: inset 0 0 0 .2cqw currentColor; }
 .quiz-count strong { font-size: 1.3em; }
+/* 作答進度：和旁邊的字同一個顏色，三種主題的底都看得清楚；一格外框、裡面填滿的部分是已作答的比例 */
+.quiz-progress { box-sizing: border-box; flex: 0 1 34cqw; min-width: 8cqw; height: 1.7cqw; margin-left: auto; padding: .25cqw; border: .16cqw solid currentColor; }
+.quiz-progress > span { display: block; height: 100%; background: currentColor; }
+.stage-foot > .quiz-progress + .quiz-count:last-child { margin-left: 0; flex: none; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-progress, :where(.stage-frame)[data-theme="ticket"] .quiz-progress > span { border-radius: 1cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-progress { height: 1.4cqw; padding: 0; border-width: .09cqw; }
+@media (prefers-reduced-motion: no-preference) { .quiz-progress > span { transition: width .4s ease-out; } }
 
 /* 預備倒數 */
 .stage-panel.quiz[data-phase="ready"] { grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; align-items: center; text-align: center; padding-bottom: 2cqw; }

@@ -1069,3 +1069,147 @@ describe('舞台的抽獎規則與得獎者總覽（T11c，AC-DRW-13）', () => 
     for (const v of masked) expect(v!.mask).toBe(true);
   });
 });
+
+describe('領獎說明與自動揭曉', () => {
+  const NOTE = '請到舞台左側服務台，九點半前領獎';
+  const boardOf = async (eventId: string) =>
+    (await call('POST', `/api/live/${eventId}/stage/board`, { headers: { authorization: `Room ${await token(eventId, 'stage')}` } })).json as { rules: string[] };
+  type Auto = { auto?: { at: number; epoch: number }; prize: Record<string, unknown> };
+  const autoOf = async (eventId: string, prize: string) =>
+    ((await api('GET', `/api/events/${eventId}/prizes`)).json.prizes as { id: string; autoReveal: number | null }[]).find((x) => x.id === prize)!.autoReveal;
+  const edit = async (eventId: string, prize: string, body: Record<string, unknown>) =>
+    api('PUT', `/api/events/${eventId}/prizes/${prize}`, { name: '頭獎', quantity: 4, perDraw: 1, animation: 'slot', version: await versionOf(eventId, prize), ...body });
+
+  it('舞台規則自動產生的最後一條換成主辦寫的領獎說明；整段自己寫的規則照舊', async () => {
+    const ev = await makeEvent(people(2));
+    await addPrize(ev.id);
+    const before = (await boardOf(ev.id)).rules;
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { claim: NOTE })).status).toBe(200);
+    expect((await boardOf(ev.id)).rules).toEqual([...before.slice(0, -1), NOTE]);
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { rules: '只看這條' })).status).toBe(200);
+    expect((await boardOf(ev.id)).rules).toEqual(['只看這條']);
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { rules: null, claim: null })).status).toBe(200);
+    expect((await boardOf(ev.id)).rules).toEqual(before);
+  });
+
+  it('獎項預設手動；可以設 3～30 秒；舊的頁面沒帶這個欄位時不動；超出範圍不收，也不會存進去；改了留紀錄', async () => {
+    const ev = await makeEvent(people(2));
+    const prize = await addPrize(ev.id, { quantity: 4 });
+    expect(await autoOf(ev.id, prize)).toBeNull();
+    for (const autoReveal of [3, 30, 10]) {
+      const res = await edit(ev.id, prize, { autoReveal });
+      expect(res.status, res.text).toBe(200);
+      expect(await autoOf(ev.id, prize)).toBe(autoReveal);
+    }
+    expect((await edit(ev.id, prize, { name: '改名' })).status).toBe(200);
+    expect(await autoOf(ev.id, prize)).toBe(10);
+    for (const autoReveal of [2, 31, 0, -3, 3.5, '10', true, {}]) {
+      const res = await edit(ev.id, prize, { autoReveal, name: '不該存進去' });
+      expect([res.status, res.json.code], JSON.stringify(autoReveal)).toEqual([400, 'bad_prize']);
+      expect((await api('POST', `/api/events/${ev.id}/prizes`, { name: '新的', quantity: 1, perDraw: 1, animation: 'slot', autoReveal })).status, JSON.stringify(autoReveal)).toBe(400);
+    }
+    expect((await api('GET', `/api/events/${ev.id}/prizes`)).json.prizes).toMatchObject([{ name: '改名', autoReveal: 10 }]);
+    expect((await edit(ev.id, prize, { autoReveal: null })).status).toBe(200);
+    expect(await autoOf(ev.id, prize)).toBeNull();
+    const audit = await admin<{ detail: unknown }>("select detail from audit_log where event_id = $1 and action = 'prize.auto_reveal' order by id", [ev.id]);
+    expect(audit.map((a) => a.detail)).toEqual([[null, 3], [3, 30], [30, 10], [10, null]].map(([from, to]) => ({ prize, from, to })));
+    // 新增時就能設
+    const made = await addPrize(ev.id, { name: '二獎', autoReveal: 5 } as PrizeInput);
+    expect(await autoOf(ev.id, made)).toBe(5);
+  });
+
+  it('資料庫函式自己也擋：範圍、現場加碼、別家公司、不是成員、已結束的活動；應用程式的角色不能直接改那一欄', async () => {
+    const ev = await makeEvent(people(2));
+    const prize = await addPrize(ev.id, { quantity: 4 });
+    const set = (who: Partial<Ctx>, id: string, n: number | null) => asApp(who, (c) => c.query('select app.prize_set_auto_reveal($1, $2, $3)', [ev.id, id, n]));
+    for (const n of [2, 31, 0, -1]) await expect(set(ctx, prize, n), String(n)).rejects.toThrow('fafa:bad_prize');
+    await expect(admin('update prizes set auto_reveal = 31 where id = $1', [prize])).rejects.toThrow(/check constraint/);
+    await expect(asApp(ctx, (c) => c.query('update prizes set auto_reveal = 5 where id = $1', [prize]))).rejects.toThrow(/permission denied/);
+    // 現場加碼一律手動
+    const bonus = await live(ev.id, 'bonus', { epoch: 0, request: uuid(), name: '加碼', quantity: 1, provider: null, repeat: true });
+    expect(bonus.status, bonus.text).toBe(200);
+    const bonusId = (viewOf(bonus).prize as unknown as { id: string }).id;
+    await expect(set(ctx, bonusId, 5)).rejects.toThrow('fafa:bad_prize');
+    await expect(admin('update prizes set auto_reveal = 5 where id = $1', [bonusId])).rejects.toThrow(/check constraint/);
+    expect((await api('PUT', `/api/events/${ev.id}/prizes/${bonusId}`, { name: '加碼', quantity: 1, perDraw: 1, animation: 'slot', autoReveal: 5, version: await versionOf(ev.id, bonusId) })).status).toBe(400);
+    const s = await start(ev.id, bonusId);
+    expect(viewOf(s)).not.toHaveProperty('auto');
+    expect((await reveal(ev.id, viewOf(s).id)).status).toBe(200);
+    // 別家公司、沒登入、不存在的獎項
+    for (const who of [{ userId: other.user.id, orgId: ctx.orgId }, { userId: other.user.id, orgId: other.orgId }, {}]) {
+      await expect(set(who, prize, 5), JSON.stringify(who)).rejects.toThrow(/fafa:event_not_found|fafa:not_member|fafa:not_signed_in/);
+    }
+    await expect(set(ctx, uuid(), 5)).rejects.toThrow('fafa:prize_not_found');
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    await expect(set(ctx, prize, 5)).rejects.toThrow('fafa:event_closed');
+    expect((await admin<{ n: number | null }>('select auto_reveal as n from prizes where id = $1', [prize]))[0]!.n).toBeNull();
+  });
+
+  it('開始的回應帶揭曉的時刻與主控世代，但沒有得獎者；時間到了伺服器不會自己揭曉；重送同一次開始是同一個時刻', async () => {
+    const ev = await makeEvent(people(30));
+    const prize = await addPrize(ev.id, { quantity: 6, perDraw: 3, autoReveal: 3 } as PrizeInput);
+    const board = await live(ev.id, 'board');
+    expect(board.json.prizes).toMatchObject([{ id: prize, autoReveal: 3 }]);
+    const before = staged.length;
+    const request = uuid();
+    const sel = await live(ev.id, 'select', { prize });
+    const body = { version: sel.json.version, count: (sel.json.view as View).count, request };
+    const s = await start(ev.id, prize, body);
+    expect(s.status, s.text).toBe(200);
+    const id = viewOf(s).id;
+    const [row] = await admin<{ ms: string; snap: number }>("select floor(extract(epoch from started_at) * 1000) as ms, (rules->'prize'->'autoReveal')::int as snap from draws where id = $1", [id]);
+    expect(row!.snap).toBe(3);
+    expect((s.json.view as Auto).auto).toEqual({ at: Number(row!.ms) + 3000, epoch: 0 });
+    // 送給房間的也有（控台重新整理靠它接著倒數）；兩份都沒有得獎者
+    const sent = staged.slice(before).map((x) => x.view as (Auto & View) | null).filter((v) => v?.phase === 'spinning');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.auto).toEqual((s.json.view as Auto).auto);
+    const leak = JSON.stringify([s.json, { ...sent[0], sample: [] }]);
+    expect(leak).not.toContain('winners');
+    for (const w of await winnersOf(id)) for (const secret of [w.attendee_id, w.employee_no!, w.name]) expect(leak).not.toContain(secret);
+    // 重送：同一輪、同一個時刻
+    const again = await start(ev.id, prize, body);
+    expect(again.json).toMatchObject({ repeat: true, view: { id, auto: (s.json.view as Auto).auto } });
+    // 時間到了：沒有人送揭曉就還是沒揭曉
+    await new Promise((r) => setTimeout(r, Math.max(0, (s.json.view as Auto).auto!.at - Date.now()) + 500));
+    expect(await admin('select 1 from draw_actions where draw_id = $1', [id])).toHaveLength(0);
+    expect((await live(ev.id, 'board')).json.pending).toBe(id);
+    // 兩個視窗同時送揭曉：只有一筆紀錄，兩邊拿到同一份名單
+    const [a, b] = await Promise.all([reveal(ev.id, id), reveal(ev.id, id)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(viewOf(a).winners).toEqual(viewOf(b).winners);
+    expect(await admin("select 1 from draw_actions where draw_id = $1 and action = 'reveal'", [id])).toHaveLength(1);
+    // 手動的獎項沒有揭曉的時刻
+    const manual = await addPrize(ev.id, { name: '二獎' });
+    const m = await start(ev.id, manual);
+    expect(viewOf(m)).not.toHaveProperty('auto');
+    await reveal(ev.id, viewOf(m).id);
+  });
+
+  it('接手之後，舊主控的倒數送出的揭曉會被擋下，什麼都沒寫入', async () => {
+    const ev = await makeEvent(people(5));
+    const prize = await addPrize(ev.id, { autoReveal: 3 } as PrizeInput);
+    const id = viewOf(await start(ev.id, prize)).id;
+    const x = Math.floor(Date.now() / 1000) + 600;
+    const next = await signRoomToken(SECRET, { e: ev.id, r: 'console', u: owner.id, i: x - 600, x, d: 'test-device-0000000002' });
+    const taken = await call('POST', `/api/live/${ev.id}/control/take`, { body: { expect: 0 }, headers: { authorization: `Room ${next}` } });
+    expect(taken.status, taken.text).toBe(200);
+    const epoch = taken.json.epoch as number;
+    // 舊主控：不管帶舊的還是新的世代都不行
+    for (const e of [0, epoch]) {
+      const res = await live(ev.id, 'reveal', { draw: id, epoch: e });
+      expect([res.status, res.json.code], String(e)).toEqual([409, 'not_holder']);
+    }
+    expect(await admin('select 1 from draw_actions where draw_id = $1', [id])).toHaveLength(0);
+    // 新主控自己按就可以
+    expect((await live(ev.id, 'reveal', { draw: id, epoch }, next)).status).toBe(200);
+  });
+
+  it('複製活動帶走自動揭曉的秒數', async () => {
+    const ev = await makeEvent([], { open: false });
+    await addPrize(ev.id, { name: '頭獎', autoReveal: 12 } as PrizeInput);
+    await addPrize(ev.id, { name: '二獎' });
+    const copy = ((await api('POST', `/api/events/${ev.id}/copy`, { name: '複製的活動', date: '2028-01-20' })).json.event as { id: string }).id;
+    expect((await api('GET', `/api/events/${copy}/prizes`)).json.prizes).toMatchObject([{ name: '頭獎', autoReveal: 12 }, { name: '二獎', autoReveal: null }]);
+  });
+});

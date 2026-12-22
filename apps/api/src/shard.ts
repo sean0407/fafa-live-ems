@@ -48,7 +48,7 @@ export class RoomShard extends DurableObject<Env> {
       // 已作答人數：告訴 EventRoom（每寫一批一次，最多每 250 毫秒一次）
       report: (round, count) => {
         const room = this.env.EVENT_ROOM.get(this.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
-        void room.quizCount(eventId, shard, round, count).catch(() => undefined);
+        void room.quizCount(eventId, shard, round, count, this.phones()).catch(() => undefined);
       },
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -267,9 +267,14 @@ export class RoomShard extends DurableObject<Env> {
     }
   }
 
-  /** EventRoom 呼叫：把廣播送給這一群手機。比手上舊的廣播不轉發。 */
-  async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<void> {
-    if (!this.coreFor(eventId, shard).apply(snap)) return;
+  /** 這一片現在連著、通過驗證的手機數（作答進度的分母）。 */
+  private phones(): number {
+    return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN && (ws.deserializeAttachment() as Attachment | null)?.role === 'attendee').length;
+  }
+
+  /** EventRoom 呼叫：把廣播送給這一群手機。比手上舊的廣播不轉發。回傳這一片連著幾支手機。 */
+  async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<number> {
+    if (!this.coreFor(eventId, shard).apply(snap)) return this.phones();
     const data = JSON.stringify(message);
     const nowSec = Math.floor(Date.now() / 1000);
     for (const ws of this.ctx.getWebSockets()) {
@@ -285,6 +290,7 @@ export class RoomShard extends DurableObject<Env> {
         // 斷掉的連線由平台清理
       }
     }
+    return this.phones();
   }
 
   /**

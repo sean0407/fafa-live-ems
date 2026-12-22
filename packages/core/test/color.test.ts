@@ -54,9 +54,9 @@ describe('給畫面的主視覺', () => {
     expect(buildLook(id, { primary: '#000080', trial: false, assets: { logo: '0123456789abcdef', bg_small: 'fedcba9876543210' } })).toEqual({
       theme: 'ticket', primary: '#000080', onPrimary: '#ffffff', custom: true, trial: false, rehearsal: false,
       logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, seatmap: null,
-      winner: DEFAULT_WINNER_DISPLAY, rules: null,
+      winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null,
     });
-    expect(buildLook(id, null)).toEqual({ theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null });
+    expect(buildLook(id, null)).toEqual({ theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null });
   });
   it('資料庫裡的值不對勁（不是雜湊）就當成沒有，不會拼進網址', () => {
     expect(buildLook(id, { assets: { logo: '../../etc/passwd', bg: 123 } })).toMatchObject({ logo: null, bg: null });
@@ -126,7 +126,7 @@ describe('圖片尺寸與標題字級', () => {
   });
   it('公開給舞台與手機的主視覺不含後台才需要的欄位', () => {
     const full = buildLook('11111111-1111-4111-8111-111111111111', { primary: '#000080', assets: {}, trial: true });
-    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
     // 彩排的分身活動：只有明確是 true 才標示
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: true })).rehearsal).toBe(true);
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: 'yes' })).rehearsal).toBe(false);

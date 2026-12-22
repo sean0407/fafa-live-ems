@@ -96,7 +96,7 @@ const ATTENDEE_QUESTION: QuizView['phase'][] = ['open', 'closing', 'closed', 're
 export type QuizAudience = 'console' | 'stage' | 'attendee';
 
 /** 每個角色看到的問答。正解：控台一直看得到，其他人要到公布答案；已作答人數、各選項人數、排行榜不給手機。 */
-export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count = 0): QuizView {
+export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count = 0, phones?: number): QuizView {
   const f = rq.flow;
   const v: QuizView = { game: rq.game, name: rq.name, total: f.total, step: f.step, phase: f.phase, idx: f.idx, round: f.round };
   if (f.readyUntil !== undefined) v.readyUntil = f.readyUntil;
@@ -118,6 +118,7 @@ export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count
     if (f.voided.includes(f.idx)) v.voided = true;
     if (who !== 'attendee') {
       if (f.phase !== 'ready') v.count = count;
+      if (f.phase !== 'ready' && phones) v.phones = phones;
       if (rq.dist && SHOW_ANSWER.includes(f.phase)) v.dist = rq.dist;
     }
   }
@@ -127,6 +128,32 @@ export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count
   } else if (who !== 'attendee' && rq.board && SHOW_BOARD.includes(f.phase)) v.board = rq.board;
   return v;
 }
+
+/**
+ * 各分片這一題連著的手機數（作答進度條的分母）。不另外問：出題的廣播本來就會送到每一片，分片順便回報；之後每回報一次已作答人數也帶一次。
+ * 每一片取這一題看過的最大值：作答後鎖屏、斷線的人也算在內，比例不會因此跳高。
+ */
+export interface QuizPhones { round: number; by: Record<string, number> }
+
+/** 出題的廣播送完（got：每一片回報的手機數，送不到的是 null）：每一片都回報了才算數；有一片不知道就整題不顯示進度條（回 null）。 */
+export function phonesFrom(round: number, got: ReadonlyMap<number, number | null>): QuizPhones | null {
+  const by: Record<string, number> = {};
+  for (const [i, n] of got) {
+    if (n === null) return null;
+    by[i] = n;
+  }
+  return { round, by };
+}
+
+/** 分片回報已作答人數時順便帶的手機數。這一題還不知道其他分片的（或不是這一題的）就不記。回傳有沒有變。 */
+export function notePhones(phones: QuizPhones | null | undefined, round: number, shard: number, n: number | undefined): boolean {
+  if (!phones || phones.round !== round || n === undefined || n <= (phones.by[shard] ?? 0)) return false;
+  phones.by[shard] = n;
+  return true;
+}
+
+export const phonesTotal = (phones: QuizPhones | null | undefined, round: number): number | undefined =>
+  (phones && phones.round === round ? Object.values(phones.by).reduce((a, b) => a + b, 0) : undefined);
 
 /** 分片用來檢查答案的作答時段（只有作答中與時間到、還在收答案的時候）。 */
 export function quizWindow(rq: RoomQuiz | null | undefined): QuizWindow | null {

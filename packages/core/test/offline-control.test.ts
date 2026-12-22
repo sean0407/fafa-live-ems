@@ -665,6 +665,21 @@ describe('離線時舞台的規則與得獎者總覽（T11c）', () => {
     for (const w of board.winners.flatMap((g) => g.list)) expect(w.e).toMatch(/^\d{3}$/);
     expect(board.rules[0]).toBe('「獎項1」要報到、人在現場才抽得到；其他獎項不在現場也可能中獎。');
     expect(offlineStageBoard(log.state, '自己寫的').rules).toEqual(['自己寫的']);
+    // 主辦寫的領獎說明和線上一樣換掉最後一條；整段自己寫的規則不受影響
+    expect(offlineStageBoard(log.state, null, '到服務台領獎').rules).toEqual([...board.rules.slice(0, -1), '到服務台領獎']);
+    expect(offlineStageBoard(log.state, '自己寫的', '到服務台領獎').rules).toEqual(['自己寫的']);
+  });
+
+  it('自動揭曉只有後台設定的一般獎項才有；秒數記進開始那一筆；加碼與超出範圍的一律手動', () => {
+    const log = new Log(base({ prizes: [prize(1, { autoReveal: 5 }), prize(2, { autoReveal: 99 }), prize(3, { kind: 'bonus', autoReveal: 5 })] }));
+    expect(log.state.prizes.map((p) => p.autoReveal)).toEqual([5, null, null]);
+    log.start(uid(501));
+    expect(JSON.parse(log.records[0]!.data)).toMatchObject({ snap: { autoReveal: 5 } });
+    expect(resumeView(log.state)).toMatchObject({ phase: 'spinning', auto: { at: Date.parse('2026-12-20T10:00:05.000Z'), epoch: 3 } });
+    log.run(planReveal(log.state, log.state.draws[0]!.id));
+    log.start(uid(502));
+    expect(resumeView(log.state)).toMatchObject({ phase: 'spinning' });
+    expect(resumeView(log.state)).not.toHaveProperty('auto');
   });
 
   it('審查回歸：姓名、部門和線上一樣截長度（40、30 字），異常長的名字不會撐破總覽', () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type PrizeRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
 import { IMAGE_ACCEPT, makePrizeImage } from './image';
@@ -11,14 +11,18 @@ interface Prize {
   animation: string; rules: PrizeRules; image: string | null; drawn: number; rounds: number; eligible: number | null; version: number;
   /** bonus：現場加碼時在控台新增的 */
   kind: 'normal' | 'bonus';
+  /** 開始後幾秒自動揭曉；null 是手動 */
+  autoReveal: number | null;
 }
 interface PrizeList { pending: boolean; departments: string[]; tags: string[]; prizes: Prize[] }
-interface Draft { id: string | null; version: number | null; name: string; quantity: string; perDraw: string; provider: string; value: string; type: string; basis: string; animation: string; rules: PrizeRules }
+interface Draft { id: string | null; version: number | null; name: string; quantity: string; perDraw: string; provider: string; value: string; type: string; basis: string; animation: string; rules: PrizeRules; kind: Prize['kind']; autoReveal: number | null }
 
 /** 舞台動畫（AC-DRW-08）：每個獎項各自選。 */
 export const ANIMATION_LABELS: Record<string, string> = { slot: '拉霸', cards: '翻牌牆', balls: '彩球機' };
 
-const EMPTY: Draft = { id: null, version: null, name: '', quantity: '1', perDraw: '1', provider: '', value: '', type: '', basis: '', animation: 'slot', rules: DEFAULT_RULES };
+const EMPTY: Draft = { id: null, version: null, name: '', quantity: '1', perDraw: '1', provider: '', value: '', type: '', basis: '', animation: 'slot', rules: DEFAULT_RULES, kind: 'normal', autoReveal: null };
+/** 自動揭曉可以選的秒數 */
+const AUTO_SECONDS = Array.from({ length: AUTO_REVEAL_MAX - AUTO_REVEAL_MIN + 1 }, (_, i) => AUTO_REVEAL_MIN + i);
 const toggle = <T,>(list: T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
 /** 資格設定用一句白話說出來（清單上顯示）。 */
@@ -60,7 +64,7 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
   }, [refresh, eventId]);
   useEffect(() => { if (draft) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [draft?.id, draft === null]);
 
-  const edit = (p: Prize) => { setNotice(''); setRemoving(null); setDraft({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules }); };
+  const edit = (p: Prize) => { setNotice(''); setRemoving(null); setDraft({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
 
   function save(e: FormEvent) {
@@ -70,6 +74,8 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
       const body = JSON.stringify({
         name: draft.name, quantity: Number(draft.quantity), perDraw: Number(draft.perDraw), provider: draft.provider,
         value: draft.value.trim() === '' ? null : Number(draft.value), type: draft.type || null, basis: draft.basis || null, animation: draft.animation, rules: draft.rules,
+        // 現場加碼的獎項一律手動揭曉，不送這個欄位
+        ...(draft.kind === 'normal' ? { autoReveal: draft.autoReveal } : {}),
         ...(draft.id ? { version: draft.version } : {}),
       });
       try {
@@ -123,7 +129,7 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
                 {p.image && <img className="thumb" src={p.image} alt="" />}
                 <div className="prize-text">
                   <strong>{p.name}{p.kind === 'bonus' && <span className="tag" data-testid="prize-bonus">加碼</span>}</strong>
-                  <span>共 {p.quantity} 個，每次抽 {p.perDraw} 位・{ANIMATION_LABELS[p.animation] ?? '拉霸'}{p.drawn > 0 ? `；已抽出 ${p.drawn} 位` : ''}</span>
+                  <span>共 {p.quantity} 個，每次抽 {p.perDraw} 位・{ANIMATION_LABELS[p.animation] ?? '拉霸'}{p.autoReveal ? `・開始後 ${p.autoReveal} 秒自動揭曉` : ''}{p.drawn > 0 ? `；已抽出 ${p.drawn} 位` : ''}</span>
                   {(p.provider || p.value !== null) && <span className="muted">{[p.provider && `提供：${p.provider}`, p.value !== null && `價值 ${p.value.toLocaleString('zh-TW')} 元`].filter(Boolean).join('・')}</span>}
                   {(p.type || p.basis) && <span className="muted">{[p.type && PRIZE_TYPES[p.type], p.basis && `依${VALUE_BASES[p.basis]}金額`].filter(Boolean).join('・')}</span>}
                   <span className="muted">{rulesText(p.rules)}</span>
@@ -165,7 +171,16 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
                 {Object.entries(ANIMATION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
+            {draft.kind === 'normal' && (
+              <label>揭曉方式
+                <select value={draft.autoReveal ?? ''} data-testid="prize-auto-reveal" onChange={(e) => setDraft({ ...draft, autoReveal: e.target.value === '' ? null : Number(e.target.value) })}>
+                  <option value="">手動揭曉（在控台按）</option>
+                  {AUTO_SECONDS.map((n) => <option key={n} value={n}>開始後 {n} 秒自動揭曉</option>)}
+                </select>
+              </label>
+            )}
           </div>
+          {draft.kind === 'normal' && draft.autoReveal !== null && <p className="muted" style={{ margin: 0 }}>由主控的控台倒數，隨時可以提早按「揭曉」，也可以按「先不要自動揭曉」改成手動。</p>}
           <div className="fields">
             <label>提供者（選填）<input value={draft.provider} maxLength={60} onChange={(e) => setDraft({ ...draft, provider: e.target.value })} placeholder="例如：董事長" /></label>
             <label>價值（元，選填）<input type="number" inputMode="numeric" min={0} max={100000000} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} /></label>

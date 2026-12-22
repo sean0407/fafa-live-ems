@@ -17,7 +17,7 @@ import type { QuizCommandResult, QuizStartResult, TeamCommandResult } from './ro
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage } from '@fafa/protocol';
 import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
-import { DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeDrawRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
 import { getUser, type AuthUser } from './auth.js';
@@ -271,9 +271,10 @@ app.post('/api/a/prizes', async (c) => {
   const token = raw ? await verifyRoomToken(secretFromString(c.env.ROOM_SECRET), raw, Math.floor(Date.now() / 1000)) : null;
   if (!token || token.r !== 'attendee' || !token.a || !UUID.test(token.a) || !UUID.test(token.e) || !INT4(token.v)) return err('請重新整理頁面。', 401, 'bad_token');
   // 個人碼重新產生（或這個人被刪掉）之後，還沒過期的舊憑證也讀不到：手機會拿個人碼重新換身分，舊的個人碼換不到
-  const [row] = await queryOnce<{ v: unknown[] | null }>(c.env, 'select app.attendee_prizes($1, $2, $3) as v', [token.e, token.a, token.v]);
+  // claim：主辦自訂的領獎說明（沒寫是 null）。主辦可能在手機打開之後才改，跟著得獎紀錄一起給最新的
+  const [row] = await queryOnce<{ v: unknown[] | null; claim: unknown }>(c.env, "select app.attendee_prizes($1, $2, $3) as v, (select look->'claim' from app.event_look($1)) as claim", [token.e, token.a, token.v]);
   if (!row?.v) return err('請重新整理頁面。', 401, 'bad_token');
-  return noStore(c.json({ prizes: row.v }));
+  return noStore(c.json({ prizes: row.v, claim: normalizeClaimNote(row.claim ?? null) ?? null }));
 });
 
 // ---------------------------------------------------------------- 自助報到（AC-CHK-04）
@@ -495,12 +496,12 @@ app.post('/api/live/:eventId/stage/board', async (c) => {
   const eventId = c.req.param('eventId');
   const who = await stageReader(c);
   if (who instanceof Response) return who;
-  const [row] = await queryOnce<{ v: { rules: unknown; mask: boolean; prizes: RulePrize[]; winners: StageBoard['winners'] } | null }>(
+  const [row] = await queryOnce<{ v: { rules: unknown; claim?: unknown; mask: boolean; prizes: RulePrize[]; winners: StageBoard['winners'] } | null }>(
     c.env, 'select app.stage_board($1, $2, $3) as v', [eventId, who.user, who.pairing]);
   const v = row?.v;
   if (!v) return err('請重新登入。', 401);
   const winners = v.mask === false ? v.winners : v.winners.map((g) => ({ ...g, list: g.list.map((w) => ({ ...w, n: maskName(w.n) })) }));
-  const board: StageBoard = { rules: drawRulesLines(v.prizes, typeof v.rules === 'string' ? v.rules : null), winners };
+  const board: StageBoard = { rules: drawRulesLines(v.prizes, typeof v.rules === 'string' ? v.rules : null, typeof v.claim === 'string' ? v.claim : null), winners };
   return noStore(c.json(board));
 });
 
@@ -523,7 +524,7 @@ app.post('/api/live/:eventId/stage/images', async (c) => {
 // 得獎者在 draw_start 的同一筆交易裡抽出並寫入，回應與送給舞台的內容都不含得獎者；揭曉（draw_reveal）才交出來。
 // 這裡沒有任何參數能指定誰會中（AC-DRW-07）。
 
-type PrizeRow = { id: string; name: string; animation: DrawPrize['animation']; image: string | null; quantity: number; left: number; perDraw: number; rounds: number; eligible: number | null; next: number; version: number; kind: DrawPrize['kind']; provider: string | null; vacant: number; nextRedraw: number };
+type PrizeRow = { id: string; name: string; animation: DrawPrize['animation']; image: string | null; quantity: number; left: number; perDraw: number; rounds: number; eligible: number | null; next: number; version: number; kind: DrawPrize['kind']; provider: string | null; vacant: number; nextRedraw: number; autoReveal?: number | null };
 const INT4 = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2147483647;
 const prizeImageUrl = (eventId: string, prizeId: string, hash: string | null) => (hash ? `/api/look/${eventId}/prize-${prizeId}-${hash}` : null);
 const drawPrize = (eventId: string, p: PrizeRow): DrawPrize =>
@@ -818,7 +819,7 @@ app.post('/api/live/:eventId/draw/board', async (c) => {
   if (v instanceof Response) return v;
   return noStore(c.json({
     epoch: v.epoch, status: v.status, pending: v.pending,
-    prizes: v.prizes.map((p) => ({ ...drawPrize(eventId, p), perDraw: p.perDraw, rounds: p.rounds, next: p.next, version: p.version, vacant: p.vacant })),
+    prizes: v.prizes.map((p) => ({ ...drawPrize(eventId, p), perDraw: p.perDraw, rounds: p.rounds, next: p.next, version: p.version, vacant: p.vacant, autoReveal: p.autoReveal ?? null })),
   }));
 });
 
@@ -867,11 +868,13 @@ app.post('/api/live/:eventId/draw/start', async (c) => {
   if (typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch) || !INT4(body.version) || !INT4(body.count)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   // version、count 是操作者在確認框看到的那一份；和現在的不一樣就不抽（不是用來指定結果：只能讓這次開始被拒絕）
   // redraw：這一輪補的是作廢空出來的缺額（決定抽幾位與怎麼標示，不能影響抽到誰）
-  const v = await liveCall<DrawRow & { sample: string[]; repeat: boolean; redraw: boolean; state: 'reveal' | 'cancel' | null }>(
+  const v = await liveCall<DrawRow & { sample: string[]; repeat: boolean; redraw: boolean; state: 'reveal' | 'cancel' | null; startedAt?: number; epoch?: number }>(
     c, `select app.draw_start($1, $2, $3, ${gate(9, 4)}, $5, $6, $7, $8) as v`, [eventId, user, body.prize, body.epoch, body.request, body.version, body.count, body.redraw === true, held.device]);
   if (v instanceof Response) return v;
   if (v.state === 'cancel') return err(RULE_ERRORS.draw_cancelled![0], 409, 'draw_cancelled');
-  const view: DrawView = { phase: 'spinning', prize: drawPrize(eventId, v.prize), count: v.count, id: v.draw, seq: Number(v.seq), round: v.round, sample: v.sample, ...(v.redraw ? { redraw: true } : {}) };
+  // 這個獎項設了自動揭曉：把揭曉的時刻給控台，由主控的那台倒數、到了送出揭曉（伺服器不會自己揭曉）
+  const auto = autoRevealOf(v.prize.autoReveal, v.startedAt, v.epoch);
+  const view: DrawView = { phase: 'spinning', prize: drawPrize(eventId, v.prize), count: v.count, id: v.draw, seq: Number(v.seq), round: v.round, sample: v.sample, ...(v.redraw ? { redraw: true } : {}), ...(auto ? { auto } : {}) };
   // 這一輪已經揭曉過（控台重送了舊的請求）：不把舞台退回轉動中
   const stage = v.state === 'reveal' ? true : await stageDraw(c, eventId, view);
   return noStore(c.json({ view: { ...view, sample: [] }, pool: v.pool, repeat: v.repeat, revealed: v.state === 'reveal', stage }));
@@ -1118,7 +1121,7 @@ app.post('/api/live/:eventId/team/command', async (c) => {
 
 // ---------------------------------------------------------------- 主視覺（公開）
 // 主色、logo、背景圖會投在大螢幕上，不是機密：舞台與參加者手機用活動編號就能讀，不必登入。
-type LookRow = { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown } | null;
+type LookRow = { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; claim?: unknown } | null;
 
 /** 公開的主視覺端點每次沒命中快取都要讀資料庫：同一個來源太頻繁就請它稍等（門檻和換憑證一樣，各算各的）。 */
 async function lookAllowed(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<boolean> {
@@ -1845,20 +1848,24 @@ async function lookOf(q: Query, eventId: string) {
 }
 
 /**
- * 設定主色（傳 null 改回這個主題的預設）、主題、舞台上得獎者怎麼顯示，或一起改（同一筆交易：其中一個不行就都不改）。
+ * 設定主色（傳 null 改回這個主題的預設）、主題、舞台上得獎者怎麼顯示、抽獎規則、領獎說明，或一起改（同一筆交易：其中一個不行就都不改）。
  * 只送 winner 時只改得獎者顯示。
  */
 orgScoped.put('/events/:id/look', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; winner?: unknown; rules?: unknown };
+  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; winner?: unknown; rules?: unknown; claim?: unknown };
   const setTheme = body.theme !== undefined;
   const setWinner = body.winner !== undefined;
   const setRules = body.rules !== undefined;
-  const setColor = body.primary !== undefined || (!setTheme && !setWinner && !setRules);
+  const setClaim = body.claim !== undefined;
+  const setColor = body.primary !== undefined || (!setTheme && !setWinner && !setRules && !setClaim);
   // 抽獎規則：null 或空白表示改回自動產生
   const rules = setRules ? normalizeDrawRules(body.rules) : null;
   if (setRules && rules === undefined) return err(RULE_ERRORS.bad_draw_rules![0], 400, 'bad_draw_rules');
+  // 領獎說明：null 或空白表示改回固定的那一句
+  const claim = setClaim ? normalizeClaimNote(body.claim) : null;
+  if (setClaim && claim === undefined) return err(RULE_ERRORS.bad_claim_note![0], 400, 'bad_claim_note');
   const w = (setWinner && body.winner && typeof body.winner === 'object' ? body.winner : {}) as { show?: unknown; mask?: unknown };
   const show = WINNER_SHOWS.find((s) => s === w.show);
   if (setWinner && (!show || typeof w.mask !== 'boolean')) return err(RULE_ERRORS.bad_winner_display![0], 400, 'bad_winner_display');
@@ -1871,6 +1878,7 @@ orgScoped.put('/events/:id/look', async (c) => {
     if (setColor) await q('select app.set_event_color($1, $2)', [id, primary]);
     if (setWinner) await q('select app.set_winner_display($1, $2, $3)', [id, show, w.mask]);
     if (setRules) await q('select app.set_draw_rules($1, $2)', [id, rules]);
+    if (setClaim) await q('select app.set_claim_note($1, $2)', [id, claim]);
     return lookOf(q, id);
   });
   // 舞台可能正顯示著得獎者：照新的設定重送（送不到的話，舞台下次連上時房間會重新問）
@@ -2134,7 +2142,7 @@ orgScoped.put('/events/:id/assets/seatmap', async (c) => {
 });
 
 // ---------------------------------------------------------------- 獎項設定（後台）
-function prizeInput(body: Record<string, unknown>): { name: string; quantity: number; perDraw: number; provider: string | null; value: number | null; animation: string; rules: string; type: string | null; basis: string | null } | Response {
+function prizeInput(body: Record<string, unknown>): { name: string; quantity: number; perDraw: number; provider: string | null; value: number | null; animation: string; rules: string; type: string | null; basis: string | null; autoReveal: number | null | undefined } | Response {
   const bad = (m: string) => err(m, 400, 'bad_prize');
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (name.length < 1 || name.length > 60) return bad('請填獎項名稱（60 個字以內）。');
@@ -2157,7 +2165,10 @@ function prizeInput(body: Record<string, unknown>): { name: string; quantity: nu
   const type = pick(body.type, PRIZE_TYPES);
   const basis = pick(body.basis, VALUE_BASES);
   if (type === undefined || basis === undefined) return bad('獎品類型或價值依據的選項不正確。');
-  return { name, quantity, perDraw, provider, value, animation, rules: JSON.stringify(rules), type, basis };
+  // 自動揭曉：null 是手動；沒帶這個欄位（舊的頁面還開著）就不動原本的設定
+  const autoReveal = body.autoReveal === undefined ? undefined : body.autoReveal === null ? null : autoRevealSeconds(body.autoReveal);
+  if (autoReveal === null && body.autoReveal !== null) return bad(`自動揭曉要在開始後 ${AUTO_REVEAL_MIN} 到 ${AUTO_REVEAL_MAX} 秒，請重新選擇。`);
+  return { name, quantity, perDraw, provider, value, animation, rules: JSON.stringify(rules), type, basis, autoReveal };
 }
 
 type PrizeListRow = { pending: boolean; departments: string[]; tags: string[]; prizes: (Record<string, unknown> & { id: string; image: string | null })[] };
@@ -2181,6 +2192,7 @@ orgScoped.post('/events/:id/prizes', async (c) => {
   return c.json(await withTx(c.env, dbCtx(c), async (q) => {
     const [row] = await q<{ id: string }>('select app.prize_save($1, null, $2, $3, $4, $5, $6, $7, $8::jsonb, null) as id', [id, p.name, p.quantity, p.perDraw, p.provider, p.value, p.animation, p.rules]);
     await q('select app.prize_set_record($1, $2, $3, $4)', [id, row!.id, p.type, p.basis]);
+    if (p.autoReveal !== undefined) await q('select app.prize_set_auto_reveal($1, $2, $3)', [id, row!.id, p.autoReveal]);
     return { id: row!.id, ...(await prizeList(q, id)) };
   }));
 });
@@ -2211,6 +2223,7 @@ orgScoped.put('/events/:id/prizes/:prizeId', async (c) => {
   return c.json(await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.prize_save($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)', [id, prizeId, p.name, p.quantity, p.perDraw, p.provider, p.value, p.animation, p.rules, version]);
     await q('select app.prize_set_record($1, $2, $3, $4)', [id, prizeId, p.type, p.basis]);
+    if (p.autoReveal !== undefined) await q('select app.prize_set_auto_reveal($1, $2, $3)', [id, prizeId, p.autoReveal]);
     return prizeList(q, id);
   }));
 });
