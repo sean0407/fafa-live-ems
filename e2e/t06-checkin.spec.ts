@@ -38,6 +38,8 @@ async function scan(station: Page, text: string): Promise<void> {
 }
 
 test('報到站：PIN 登入、開放前擋下、定時開放、五台同時掃同一人、搜尋、取消、現場新增、停用（AC-CHK-03、05、07）', async ({ page, browser }) => {
+  // 五台裝置走完整個流程，慢的機器上一分鐘不夠（每一步自己的等待上限不變）
+  test.setTimeout(120_000);
   const eventName = `報到測試尾牙 ${Date.now()}`;
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);

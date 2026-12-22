@@ -138,8 +138,8 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
 
   await test.step('⑤ QR 已過期（動態 QR 的截圖或舊的）', async () => {
     await page.getByLabel('參加者自己用手機報到').selectOption('dynamic');
-    await page.getByRole('button', { name: '儲存報到設定' }).click();
-    await expect(page.getByTestId('checkin-panel').getByRole('status')).toHaveText('報到設定已儲存。');
+    await page.getByRole('button', { name: '儲存自助報到設定' }).click();
+    await expect.poll(async () => (await dbAdmin('select self_checkin from events where id = $1', [eventId]))[0]!.self_checkin).toBe('dynamic');
     const phone = await phoneOn(browser, `${eventLink}#k=1700000000-abcdefghijklmnop`);
     await friendly(phone.getByTestId('self-blocked'), '請用手機的相機掃描現場大螢幕上的 QR 再報到（截圖或舊的 QR 不能用）。');
     await phone.context().close();

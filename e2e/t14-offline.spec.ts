@@ -113,6 +113,8 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   // 真的沒有網路
   expect(await consolePage.evaluate(() => fetch('/api/health').then(() => 'ok', () => 'failed'))).toBe('failed');
   await expect(consolePage.getByRole('heading', { name: '控台' })).toBeVisible();
+  // 剛打開：斷線還不到 10 秒，不急著建議切換離線
+  expect(await card().getByTestId('offline-suggest').count()).toBe(0);
   await expect(consolePage.getByTestId('console-status')).not.toHaveText('已連線');
   await expect(consolePage.getByTestId('control-state')).toHaveAttribute('data-holder', 'me');
   await expect(card().getByTestId('offline-ready')).toBeVisible();
@@ -120,7 +122,6 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   // 資料不是今天存的：更新時間帶日期
   await expect(card().getByTestId('offline-saved')).toContainText(/更新於\s*\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}/);
   // 除了「斷線超過 10 秒，可以切換離線」的建議，不該有錯誤：登入憑證過期、看板讀不到都是沒有網路的正常情況
-  await expect(consolePage.getByTestId('board-offline')).toBeVisible({ timeout: 45_000 });
   await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"])')).toHaveCount(0);
   const stage = await context.newPage();
   await stage.setViewportSize({ width: 1920, height: 1080 });
@@ -128,10 +129,12 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(stage.getByTestId('stage-panel')).toContainText(name);
   await expect(stage.getByTestId('stage-pairing')).toHaveCount(0);
 
-  // 斷線 10 秒：建議切換，但不會自己切
-  await expect(card().getByTestId('offline-suggest')).toHaveCount(0);
+  // 斷線 10 秒：建議切換，但不會自己切（剛打開時還沒有建議，在上面檢查過）
   await context.clock.runFor(11_000);
   await expect(card().getByTestId('offline-suggest')).toBeVisible();
+  // 看板說明沒有網路，不當成錯誤（登入憑證也過期了，登入套件要重試一陣子才放棄）
+  await expect(consolePage.getByTestId('board-offline')).toBeVisible({ timeout: 45_000 });
+  await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"])')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0);
   // 場景按鈕在切換離線之前不能按（沒有連線、也還沒離線）
