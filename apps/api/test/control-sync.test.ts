@@ -193,10 +193,9 @@ describe('控台的離線紀錄回線上傳（AC-OFF-06）', () => {
   }, 60_000);
 
   it('離線時選「全部名單都算已到」：記進規則快照，抽獎稽核與操作紀錄的匯出都看得到（AC-OFF-02）', async () => {
-    const { ev } = await makeEvent('全部算已到');
+    const { ev, epoch } = await makeEvent('全部算已到');
     const p = await prize(ev, '頭獎', 2);
-    const { epoch } = (await live(ev, 'control', A)).json as { epoch: number };
-    expect((await live(ev, 'offline/set', A, { on: true, source: 'all', epoch })).status).toBe(200);
+    await ok(ev, 'offline/set', { on: true, source: 'all', epoch });
     const { off } = await offlineOf(ev);
     const all = off.round(p, false, true, 'all');
     const synced = off.round(off.bonus('加碼', 1));
