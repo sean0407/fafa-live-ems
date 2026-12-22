@@ -34,7 +34,10 @@ export async function runScheduled(env: Env, at: number = Date.now()): Promise<{
   return { expired: row?.n ?? 0, opened, retention };
 }
 
-/** 定時開放報到：到時間的先開放，再告訴房間。回傳通知了幾場（同一場會通知到兩三次，房間會略過重複的）。 */
+/**
+ * 定時開放報到：到時間的先開放，再告訴房間。剛手動開放的也再通知一次（第一次沒送到的在這裡補）。
+ * 回傳通知了幾場；同一場三分鐘內會通知到兩三次，都送到了之後房間會略過。
+ */
 export async function noticeOpened(env: Env): Promise<number> {
   const rows = await queryOnce<{ id: string }>(env, 'select id from app.opened_recently()', []);
   const sent = await Promise.allSettled(rows.map(({ id }) =>

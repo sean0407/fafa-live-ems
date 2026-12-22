@@ -46,13 +46,18 @@ describe('開放報到的通知', () => {
     expect(await admin("select detail->>'auto' as auto from audit_log where event_id = $1 and action = 'event.open_checkin'", [due])).toEqual([{ auto: 'true' }]);
   });
 
-  it('先被別的請求打開的（例如報到站掃碼），下一次排程也會通知', async () => {
+  it('先被別的請求打開的（例如報到站掃碼）、手動開放但第一次沒送到的，下一次排程都會通知', async () => {
     const ev = await makeEvent('先被打開');
     await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [ev]);
     expect((await api('GET', `/api/events/${ev}/checkin`)).json.status).toBe('checkin_open');
     expect(times(ev)).toBe(0);
+    const manual = await makeEvent('手動開放沒送到');
+    room.down = true;
+    expect((await api('POST', `/api/events/${manual}/open-checkin`)).status).toBe(200);
+    room.down = false;
+    expect(times(manual)).toBe(0);
     await noticeOpened(env());
-    expect(times(ev)).toBe(1);
+    expect([times(ev), times(manual)]).toEqual([1, 1]);
   });
 
   it('房間沒回應：排程照樣跑完，活動照樣開放', async () => {

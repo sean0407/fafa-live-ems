@@ -47,8 +47,9 @@ interface RoomState {
   scene: Scene;
   /** 場景是自訂圖片時是哪一張（舞台圖片的代號：編號-指紋） */
   image?: string;
-  /** 已經開放報到（通知過手機了） */
+  /** 已經開放報到；openTold：每一個分片都送到了 */
   open?: true;
+  openTold?: true;
   /** 已登記的分片編號；廣播時一併送到這些分片 */
   shards?: number[];
   /** 舞台上的抽獎。揭曉之前這裡沒有得獎者（資料庫還沒交出來）。 */
@@ -691,15 +692,20 @@ export class EventRoom extends DurableObject<Env> {
 
   /**
    * 開放報到了（API 或每分鐘的排程在資料庫寫好之後呼叫）：告訴等在頁面上的手機。
-   * 記在房間裡：剛好在這時候重連的手機，連上時也拿得到。已經通知過就略過。
+   * 記在房間裡：剛好在這時候才連上（或重連）的手機，連上時也拿得到，所以還沒有人連過的房間也要先記下來。
+   * 有分片沒送到就不算完成，下一分鐘排程再通知時重送；都送到了之後的重複通知略過。
    */
   async checkinOpened(eventId: string): Promise<void> {
-    const state = await this.load();
-    if (!state || state.eventId !== eventId || state.open) return;
+    // 活動已經整場刪除：房間不能因為晚到的通知又建起來
+    const state = await this.ensureState(eventId).catch(() => null);
+    if (!state || state.eventId !== eventId || state.openTold) return;
     state.open = true;
     state.seq += 1;
     await this.ctx.storage.put('state', state);
-    await this.broadcast(state, { t: 'checkin.open' }, false);
+    const got = await this.broadcast(state, { t: 'checkin.open' }, false);
+    if ([...got.values()].includes(null)) return;
+    state.openTold = true;
+    await this.ctx.storage.put('state', state);
   }
 
   // 問答 ----------------------------------------------------------------------------
