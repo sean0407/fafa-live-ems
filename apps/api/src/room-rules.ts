@@ -1,4 +1,4 @@
-import { maskName, type RoomRole } from '@fafa/core';
+import { maskName, stampAutoReveal, type RoomRole } from '@fafa/core';
 import type { DrawView, Scene } from '@fafa/protocol';
 
 /** 連上後要在這段時間內送出 hello，否則斷線。 */
@@ -155,6 +155,10 @@ export function nextSweepAt(remaining: Attachment[], nowMs: number): number | nu
 /** 舞台上的抽獎要不要換成剛收到的這一份：規則在 @fafa/protocol，房間與控台共用。 */
 export { nextDraw } from '@fafa/protocol';
 
+/** 要存進房間、送出去的抽獎畫面：設了自動揭曉的轉動畫面在這一刻算好揭曉的時刻（已經有的不動）。 */
+export const stampDraw = (view: DrawView | null, nowMs: number): DrawView | null =>
+  (view?.phase === 'spinning' && view.auto ? { ...view, auto: stampAutoReveal(view.auto, nowMs) } : view);
+
 /** 舞台是不是還卡在這一輪的轉動畫面（重送的「整輪取消」只在這種時候才換掉舞台）。 */
 export const stuckSpinning = (current: DrawView | null | undefined, drawId: string): boolean =>
   current?.phase === 'spinning' && current.id === drawId;
@@ -178,11 +182,13 @@ export const drawExpired = (view: DrawView | null | undefined, savedAt: number |
 
 /**
  * 抽獎畫面要送給哪個角色：活動選了遮名時，舞台拿到的轉動名字與得獎者姓名都先遮好（未遮的姓名不會到舞台那台電腦，AC-DRW-12）；
- * 控台拿完整的（兌獎要核對）。mask 欄位只在 API 與房間之間用，兩邊都拿掉。
+ * 控台拿完整的（兌獎要核對）。mask 欄位只在 API 與房間之間用，兩邊都拿掉。自動揭曉的時刻（auto）只給控台：舞台等揭曉的訊息，不自己倒數。
  */
 export function drawFor(role: RoomRole | null, view: DrawView | null): DrawView | null {
   if (!view || view.phase === 'ready') return view;
-  const { mask, ...rest } = view;
+  const { mask, ...full } = view;
+  const rest = { ...full };
+  if (role !== 'console' && rest.phase === 'spinning') delete rest.auto;
   // 只有明確說不用遮才給全名：沒有這個欄位（很久以前存的、漏帶的）當作要遮
   if (mask === false || role === 'console') return rest;
   return rest.phase === 'spinning'

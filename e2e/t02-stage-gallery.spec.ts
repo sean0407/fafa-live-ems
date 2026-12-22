@@ -16,15 +16,15 @@ const STATES = [
   'draw-ready', 'draw-ready-bonus', 'draw-spin-1', 'draw-spin-10', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void',
   'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50',
   'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'x-reveal-40', 'x-reveal-40-image', 'x-spin-10', 'x-one', 'x-5', 'x-10', 'x-20', 'x-50',
-  'quiz-lobby', 'quiz-ready', 'quiz-open', 'quiz-open-long', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-reveal-long',
+  'quiz-lobby', 'quiz-ready', 'quiz-open', 'quiz-open-long', 'quiz-open-mid', 'quiz-closed', 'quiz-progress', 'quiz-progress-full', 'quiz-progress-3000', 'quiz-reveal', 'quiz-reveal-long',
   'quiz-board', 'quiz-board-15', 'quiz-board-empty', 'quiz-podium-wait', 'quiz-podium', 'quiz-podium-12', 'quiz-ended',
   'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'x-depts-more', 'x-depts-10', 'quiz-tables-empty', 'quiz-ended-person', 'draw-contest-3',
-  'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'image-wide', 'image-portrait', 'image-banner', 'blackout',
+  'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'image-wide', 'image-portrait', 'image-banner', 'blackout', 'rules-claim',
 ];
 /** 這些畫面的字數是一般情況：名字、獎項、題目、選項一個字都不能被截掉（其他是故意塞到上限的，可以用刪節號） */
-const NO_ELLIPSIS = ['x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'quiz-ended-person', 'draw-contest-3', 'team-question', 'team-answer', 'team-final'];
+const NO_ELLIPSIS = ['x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'quiz-ended-person', 'draw-contest-3', 'team-question', 'team-answer', 'team-final', 'quiz-progress', 'quiz-progress-full', 'rules-claim'];
 /** 存原尺寸截圖的重點畫面 */
-const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'x-depts-more', 'x-depts-10', 'quiz-tables-empty', 'quiz-ended-person', 'draw-contest-3', 'image-wide', 'image-portrait', 'image-banner'];
+const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'x-depts-more', 'x-depts-10', 'quiz-tables-empty', 'quiz-ended-person', 'draw-contest-3', 'image-wide', 'image-portrait', 'image-banner', 'quiz-progress', 'quiz-progress-full', 'quiz-progress-3000', 'rules-claim'];
 const SHOTS = process.env.SHOTS;
 
 let server: ViteDevServer;

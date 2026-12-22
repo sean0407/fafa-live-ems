@@ -132,16 +132,17 @@ async function getSession(code: string): Promise<Session> {
 
 class InvalidCodeError extends FatalConnectError {}
 
-/** 重讀我得的獎。憑證過期回 null（呼叫的人改用個人碼重新換身分）；連不上就丟錯。 */
-async function getPrizes(token: string): Promise<Prize[] | null> {
+/** 重讀我得的獎，與主辦最新的領獎說明。憑證過期回 null（呼叫的人改用個人碼重新換身分）；連不上就丟錯。 */
+async function getPrizes(token: string): Promise<{ prizes: Prize[]; claim: string | null } | null> {
   const res = await fetch('/api/a/prizes', { method: 'POST', headers: { authorization: `Room ${token}` } });
   if (res.status === 401) return null;
   if (!res.ok) throw new Error('prizes');
-  return ((await res.json()) as { prizes: Prize[] }).prizes;
+  const v = (await res.json()) as { prizes: Prize[]; claim?: string | null };
+  return { prizes: v.prizes, claim: v.claim ?? null };
 }
 
-/** 兌獎 QR。產生 QR 的程式只有得獎的人需要，中獎時才下載。 */
-function RedeemQr({ text }: { text: string }) {
+/** 兌獎 QR。產生 QR 的程式只有得獎的人需要，中獎時才下載。note：主辦自訂了領獎說明（顯示在下面），這裡就不再說去哪裡領。 */
+function RedeemQr({ text, note }: { text: string; note: boolean }) {
   const [qr, setQr] = useState<{ size: number; path: string } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -152,7 +153,7 @@ function RedeemQr({ text }: { text: string }) {
     import('@fafa/ui/qr').then((m) => m.qrPath(text)).then((q) => { if (on) setQr(q); }, () => { if (on) setFailed(true); });
     return () => { on = false; };
   }, [text]);
-  if (failed) return <p class="muted" style="margin:0" data-testid="redeem-qr-failed">QR 顯示不出來。到領獎處報上姓名也可以領獎。</p>;
+  if (failed) return <p class="muted" style="margin:0" data-testid="redeem-qr-failed">QR 顯示不出來。{note ? '領獎時報上姓名也可以。' : '到領獎處報上姓名也可以領獎。'}</p>;
   if (!qr) return <p class="muted" style="margin:0" role="status">兌獎 QR 載入中…</p>;
   const quiet = 4;
   const box = qr.size + quiet * 2;
@@ -162,7 +163,7 @@ function RedeemQr({ text }: { text: string }) {
         <rect x={-quiet} y={-quiet} width={box} height={box} fill="#fff" />
         <path d={qr.path} fill="#000" />
       </svg>
-      <p style="margin:0">請到領獎處出示這個 QR 領獎。</p>
+      <p style="margin:0">{note ? '領獎時請出示這個 QR。' : '請到領獎處出示這個 QR 領獎。'}</p>
     </>
   );
 }
@@ -173,13 +174,14 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString('zh-TW', { timeZ
  * 還沒領的獎：獎項名稱與兌獎 QR。正在作答時（compact）收成一條，點了才展開，不擋到答案鈕。
  * 展開與收起是同一顆按鈕（按了之後焦點還在它身上）；展開過的，下一題開始時還是展開的（可能正拿著 QR 給工作人員掃）。
  */
-function WonPrize({ p, compact, open, onToggle }: { p: Prize; compact: boolean; open: boolean; onToggle: (open: boolean) => void }) {
+function WonPrize({ p, claim, compact, open, onToggle }: { p: Prize; claim: string | null; compact: boolean; open: boolean; onToggle: (open: boolean) => void }) {
   const strip = useRef<HTMLButtonElement>(null);
   const card = (
     <section class="card stack prize-won" id={`prize-${p.id}`} data-testid={compact ? 'prize-card' : 'attendee-prize'} data-state="won" role="status">
       <p class="prize-hello">恭喜中獎</p>
       <p class="big prize-name">{p.prize}</p>
-      {p.code ? <RedeemQr text={p.code} /> : <p style="margin:0">請到領獎處報上姓名領獎。</p>}
+      {p.code ? <RedeemQr text={p.code} note={claim !== null} /> : <p style="margin:0">{claim ? '領獎時請報上姓名。' : '請到領獎處報上姓名領獎。'}</p>}
+      {claim && <p class="prize-claim" data-testid="prize-claim">{claim}</p>}
       {compact && <button type="button" onClick={() => { onToggle(false); strip.current?.focus(); }}>收起來，回到作答</button>}
     </section>
   );
@@ -194,14 +196,14 @@ function WonPrize({ p, compact, open, onToggle }: { p: Prize; compact: boolean; 
   );
 }
 
-/** 我得的獎：還沒領的放最上面、顯示兌獎 QR；領過的、作廢的只留一行（作答時先不顯示）。 */
-function Prizes({ list, compact, open = null, onToggle }: { list: Prize[]; compact: boolean; open?: string | null; onToggle?: (id: string | null) => void }) {
+/** 我得的獎：還沒領的放最上面、顯示兌獎 QR 與領獎說明；領過的、作廢的只留一行（作答時先不顯示）。 */
+function Prizes({ list, claim, compact, open = null, onToggle }: { list: Prize[]; claim: string | null; compact: boolean; open?: string | null; onToggle?: (id: string | null) => void }) {
   if (list.length === 0) return null;
   const order = { won: 0, claimed: 1, void: 2 } as const;
   const sorted = [...list].sort((a, b) => order[a.state] - order[b.state]).filter((p) => !compact || p.state === 'won');
   return (
     <>
-      {sorted.map((p) => p.state === 'won' ? <WonPrize key={p.id} p={p} compact={compact} open={open === p.id} onToggle={(on) => onToggle?.(on ? p.id : null)} /> : (
+      {sorted.map((p) => p.state === 'won' ? <WonPrize key={p.id} p={p} claim={claim} compact={compact} open={open === p.id} onToggle={(on) => onToggle?.(on ? p.id : null)} /> : (
         <section key={p.id} class="card" data-testid="attendee-prize" data-state={p.state}>
           <p style="margin:0" class="prize-line">
             <strong class="prize-name">{p.prize}</strong>
@@ -444,12 +446,15 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const pendingId = useRef<string | null>(null);
   // 我得的獎：換身分的回應會帶；房間通知有變時再單獨重讀。比較晚送出的請求才算數，晚回來的舊回應不能蓋掉新的
   const [prizes, setPrizes] = useState<Prize[]>([]);
+  /** 主辦自訂的領獎說明；null 是沒寫 */
+  const [claim, setClaim] = useState<string | null>(null);
   const tokenRef = useRef('');
   const prizeSent = useRef(0);
   const prizeApplied = useRef(0);
-  const applyPrizes = (mine: number, list: Prize[]) => {
+  const applyPrizes = (mine: number, list: Prize[], note: string | null) => {
     if (mine < prizeApplied.current) return;
     prizeApplied.current = mine;
+    setClaim(note);
     setPrizes((old) => {
       // 多了一個還沒領的獎：震動一下、捲回最上面，讓人一眼看到
       if (list.some((p) => p.state === 'won' && !old.some((o) => o.id === p.id && o.state === 'won'))) {
@@ -469,7 +474,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
     const next = await getSession(code);
     setSession(next);
     tokenRef.current = next.token;
-    applyPrizes(mine, next.prizes ?? []);
+    applyPrizes(mine, next.prizes ?? [], next.look?.claim ?? null);
     if (seen === version.current) setChecked(!!next.checkedIn);
     return next;
   });
@@ -483,8 +488,8 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
     for (let attempt = 0; attempt < 4; attempt++) {
       const mine = ++prizeSent.current;
       try {
-        const list = await getPrizes(tokenRef.current);
-        if (list) applyPrizes(mine, list); else await refresh.current();
+        const got = await getPrizes(tokenRef.current);
+        if (got) applyPrizes(mine, got.prizes, got.claim); else await refresh.current();
         prizeStale.current = false;
         setPrizeNote(false);
         return;
@@ -509,7 +514,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
       setSession(s);
       setChecked(!!s.checkedIn);
       tokenRef.current = s.token;
-      applyPrizes(++prizeSent.current, s.prizes ?? []);
+      applyPrizes(++prizeSent.current, s.prizes ?? [], s.look?.claim ?? null);
       // 動態 QR：剛掃了大螢幕進來的，先換通行證，按「我到了」時才有得用
       if (!s.checkedIn && s.selfCheckin === 'dynamic' && dynamicCode && !validPass()) gate().then(() => { if (!cancelled) setHasPass(!!validPass()); }, () => undefined);
       client = connectRoom({
@@ -626,12 +631,12 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
       {pad ? <h1 class="sr">問答作答</h1> : <Band look={session.look} eventName={session.eventName} />}
       {offline && <p class="warn" role="status" data-testid="attendee-offline"><strong>現場改為離線進行，請看大螢幕。</strong>手機上的問答與中獎通知會在恢復連線後更新。</p>}
       {/* 作答的時候中獎卡收成最上面一條（點了才展開），下面整頁都是答案鈕 */}
-      {pad && <Prizes list={prizes} compact open={openPrize} onToggle={setOpenPrize} />}
+      {pad && <Prizes list={prizes} claim={claim} compact open={openPrize} onToggle={setOpenPrize} />}
       {/* 問答進行中放在最上面：一打開就是作答按鈕 */}
       {quiz && (scene === 'quiz' || ['ready', 'open', 'closing', 'closed', 'reveal'].includes(quiz.phase)) && (
         <QuizCard theme={theme} ground={session.look?.bgSmall ? null : ground} onPad={setPad} key={who} who={who} view={quiz} result={quizResult} ack={ack} restored={restored} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} />
       )}
-      {!pad && <Prizes list={prizes} compact={false} />}
+      {!pad && <Prizes list={prizes} claim={claim} compact={false} />}
       {prizeNote && !pad && (
         <p class="card muted" role="status" data-testid="prize-stale">
           暫時讀不到最新的領獎狀態，會自動再試。 <button type="button" onClick={() => void reloadPrizes.current().catch(() => undefined)}>重新讀取</button>

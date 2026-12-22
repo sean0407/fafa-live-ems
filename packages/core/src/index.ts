@@ -13,6 +13,7 @@ export * from './rules.js';
 export * from './theme.js';
 export * from './theme-apply.js';
 export * from './draw.js';
+export * from './auto-reveal.js';
 export * from './quiz.js';
 export * from './team-quiz.js';
 export * from './sha256.js';

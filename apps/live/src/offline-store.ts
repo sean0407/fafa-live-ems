@@ -16,7 +16,7 @@ export interface OfflinePack {
   /** 名單：s 短編號、n 姓名、e 員編、d 部門、t 桌次、c 類別、l 可不可以抽獎、h 到職日、g 標籤、w 現場新增 */
   roster: { id: string; s: string; n: string; e: string | null; d: string | null; t: string | null; c: string | null; l: boolean; h: string | null; g: string[]; w: boolean }[];
   here: { a: string; at: string }[];
-  prizes: { id: string; name: string; quantity: number; perDraw: number; kind: string; animation: string; rules: unknown; version: number; image: string | null; provider?: string | null; round?: number }[];
+  prizes: { id: string; name: string; quantity: number; perDraw: number; kind: string; animation: string; rules: unknown; version: number; image: string | null; provider?: string | null; round?: number; autoReveal?: number | null }[];
   /** 已揭曉的有效得獎者（還沒揭曉的那一輪不在裡面） */
   won: { a: string; p: string; d: string }[];
   /** 存的時候有一輪抽獎還沒揭曉 */

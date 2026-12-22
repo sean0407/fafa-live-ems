@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'award.assign': '指定頒獎',
   'award.quiz': '問答頒獎',
   'prize.record': '修改獎品類型或價值依據',
+  'prize.auto_reveal': '修改自動揭曉',
   'winners.export': '匯出中獎清冊',
   'draw_audit.export': '匯出抽獎稽核紀錄',
   'quiz.start': '開始問答',

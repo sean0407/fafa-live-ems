@@ -23,3 +23,9 @@ export function optionLook(i: number, theme: unknown = DEFAULT_OPTION_THEME): { 
   const bg = OPTION_PALETTES[normalizeTheme(theme)][i % 4]!;
   return { letter: OPTION_LETTERS[i % 4]!, shape: OPTION_SHAPES[i % 4]!, bg, fg: readableOn(bg) };
 }
+
+/** 舞台的作答進度條：已作答的人佔這一題現在可以作答的人幾成（0～1，最多 1）。不知道有幾個人（或沒有）時回 null，只顯示人數。 */
+export function answeredShare(count: number | undefined, phones: number | undefined): number | null {
+  if (count === undefined || !(count >= 0) || phones === undefined || !(phones > 0)) return null;
+  return Math.min(1, count / phones);
+}

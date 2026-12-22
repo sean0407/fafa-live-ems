@@ -1,4 +1,4 @@
-import { normalizeDrawRules } from './rules.js';
+import { normalizeClaimNote, normalizeDrawRules } from './rules.js';
 import { normalizeWinnerDisplay, type WinnerDisplay } from './winner.js';
 // 主視覺的顏色：不管主辦選什麼主色，上面的文字自動用黑或白，並保證看得清楚（AC-PLT-09）。
 
@@ -75,6 +75,8 @@ export interface Look {
   seatmap: string | null;
   /** 舞台「抽獎規則」畫面的自訂文字（一行一則）；null 表示依獎項設定自動產生 */
   rules: string | null;
+  /** 主辦自訂的領獎說明（單行純文字）；null 表示用固定的那一句（rules.ts 的 CLAIM_RULE） */
+  claim: string | null;
   /** 舞台上得獎者怎麼顯示（AC-DRW-12） */
   winner: WinnerDisplay;
 }
@@ -97,12 +99,12 @@ export function publicLook(look: Look): PublicLook {
   return rest;
 }
 
-export function buildLook(eventId: string, raw: { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; winner?: unknown; rules?: unknown } | null | undefined): Look {
+export function buildLook(eventId: string, raw: { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; winner?: unknown; rules?: unknown; claim?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
   const url = (kind: AssetKind) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
   const theme = normalizeTheme(raw?.theme);
   const colors = lookColors(typeof raw?.primary === 'string' ? raw.primary : null, theme);
-  return { theme, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null };
+  return { theme, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null };
 }
 
 /** 看檔案開頭判斷是哪一種圖片；不是 PNG、JPEG、WebP 就回 null（SVG 可以夾帶程式，不收）。 */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { GROUP_MIN } from '@fafa/core';
 import { titleSize, type Theme } from '@fafa/core/color';
-import { optionLook } from '@fafa/core/quiz-look';
+import { answeredShare, optionLook } from '@fafa/core/quiz-look';
 import type { QuizView } from '@fafa/protocol';
 import { optionLong } from './stage-fit';
 
@@ -150,6 +150,7 @@ export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number;
   }
   // 作答中、時間到、截止、公布答案
   const revealed = view.phase === 'reveal' && view.answer !== undefined;
+  const share = answeredShare(view.count, view.phones);
   const note = [q ? POINT_TEXT[q.points] : '', view.voided ? '已作廢' : ''].filter(Boolean).join('・');
   return (
     <div className="stage-panel quiz question" data-testid="stage-quiz" data-phase={view.phase} data-image={q?.image ? '' : undefined} data-foot="">
@@ -176,6 +177,11 @@ export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number;
       )}
       <div className="stage-foot" data-tab="問答">
         <p className="stage-sub">{view.phase === 'open' ? '用手機作答' : view.phase === 'reveal' ? (view.voided ? '這一題已作廢，不計分' : '公布答案') : '作答時間結束'}</p>
+        {share !== null && view.phase !== 'reveal' && (
+          <span className="quiz-progress" role="progressbar" aria-label="作答進度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} data-testid="stage-quiz-progress">
+            <span style={{ width: `${share * 100}%` }} />
+          </span>
+        )}
         {view.count !== undefined && view.phase !== 'reveal' && <p className="stage-sub quiz-count" data-testid="stage-quiz-count">已作答 <strong>{view.count}</strong> 人</p>}
       </div>
     </div>

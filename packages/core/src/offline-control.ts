@@ -15,6 +15,7 @@ import { normalizeEmployeeNo } from './roster.js';
 import { sha256Hex } from './sha256.js';
 import { lastThree } from './winner.js';
 import { drawRulesLines } from './rules.js';
+import { autoRevealOf, autoRevealSeconds, type AutoReveal } from './auto-reveal.js';
 import { normalizeForMatch } from './text.js';
 import { applyTeamCommand, checkTeams, newTeamFlow, teamTotals, TEAM_POINTS, type TeamCommand, type TeamFlow, type TeamPhase } from './team-quiz.js';
 import type { PointMode } from './quiz.js';
@@ -91,6 +92,8 @@ export interface BasePerson { id: string; n: string; e: string | null; d: string
 export interface BasePrize {
   id: string; name: string; quantity: number; perDraw: number; kind: string; animation: string; rules: unknown; version: number;
   image: string | null; provider?: string | null; round?: number;
+  /** 開始後幾秒自動揭曉；null 或沒有（舊版的資料包）是手動 */
+  autoReveal?: number | null;
 }
 export interface BaseWinner { id: string; a: string; n: string | null; d: string | null; e: string | null; v: { r: string; ret: boolean } | null; c: string | null }
 export interface BaseDraw {
@@ -130,7 +133,9 @@ export interface OffDraw {
   /** 離線前在線上開始、還沒揭曉的那一輪：得獎者只有伺服器知道（winners 是空的） */
   remote: boolean;
   request?: string;
-  snap: { name: string; animation: PrizeAnimation; kind: PrizeKindName; provider: string | null; image: string | null };
+  snap: { name: string; animation: PrizeAnimation; kind: PrizeKindName; provider: string | null; image: string | null; autoReveal?: number | null };
+  /** 離線抽的那一輪：開始的時間（這台電腦的時鐘，毫秒） */
+  at?: number;
   winners: OffWinner[];
   pool?: number;
   /** 離線抽的那一輪：當時的主控世代（主控換過手之後，舊世代還沒揭曉的不能再揭曉） */
@@ -142,6 +147,8 @@ export type PrizeKindName = 'normal' | 'bonus' | 'assigned' | 'contest';
 export interface OffPrize {
   id: string; name: string; quantity: number; perDraw: number; kind: PrizeKindName; animation: PrizeAnimation; rules: PrizeRules;
   version: number; image: string | null; provider: string | null; round: number; offline: boolean; request?: string; requestBody?: string; rec?: number;
+  /** 開始後幾秒自動揭曉；null 是手動（現場加碼一律手動） */
+  autoReveal: number | null;
   /** 資格設定讀不懂：這個獎項離線時不能抽（不拿放寬的規則代替） */
   noRules?: boolean;
 }
@@ -170,6 +177,7 @@ function initialState(base: OfflineBase): OfflineState {
     return {
       id: p.id, name: p.name, quantity: p.quantity, perDraw: p.perDraw, kind: asKind(p.kind), animation: asAnimation(p.animation),
       rules: rules ?? BONUS_RULES(false), version: p.version, image: p.image, provider: p.provider ?? null, round: p.round ?? 0, offline: false,
+      autoReveal: asKind(p.kind) === 'normal' ? autoRevealSeconds(p.autoReveal) : null,
       ...(rules ? {} : { noRules: true }),
     };
   });
@@ -212,7 +220,7 @@ function applyChecked(s: OfflineState, r: ControlRecord, quizzes: readonly BaseQ
       const provider = str(d.provider, 60) && d.provider !== '' ? d.provider : null;
       s.prizes.push({
         id: d.prize, name: d.name, quantity: d.quantity, perDraw: Math.min(d.quantity, 300), kind: 'bonus', animation: 'slot',
-        rules: BONUS_RULES(d.repeat === true), version: 1, image: null, provider, round: 0, offline: true, rec: r.seq,
+        rules: BONUS_RULES(d.repeat === true), version: 1, image: null, provider, round: 0, offline: true, rec: r.seq, autoReveal: null,
         ...(uuid(d.request) ? { request: d.request, requestBody: bonusBody(d.name, d.quantity, provider, d.repeat === true) } : {}),
       });
       return true;
@@ -236,8 +244,8 @@ function applyChecked(s: OfflineState, r: ControlRecord, quizzes: readonly BaseQ
       s.draws.push({
         id: d.draw, prize: prize.id, seq: d.seq, round: d.round, count: d.count, kind: d.redraw === true ? 'redraw' : 'draw', state: 'spinning', offline: true, remote: false, rec: r.seq,
         ...(uuid(d.request) ? { request: d.request } : {}),
-        snap: { name: str(snap.name, 60) ? snap.name : prize.name, animation: asAnimation(snap.animation ?? prize.animation), kind: prize.kind, provider: prize.provider, image: prize.image },
-        winners, epoch: r.epoch,
+        snap: { name: str(snap.name, 60) ? snap.name : prize.name, animation: asAnimation(snap.animation ?? prize.animation), kind: prize.kind, provider: prize.provider, image: prize.image, autoReveal: autoRevealSeconds(snap.autoReveal) },
+        winners, epoch: r.epoch, at: Date.parse(r.at),
         ...(isInt(d.pool, 1, 10_000_000) ? { pool: d.pool } : {}),
       });
       prize.round = Math.max(prize.round, d.round);
@@ -372,9 +380,9 @@ export interface ViewPrize { id: string; name: string; animation: PrizeAnimation
 export interface ViewWinner { id: string; n: string; d: string; e?: string; v?: boolean }
 export type OfflineDrawView =
   | { phase: 'ready'; prize: ViewPrize; count: number; eligible: number; redraw?: boolean }
-  | { phase: 'spinning'; prize: ViewPrize; count: number; id: string; seq: number; round: number; sample: string[]; redraw?: boolean }
+  | { phase: 'spinning'; prize: ViewPrize; count: number; id: string; seq: number; round: number; sample: string[]; redraw?: boolean; auto?: AutoReveal }
   | { phase: 'revealed'; prize: ViewPrize; count: number; id: string; seq: number; round: number; winners: ViewWinner[]; redraw?: boolean };
-export interface BoardPrizeView extends ViewPrize { perDraw: number; rounds: number; next: number; version: number; vacant: number }
+export interface BoardPrizeView extends ViewPrize { perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 
 const viewPrize = (s: OfflineState, p: OffPrize): ViewPrize =>
   ({ id: p.id, name: p.name, animation: p.animation, image: p.image, quantity: p.quantity, left: prizeNumbers(s, p).left, kind: p.kind, provider: p.provider });
@@ -390,7 +398,7 @@ export function boardPrize(s: OfflineState, p: OffPrize, eligible?: number): Boa
   const n = prizeNumbers(s, p);
   const cap = eligible ?? Number.MAX_SAFE_INTEGER;
   return {
-    ...viewPrize(s, p), perDraw: p.perDraw, rounds: n.rounds, version: p.version, vacant: n.vacant,
+    ...viewPrize(s, p), perDraw: p.perDraw, rounds: n.rounds, version: p.version, vacant: n.vacant, autoReveal: p.autoReveal,
     next: Math.max(0, Math.min(p.perDraw, n.left - n.vacant, cap)),
     nextRedraw: Math.max(0, Math.min(n.vacant, n.left, 300, cap)),
     ...(eligible === undefined ? {} : { eligible }),
@@ -403,7 +411,9 @@ export const lastSeq = (base: OfflineBase, s: OfflineState): number => s.draws.r
 
 /** 轉動中的畫面。sample 是動畫用的名字：只有舞台視窗要（控台的是空的），不寫進紀錄。 */
 export function spinningView(s: OfflineState, d: OffDraw, sample: string[] = []): OfflineDrawView {
-  return { phase: 'spinning', prize: drawPrizeView(s, d), count: d.count, id: d.id, seq: d.seq, round: d.round, sample, ...(d.kind === 'redraw' ? { redraw: true } : {}) };
+  // 自動揭曉只有這台離線抽的那一輪才有：線上開始的那一輪離線時揭曉不了
+  const auto = d.offline ? autoRevealOf(d.snap.autoReveal, d.epoch, d.at) : null;
+  return { phase: 'spinning', prize: drawPrizeView(s, d), count: d.count, id: d.id, seq: d.seq, round: d.round, sample, ...(d.kind === 'redraw' ? { redraw: true } : {}), ...(auto ? { auto } : {}) };
 }
 /** 舞台動畫用的名字：從名單（已報到的）隨機取最多 60 個，和抽出的結果無關。 */
 export function stageSample(base: OfflineBase, random: RandomBytes): string[] {
@@ -536,7 +546,7 @@ export function planStart(base: OfflineBase, s: OfflineState, a: StartArgs, rand
   const data = {
     draw: a.drawId, prize: prize.id, request: a.request, seq, round, count, redraw: a.redraw, pool: pool.length,
     poolHash: sha256Hex([...pool].sort().join('\n')),
-    snap: { name: prize.name, quantity: prize.quantity, perDraw: prize.perDraw, kind: prize.kind, provider: prize.provider, animation: prize.animation, version: prize.version },
+    snap: { name: prize.name, quantity: prize.quantity, perDraw: prize.perDraw, kind: prize.kind, provider: prize.provider, animation: prize.animation, version: prize.version, autoReveal: prize.autoReveal },
     rules: prize.rules, source: a.source, rng: 'crypto.getRandomValues', winners,
   };
   const view: OfflineDrawView = {
@@ -811,9 +821,9 @@ export function reconcileTarget(hash: string): string | null {
  * 規則只看後台設定的一般獎項；得獎者是已揭曉、沒作廢的，獎項照後台的順序。末三碼一律帶（舞台照活動設定決定顯示不顯示）。
  */
 export interface BoardView { rules: string[]; winners: { prize: string; list: { id: string; n: string; d: string; e?: string }[] }[] }
-export function offlineStageBoard(s: OfflineState, custom: string | null): BoardView {
+export function offlineStageBoard(s: OfflineState, custom: string | null, claim: string | null = null): BoardView {
   const normal = s.prizes.filter((p) => p.kind === 'normal');
-  const rules = drawRulesLines(normal.map((p) => ({ name: p.name, here: p.rules.requireCheckedIn, once: p.rules.excludeWinners })), custom);
+  const rules = drawRulesLines(normal.map((p) => ({ name: p.name, here: p.rules.requireCheckedIn, once: p.rules.excludeWinners })), custom, claim);
   const lists = new Map<string, BoardView['winners'][number]['list']>();
   for (const d of [...s.draws].filter((x) => x.state === 'revealed').sort((a, b) => a.seq - b.seq)) {
     const list = lists.get(d.prize) ?? [];

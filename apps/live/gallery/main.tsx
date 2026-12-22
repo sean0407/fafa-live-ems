@@ -120,6 +120,8 @@ export const STATES: Record<string, Shot> = {
   // 抽獎規則與得獎者總覽（T11c）
   'rules-auto': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎', here: true, once: true }, { name: '二獎', here: true, once: true }])} /> },
   'rules-mixed': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎 雙人來回機票', here: true, once: true }, { name: '二獎', here: false, once: false }, { name: X_PRIZE, here: true, once: false }, { name: '四獎', here: true, once: true }, { name: '五獎', here: true, once: true }])} /> },
+  // 自訂的領獎說明寫到上限 80 個字
+  'rules-claim': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎 雙人來回機票', here: true, once: true }, { name: '二獎', here: false, once: false }], '請在九點半前到舞台左側服務台出示手機上的兌獎 QR 並簽名領獎；大型獎品由工作人員協助搬運，也可以登記地址，活動結束後七個工作天內寄到指定地點，逾時恕不受理。'.slice(0, 80))} /> },
   'rules-x': { view: 'rules', node: () => <StageRules lines={Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 條：${'得獎者請於活動結束前到服務台出示手機上的領獎 QR 並簽名'.repeat(2)}`.slice(0, 37))} /> },
   'winners-200': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '頭獎 雙人來回機票', list: withNo(people(1)) }, { prize: X_PRIZE, list: withNo(people(120)) }, { prize: '三獎', list: withNo(xPeople(79)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
   'winners-3': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '二獎 雙人來回機票', list: people(3) }] }} display={{ show: 'name_dept', mask: true }} /> },
@@ -136,6 +138,10 @@ export const STATES: Record<string, Shot> = {
   'quiz-lobby': q(quiz({ phase: 'lobby', q: undefined })),
   'quiz-ready': q(quiz({ phase: 'ready', readyUntil: FAR, at: FAR })),
   'quiz-open': q(quiz({ phase: 'open', end: FAR, count: 86 })),
+  // 作答進度條：一半左右、全部答完（作答的人比連著的手機多時也只到滿格）、四位數的人數
+  'quiz-progress': q(quiz({ phase: 'open', end: FAR, count: 86, phones: 240 })),
+  'quiz-progress-full': q(quiz({ phase: 'closed', count: 243, phones: 240 })),
+  'quiz-progress-3000': q(quiz({ phase: 'open', end: FAR, count: 2786, phones: 3000, idx: 9, q: { kind: 'single', text: '請問'.repeat(60), options: LONG_OPTS, limit: 20, points: 'double', image: PHOTO } })),
   'quiz-open-long': q(quiz({ phase: 'open', end: FAR, count: 286, idx: 9, q: { kind: 'single', text: '請問'.repeat(60), options: LONG_OPTS, limit: 20, points: 'double', image: PHOTO } })),
   'quiz-open-mid': q(quiz({ phase: 'open', end: FAR, count: 12, q: { kind: 'truefalse', text: '我們公司的第一間辦公室，是在台北市大安區的一棟老公寓四樓，對嗎？', options: ['對', '不對'], limit: 20, points: 'none', image: null } })),
   'quiz-closed': q(quiz({ phase: 'closed', count: 240 })),

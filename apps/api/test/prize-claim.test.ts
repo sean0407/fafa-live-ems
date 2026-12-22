@@ -148,6 +148,24 @@ describe('中獎通知：揭曉後才有，只給本人（AC-DRW-09）', () => {
     expect((await call('POST', `/api/a/${ev.code}/session`, { body: { code: await personalCode(loser) } })).json.prizes).toEqual([]);
   });
 
+  it('手機一併拿到主辦寫的領獎說明；主辦之後改了，重讀就是新的；沒寫是空的；憑證不對什麼都拿不到（AC-DRW-13）', async () => {
+    const ev = await makeEvent(1);
+    const prize = await addPrize(ev.id);
+    await round(ev.id, prize);
+    const tk = await attendeeToken(ev.id, ev.ids[0]!);
+    const mine = async () => (await call('POST', '/api/a/prizes', { headers: { authorization: `Room ${tk}` } })).json;
+    const session = async () => (await call('POST', `/api/a/${ev.code}/session`, { body: { code: await personalCode(ev.ids[0]!) } })).json.look as { claim: string | null };
+    expect(await mine()).toMatchObject({ claim: null, prizes: [{ state: 'won' }] });
+    expect((await session()).claim).toBeNull();
+    for (const claim of ['請到舞台左側服務台，九點半前領獎', '改到門口領獎']) {
+      expect((await api('PUT', `/api/events/${ev.id}/look`, { claim })).status).toBe(200);
+      expect(await mine()).toMatchObject({ claim, prizes: [{ state: 'won' }] });
+      expect((await session()).claim).toBe(claim);
+    }
+    const denied = await call('POST', '/api/a/prizes', { headers: { authorization: `Room ${await attendeeToken(ev.id, ev.ids[0]!, 99)}` } });
+    expect([denied.status, denied.json.claim]).toEqual([401, undefined]);
+  });
+
   it('沒帶憑證、控台的憑證、過期的憑證都讀不到', async () => {
     const ev = await makeEvent(2);
     expect((await call('POST', '/api/a/prizes')).status).toBe(401);

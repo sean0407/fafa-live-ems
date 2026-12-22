@@ -10,6 +10,8 @@ import { StagePairs } from './StagePairs';
 import { useEventLook } from './look';
 import { useImageLoad, useStageImages } from './stage-images';
 import { applyTheme } from '@fafa/core/theme-apply';
+import type { ClockAnchor } from '@fafa/core';
+import { anchorAt } from './auto-reveal';
 import { DrawPanel } from './Draw';
 import { ControlSync, OfflinePanels } from './offline-panels';
 import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
@@ -77,6 +79,8 @@ export function Console({ eventId }: { eventId: string }) {
   const [team, setTeam] = useState<TeamView | null>(null);
   /** 伺服器時間減這台電腦的時間（倒數用） */
   const [skew, setSkew] = useState(0);
+  /** 最近一次收到伺服器時間的那一刻（自動揭曉的倒數用；不受這台電腦改時間影響） */
+  const [clock, setClock] = useState<ClockAnchor | null>(null);
   const client = useRef<RoomClient | null>(null);
   // 抽獎畫面有兩個來源（房間的即時訊息、這台自己送出的請求的回應），先後不一定：
   // 用和房間同一套規則決定要不要換，晚到的舊內容不會蓋掉新的（例如已揭曉退回轉動中）。
@@ -184,7 +188,7 @@ export function Console({ eventId }: { eventId: string }) {
           setRoomOffline(!!m.offline);
         }
         if (m.t === 'offline') { setRoomOffline(m.on); void loadControl.current(); }
-        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setError(''); if (m.checkin) setFeed(m.checkin); applyDraw.current(m.draw ?? null, m.drawLast ?? 0); void loadControl.current(); }
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setClock(anchorAt(m.now)); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setError(''); if (m.checkin) setFeed(m.checkin); applyDraw.current(m.draw ?? null, m.drawLast ?? 0); void loadControl.current(); }
         if (m.t === 'control') void loadControl.current();
         if (m.t === 'draw') applyDraw.current(m.d, m.d === null || m.d.phase === 'ready' ? m.last ?? 0 : undefined);
         if (m.t === 'scene') {
@@ -521,7 +525,8 @@ export function Console({ eventId }: { eventId: string }) {
           {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
           <fieldset className="plain stack" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
           {!offline && <QuizConsole eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} />}
-          {!offline && <DrawPanel eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current} />}
+          {!offline && <DrawPanel eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
+            epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} />}
           </fieldset>
         </fieldset>
       )}

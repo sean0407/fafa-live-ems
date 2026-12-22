@@ -1,6 +1,6 @@
 // 伺服器回給畫面的錯誤訊息（文案表，AC-UXD-06）。
 // 每一則都要說「發生什麼事」與「現在該怎麼做」，不出現程式的錯誤碼；messages.test.ts 會逐則檢查。
-import { DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, STAGE_IMAGE_LIMIT, STAGE_IMAGE_NAME_MAX } from '@fafa/core';
+import { CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, STAGE_IMAGE_LIMIT, STAGE_IMAGE_NAME_MAX } from '@fafa/core';
 
 /** 找不到活動：不存在、已刪除、或沒有權限，都回同一句（不透露是哪一種）。 */
 export const NO_EVENT = '找不到這場活動。請重新整理，或確認網址。';
@@ -23,6 +23,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   bad_theme: ['沒有這個主題，請從號外、轉播、摸彩券選一種。', 400],
   bad_winner_display: ['得獎者顯示方式不正確，請重新整理後再選一次。', 400],
   bad_draw_rules: [`抽獎規則最多 ${DRAW_RULES_MAX_LINES} 行、${DRAW_RULES_MAX_CHARS} 個字，請刪短一點。`, 400],
+  bad_claim_note: [`領獎說明只能寫一行、最多 ${CLAIM_NOTE_MAX} 個字，請刪短一點。`, 400],
   bad_asset: ['不支援這種圖片，請換成 PNG、JPEG 或 WebP。', 400],
   bad_stage_image_name: [`圖片名稱要 1 到 ${STAGE_IMAGE_NAME_MAX} 個字，請修改後再存。`, 400],
   too_many_stage_images: [`一場活動最多 ${STAGE_IMAGE_LIMIT} 張舞台圖片，請先刪除不用的。`, 409],

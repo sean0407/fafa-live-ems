@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CANCEL_REASONS, CANCEL_REASON_LABELS, type CancelReason } from '@fafa/core';
+import { CANCEL_REASONS, CANCEL_REASON_LABELS, type CancelReason, type ClockAnchor } from '@fafa/core';
 import { keepVoids, type DrawPrize, type DrawView } from '@fafa/protocol';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
+import { MANUAL_TEXT, UNSAVED_TEXT, useAutoReveal } from './auto-reveal';
 import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
 
-interface BoardPrize extends DrawPrize { perDraw: number; rounds: number; next: number; version: number; vacant: number }
+interface BoardPrize extends DrawPrize { perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal?: number | null }
 type Revealed = Extract<DrawView, { phase: 'revealed' }>;
 interface Board { epoch: number; status: string; pending: string | null; prizes: BoardPrize[] }
 /** stale：伺服器認得這是晚到的重送，什麼都沒動（畫面也不該動） */
@@ -21,12 +22,17 @@ const BOARD_REFRESH_MS = 15_000;
  * 控台的抽獎面板（AC-DRW-02、04；AC-LIV-04 的再確認）。
  * 流程：選獎項（舞台顯示獎項與符合人數）→ 開始（要再確認；結果在這一步就定了）→ 揭曉。
  * 揭曉之前這台電腦也拿不到得獎者：伺服器還沒交出來。所以還沒揭曉時只能整輪取消，不能挑人作廢。
+ * 獎項設了自動揭曉時，由主控的這台倒數，到了送出和按「揭曉」一樣的請求；隨時可以提早按，或停下來改成手動。
  * 揭曉之後才能作廢某一位、重抽補缺額（AC-DRW-05）。另有現場加碼（AC-DRW-06）與指定頒獎（AC-DRW-07）。
  */
-export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
+export function DrawPanel({ eventId, online, draw, onDraw, getToken, local, epoch, clock }: {
   eventId: string; online: boolean; draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void; getToken: () => Promise<string>;
   /** 離線進行：請求不送伺服器，改由這台電腦處理（回應的形狀一樣）。這時抽出的結果標示「離線產生」，沒有指定頒獎。 */
   local?: <T>(path: string, body?: unknown) => Promise<T>;
+  /** 這台現在的主控世代（自動揭曉用）；不是主控、還不能操作時是 null，不倒數 */
+  epoch: number | null;
+  /** 伺服器時間的錨點（自動揭曉用）；離線時是 local */
+  clock: ClockAnchor | 'local' | null;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState('');
@@ -187,14 +193,21 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
     setConfirming(null);
     void run();
   };
-  const reveal = async (id: string) => {
+  /** still：倒數到了自己送的才有。換憑證可能等很久，真的要送出去的前一刻再確認一次，過期了就不送 */
+  const reveal = async (id: string, still?: () => boolean) => {
     if (busy) return;
     // 獎項清單還沒讀到（一開就遇到網路不穩）也要能揭曉：先讀一次
     const b = board ?? await loadBoard();
     if (!b) return;
-    const go = () => post<Reply>('reveal', { draw: id, epoch: b.epoch });
-    const run = async (): Promise<void> => act(go, run);
-    void run();
+    const go = async () => {
+      if (still) {
+        if (!local) await getToken();
+        if (!still()) throw Object.assign(new Error('沒有準時送出，所以不自動揭曉。請自己按「揭曉」。'), { code: 'auto_late' });
+      }
+      return post<Reply>('reveal', { draw: id, epoch: b.epoch, ...(still ? { auto: true } : {}) });
+    };
+    const again = async (): Promise<void> => act(() => post<Reply>('reveal', { draw: id, epoch: b.epoch }), again);
+    void act(go, again);
   };
   /** 整輪取消：只有還沒揭曉時能用。這時沒有人看過名單，取消的回應也不含名單。 */
   const cancelRound = async (id: string) => {
@@ -260,6 +273,10 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
   // 確認框是為某一輪開的：那一輪不在了（揭曉、被取消、換成下一輪）就收掉
   useEffect(() => { if (cancelling !== null && cancelling !== pendingId) setCancelling(null); }, [cancelling, pendingId]);
   const disabled = busy || !online || gone;
+  // 自動揭曉：時間到了叫的就是上面按「揭曉」的同一個 reveal
+  const { step: auto, unsaved, stop: stopAuto, sending } = useAutoReveal({
+    eventId, draw, epoch, clock, unsynced, online, idle: !busy && !gone && board !== null, reveal: (id, still) => void reveal(id, still),
+  });
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
   const contest = draw?.prize.kind === 'contest';
@@ -294,10 +311,20 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
               </div>
             </div>
           ) : (
-            <div className="row">
-              <button className="primary" disabled={disabled} onClick={() => void reveal(pendingId)}>揭曉</button>
-              <button disabled={disabled} onClick={() => { setCancelReason('mistake'); setCancelling(pendingId); }} data-testid="draw-cancel">整輪取消</button>
-            </div>
+            <>
+              {auto.do !== 'none' && (
+                <div className="row" data-testid="draw-auto" data-do={auto.do}>
+                  {auto.do === 'wait' ? <><span><strong className="draw-auto-left" data-testid="draw-auto-left">{auto.left}</strong> 秒後自動揭曉</span><button disabled={gone} onClick={() => stopAuto(pendingId)}>先不要自動揭曉</button></>
+                    : <span role="status">{auto.do === 'reveal' || busy ? '揭曉中⋯' : unsaved ? UNSAVED_TEXT : MANUAL_TEXT[auto.why]}</span>}
+                </div>
+              )}
+              <div className="row">
+                {/* 自己按了就停下倒數：不管這次有沒有成功，都不會再自動送一次 */}
+                <button className="primary" disabled={disabled} onClick={() => { sending(pendingId); void reveal(pendingId); }}>揭曉</button>
+                {/* 正在決定要不要取消時不能自己揭曉：打開確認框就停下倒數 */}
+                <button disabled={disabled} onClick={() => { stopAuto(pendingId); setCancelReason('mistake'); setCancelling(pendingId); }} data-testid="draw-cancel">整輪取消</button>
+              </div>
+            </>
           )}
         </div>
       ) : (
@@ -353,7 +380,7 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
           {draw?.phase === 'ready' && (
             confirming ? (
               <div className="warn stack" data-testid="draw-confirm">
-                <span>要開始{confirming.redraw ? '重抽' : '抽'}「{confirming.name}」，這一輪{confirming.redraw ? '補' : '抽'} <strong>{confirming.count}</strong> 位。<strong>按下去結果就決定了。</strong>要更正只能整輪取消，或揭曉後作廢。</span>
+                <span>要開始{confirming.redraw ? '重抽' : '抽'}「{confirming.name}」，這一輪{confirming.redraw ? '補' : '抽'} <strong>{confirming.count}</strong> 位。<strong>按下去結果就決定了。</strong>{boardPrize?.autoReveal ? `開始後 ${boardPrize.autoReveal} 秒會自動揭曉。` : ''}要更正只能整輪取消，或揭曉後作廢。</span>
                 <div className="row">
                   <button className="primary" disabled={disabled} onClick={() => void start()}>確定開始</button>
                   <button disabled={busy} onClick={() => setConfirming(null)}>先不要</button>

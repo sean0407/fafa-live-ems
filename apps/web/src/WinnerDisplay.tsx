@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { autoDrawRules, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, winnerLine, type Look, type PrizeRules, type RulePrize, type Theme, type WinnerShow } from '@fafa/core';
+import { autoDrawRules, CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeClaimNote, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, winnerLine, type Look, type PrizeRules, type RulePrize, type Theme, type WinnerShow } from '@fafa/core';
 import { checkChars, type FontCheck } from './font-check';
 import { api } from './supabase';
 import { useAsync } from './hooks';
@@ -85,6 +85,42 @@ export function FontCheckCard({ eventId, theme }: { eventId: string; theme: Them
 }
 
 /**
+ * 領獎說明（AC-DRW-13）：去哪裡領、幾點前領，一行寫完，選填。
+ * 顯示在舞台自動產生的「抽獎規則」最後一條，以及得獎者手機的兌獎 QR 下面。
+ */
+export function ClaimNoteEditor({ eventId, look, readOnly, onChanged }: {
+  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+}) {
+  const [text, setText] = useState(look.claim ?? '');
+  const { error, busy, run } = useAsync();
+  useEffect(() => { setText(look.claim ?? ''); }, [look.claim]);
+  const cleaned = normalizeClaimNote(text);
+  const chars = [...text.trim().replace(/\s+/g, ' ')].length;
+  const dirty = (cleaned ?? null) !== look.claim;
+
+  const save = () => run(async () => {
+    onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ claim: cleaned }) })).look);
+  });
+
+  return (
+    <section className="card stack" data-testid="claim-editor">
+      <h2 style={{ margin: 0 }}>領獎說明 <Help label="領獎說明的說明">會出現在兩個地方：舞台「抽獎規則」自動產生的最後一條，和得獎者手機的兌獎 QR 下面。舞台規則改成自己寫時，舞台只顯示你寫的那幾則。</Help></h2>
+      <label className="stack" style={{ gap: 4 }}>去哪裡領、幾點前領（選填，一行）
+        <input value={text} disabled={busy || readOnly} onChange={(e) => setText(e.target.value)} placeholder="例如：請到舞台左側服務台，九點半前領獎" data-testid="claim-text" />
+        <span className={cleaned === undefined ? 'error' : 'muted'} data-testid="claim-count">{chars}／{CLAIM_NOTE_MAX} 字{chars === 0 ? '・沒寫就用系統的說明' : ''}</span>
+      </label>
+      {!readOnly && (
+        <div className="row">
+          <button className="primary" disabled={busy || !dirty || cleaned === undefined} onClick={() => void save()} data-testid="claim-save">儲存</button>
+          {dirty && <span className="muted" role="status">還沒儲存。</span>}
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+/**
  * 舞台「抽獎規則」畫面的文字（AC-DRW-13）：預設依獎項設定自動產生（要不要在場、能不能重複中獎、怎麼領獎），也可以自己寫。
  * 自動產生的文字跟著獎項變；自己寫的就固定用寫的。
  */
@@ -102,7 +138,7 @@ export function DrawRulesEditor({ eventId, look, readOnly, onChanged }: {
   });
   useEffect(() => { void reload(); }, [eventId]);
   useEffect(() => { setOwn(look.rules !== null); setText(look.rules ?? ''); }, [look.rules]);
-  const auto = prizes ? autoDrawRules(prizes) : null;
+  const auto = prizes ? autoDrawRules(prizes, look.claim) : null;
   const cleaned = normalizeDrawRules(text);
   const lines = text.split(/\r?\n/).filter((l) => l.trim()).length;
   const chars = [...text.replace(/\s/g, '')].length;

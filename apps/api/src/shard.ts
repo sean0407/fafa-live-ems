@@ -18,6 +18,10 @@ import type { QuizResult, QuizView } from '@fafa/protocol';
 
 /** 答案先在記憶體累積，每隔這段時間成批寫進儲存空間，寫完才回覆手機（design.md 5.2、5.6）。 */
 export const ANSWER_FLUSH_MS = 250;
+/** 作答中有人連上或離線：合併起來，隔這麼久回報一次。 */
+const CONNECTIONS_REPORT_MS = 500;
+/** 手機這麼久沒有送 ping 就當作不在線上（手機每 20 秒送一次）。 */
+const PHONE_SILENT_MS = 50_000;
 /** 重連補送結果：每次等多久、試幾次（合計要在 AC-QUZ-05 的 3 秒內）。 */
 const CATCH_UP_WAIT_MS = 1_000;
 const CATCH_UP_TRIES = 3;
@@ -30,6 +34,7 @@ const CATCH_UP_TRIES = 3;
 export class RoomShard extends DurableObject<Env> {
   private readonly rates = new Map<WebSocket, RateWindow>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private changeTimer: ReturnType<typeof setTimeout> | null = null;
   private core: ShardCore | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -48,7 +53,7 @@ export class RoomShard extends DurableObject<Env> {
       // 已作答人數：告訴 EventRoom（每寫一批一次，最多每 250 毫秒一次）
       report: (round, count) => {
         const room = this.env.EVENT_ROOM.get(this.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
-        void room.quizCount(eventId, shard, round, count).catch(() => undefined);
+        void room.quizCount(eventId, shard, round, count, this.waiting(round), Date.now()).catch(() => undefined);
       },
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -145,6 +150,8 @@ export class RoomShard extends DurableObject<Env> {
         ws.close(1011, 'room unavailable');
         return;
       }
+      this.rememberQuiz();
+      if (first) this.connectionsChanged(eventId, shard);
       const view = (snap.view as QuizView | null | undefined) ?? null;
       this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.offline ? { offline: {} } : {}) });
       // 重新連上（重新整理、鎖屏回來、換手機）：補上自己在這一題選了什麼，與最後一題的結果和分數
@@ -233,6 +240,8 @@ export class RoomShard extends DurableObject<Env> {
       try { ws.close(1008, 'expired'); } catch { /* 已經關閉 */ }
     }
     if (this.flushTimer) { clearTimeout(this.flushTimer); this.flushTimer = null; }
+    if (this.changeTimer) { clearTimeout(this.changeTimer); this.changeTimer = null; }
+    this.savedQuiz = '';
     this.core = null;
     this.rates.clear();
     await this.ctx.storage.deleteAlarm();
@@ -267,9 +276,52 @@ export class RoomShard extends DurableObject<Env> {
     }
   }
 
-  /** EventRoom 呼叫：把廣播送給這一群手機。比手上舊的廣播不轉發。 */
-  async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<void> {
-    if (!this.coreFor(eventId, shard).apply(snap)) return;
+  /**
+   * 這一片連著、這一題還沒作答的人數（作答進度的分母，見 quiz-room.ts 的 QuizWaiting）。
+   * 鎖屏的手機連線常常還掛著：手機每 20 秒會送一次 ping（平台自動回應，不叫醒物件），太久沒送的不算。
+   */
+  private waiting(round: number): number {
+    const now = Date.now();
+    const ids: string[] = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (ws.readyState !== WebSocket.OPEN || att?.role !== 'attendee' || !att.attendeeId) continue;
+      const seen = Math.max(att.openedAt, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
+      if (now - seen <= PHONE_SILENT_MS) ids.push(att.attendeeId);
+    }
+    return this.core?.waitingOf(round, ids) ?? ids.length;
+  }
+
+  /** 正在作答的那一題也存一份：物件休眠後有人離線時，不必問 EventRoom 就知道要不要回報。 */
+  private savedQuiz = '';
+  private rememberQuiz(): void {
+    const w = this.core?.openQuiz();
+    if (!w || this.savedQuiz === `${w.round}:${w.end}`) return;
+    this.savedQuiz = `${w.round}:${w.end}`;
+    this.ctx.storage.put('quizOpen', { round: w.round, end: w.end }).catch(() => undefined);
+  }
+
+  /** 有人連上或離線（物件本來就因為這件事醒著）：正在作答的話，隔一下把人數回報一次；不在作答中什麼都不做。 */
+  private connectionsChanged(eventId: string, shard: number): void {
+    this.changeTimer ??= setTimeout(() => {
+      this.changeTimer = null;
+      void this.reportWaiting(eventId, shard).catch(() => undefined);
+    }, CONNECTIONS_REPORT_MS);
+  }
+  private async reportWaiting(eventId: string, shard: number): Promise<void> {
+    let w: { round: number; end: number } | null | undefined = this.core?.openQuiz();
+    if (w === undefined) w = await this.ctx.storage.get<{ round: number; end: number }>('quizOpen');
+    if (!w || Date.now() > w.end) return;
+    const count = await this.coreFor(eventId, shard).storedCount(w.round);
+    const room = this.env.EVENT_ROOM.get(this.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
+    await room.quizCount(eventId, shard, w.round, count, this.waiting(w.round), Date.now());
+  }
+
+  /** EventRoom 呼叫：把廣播送給這一群手機。比手上舊的廣播不轉發。回傳這一片連著、這一題還沒作答的人數。 */
+  async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<number> {
+    const round = snap.quiz?.round ?? -1;
+    if (!this.coreFor(eventId, shard).apply(snap)) return this.waiting(round);
+    this.rememberQuiz();
     const data = JSON.stringify(message);
     const nowSec = Math.floor(Date.now() / 1000);
     for (const ws of this.ctx.getWebSockets()) {
@@ -285,6 +337,7 @@ export class RoomShard extends DurableObject<Env> {
         // 斷掉的連線由平台清理
       }
     }
+    return this.waiting(round);
   }
 
   /**
@@ -332,6 +385,8 @@ export class RoomShard extends DurableObject<Env> {
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     this.rates.delete(ws);
+    const att = ws.deserializeAttachment() as Attachment | null;
+    if (att?.role === 'attendee' && att.eventId) this.connectionsChanged(att.eventId, att.shard ?? 0);
     try {
       ws.close(code === 1005 ? 1000 : code, 'bye');
     } catch {
