@@ -16,7 +16,7 @@ import { realIo } from '../../../scripts/ops/io.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { insertRows, restore, SEEDED, tablesWithData } from '../../../scripts/ops/restore.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { confirmRestore, restoreState } from '../../../scripts/ops/restore-state.mjs';
+import { claimDeploy, confirmRestore, finishDeploy, finishRestore, holdsClaim, restoreState } from '../../../scripts/ops/restore-state.mjs';
 import { asAdmin, createUser, local } from './local-db';
 
 // 還原演練：灌假資料 → 備份（真的用 age 加密）→ 還原到另一個空資料庫 → 比對 → 用還原的資料庫讀一次。
@@ -253,10 +253,26 @@ describe('備份與還原演練', () => {
     }, APP);
 
     // 還原好的資料庫是「等人確認」；不能再還原一次，內容不變
-    expect(await on(target, restoreState)).toMatchObject({ status: 'review', deployed: false, todo: r.todo });
+    expect(await on(target, restoreState)).toMatchObject({ status: 'review', todo: r.todo });
     await expect(restoreTo(target, made, list)).rejects.toThrow(/等人確認/);
     expect(await on(target, (q) => count(q, 'attendees', ids.a!))).toBe(120);
-    expect(await on(target, confirmRestore)).toEqual([{ status: 'confirmed' }]);
+    // 狀態一步一步來，每一步都只能從正確的上一步走：不能再「還原完成」一次，確認只能一次
+    await expect(on(target, (q) => finishRestore(q, [], {}))).rejects.toThrow(/途中被改過/);
+    await on(target, confirmRestore);
+    await expect(on(target, confirmRestore)).rejects.toThrow(/沒有確認成功/);
+    // 兩個人同時搶第一次部署：只有一個拿得到
+    const claims = await Promise.allSettled([1, 2, 3].map(() => on(target, (q) => claimDeploy(q, 'c'.repeat(40)) as Promise<string>)));
+    const won = claims.flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []));
+    expect(won).toHaveLength(1);
+    // 接手之後，原本那一個就不能再往下做；兩個人同時接手也只有一個成功
+    const taken = await Promise.allSettled([1, 2].map(() => on(target, (q) => claimDeploy(q, 'd'.repeat(40), won[0]) as Promise<string>)));
+    const next = taken.flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []));
+    expect(next).toHaveLength(1);
+    await expect(on(target, (q) => holdsClaim(q, won[0]))).rejects.toThrow(/被別人接手/);
+    await expect(on(target, (q) => finishDeploy(q, won[0]))).rejects.toThrow(/被別人接手/);
+    await on(target, (q) => holdsClaim(q, next[0]));
+    await on(target, (q) => finishDeploy(q, next[0]));
+    expect(await on(target, restoreState)).toMatchObject({ status: 'deployed', claim_commit: 'd'.repeat(40) });
   }, 120_000);
 
   it('沒有刪除清單：沒開通的、已經到期的都先保留 30 天並列出來，名單一筆都沒少', async () => {

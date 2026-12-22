@@ -350,6 +350,12 @@ describe('部署正式環境', () => {
       expect(changes()).toEqual([]);
     });
 
+    it('套用 migration 期間資格被別人接手：不部署程式', async () => {
+      w.onPush = () => { w.db.state!.claim = '別人的'; };
+      expect((await run(deployProduction, ['--after-restore'])).out).toMatch(/資格已經被別人接手，停止/);
+      expect(w.calls.filter((c) => c.startsWith('npx wrangler deploy'))).toEqual([]);
+    });
+
     it('部署成功，記下狀態時斷線：算失敗，說清楚程式已經部署，之後要接手核對', async () => {
       w.db.finishFails = true;
       const r = await run(deployProduction, ['--after-restore']);

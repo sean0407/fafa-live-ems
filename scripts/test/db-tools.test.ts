@@ -472,6 +472,7 @@ describe('刪除清單', () => {
     const r = await run(dbDeletions, ['--target', 'production', '--out', join(dir, 'out')], deps);
     expect(r.code, r.out).toBe(0);
     const at = order.findIndex((t) => t.includes('clock_timestamp()'));
+    expect(at).toBeGreaterThan(0);
     expect(order.slice(0, at).some((t) => t.startsWith('select'))).toBe(true);
     const text = readFileSync(join(dir, 'out', readdirSync(join(dir, 'out'))[0]!), 'utf8');
     expect((JSON.parse(text) as { review: { detail: object }[] }).review.map((x) => x.detail)).toEqual([{ invite_id: E(6) }, { pairing: E(7) }, {}]);

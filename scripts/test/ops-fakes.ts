@@ -37,7 +37,7 @@ export const restored = (status: string, more: Partial<RestoreState> = {}): Rest
 export function restoreWrites(db: { state?: RestoreState | null; finishFails?: boolean }, text: string, values: unknown[] = []): unknown[] | null {
   const s = db.state;
   if (text.includes("set status = 'deploying'")) {
-    const ok = s && (text.includes("status = 'confirmed' and $3") ? s.status === 'confirmed' && values[2] === null : s.status === 'deploying' && s.claim === values[2]);
+    const ok = s && (text.includes("status = 'confirmed' and $3") ? s.status === 'confirmed' && values[2] === null : s.status === 'deploying' && (!text.includes('claim = $3') || s.claim === values[2]));
     if (!ok) return [];
     Object.assign(s, { status: 'deploying', claim: values[0], claim_commit: values[1], claim_minutes: 0 });
     return [{ status: 'deploying' }];
@@ -114,6 +114,8 @@ export function world() {
     pushNames: null as string[] | null,
     buildStatus: 0, wranglerStatus: 0, rollbackIgnored: false, rollbackSays: '',
     onBuild: () => {},
+    /** 真的套用 migration 的時候 */
+    onPush: () => {},
     /** 每問完一次問題之後 */
     onAsk: () => {}, onSleep: (_ms: number) => {},
     slept: [] as number[],
@@ -178,6 +180,7 @@ export function fakeIo(w: World) {
     if (cmd === 'supabase' && line.startsWith('db push')) {
       const dry = args.includes('--dry-run');
       if (w.pushFails === (dry ? 'dry' : 'real')) return bad('ERROR: relation "secret" does not exist (SQLSTATE 42P01)');
+      if (!dry) w.onPush();
       const pending = w.files.filter((f) => !w.db.applied.includes(f.version));
       if (!dry && w.pushFails !== 'silent') w.db.applied = w.files.map((f) => f.version);
       return ok(`Target: custom Postgres\n${JSON.stringify({ dryRun: dry, migrations: w.pushNames ?? pending.map((f) => f.file) })}\n`);
