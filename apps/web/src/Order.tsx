@@ -23,7 +23,7 @@ export const lastMinute = (iso: string) => {
   return `${d.toLocaleDateString('zh-TW', { ...TAIPEI, year: 'numeric', month: 'numeric', day: 'numeric' })} 23:59`;
 };
 /** 單選、勾選：框固定在左邊，文字在右邊換行（窄螢幕不會把框和文字拆成兩行） */
-const CHOICE = { display: 'flex', alignItems: 'flex-start', gap: 8 } as const;
+const CHOICE = { minHeight: 44, padding: '10px 0', boxSizing: 'border-box', display: 'flex', alignItems: 'flex-start', gap: 8 } as const;
 const addonNames = (keys: readonly string[]) => ADDONS.filter((a) => keys.includes(a.key)).map((a) => a.label).join('、');
 
 /**

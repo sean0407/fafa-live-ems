@@ -17,6 +17,8 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   await addAttendee(page, { name: '𠮷田龘', employeeNo: 'E00789' });
   await addAttendee(page, { name: '陳𰀀', employeeNo: 'E00790' });
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
+  // 這兩位只給字型檢查用，不參加抽獎
+  await dbAdmin("update attendees set lottery_eligible = false where event_id = $1 and employee_no in ('E00789', 'E00790')", [eventId]);
 
   // 顯示格式：預設姓名＋部門；改成姓名＋末三碼、遮名，範例跟著變
   const card = page.getByTestId('winner-display');

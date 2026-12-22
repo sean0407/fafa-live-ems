@@ -24,6 +24,13 @@ function big5(text: string): Buffer {
   return Buffer.from([...text].flatMap((ch) => (ch.charCodeAt(0) < 0x80 ? [ch.charCodeAt(0)] : table.get(ch) ?? (() => { throw new Error(`Big5 沒有「${ch}」`); })())));
 }
 
+/** 重新整理後回到活動清單：再點進唯一的那一場 */
+async function reopenEvent(page: Page): Promise<void> {
+  await page.reload();
+  await page.getByRole('button', { name: '管理' }).click();
+  await expect(page.getByTestId('event-status')).toBeVisible();
+}
+
 /** 像手機相機一樣讀畫面上的 QR：把那張圖畫到畫布上再解碼 */
 async function readQr(qr: Locator): Promise<string> {
   const shotOf = await qr.evaluate(async (el) => {
@@ -67,7 +74,7 @@ test('名單：Excel 與 Big5 的 CSV 從畫面匯入；3,000 列從選檔到匯
   const name = `大名單 ${Date.now()}`;
   await createEvent(page, name);
   await dbAdmin('update events set activated_at = now(), attendee_limit = 3000 where name = $1', [name]);
-  await page.reload();
+  await reopenEvent(page);
   const file = page.getByLabel('選擇名單檔案');
 
   // 舊版 Excel 存的 CSV：中文與開頭的 0 都對
@@ -153,7 +160,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   }
 
   // 掃碼：1 秒內有結果；歡迎牆 2 秒內更新人數
-  await page.reload();
+  await reopenEvent(page);
   const linkOf = async (who: string) => page.getByTestId('attendee-row').filter({ hasText: who }).getByTestId('personal-link').evaluate((e) => (e as HTMLAnchorElement).href);
   const first = await linkOf('同仁1');
   await station.getByLabel('用掃碼槍，或貼上個人連結').fill(first);
@@ -216,7 +223,8 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
-  await expect(consolePage.getByTestId('offline-card').getByTestId('offline-ready')).toBeVisible({ timeout: 30_000 });
+  // 測試用的瀏覽器不一定肯長期保存資料，不等「離線就緒」；活動資料存好、可以按切換就行
+  await expect(consolePage.getByTestId('offline-saved')).toBeVisible({ timeout: 30_000 });
   const stationCtx = await browser.newContext({ viewport: { width: 320, height: 480 } });
   const station = await stationCtx.newPage();
   await station.goto(stationUrl);

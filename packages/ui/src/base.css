@@ -58,6 +58,9 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table-wrap { overflow-x: auto; }
 .link { word-break: break-all; font-size: 14px; }
+/* 獨立一行的連結與可展開的標題：手指點得到（至少 44 像素高） */
+a.link, a.tap { display: inline-flex; align-items: center; min-height: 44px; }
+summary { padding: 10px 0; min-height: 44px; box-sizing: border-box; }
 h1, h2 { line-height: 1.25; }
 button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
 select {

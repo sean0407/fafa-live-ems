@@ -19,6 +19,8 @@ async function smallTargets(page: Page, where: string): Promise<string[]> {
     .filter((el) => {
       const b = el.getBoundingClientRect();
       const s = getComputedStyle(el);
+      // 平常藏在畫面外、用鍵盤移到才出現的（跳到內容）不是給手指點的
+      if (b.right <= 0 || b.bottom + window.scrollY <= 0) return false;
       if (b.width <= 1 || b.height <= 1 || s.visibility === 'hidden' || el.closest('.sr-only')) return false;
       if (el.matches('a[href]') && s.display === 'inline') return false;
       return b.width < 43.5 || b.height < 43.5;

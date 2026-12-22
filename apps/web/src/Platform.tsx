@@ -90,7 +90,7 @@ export function Platform() {
     <main className="page">
       <header className="row" style={{ justifyContent: 'space-between' }}>
         <h1 style={{ margin: 0 }}>平台後台</h1>
-        <a href="/app/">回主辦後台</a>
+        <a href="/app/" className="tap">回主辦後台</a>
       </header>
       {error && <p className="error" role="alert" ref={errorRef}>{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
