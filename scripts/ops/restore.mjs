@@ -8,14 +8,17 @@
 //
 // 備份之後才發生的事，備份檔裡沒有。做得到與做不到的：
 // * 備份之後才刪的活動：靠刪除清單補刪（scripts/ops/deletions.mjs）。沒有清單，或清單匯出之後才刪的，程式不可能知道，由人處理。
-// * 到期的資料：還原當下跑一次保存期限刪除。但下面兩種先保留 30 天（events 的 trial_hold_until、purge_hold_until），由人確認：
-//   - 清單說已經付款或開通、備份裡卻還是試用的；以及不知道後來有沒有付款的試用活動（沒有清單、或清單匯出後才到期）。
-//   - 清單裡的活動日和備份不同的（改過日期）：照舊的日期刪會刪錯。
+// * 到期的資料：還原當下跑一次保存期限刪除。但付款或日期不確定的先保留 30 天（events 的 trial_hold_until、purge_hold_until），由人確認：
+//   - 沒開通的試用活動，全部。清單匯出之後到資料庫停用之前仍可能有人付款，不能照備份裡的樣子刪。
+//   - 清單裡的活動日和備份不同的（改過日期）。
+//   - 沒有清單時，已經到期、或 30 天內會到期的活動：不知道有沒有改過日期。
+//   有清單、清單裡的日期也沒變、已經開通的，到期就照刪：活動日過了 8 天就不能再改日期，不會有後來才改的情況。
 // * 移除的成員、停用的報到站連結、重發的個人 QR：清單會列出來，由人處理。
+// 刪完之後、存檔之前再驗一次結果（checkOutcome）：該刪的真的沒了，該留的一筆都沒少。
 import { databaseChecks } from './db-checks.mjs';
 import { applyMigrations, appliedMigrations, planMigrations } from './database.mjs';
 import { describeTables, fixedFormat, ident, qualified, readBackup, sequences, structure, tableDigest } from './backup.mjs';
-import { matchBackup, replayDeletions, REVIEW } from './deletions.mjs';
+import { matchBackup, replayDeletions, REVIEW, listedDeletions } from './deletions.mjs';
 import { plainError } from './io.mjs';
 import { assertUsable, beginRestore, failRestore, finishRestore, restoreState } from './restore-state.mjs';
 
@@ -37,7 +40,8 @@ export async function tablesWithData(query) {
 /** 目標能不能還原這份備份，只讀。不能就丟錯；能的話回傳還要先套用哪些 migration。 */
 export async function checkTarget(query, header, files) {
   const state = await restoreState(query);
-  if (state) { assertUsable(state); throw new Error('這個資料庫已經還原過了。還原只能用在全新的資料庫。'); }
+  if (['loading', 'failed', 'review'].includes(state?.status)) assertUsable(state);
+  if (state) throw new Error('這個資料庫已經還原過了。還原只能用在全新的資料庫。');
   const filled = await tablesWithData(query);
   if (filled.length) throw new Error(`目標資料庫不是空的（${filled.length} 張表有資料）。還原只能用在空的資料庫，不會覆蓋既有資料。`);
   if (!header.tables.find((t) => t.name === 'public.events')?.columns.some((c) => c.name === 'purge_hold_until')) throw new Error('這份備份比 20270105000034 還舊，這個工具不能還原。');
@@ -103,18 +107,64 @@ async function restartSequences(query, wanted) {
   if (JSON.stringify(await sequences(query)) !== JSON.stringify(wanted)) throw new Error('自動編號沒有設定成功，停止。');
 }
 
-/** 先保留、等人確認再刪的活動。一定要在任何刪除之前做。 */
+/** 先保留、等人確認再刪的活動。一定要在任何刪除之前做。規則見檔案開頭。 */
 async function hold(query, list) {
   const until = `now() + interval '${HOLD_DAYS} days'`;
-  const paid = list?.events.filter((e) => e.active).map((e) => e.id) ?? [];
-  // 清單說付過款的，不管什麼時候到期都保留；不知道後來有沒有付款的（沒有清單，或清單匯出後才到期）也保留。
-  // 有清單、清單匯出時已經到期又沒付款的，照一般規則刪
-  const trials = await query(`update public.events e set trial_hold_until = ${until}
-    where e.rehearsal_of is null and e.activated_at is null and app.trial_due(e.created_at) < ${until}
-      and (e.id = any($1::uuid[]) or app.trial_due(e.created_at) > $2::timestamptz) returning e.id`, [paid, list?.exportedAt ?? '-infinity']);
-  const moved = !list ? [] : await query(`update public.events e set purge_hold_until = ${until}
-    from unnest($1::uuid[], $2::date[]) x(id, day) where x.id = e.id and x.day <> e.event_date returning e.id`, [list.events.map((e) => e.id), list.events.map((e) => e.date)]);
-  return { trials: trials.map((r) => r.id), moved: moved.map((r) => r.id), paid };
+  const ids = (rows) => rows.map((r) => r.id);
+  const trials = ids(await query(`update public.events e set trial_hold_until = ${until}, purge_hold_until = ${until}
+    where e.rehearsal_of is null and e.activated_at is null returning e.id`));
+  const moved = !list ? [] : ids(await query(`update public.events e set purge_hold_until = ${until}
+    from unnest($1::uuid[], $2::date[]) x(id, day) where x.id = e.id and x.day <> e.event_date returning e.id`, [list.events.map((e) => e.id), list.events.map((e) => e.date)]));
+  const undated = list ? [] : ids(await query(`update public.events e set purge_hold_until = ${until}
+    where e.rehearsal_of is null and e.activated_at is not null
+      and ((e.purged_at is null and app.purge_due(e.event_date) < ${until}) or (e.winners_purged_at is null and app.winners_due(e.event_date) < ${until})) returning e.id`));
+  return { trials, moved, undated };
+}
+
+/** 每場活動現在的樣子：到期沒、保留中沒、清過沒，以及名單與得獎者姓名各剩幾筆 */
+const outcome = (query) => query(`select e.id, e.purged_at is not null as purged, e.winners_purged_at is not null as winners_purged,
+    app.purge_due(e.event_date) <= now() and coalesce(e.purge_hold_until <= now(), true) as purge_due,
+    app.winners_due(e.event_date) <= now() and coalesce(e.purge_hold_until <= now(), true) as winners_due,
+    e.activated_at is null and app.trial_due(e.created_at) <= now() and coalesce(e.trial_hold_until <= now(), true)
+      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) as trial_due,
+    (select count(*)::int from public.attendees a where a.event_id = e.id) as people,
+    (select count(*)::int from public.winners w where w.event_id = e.id and (w.name is not null or w.employee_no is not null or w.department is not null)) as names
+  from public.events e where e.rehearsal_of is null order by e.id`);
+
+/** 清個資時只清內容、列留著的表（和 app.purge_event 相同）；其他有個資的表整列刪掉 */
+const BLANKED = { control_records: 'data', reconcile_items: 'detail' };
+
+/**
+ * 刪完之後驗結果，不相信前面的步驟：用刪除之前的樣子（before）與清單，自己算出每場活動該變成什麼，再和資料庫比。
+ * 有任何一場不符就丟錯，整筆取消。
+ */
+export async function checkOutcome(query, { before, list, tables }) {
+  const listed = listedDeletions(list);
+  const after = new Map((await outcome(query)).map((e) => [e.id, e]));
+  const wrong = { 該整場刪除的還在: 0, 不該刪的活動不見了: 0, 該清的名單還在: 0, 不該清的名單少了: 0, 該清的得獎者姓名還在: 0, 不該清的得獎者姓名少了: 0, 到期又沒有保留的還留著: 0 };
+  const cleaned = [];
+  for (const b of before) {
+    const a = after.get(b.id);
+    if (listed.whole.has(b.id) || b.trial_due) { if (a) wrong.該整場刪除的還在 += 1; continue; }
+    if (!a) { wrong.不該刪的活動不見了 += 1; continue; }
+    if (b.purged || b.purge_due || listed.personal.has(b.id)) {
+      if (!a.purged || a.people > 0) wrong.該清的名單還在 += 1;
+      cleaned.push(b.id);
+    } else if (a.purged || a.people !== b.people) wrong.不該清的名單少了 += 1;
+    if (b.winners_purged || b.winners_due || listed.winners.has(b.id)) { if (!a.winners_purged || a.names > 0) wrong.該清的得獎者姓名還在 += 1; }
+    else if (a.winners_purged || a.names !== b.names) wrong.不該清的得獎者姓名少了 += 1;
+    if (a.trial_due || (a.purge_due && !a.purged) || (a.winners_due && !a.winners_purged)) wrong.到期又沒有保留的還留著 += 1;
+  }
+  const bad = Object.entries(wrong).filter(([, n]) => n > 0).map(([what, n]) => `${what} ${n} 場`);
+  // 清過個資的活動：資料分類表登記「跟著活動日清掉」的每一張表都要真的空了
+  for (const { t } of await query("select table_name as t from public.data_registry where has_personal_data and purge = 'event' order by 1")) {
+    const kept = Object.hasOwn(BLANKED, t) ? ` and ${ident(BLANKED[t])} <> '{}'::jsonb` : '';
+    const [{ n }] = await query(`select count(*)::int as n from public.${ident(t)} where event_id = any($1::uuid[])${kept}`, [cleaned]);
+    if (n) bad.push(`${t} 還有 ${n} 筆該清的個資`);
+  }
+  if (bad.length) throw new Error(`刪除之後的結果不對：${bad.join('、')}。`);
+  const links = await orphans(query, tables);
+  if (links.bad.length) throw new Error(`刪除之後，有資料找不到它所屬的那一筆：${links.bad.join('、')}。`);
 }
 
 /** 保存期限刪除跑到沒有東西可刪為止（一次最多 200 場）。有任何一場刪不掉就停。 */
@@ -132,12 +182,13 @@ async function runRetention(query) {
 /** 開放使用之前要人處理的事（白話，不含編號；編號在 detail） */
 export function todoList({ list, held, reactivate, review, strangers }) {
   const todo = [list
-    ? `刪除清單匯出的時間（${list.exportedAt.slice(0, 16).replace('T', ' ')} UTC）之後，到原本的資料庫停用之前，主辦提早刪除過的活動要再刪一次。`
+    ? `刪除清單匯出的時間（${list.exportedAt.slice(0, 16).replace('T', ' ')} UTC）之後，到原本的資料庫停用之前，主辦提早刪除過的活動要再刪一次；那段時間有沒有人付款，也要對帳。`
     : '沒有刪除清單：備份之後主辦提早刪除、或試用到期刪掉的活動，已經跟著回來，要逐一確認並補刪。'];
-  if (held.trials.length) todo.push(`${held.trials.length} 場試用活動不確定後來有沒有開通，先保留 ${HOLD_DAYS} 天，要逐一確認。`);
+  if (held.trials.length) todo.push(`${held.trials.length} 場沒開通的試用活動不確定後來有沒有付款，先保留 ${HOLD_DAYS} 天（名單也留著），要逐一確認。`);
   if (reactivate.length) todo.push(`${reactivate.length} 場活動是備份之後才開通或付款的，要重新開通。`);
   if (held.moved.length) todo.push(`${held.moved.length} 場活動在備份之後改過日期，要改回後來的日期；到期刪除先停 ${HOLD_DAYS} 天。`);
-  for (const [action, name] of Object.entries(REVIEW)) {
+  if (held.undated.length) todo.push(`${held.undated.length} 場活動已經到期、或 ${HOLD_DAYS} 天內會到期，沒有清單就不知道有沒有改過日期：名單先保留 ${HOLD_DAYS} 天，確認日期沒變的要再刪一次。`);
+  for (const [action, { name }] of Object.entries(REVIEW)) {
     const n = review.filter((x) => x.action === action).length;
     if (n) todo.push(`備份之後有 ${n} 次「${name}」，要再做一次。`);
   }
@@ -190,17 +241,20 @@ export async function restore({ io, conn, query, file, keyFile, header, digests,
     if (list) await matchBackup(query, list);
     const before = new Set((await query('select id::text from public.audit_log')).map((r) => r.id));
     const review = (list?.review ?? []).filter((r) => !before.has(r.id));
+    const paid = list?.events.filter((e) => e.active).map((e) => e.id) ?? [];
     const kept = await hold(query, list);
-    const replayed = await replayDeletions(query, list?.deletions ?? []);
+    const intact = await outcome(query);
+    const replayed = await replayDeletions(query, list);
     const retention = await runRetention(query);
+    await checkOutcome(query, { before: intact, list, tables });
     // 清單裡有刪除紀錄的，上面已經刪掉了：只列還在的
     const still = async (found) => (await query('select id from public.events where id = any($1::uuid[]) order by id', [found])).map((r) => r.id);
-    const held = { trials: await still(kept.trials), moved: await still(kept.moved) };
+    const held = { trials: await still(kept.trials), moved: await still(kept.moved), undated: await still(kept.undated) };
     const reactivate = (await query(`select e.id from public.events e where e.id = any($1::uuid[]) and e.activated_at is null
-      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) order by 1`, [kept.paid])).map((r) => r.id);
+      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) order by 1`, [paid])).map((r) => r.id);
     const [{ n: strangers }] = await query('select count(*)::int as n from public.org_members m where not exists (select 1 from auth.users u where u.id = m.user_id)');
     const todo = todoList({ list, held, reactivate, review, strangers });
-    const detail = { trials: held.trials, moved: held.moved, reactivate, review };
+    const detail = { ...held, reactivate, review };
     await finishRestore(query, todo, detail);
     committing = true;
     await query('commit');

@@ -18,7 +18,7 @@ export async function dbRestoreConfirm(argv, { io = realIo, load = loadConfig, d
   return database(conn, async (query) => {
     const state = await restoreState(query);
     if (!state) throw new Error('這個資料庫不是還原出來的，沒有要確認的事。');
-    if (state.status === 'confirmed') { io.log('已經確認過了。'); return 0; }
+    if (['confirmed', 'deploying', 'deployed'].includes(state.status)) { io.log('已經確認過了。'); return 0; }
     if (state.status !== 'review') throw new Error('這個資料庫的還原沒有成功，不能確認。請刪掉它、重建一個空的再還原。');
     io.log(`${label}剛還原，要先做完這 ${state.todo.length} 件事：\n${state.todo.map((t, i) => `  ${i + 1}. ${t}`).join('\n')}`);
     if (flags.out) {
@@ -28,7 +28,7 @@ export async function dbRestoreConfirm(argv, { io = realIo, load = loadConfig, d
       return 0;
     }
     await confirmText(io, `${label}這 ${state.todo.length} 件事都做完了`);
-    if ((await confirmRestore(query)).length !== 1) throw new Error('狀態剛剛被改過，沒有確認成功，請重新執行。');
+    await confirmRestore(query);
     io.log('已確認。接著照手冊部署，第一次要加 --after-restore。');
     return 0;
   });

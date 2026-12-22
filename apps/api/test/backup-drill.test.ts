@@ -30,7 +30,7 @@ type Row = Record<string, unknown>;
 type Query = <T = Row>(text: string, values?: unknown[]) => Promise<T[]>;
 interface Conn { host: string; port: number; database: string; user: string; password: string; tls: boolean }
 interface Made { file: string; header: { createdAt: string; migrations: string[]; structure: object }; digests: Record<string, { rows: number }> }
-interface List { deletions: Row[]; events: Row[] }
+interface List { deletions: Row[]; events: Row[]; cancelled: Row[] }
 
 const tag = crypto.randomUUID().slice(0, 8);
 const [BLANK, SEED] = [`fafa_drill_blank_${tag}`, `fafa_drill_seed_${tag}`];
@@ -135,11 +135,15 @@ async function seed(q: Query): Promise<void> {
   await event('c', '備份後提早刪除', 40);
   await event('d', '備份後整場刪除', 40, { trial: true });
   await event('e', '到期了還沒刪、備份後才付款', 40, { trial: true, created: '30 days 1 hour' });
-  await event('f', '試用真的到期', 40, { trial: true, created: '30 days 1 hour' });
+  await event('f', '試用到期了、沒有付款', 40, { trial: true, created: '30 days 1 hour' });
+  await event('i', '試用到期、活動日也過了很久', -100, { trial: true, created: '30 days 1 hour' });
+  await event('j', '回報匯款後被取消、再整場刪掉', 40, { trial: true });
   await event('g', '備份前就清過個資', -10);
   await event('h', '備份後才改日期', -100);
   await q(`insert into public.orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, status, transfer_last5, created_by)
     values ($1, $2, 't100', 100, 100, 1, 100, 0, 100, 'paid', '12345', $3)`, [orgId, ids.a, owner]);
+  await q(`insert into public.orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, status, transfer_last5, created_by)
+    values ($1, $2, 't100', 100, 100, 1, 100, 0, 100, 'reported', '12345', $3)`, [orgId, ids.j, owner]);
   await q(`insert into public.event_assets (event_id, org_id, kind, content_type, bytes, hash)
     select $1, $2, 'bg', 'image/png', decode('89504e470d0a1a0a' || string_agg(lpad(to_hex(n % 256), 2, '0'), ''), 'hex'), repeat('a', 64) from generate_series(1, 299992) n`, [ids.a, orgId]);
   // 已經清過個資的活動還留著的列：還原時不能被「清過就不收」的觸發擋下
@@ -173,7 +177,13 @@ describe('備份與還原演練', () => {
     expect(made.digests['auth.users']!.rows).toBe(2);
 
     // 備份之後又發生的事：提早刪除、整場刪除、付款開通、改日期
+    const link = crypto.randomUUID();
     await on(source, async (query) => {
+      // 平台取消了 j 的訂單，主辦才整場刪掉
+      const [order] = await query<{ id: string }>("update public.orders set status = 'cancelled', cancelled_at = now() where event_id = $1 returning id", [ids.j]);
+      await query("insert into public.platform_audit (actor_user_id, action, org_id, target) values ($1, 'order.cancel', $2, $3)", [owner, orgId, order!.id]);
+      await query("select app.trial_delete($1, 'host_delete', null)", [ids.j]);
+      await query("insert into public.audit_log (org_id, event_id, action, detail) values ($1, $2, 'station.link_revoke', jsonb_build_object('link', $3::text))", [orgId, ids.a, link]);
       await query("select app.purge_event($1, 'host_purge', null)", [ids.c]);
       await query("select app.purge_winners($1, 'host_purge', null)", [ids.c]);
       await query("select app.trial_delete($1, 'host_delete', null)", [ids.d]);
@@ -188,11 +198,12 @@ describe('備份與還原演練', () => {
     expect(r.digests).toEqual(made.digests);
     expect(r.links).toBeGreaterThan(50);
     expect(r.checks.every((c: { ok: boolean }) => c.ok)).toBe(true);
-    expect(r.replayed).toEqual({ whole: 1, personal: 1, winners: 1 });
-    // e 備份時就到期、還沒刪，備份之後才付款：保留。f 沒付款：照規則刪。h 改過日期：到期刪除跳過
-    expect(r.retention).toMatchObject({ trials: 1, events: 1 });
-    expect(r.detail).toMatchObject({ trials: [ids.e], reactivate: [ids.e], moved: [ids.h] });
-    expect(r.detail.review.map((x: { action: string }) => x.action)).toEqual(['member.remove']);
+    expect(r.replayed).toEqual({ whole: 2, personal: 1, winners: 1 });
+    // e 清單匯出前就付款；f、i 匯出時沒付款，但之後可能付了：都保留，名單也留著。h 改過日期：到期刪除跳過。
+    // b 已開通、日期沒變、真的過了 91 天：照樣刪
+    expect(r.retention).toMatchObject({ trials: 0, events: 1 });
+    expect(r.detail).toMatchObject({ trials: [ids.e, ids.f, ids.i].sort(), reactivate: [ids.e], moved: [ids.h], undated: [] });
+    expect(r.detail.review.map((x: { action: string; detail: object }) => [x.action, x.detail])).toEqual([['station.link_revoke', { link }], ['member.remove', { user_id: banned }]]);
     expect(r.todo.join('\n')).not.toMatch(/[0-9a-f]{8}-/);
 
     await on(target, async (q) => {
@@ -203,10 +214,10 @@ describe('備份與還原演練', () => {
       expect(await q("select total, status from public.orders where event_id = $1", [ids.a])).toEqual([{ total: 100, status: 'paid' }]);
       // 到期的、備份後刪的，都沒有活過來；付過款的、改過日期的還在，建立時間沒有被改掉
       for (const key of ['b', 'c', 'g']) expect(await count(q, 'attendees', ids[key]!), key).toBe(0);
-      expect(await count(q, 'attendees', ids.e!)).toBe(10);
+      for (const key of ['e', 'f', 'i']) expect(await count(q, 'attendees', ids[key]!), key).toBe(10);
       expect(await count(q, 'attendees', ids.h!)).toBe(120);
-      expect(await q("select created_at < now() - interval '30 days' as old, trial_hold_until > now() + interval '29 days' as held from public.events where id = $1", [ids.e])).toEqual([{ old: true, held: true }]);
-      expect((await q<{ id: string }>('select id from public.events')).map((e) => e.id).sort()).toEqual([ids.a, ids.b, ids.c, ids.e, ids.g, ids.h].sort());
+      expect(await q("select created_at < now() - interval '30 days' as old, trial_hold_until > now() + interval '29 days' and purge_hold_until > now() + interval '29 days' as held from public.events where id = $1", [ids.e])).toEqual([{ old: true, held: true }]);
+      expect((await q<{ id: string }>('select id from public.events')).map((e) => e.id).sort()).toEqual([ids.a, ids.b, ids.c, ids.e, ids.f, ids.g, ids.h, ids.i].sort());
       // 清過的得獎者姓名仍是清掉的；沒清的還在
       const names = async (key: string) => (await q<{ name: string | null; employee_no: string | null; department: string | null }>('select name, employee_no, department from public.winners where event_id = $1', [ids[key]]))[0];
       for (const key of ['c', 'g']) expect(await names(key), key).toEqual({ name: null, employee_no: null, department: null });
@@ -248,17 +259,34 @@ describe('備份與還原演練', () => {
     expect(await on(target, confirmRestore)).toEqual([{ status: 'confirmed' }]);
   }, 120_000);
 
-  it('沒有刪除清單：沒開通的試用活動一律先保留，等人確認；到期的名單照樣刪', async () => {
+  it('沒有刪除清單：沒開通的、已經到期的都先保留 30 天並列出來，名單一筆都沒少', async () => {
     const source = await copy(SEED);
     const target = await copy(BLANK);
     const r = await restoreTo(target, await backupOf(source));
-    expect(r.retention).toMatchObject({ trials: 0, events: 2 });
-    // d 還沒到期，但後來有沒有付款一樣不知道
-    expect([...r.detail.trials].sort()).toEqual([ids.d, ids.e, ids.f].sort());
+    expect(r.retention).toMatchObject({ trials: 0, events: 0, winners: 0 });
+    expect(r.detail).toMatchObject({ trials: [ids.d, ids.e, ids.f, ids.i, ids.j].sort(), undated: [ids.b, ids.h].sort(), moved: [] });
     expect(r.todo[0]).toContain('沒有刪除清單');
-    expect(await on(target, (q) => q('select 1 from public.events where id = any($1::uuid[])', [[ids.e, ids.f]]))).toHaveLength(2);
-    expect(await on(target, restoreState)).toMatchObject({ status: 'review' });
+    expect(r.todo.join('\n')).toMatch(/2 場活動已經到期、或 30 天內會到期/);
+    await on(target, async (q) => {
+      for (const [key, n] of [['b', 120], ['h', 120], ['e', 10], ['i', 10], ['g', 0]] as const) expect(await count(q, 'attendees', ids[key]!), key).toBe(n);
+      expect(await restoreState(q)).toMatchObject({ status: 'review' });
+      // 保留有期限：過了就照一般規則刪
+      const [{ v }] = await q<{ v: { trials: number; events: number } }>("select app.retention_run(now() + interval '31 days') as v") as [{ v: { trials: number; events: number } }];
+      expect(v).toMatchObject({ trials: 4, events: 2 });
+    });
   }, 60_000);
+
+  it('清單要整場刪掉已經開通、付款、或回報匯款沒被取消的活動：整筆取消', async () => {
+    const source = await copy(SEED);
+    const made = await backupOf(source);
+    const list = await listOf(source, made.header);
+    const drop = (key: string) => ({ ...list, events: list.events.filter((e) => e.id !== ids[key]), deletions: [...list.deletions, { id: '999', event_id: ids[key], kind: 'trial', at: '' }] });
+    for (const key of ['a', 'b', 'j']) {
+      const target = await copy(BLANK);
+      await expect(restoreTo(target, made, drop(key)), key).rejects.toThrow(/已經開通或付款的活動，系統不會這樣刪/);
+      expect(await on(target, tablesWithData)).toEqual([]);
+    }
+  }, 90_000);
 
   it.each<[string, (q: Query) => Promise<unknown>, RegExp]>([
     ['名單找不到所屬的活動', (q) => q('delete from public.events where id = $1', [ids.a]), /找不到它所屬的那一筆：.*public\.attendees/],
@@ -356,20 +384,27 @@ describe('和真的本機 Supabase 對照', () => {
       throw new Error('收不到驗證信');
     };
 
-    const user = await createUser('restored');
-    await throughBackup(user.id);
-    const sent = await auth('otp', { email: user.email, create_user: false });
-    expect(sent.status, await sent.text()).toBe(200);
-    const token = await code(user.email);
-    await main((q) => q("update auth.users set banned_until = '2099-01-01' where id = $1", [user.id]));
-    expect((await auth('verify', { type: 'email', email: user.email, token })).ok, '停用的帳號登入了').toBe(false);
+    // 停用的帳號：備份之前就停用，還原之後要不到登入
+    const off = await createUser('restored');
+    await main((q) => q("update auth.users set banned_until = '2099-01-01' where id = $1", [off.id]));
+    await throughBackup(off.id);
+    const asked = await auth('otp', { email: off.email, create_user: false });
+    const refused = asked.ok ? await auth('verify', { type: 'email', email: off.email, token: await code(off.email) }) : asked;
+    expect(refused.ok, '停用的帳號登入了').toBe(false);
+    expect(await refused.text()).toContain('user_banned');
 
-    const second = await createUser('restored');
-    await throughBackup(second.id);
-    expect((await auth('otp', { email: second.email, create_user: false })).status).toBe(200);
-    const res = await auth('verify', { type: 'email', email: second.email, token: await code(second.email) });
+    // 有舊密碼的帳號：備份之前密碼能用，還原之後不能用，要用驗證碼
+    const password = crypto.randomUUID();
+    const admin = { apikey: local.secretKey, authorization: `Bearer ${local.secretKey}`, 'content-type': 'application/json' };
+    const email = `restored-${crypto.randomUUID().slice(0, 12)}@example.test`;
+    const { id } = (await (await fetch(`${local.apiUrl}/auth/v1/admin/users`, { method: 'POST', headers: admin, body: JSON.stringify({ email, password, email_confirm: true }) })).json()) as { id: string };
+    expect((await auth('token?grant_type=password', { email, password })).status).toBe(200);
+    await throughBackup(id);
+    for (const old of [password, '']) expect((await auth('token?grant_type=password', { email, password: old })).ok, '舊密碼還能用').toBe(false);
+    const sent = await auth('otp', { email, create_user: false });
+    expect(sent.status, await sent.text()).toBe(200);
+    const res = await auth('verify', { type: 'email', email, token: await code(email) });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { id: string } }).user.id).toBe(second.id);
-    expect(await main((q) => q("select encrypted_password as p from auth.users where id = $1", [second.id]))).toEqual([{ p: '' }]);
+    expect(((await res.json()) as { user: { id: string } }).user.id).toBe(id);
   }, 60_000);
 });

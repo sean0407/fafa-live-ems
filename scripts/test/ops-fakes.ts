@@ -30,6 +30,28 @@ export const bindings = (commit: string, hyperdrive = production.hyperdriveId, e
   { type: 'plain_text', name: 'BUILD_COMMIT', text: commit }, { type: 'plain_text', name: 'DEPLOY_ENV', text: env }, { type: 'hyperdrive', name: 'HYPERDRIVE', id: hyperdrive }, { type: 'secret_text', name: 'ROOM_SECRET' },
 ];
 
+export interface RestoreState { status: string; todo: string[]; detail: object; claim?: string | null; claim_commit?: string | null; claim_minutes?: number | null }
+export const restored = (status: string, more: Partial<RestoreState> = {}): RestoreState => ({ status, todo: ['a'], detail: {}, claim: null, claim_commit: null, claim_minutes: null, ...more });
+
+/** 還原狀態的寫入，照真的條件更新：條件不符就是零筆。給所有假資料庫共用 */
+export function restoreWrites(db: { state?: RestoreState | null; finishFails?: boolean }, text: string, values: unknown[] = []): unknown[] | null {
+  const s = db.state;
+  if (text.includes("set status = 'deploying'")) {
+    const ok = s && (text.includes("status = 'confirmed' and $3") ? s.status === 'confirmed' && values[2] === null : s.status === 'deploying' && s.claim === values[2]);
+    if (!ok) return [];
+    Object.assign(s, { status: 'deploying', claim: values[0], claim_commit: values[1], claim_minutes: 0 });
+    return [{ status: 'deploying' }];
+  }
+  if (text.startsWith("select status from fafa_restore.state where status = 'deploying'")) return s?.status === 'deploying' && s.claim === values[0] ? [{ status: 'deploying' }] : [];
+  if (text.includes("set status = 'deployed'")) {
+    if (db.finishFails) throw Object.assign(new Error('connection lost'), { code: 'ECONNRESET' });
+    if (s?.status !== 'deploying' || s.claim !== values[0]) return [];
+    s.status = 'deployed';
+    return [{ status: 'deployed' }];
+  }
+  return null;
+}
+
 export function world() {
   const now = new Date('2027-01-20T04:00:00Z');
   return {
@@ -74,7 +96,11 @@ export function world() {
       applied: ['00000000000001'] as string[],
       /** 有檢查活動的函式、有應用資料、還原狀態 */
       guardFunction: true, filled: true,
-      state: null as { status: string; todo: string[]; detail: object; deployed: boolean } | null,
+      state: null as RestoreState | null,
+      /** 哪些表有資料（filled 是 true 時）、刪除紀錄裡有沒有活動 */
+      filledTables: ['public.events'], usedBefore: false,
+      /** 記下「已經部署過」的時候斷線 */
+      finishFails: false,
       events: [] as { code: string; status: string; date: string; starts_at: Date | null }[],
       lastRun: 20 as number | null,
       role: { strong: false, login: true, groups: 0, owned: 0 },
@@ -86,16 +112,19 @@ export function world() {
     },
     pushFails: null as 'dry' | 'real' | 'silent' | null,
     pushNames: null as string[] | null,
-    buildStatus: 0, wranglerStatus: 0, rollbackIgnored: false,
+    buildStatus: 0, wranglerStatus: 0, rollbackIgnored: false, rollbackSays: '',
     onBuild: () => {},
     /** 每問完一次問題之後 */
-    onAsk: () => {},
-    /** Cloudflare 的部署紀錄；數字是錯誤代碼（10007：沒有這個 Worker） */
+    onAsk: () => {}, onSleep: (_ms: number) => {},
+    slept: [] as number[],
+    /** 讀不到綁定的版本 */
+    unreadable: [] as string[],
+    /** Cloudflare 的部署紀錄；數字是錯誤代碼（10007：沒有這個 Worker）；物件是原樣的回答 */
     history: [
       deployment('2027-01-01', 'version-id-2'), deployment('2027-01-02', 'version-id-1'),
       // 改了一個密鑰：同一個 commit 的新版本
       deployment('2027-01-04', 'version-id-c1'), deployment('2027-01-05', 'version-id-c2'),
-    ] as { created_on: string; versions: { version_id: string; percentage: number }[] }[] | number,
+    ] as { created_on: string; versions: { version_id: string; percentage: number }[] }[] | number | { status: number; body: unknown },
     bindings: {
       'version-id-2': bindings(OLDER), 'version-id-1': bindings(OLD), 'version-id-c1': bindings(HEAD), 'version-id-c2': bindings(HEAD),
     } as Record<string, Record<string, string>[] | undefined>,
@@ -124,6 +153,8 @@ export function fakeIo(w: World) {
     if (args === 'rev-parse --abbrev-ref HEAD') return ok(`${w.git.branch}\n`);
     if (args === 'rev-parse HEAD') return ok(`${HEAD}\n`);
     if (args === 'ls-remote origin refs/heads/main') return ok(w.git.remote ? `${w.git.remote}\trefs/heads/main\n` : '');
+    const known = /^rev-parse --verify --quiet (\w+)\^\{commit\}$/.exec(args);
+    if (known) { const hits = [HEAD, OLD, OLDER].filter((c) => c.startsWith(known[1]!)); return hits.length === 1 ? ok(`${hits[0]}\n`) : bad(); }
     const [, a, b] = /^merge-base --is-ancestor (\S+) (\S+)$/.exec(args) ?? [];
     if (a && b) { const line = [HEAD, ...w.git.ancestors]; return line.includes(b) && line.indexOf(a) >= line.indexOf(b) ? ok() : bad(); }
     const config = /^show (\S+):apps\/api\/wrangler\.jsonc$/.exec(args);
@@ -156,7 +187,7 @@ export function fakeIo(w: World) {
       w.wranglerRan = w.wranglerStatus === 0;
       return w.wranglerStatus ? bad(`failed for account ${production.accountId}, hyperdrive ${production.hyperdriveId}`) : ok();
     }
-    if (cmd === 'npx' && line.startsWith('wrangler rollback ')) { if (!w.rollbackIgnored) w.deployed = w.bindings[args[2]!]!.find((b) => b.name === 'BUILD_COMMIT')!.text!; return ok(); }
+    if (cmd === 'npx' && line.startsWith('wrangler rollback ')) { if (!w.rollbackIgnored) w.deployed = w.bindings[args[2]!]!.find((b) => b.name === 'BUILD_COMMIT')!.text!; return ok(w.rollbackSays); }
     throw new Error(`沒有準備這個指令：${cmd} ${line}`);
   }
 
@@ -168,8 +199,12 @@ export function fakeIo(w: World) {
     if (url.host === 'api.cloudflare.com') {
       const reply = (result: unknown) => Response.json({ success: true, result });
       if (url.pathname.includes('/hyperdrive/configs/')) return reply(isProduction ? w.hyperdrive : { ...w.hyperdrive, origin: { ...w.hyperdrive.origin, user: `fafa_app.${staging.supabaseRef}` } });
-      if (url.pathname.endsWith('/scripts/fafa-live/deployments')) return typeof w.history === 'number' ? Response.json({ success: false, errors: [{ code: w.history }] }, { status: w.history === 10007 ? 404 : 500 }) : reply({ deployments: w.history });
+      if (url.pathname.endsWith('/scripts/fafa-live/deployments')) {
+        if (typeof w.history === 'number') return Response.json({ success: false, errors: [{ code: w.history }] }, { status: w.history === 10000 ? 500 : 404 });
+        return 'status' in w.history ? Response.json(w.history.body, { status: w.history.status }) : reply({ deployments: w.history });
+      }
       const version = /\/scripts\/fafa-live\/versions\/([^/]+)$/.exec(url.pathname);
+      if (version && w.unreadable.includes(version[1]!)) return Response.json({ success: false }, { status: 500 });
       if (version) return reply({ id: version[1], resources: { bindings: w.bindings[version[1]!] } });
       if (url.pathname.endsWith('/scripts/fafa-live/secrets')) return reply(w.workerSecrets && w.workerSecrets.map((name) => ({ name, type: 'secret_text' })));
       if (url.pathname.endsWith('/scripts/fafa-live/schedules')) return reply({ schedules: w.schedules });
@@ -202,21 +237,23 @@ export function fakeIo(w: World) {
   return {
     run, fetch: fetchFake,
     ask: async (q: string) => { w.asked.push(q); const a = w.answers.shift() ?? ''; w.onAsk(); return a; },
-    sleep: async () => {}, now: () => w.now, log: (line = '') => { w.out.push(line); }, interactive: () => w.interactive,
+    sleep: async (ms: number) => { w.slept.push(ms); w.onSleep(ms); }, now: () => w.now, log: (line = '') => { w.out.push(line); }, interactive: () => w.interactive,
   };
 }
 
 /** 假的資料庫連線：看查詢裡的關鍵字回答 */
 export function fakeDatabase(w: World) {
-  return async (_conn: unknown, fn: (q: (text: string) => Promise<unknown[]>) => Promise<unknown>) => {
+  return async (_conn: unknown, fn: (q: (text: string, values?: unknown[]) => Promise<unknown[]>) => Promise<unknown>) => {
     if (w.db.down) throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' });
-    return fn(async (text) => {
+    return fn(async (text, values) => {
       if (text.includes("to_regclass('supabase_migrations")) return [{ ok: w.db.applied.length > 0 }];
       if (text.startsWith('select version from supabase_migrations')) return w.db.applied.map((version) => ({ version }));
       if (text.includes("to_regclass('fafa_restore.state')")) return [{ ok: w.db.state !== null }];
-      if (text.startsWith('update fafa_restore.state set deployed_at')) { w.calls.push('資料庫：記下還原後已部署'); w.db.state!.deployed = true; return []; }
+      const wrote = restoreWrites(w.db, text, values);
+      if (wrote) { if (text.startsWith('update')) w.calls.push(`資料庫：還原狀態 ${w.db.state!.status}`); return wrote; }
       if (text.includes('from fafa_restore.state')) return [w.db.state];
-      if (text.includes("where c.relkind in ('r', 'p') and (n.nspname = 'public'")) return [{ name: 'public.events', columns: [], key: ['id'] }];
+      if (text.includes("where c.relkind in ('r', 'p') and (n.nspname = 'public'")) return w.db.filledTables.map((name) => ({ name, columns: [], key: ['id'] }));
+      if (text.includes('as used')) return [{ used: w.db.usedBefore }];
       if (text.startsWith('select exists (select 1 from "')) return [{ any: w.db.filled }];
       if (text.includes('to_regprocedure(')) return [{ ready: w.db.guardFunction }];
       if (text.includes('app.deploy_window_events() w')) return w.db.events;

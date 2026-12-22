@@ -6,11 +6,17 @@
 --   purge_hold_until  名單等個資與中獎清冊姓名的刪除，最早到這個時間才做
 -- 主辦提早刪除不受影響。應用程式角色沒有這兩欄的寫入權（events 只授權幾個欄位）。
 --
--- 回滾：退程式就好。要還原資料庫時，retention_run 與 trial_delete_at 換回 20261222000020 的版本，再刪這兩欄。
+-- 另外修正平常的刪除排程：已回報匯款或已付款的試用活動不會刪，但原本會占掉每次 200 場的名額；
+-- 前面塞滿這種活動時，後面真的到期的永遠輪不到。改成挑選時就先排除，鎖住之後再判斷一次。
+--
+-- 回滾：退程式就好。要連資料庫一起退時：
+-- 1. 先確認沒有保留中的活動：select count(*) from public.events where trial_hold_until > now() or purge_hold_until > now();
+--    不是 0 就不能退，退了這些活動下一個整點就會被刪。先處理完，或等保留的時間過了再退。
+-- 2. retention_run 與 trial_delete_at 換回 20261222000020 的版本，再刪這兩欄。
 
 alter table public.events add column trial_hold_until timestamptz, add column purge_hold_until timestamptz;
 
--- 和 20261222000020 相同，只多了三個「保留到」的條件
+-- 和 20261222000020 相同，多了三個「保留到」的條件，試用活動先排除有訂單的
 create or replace function app.retention_run(p_now timestamptz) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -30,10 +36,12 @@ begin
     select e.id from public.events e
     where e.rehearsal_of is null and e.activated_at is null and app.trial_due(e.created_at) <= p_now
       and (e.trial_hold_until is null or e.trial_hold_until <= p_now)
+      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid'))
     order by e.created_at limit v_budget
     for update of e skip locked
   loop
     begin
+      -- 鎖住之後再看一次：挑選之後才回報匯款的不能刪
       if app.trial_deletable(r.id) then
         v_wipe := v_wipe || app.trial_delete(r.id, 'trial', null);
         v_trials := v_trials + 1;

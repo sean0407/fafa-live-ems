@@ -188,6 +188,25 @@ describe('到期自動刪除（AC-PLT-06）', () => {
   });
 });
 
+describe('不能刪的不占名額（AC-PLT-06）', () => {
+  it('前面有超過 200 場已回報匯款或已付款的試用活動，後面真的到期的照樣刪；有訂單的一場都沒少', async () => {
+    const tag = crypto.randomUUID().replace(/-/g, '').slice(0, 6);
+    const blocked = (await admin<{ id: string }>(`insert into events (org_id, code, name, event_date, created_at)
+      select $1, $2 || lpad(n::text, 4, '0'), '有訂單的試用', '2027-01-22', '2000-01-01T00:00:00+08:00' from generate_series(1, 210) n returning id`, [orgId, tag])).map((r) => r.id);
+    await admin(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, status, transfer_last5, created_by)
+      select $1, e, 't100', 100, 6800, 1, 6800, 0, 6800, case when n % 2 = 0 then 'paid' else 'reported' end, '12345', $2 from unnest($3::uuid[]) with ordinality as x(e, n)`, [orgId, owner.id, blocked]);
+    const due = (await api('POST', '/api/events', { name: '排在後面的到期試用', date: '2027-01-22' })).json.event as { id: string };
+    await admin("update events set created_at = '2000-01-05T00:00:00+08:00' where id = $1", [due.id]);
+    try {
+      await run('2000-02-10T00:00:00+08:00');
+      expect(await admin('select 1 from events where id = $1', [due.id])).toHaveLength(0);
+      expect(await admin('select 1 from events where id = any($1::uuid[])', [blocked])).toHaveLength(210);
+    } finally {
+      await admin('delete from events where id = any($1::uuid[])', [blocked]);
+    }
+  });
+});
+
 describe('還原之後先保留、等人確認的活動', () => {
   it('保留期間內到期也不刪，過了保留的時間才刪；應用程式角色改不了這兩欄', async () => {
     const kept = await fullEvent('改過日期的', '2000-01-10');
@@ -204,6 +223,17 @@ describe('還原之後先保留、等人確認的活動', () => {
     await run('2001-05-01T00:00:00+08:00');
     expect(await left(kept.id)).toMatchObject({ attendees: 0, winners: 0 });
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set trial_hold_until = now(), purge_hold_until = now()'))).rejects.toThrow(/permission denied/);
+  });
+
+  it('主辦看到的名單與中獎清冊保存日期會跟著保留期限延後', async () => {
+    const ev = (await api('POST', '/api/events', { name: '保留中的名單', date: '2027-01-22' })).json.event as { id: string };
+    const before = (await api('GET', `/api/events/${ev.id}/data`)).json as { purgeAt: string; winnersPurgeAt: string };
+    await admin("update events set purge_hold_until = '2027-05-01T00:00:00Z' where id = $1", [ev.id]);
+    const after = (await api('GET', `/api/events/${ev.id}/data`)).json as { purgeAt: string; winnersPurgeAt: string };
+    // 名單原本 4 月就到期，延到 5 月；中獎清冊原本就比較晚，不變
+    expect(before.purgeAt).toMatch(/^2027-04-/);
+    expect(after.purgeAt).toMatch(/^2027-05-01/);
+    expect(after.winnersPurgeAt).toBe(before.winnersPurgeAt);
   });
 
   it('主辦看到的試用刪除日期會跟著延後', async () => {

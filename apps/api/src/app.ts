@@ -3309,12 +3309,14 @@ async function wipeRooms(env: Env, list: { id: string; shards: number }[]): Prom
 }
 export { wipeRooms };
 
+// 資料庫剛還原時，有的活動會延後刪除（purge_hold_until，平常是空的）：畫面上的日期跟著延後
 orgScoped.get('/events/:id/data', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const row = await withTx(c.env, dbCtx(c), async (q) => {
     const [ev] = await q<{ name: string; trial: boolean; purge_at: string; winners_at: string; trial_at: string | null; purged_at: string | null; winners_purged_at: string | null; rehearsal_of: string | null; locked: boolean }>(
-      `select name, activated_at is null as trial, app.purge_due(event_date) as purge_at, app.winners_due(event_date) as winners_at,
+      `select name, activated_at is null as trial, greatest(app.purge_due(event_date), purge_hold_until) as purge_at,
+              greatest(app.winners_due(event_date), purge_hold_until) as winners_at,
               app.trial_delete_at(id) as trial_at, purged_at, winners_purged_at, rehearsal_of,
               exists (select 1 from orders o where o.event_id = events.id and o.status in ('reported', 'paid')) as locked
        from events where id = $1`, [id]);

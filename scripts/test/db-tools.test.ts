@@ -23,10 +23,10 @@ import { parseDeletions } from '../ops/deletions.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { expandPath, plainError, redact, writeNew } from '../ops/io.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { matchTables, restore } from '../ops/restore.mjs';
+import { checkOutcome, matchTables, restore } from '../ops/restore.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { assertUsable } from '../ops/restore-state.mjs';
-import { fakeIo, SECRETS, type World, world } from './ops-fakes';
+import { assertUsable, claimDeploy, finishRestore } from '../ops/restore-state.mjs';
+import { fakeIo, restored, type RestoreState, restoreWrites, SECRETS, type World, world } from './ops-fakes';
 
 // 備份、刪除清單與還原指令的關卡，還有備份檔的格式。資料庫與 age 是假的；真的跑一遍在 apps/api/test/backup-drill.test.ts。
 
@@ -60,25 +60,27 @@ const ROWS: Record<string, string[]> = { users: ['["u1","someone@example.test",n
 const SOURCE = sourceId({ tls: true, user: 'postgres.prodref', database: 'postgres' }) as string;
 const AT = '2027-01-20T04:00:00.000000Z';
 
-interface Db { rows?: Record<string, string[]>; filled?: boolean; applied?: string[]; writes: string[]; catalog?: typeof CATALOG; structure?: Record<string, string>; state?: { status: string; todo: string[]; detail: object; deployed: boolean } | null; fail?: RegExp }
+interface Db { rows?: Record<string, string[]>; filled?: boolean; applied?: string[]; writes: string[]; catalog?: typeof CATALOG; structure?: Record<string, string>; state?: RestoreState | null; fail?: RegExp }
 type Query = (text: string, values?: unknown[]) => Promise<unknown[]>;
 /** 假的資料庫：回答備份與還原前檢查會問的事，並記下所有寫入 */
 function database(db: Db) {
   return async (_conn: unknown, fn: (q: Query) => Promise<unknown>) => {
     let queue: string[] = [];
-    return fn(async (text) => {
+    return fn(async (text, values) => {
+      const wrote = restoreWrites(db, text, values);
+      if (wrote) return wrote;
       if (db.fail?.test(text)) throw new Error('測試安排的失敗');
       if (/^\s*(insert|update|delete|truncate|create|drop|alter|revoke)\b/i.test(text) || /app\.(purge|trial_delete|retention)/.test(text)) db.writes.push(text);
       if (text.startsWith("update fafa_restore.state set status = 'confirmed'")) { db.state!.status = 'confirmed'; return [{ status: 'confirmed' }]; }
       if (text.startsWith("update fafa_restore.state set status = 'failed'")) { db.state!.status = 'failed'; return []; }
-      if (text.startsWith('insert into fafa_restore.state')) { db.state = { status: 'loading', todo: [], detail: {}, deployed: false }; return []; }
+      if (text.startsWith('insert into fafa_restore.state')) { db.state = restored('loading'); return []; }
       if (text.includes("to_regclass('fafa_restore.state')")) return [{ ok: !!db.state }];
       if (text.includes('from fafa_restore.state')) return [db.state];
       if (text.includes("where c.relkind in ('r', 'p') and (n.nspname = 'public'")) return db.catalog ?? CATALOG;
       const table = /declare[\s\S]+from "(\w+)"\."(\w+)"/.exec(text);
       if (table) { queue = [...(db.rows ?? ROWS)[table[2]!] ?? []]; return []; }
       if (text.startsWith('fetch')) { const out = queue.map((v) => ({ v })); queue = []; return out; }
-      if (text.startsWith('select to_char(now()')) return [{ at: AT }];
+      if (text.startsWith('select to_char(now()') || text.startsWith('select to_char(clock_timestamp()')) return [{ at: AT }];
       if (text.includes("to_regclass('supabase_migrations")) return [{ ok: true }];
       if (text.startsWith('select version from')) return (db.applied ?? ['00000000000001', '00000000000002']).map((version) => ({ version }));
       if (text.includes("kind || ' ' || obj")) return [{ v: db.structure ?? { '觸發 public.draws': 'x' } }];
@@ -222,7 +224,7 @@ describe('備份', () => {
   });
 
   it('還原後還沒確認的資料庫不能拿來備份', async () => {
-    const state = { status: 'review', todo: ['a'], detail: {}, deployed: false };
+    const state = restored('review');
     expect((await run(dbBackup, backupArgs(), { database: database({ writes: [], state }) })).out).toMatch(/還沒確認完/);
     expect((await run(dbDeletions, ['--target', 'production', '--out', join(dir, 'out')], { database: database({ writes: [], state }) })).out).toMatch(/還沒確認完/);
   });
@@ -261,8 +263,8 @@ describe('還原的關卡', () => {
     ['本機的備份要還原到測試環境', 'staging', { environment: 'local' }, /這是本機的備份，不能還原到測試環境/],
     ['備份寫的環境是物件內建的名稱', 'production', { environment: 'constructor' }, /不認得的環境/],
     ['目標的結構比備份新', 'production', { db: { applied: ['00000000000001', '00000000000002', '00000000000003'] } }, /結構比備份新/],
-    ['上次還原失敗的資料庫', 'production', { db: { state: { status: 'failed', todo: [], detail: {}, deployed: false } } }, /還原沒有成功，不能使用/],
-    ['已經還原過的資料庫', 'production', { db: { state: { status: 'confirmed', todo: [], detail: {}, deployed: true } } }, /已經還原過了/],
+    ['上次還原失敗的資料庫', 'production', { db: { state: restored('failed') } }, /還原沒有成功，不能使用/],
+    ['已經還原過的資料庫', 'production', { db: { state: restored('deployed') } }, /已經還原過了/],
     ['確認文字不對', 'production', {}, /確認文字不對，什麼都沒做/],
   ])('擋下：%s', async (_name, to, opts, message) => {
     w.answers = ['好'];
@@ -360,8 +362,41 @@ describe('還原的關卡', () => {
   });
 });
 
+describe('刪除之後的總檢查', () => {
+  const event = (id: number, more: object = {}) => ({ id: E(id), purged: false, winners_purged: false, purge_due: false, winners_due: false, trial_due: false, people: 10, names: 2, ...more });
+  const cleared = { purged: true, winners_purged: true, people: 0, names: 0 };
+  const list = { deletions: [{ event_id: E(1), kind: 'trial' }, { event_id: E(2), kind: 'host_purge' }, { event_id: E(3), kind: 'winners' }] };
+  // 1 清單說整場刪了、2 清單說主辦清了、3 清單說清冊清了、4 到期、5 不該動
+  const before = [event(1), event(2), event(3), event(4, { purge_due: true }), event(5)];
+  const good = () => [event(2, cleared), event(3, { winners_purged: true, names: 0 }), event(4, { purged: true, people: 0, purge_due: true }), event(5)];
+  const check = (after: object[], leftovers: Record<string, number> = {}, orphan = 0) => checkOutcome(async (text: string) => {
+    if (text.includes('as purge_due')) return after;
+    if (text.includes('from public.data_registry')) return [{ t: 'attendees' }, { t: 'control_records' }];
+    if (text.includes('from pg_constraint k')) return [{ name: 'fk', match: 's', child: 'public.attendees', parent: 'public.events', cols: ['event_id'], refs: ['id'] }];
+    if (text.includes('not exists (select 1 from "public"."events" p')) return [{ n: orphan }];
+    const t = /from public\."(\w+)" where event_id/.exec(text)?.[1];
+    return [{ n: leftovers[t!] ?? 0 }];
+  }, { before, list, tables: [{ name: 'public.attendees' }] });
+
+  it('結果都對才過', async () => { await expect(check(good())).resolves.toBeUndefined(); });
+
+  it.each<[string, () => Promise<unknown>, RegExp]>([
+    ['該整場刪的還在', () => check([event(1), ...good()]), /該整場刪除的還在 1 場/],
+    ['不該刪的活動不見了', () => check(good().slice(0, 3)), /不該刪的活動不見了 1 場/],
+    ['主辦清過的名單還在', () => check([event(2, { ...cleared, people: 3 }), ...good().slice(1)]), /該清的名單還在 1 場/],
+    ['標成清過、其實是還原前的樣子', () => check([event(2), ...good().slice(1)]), /該清的名單還在 1 場、該清的得獎者姓名還在 1 場/],
+    ['清冊沒清', () => check([good()[0]!, event(3), ...good().slice(2)]), /該清的得獎者姓名還在 1 場/],
+    ['到期的沒清', () => check([...good().slice(0, 2), event(4, { purge_due: true }), good()[3]!]), /該清的名單還在 1 場.*到期又沒有保留的還留著 1 場/],
+    ['不該動的名單少了人', () => check([...good().slice(0, 3), event(5, { people: 9 })]), /不該清的名單少了 1 場/],
+    ['不該動的得獎者姓名少了', () => check([...good().slice(0, 3), event(5, { names: 1 })]), /不該清的得獎者姓名少了 1 場/],
+    ['不該動的被清掉了', () => check([...good().slice(0, 3), event(5, cleared)]), /不該清的名單少了 1 場、不該清的得獎者姓名少了 1 場/],
+    ['別的有個資的表沒清乾淨', () => check(good(), { control_records: 4 }), /control_records 還有 4 筆該清的個資/],
+    ['刪除之後出現孤兒', () => check(good(), {}, 2), /刪除之後，有資料找不到它所屬的那一筆：public\.attendees（fk）2 筆/],
+  ])('擋下：%s', async (_name, go, message) => { await expect(go()).rejects.toThrow(message); });
+});
+
 describe('還原後的確認', () => {
-  const review = () => ({ status: 'review', todo: ['第一件', '第二件'], detail: { reactivate: [E(1)] }, deployed: false });
+  const review = () => restored('review', { todo: ['第一件', '第二件'], detail: { reactivate: [E(1)] } });
   it('列出要做的事，輸入確認文字才解除；--out 只匯出明細', async () => {
     const db: Db = { writes: [], state: review() };
     const go = (...argv: string[]) => run(dbRestoreConfirm, ['--target', 'production', ...argv], { database: database(db) });
@@ -380,24 +415,39 @@ describe('還原後的確認', () => {
     expect((await go()).out).toMatch(/不是還原出來的/);
   });
   it('部署前的判斷：沒確認、失敗的擋；確認後第一次要標明，用過就不能再標', () => {
-    const s = (status: string, deployed = false) => ({ status, todo: ['x'], detail: {}, deployed });
+    const s = (status: string) => restored(status, { claim_commit: 'c'.repeat(40), claim_minutes: 2 });
     expect(() => assertUsable(null)).not.toThrow();
     expect(() => assertUsable(null, { afterRestore: true })).toThrow(/不是還原出來的/);
     for (const x of ['loading', 'failed']) expect(() => assertUsable(s(x), { afterRestore: true })).toThrow(/不能使用/);
     expect(() => assertUsable(s('review'), { afterRestore: true })).toThrow(/還有 1 件事等人確認/);
     expect(() => assertUsable(s('confirmed'))).toThrow(/要加 --after-restore/);
     expect(() => assertUsable(s('confirmed'), { afterRestore: true })).not.toThrow();
-    expect(() => assertUsable(s('confirmed', true), { afterRestore: true })).toThrow(/已經部署過/);
-    expect(() => assertUsable(s('confirmed', true))).not.toThrow();
+    expect(() => assertUsable(s('confirmed'), { afterRestore: true, takeover: true })).toThrow(/沒有做到一半的部署可以接手/);
+    expect(() => assertUsable(s('deploying'), { afterRestore: true })).toThrow(/2 分鐘前開始（commit ccccccc）/);
+    expect(() => assertUsable(s('deploying'), { afterRestore: true, takeover: true })).not.toThrow();
+    expect(() => assertUsable(s('deployed'), { afterRestore: true })).toThrow(/已經部署過/);
+    expect(() => assertUsable(s('deployed'))).not.toThrow();
+  });
+  it('改狀態時要剛好改到一筆：零筆一律當失敗', async () => {
+    const none = async () => [];
+    await expect(finishRestore(none, [], {})).rejects.toThrow(/途中被改過/);
+    await expect(claimDeploy(none, 'c')).rejects.toThrow(/沒有拿到這一次的部署資格/);
+    let sql = '';
+    await finishRestore(async (text: string) => { sql = text; return [{}]; }, [], {});
+    expect(sql).toMatch(/where status = 'loading' returning/);
   });
 });
 
 describe('刪除清單', () => {
   const body = () => ({
-    format: 'fafa-deletions-2', environment: 'production', source: SOURCE, exportedAt: AT,
+    format: 'fafa-deletions-3', environment: 'production', source: SOURCE, exportedAt: AT,
     deletions: [{ id: '3', event_id: E(1), kind: 'event_data', at: '2027-01-19T05:00:00.000000Z' }, { id: '5', event_id: E(2), kind: 'trial', at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
-    events: [{ id: E(1), date: '2027-01-22', active: true }] as Record<string, unknown>[],
-    review: [{ id: '9', action: 'member.remove', org_id: E(3), event_id: null, user_id: E(4), at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
+    events: [{ id: E(1), date: '2027-01-22', active: true, purged_at: '2027-01-19T05:00:00.000000Z', winners_purged_at: null }] as Record<string, unknown>[],
+    cancelled: [{ id: E(8) }] as Record<string, unknown>[],
+    review: [
+      { id: '9', action: 'member.role', org_id: E(3), event_id: null, detail: { user_id: E(4), to: 'member' }, at: '2027-01-19T06:00:00.000000Z' },
+      { id: '10', action: 'station.link_revoke', org_id: E(3), event_id: E(1), detail: { link: E(5) }, at: '2027-01-19T06:00:00.000000Z' },
+    ] as Record<string, unknown>[],
   });
   const seal = (b: object) => JSON.stringify({ ...b, sha256: createHash('sha256').update(JSON.stringify(b)).digest('hex') }, null, 1);
   type Body = ReturnType<typeof body>;
@@ -409,6 +459,30 @@ describe('刪除清單', () => {
     const file = join(dir, 'out/fafa-production-deletions-20270120T040000Z.json');
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(parseDeletions(readFileSync(file, 'utf8'), header)).toMatchObject({ exportedAt: AT, source: SOURCE });
+  });
+
+  it('匯出：先決定看到哪個時間點的資料，再取時間；補做需要的識別碼照種類帶出來，其他內容不帶', async () => {
+    const order: string[] = [];
+    const review = [
+      { id: '1', action: 'member.invite_revoke', org_id: E(3), event_id: null, detail: { invite_id: E(6), email: 'someone@example.test' }, at: AT },
+      { id: '2', action: 'stage.unpair', org_id: E(3), event_id: E(1), detail: { pairing: E(7) }, at: AT },
+      { id: '3', action: 'roster.import', org_id: E(3), event_id: E(1), detail: { removed: 2 }, at: AT },
+    ];
+    const deps = { database: async (_c: unknown, fn: (q: Query) => Promise<unknown>) => database({ writes: [] })(null, (q) => fn(async (text, values) => { order.push(text); return text.includes('from public.audit_log') ? review : q(text, values); })) };
+    const r = await run(dbDeletions, ['--target', 'production', '--out', join(dir, 'out')], deps);
+    expect(r.code, r.out).toBe(0);
+    const at = order.findIndex((t) => t.includes('clock_timestamp()'));
+    expect(order.slice(0, at).some((t) => t.startsWith('select'))).toBe(true);
+    const text = readFileSync(join(dir, 'out', readdirSync(join(dir, 'out'))[0]!), 'utf8');
+    expect((JSON.parse(text) as { review: { detail: object }[] }).review.map((x) => x.detail)).toEqual([{ invite_id: E(6) }, { pairing: E(7) }, {}]);
+    expect(text).not.toContain('someone');
+  });
+
+  it('匯出後馬上用還原的規則自我檢查：對不起來就不留下檔案', async () => {
+    const deps = { database: async (_c: unknown, fn: (q: Query) => Promise<unknown>) => database({ writes: [] })(null, (q) => fn(async (text, values) => (text.includes('from public.events e') ? [{ id: E(1), date: '2027-01-22', active: true, purged_at: AT, winners_purged_at: null }] : q(text, values)))) };
+    const r = await run(dbDeletions, ['--target', 'production', '--out', join(dir, 'out')], deps);
+    expect([r.code, r.out]).toEqual([1, expect.stringMatching(/匯出的清單沒有通過檢查.*對不起來/)]);
+    expect(readdirSync(join(dir, 'out'))).toEqual([]);
   });
 
   it.each<[string, (b: Body) => void, RegExp]>([
@@ -425,8 +499,16 @@ describe('刪除清單', () => {
     ['少了一整段', (b) => { (b as Partial<Body>).events = undefined; }, /少了內容/],
     ['順序亂掉', (b) => { b.deletions.reverse(); }, /順序或時間不對/],
     ['紀錄比匯出時間還晚', (b) => { b.review[0]!.at = '2027-02-01T00:00:00.000000Z'; }, /順序或時間不對/],
-    ['整場刪掉的活動還在', (b) => { b.events.push({ id: E(2), date: '2027-01-22', active: false }); }, /第 2 筆矛盾：寫著整場刪掉，活動卻還在/],
+    ['整場刪掉的活動還在', (b) => { b.events.push({ id: E(2), date: '2027-01-22', active: false, purged_at: null, winners_purged_at: null }); }, /第 2 筆矛盾：寫著整場刪掉，活動卻還在/],
     ['刪掉之後又有紀錄', (b) => { b.deletions.push({ id: '6', event_id: E(2), kind: 'winners', at: '2027-01-19T07:00:00.000000Z' }); }, /第 3 筆矛盾/],
+    ['少了一筆清除名單的紀錄', (b) => { b.deletions.shift(); }, /events 第 1 筆矛盾：活動記著的清除狀態和刪除紀錄對不起來/],
+    ['清了中獎清冊，沒有紀錄', (b) => { b.events[0]!.winners_purged_at = '2027-01-19T05:00:00.000000Z'; }, /events 第 1 筆矛盾/],
+    ['有清除紀錄，活動卻說沒清過', (b) => { b.events[0]!.purged_at = null; }, /events 第 1 筆矛盾/],
+    ['有清除紀錄的活動不見了', (b) => { b.events = []; }, /既沒有列在還在的，也沒有整場刪除的紀錄/],
+    ['補做的操作少了識別碼', (b) => { b.review[1]!.detail = {}; }, /review 第 2 筆看不懂/],
+    ['補做的操作多帶了別的內容', (b) => { b.review[1]!.detail = { link: E(5), label: '入口' }; }, /review 第 2 筆看不懂/],
+    ['識別碼格式不對', (b) => { b.review[1]!.detail = { link: 'https://example.test/x' }; }, /review 第 2 筆看不懂/],
+    ['角色不認得', (b) => { b.review[0]!.detail = { user_id: E(4), to: 'admin' }; }, /review 第 1 筆看不懂/],
     ['活動重複', (b) => { b.events.push({ ...b.events[0]! }); }, /重複的活動/],
   ])('擋下：%s', (_name, change, message) => {
     const b = body();
