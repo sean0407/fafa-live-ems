@@ -190,11 +190,14 @@ export async function restore({ io, conn, query, file, keyFile, header, digests,
     if (list) await matchBackup(query, list);
     const before = new Set((await query('select id::text from public.audit_log')).map((r) => r.id));
     const review = (list?.review ?? []).filter((r) => !before.has(r.id));
-    const held = await hold(query, list);
+    const kept = await hold(query, list);
     const replayed = await replayDeletions(query, list?.deletions ?? []);
     const retention = await runRetention(query);
+    // 清單裡有刪除紀錄的，上面已經刪掉了：只列還在的
+    const still = async (found) => (await query('select id from public.events where id = any($1::uuid[]) order by id', [found])).map((r) => r.id);
+    const held = { trials: await still(kept.trials), moved: await still(kept.moved) };
     const reactivate = (await query(`select e.id from public.events e where e.id = any($1::uuid[]) and e.activated_at is null
-      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) order by 1`, [held.paid])).map((r) => r.id);
+      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) order by 1`, [kept.paid])).map((r) => r.id);
     const [{ n: strangers }] = await query('select count(*)::int as n from public.org_members m where not exists (select 1 from auth.users u where u.id = m.user_id)');
     const todo = todoList({ list, held, reactivate, review, strangers });
     const detail = { trials: held.trials, moved: held.moved, reactivate, review };

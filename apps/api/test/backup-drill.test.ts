@@ -253,7 +253,8 @@ describe('備份與還原演練', () => {
     const target = await copy(BLANK);
     const r = await restoreTo(target, await backupOf(source));
     expect(r.retention).toMatchObject({ trials: 0, events: 2 });
-    expect([...r.detail.trials].sort()).toEqual([ids.e, ids.f].sort());
+    // d 還沒到期，但後來有沒有付款一樣不知道
+    expect([...r.detail.trials].sort()).toEqual([ids.d, ids.e, ids.f].sort());
     expect(r.todo[0]).toContain('沒有刪除清單');
     expect(await on(target, (q) => q('select 1 from public.events where id = any($1::uuid[])', [[ids.e, ids.f]]))).toHaveLength(2);
     expect(await on(target, restoreState)).toMatchObject({ status: 'review' });

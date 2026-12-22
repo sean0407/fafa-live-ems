@@ -20,8 +20,16 @@ function bundle(name: string, config: string) {
     cwd: API, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, CI: '1', WRANGLER_SEND_METRICS: 'false' },
   });
   expect(r.status, r.stdout + r.stderr).toBe(0);
-  // 註解裡的檔案位置會隨設定檔的位置不同，其他要一樣
-  return { log: r.stdout, code: readFileSync(join(out, 'index.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '') };
+  // 註解與套件的檔案位置會隨設定檔的位置不同，其他要一樣
+  const code = readFileSync(join(out, 'index.js'), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/"(?:\.\.\/)+(?:[^"\n]*?\/)?node_modules\//g, '"node_modules/');
+  return { log: r.stdout, code };
+}
+/** 第一個不同的地方前後各一小段；相同回空字串 */
+function difference(a: string, b: string): string {
+  if (a === b) return '';
+  let i = 0;
+  while (a[i] === b[i]) i += 1;
+  return `${a.slice(Math.max(0, i - 80), i + 120)}\n--- 變成 ---\n${b.slice(Math.max(0, i - 80), i + 120)}`;
 }
 
 describe('部署用的 wrangler 設定', () => {
@@ -31,8 +39,8 @@ describe('部署用的 wrangler 設定', () => {
     const staging = bundle('staging', put('staging.jsonc', absolutePaths(withHyperdrive(baseWranglerConfig(), ID))));
     const production = bundle('production', put('production.jsonc', absolutePaths(productionWranglerConfig(baseWranglerConfig(), { hyperdriveId: ID, url: 'https://live.example.test' }))));
     expect(base.code.length).toBeGreaterThan(10_000);
-    expect(staging.code === base.code, '測試環境打包出來的程式不同').toBe(true);
-    expect(production.code === base.code, '正式環境打包出來的程式不同').toBe(true);
+    expect(difference(base.code, staging.code), '測試環境打包出來的程式不同').toBe('');
+    expect(difference(base.code, production.code), '正式環境打包出來的程式不同').toBe('');
     expect(production.log).toContain('EVENT_ROOM');
   }, 120_000);
 });
