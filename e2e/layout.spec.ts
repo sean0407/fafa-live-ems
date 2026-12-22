@@ -48,6 +48,7 @@ for (const width of [320, 375]) {
       await addAttendee(page, { name: `${LONG_NAME}${i}`, employeeNo: `E${String(i).padStart(9, '0')}`, table: `第 ${i + 1} 桌靠舞台左側貴賓區`, ...(i === 3 ? { verifyCode: 'LAYOUT88' } : {}) });
     }
     await expectMobileLayoutOk(page);
+    await shot(page.locator('body'), `layout-${width}-event`);
     const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
     // 名單匯入的每一步（T05）：欄位對應、逐列問題、預覽

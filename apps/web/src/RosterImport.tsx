@@ -293,7 +293,7 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefres
               <li key={c.rows[0]}>第 {c.rows.map(lineOf).join('、')} 列{c.kept + c.removable > 0 ? '，和名單上不在這個檔案裡的人' : ''}</li>
             ))}
           </ul>
-          <p style={{ margin: 0 }}>請在檔案裡把驗證碼改成不一樣的，再重新選擇檔案。</p>
+          <p style={{ margin: 0 }}>{p.ask.length > 0 && '其實是同一個人的話，在下面選「同一人」就好；不是的話，'}請在檔案裡把驗證碼改成不一樣的，再重新選擇檔案。</p>
         </div>
       )}
 

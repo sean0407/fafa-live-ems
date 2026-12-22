@@ -291,7 +291,7 @@ test('驗證碼：匯入沒有員工編號的名單，手機用姓名＋驗證�
 
 test('沒有人設驗證碼的活動：手機上沒有「用驗證碼報到」', async ({ page, browser }) => {
   await loginAndCreateOrg(page);
-  await createEvent(page, `沒有驗證碼 ${Date.now()}`);
+  await createEvent(page, `一般報到 ${Date.now()}`);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   await openCheckin(page);
