@@ -16,7 +16,7 @@
 
 1. 主辦方：quick-start → before-event → event-night → data-deletion。
 2. 現場工作人員：event-night → offline → incident → data-deletion 的「清除報到站資料」。
-3. 平台管理員：incident 的第六、七節 → data-deletion → production。
+3. 平台管理員：incident 的第六到八節 → data-deletion → production。
 
 ## 寫法約定
 

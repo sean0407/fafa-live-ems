@@ -1,0 +1,75 @@
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { noticeOpened, runScheduled } from '../src/scheduled.js';
+import { call, env, openedRooms, room } from './api-client';
+import { asAdmin, asApp, createUser, type TestUser } from './local-db';
+
+// 開放報到時通知等在頁面上的手機（AC-CHK-03、04）：手動開放由 API 通知，定時開放由每分鐘的排程開並通知。需要本機 Supabase。
+
+let owner: TestUser;
+let orgId: string;
+const admin = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
+const api = (method: string, path: string, body?: unknown) => call(method, path, { user: owner, org: orgId, body });
+const makeEvent = async (name: string) => ((await api('POST', '/api/events', { name, date: '2099-01-22' })).json.event as { id: string }).id;
+const statusOf = async (id: string) => (await admin<{ status: string }>('select status from events where id = $1', [id]))[0]!.status;
+const times = (id: string) => openedRooms.filter((x) => x === id).length;
+
+beforeAll(async () => {
+  owner = await createUser('open-notice');
+  orgId = (await asApp({ userId: owner.id }, async (c) => (await c.query('select app.create_org($1) as id', ['開放通知公司'])).rows[0] as { id: string })).id;
+}, 60_000);
+beforeEach(() => { room.down = false; });
+
+describe('開放報到的通知', () => {
+  it('手動開放：馬上通知房間；房間沒回應也照樣開放成功', async () => {
+    const ev = await makeEvent('手動開放');
+    expect((await api('POST', `/api/events/${ev}/open-checkin`)).status).toBe(200);
+    expect(times(ev)).toBe(1);
+    // 已經開放的不能再開，也不再通知
+    expect((await api('POST', `/api/events/${ev}/open-checkin`)).status).toBe(409);
+    expect(times(ev)).toBe(1);
+    const other = await makeEvent('房間沒回應');
+    room.down = true;
+    expect((await api('POST', `/api/events/${other}/open-checkin`)).status).toBe(200);
+    expect(await statusOf(other)).toBe('checkin_open');
+  });
+
+  it('定時開放：沒有人碰到這場活動，排程到時間也會開放並通知；還沒到的不動；開很久的不再通知', async () => {
+    const [due, later, old] = [await makeEvent('到時間了'), await makeEvent('還沒到'), await makeEvent('早就開了')];
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [due]);
+    await admin("update events set checkin_opens_at = now() + interval '1 hour' where id = $1", [later]);
+    await admin("update events set checkin_opens_at = now() - interval '2 hours', status = 'checkin_open', shard_count = 1, checkin_opened_at = now() - interval '2 hours' where id = $1", [old]);
+    // 不在第 23 分跑：不會動到資料刪除
+    const r = await runScheduled(env(), Date.parse('2027-01-01T00:05:00Z'));
+    expect(r.opened).toBeGreaterThanOrEqual(1);
+    expect([await statusOf(due), await statusOf(later)]).toEqual(['checkin_open', 'draft']);
+    expect([times(due), times(later), times(old)]).toEqual([1, 0, 0]);
+    expect(await admin("select detail->>'auto' as auto from audit_log where event_id = $1 and action = 'event.open_checkin'", [due])).toEqual([{ auto: 'true' }]);
+  });
+
+  it('先被別的請求打開的（例如報到站掃碼）、手動開放但第一次沒送到的，下一次排程都會通知', async () => {
+    const ev = await makeEvent('先被打開');
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [ev]);
+    expect((await api('GET', `/api/events/${ev}/checkin`)).json.status).toBe('checkin_open');
+    expect(times(ev)).toBe(0);
+    const manual = await makeEvent('手動開放沒送到');
+    room.down = true;
+    expect((await api('POST', `/api/events/${manual}/open-checkin`)).status).toBe(200);
+    room.down = false;
+    expect(times(manual)).toBe(0);
+    await noticeOpened(env());
+    expect([times(ev), times(manual)]).toEqual([1, 1]);
+  });
+
+  it('房間沒回應：排程照樣跑完，活動照樣開放', async () => {
+    const ev = await makeEvent('通知失敗');
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [ev]);
+    room.down = true;
+    const r = await runScheduled(env(), Date.parse('2027-01-01T00:05:00Z'));
+    expect(r.opened).toBe(0);
+    expect(await statusOf(ev)).toBe('checkin_open');
+  });
+
+  it('只有應用程式角色能呼叫', async () => {
+    expect(await admin("select has_function_privilege('anon', 'app.opened_recently()', 'EXECUTE') as a, has_function_privilege('authenticated', 'app.opened_recently()', 'EXECUTE') as b, has_function_privilege('fafa_app', 'app.opened_recently()', 'EXECUTE') as c")).toEqual([{ a: false, b: false, c: true }]);
+  });
+});

@@ -69,7 +69,12 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   const phoneB = await phoneOn(browser, linkOf('李小華'));
   await expect(phoneB.getByTestId('attendee-checkin')).toContainText('活動還沒開放報到');
 
+  // 開放的當下：掃過座位卡的手機不用重新整理就出現「我到了」，也沒有再向伺服器換一次身分
+  const asked: string[] = [];
+  phoneB.on('request', (r) => asked.push(new URL(r.url()).pathname));
   await openCheckin(page);
+  await expect(phoneB.getByRole('button', { name: '我到了，報到' })).toBeVisible({ timeout: 3000 });
+  expect(asked.filter((p) => p.endsWith('/session'))).toEqual([]);
   await expect(stagePage.getByTestId('welcome-qr')).toBeVisible({ timeout: 8000 });
   expect(await stagePage.getByTestId('welcome-qr').getAttribute('data-url')).toBe(eventLink);
 
@@ -113,9 +118,9 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   await expect(consolePage.getByTestId('board-missing-total')).toContainText('共 2 位還沒到');
 
   // 掃過座位卡的人：畫面上有「我到了」，按了就報到
-  // 他開放前就開著頁面：按「重新整理」就出現按鈕，不必重新掃
+  // 他開放前就開著頁面：開放時已經自己出現按鈕，不必重新整理也不必重新掃
   await expect(phoneB.getByRole('heading', { name: '李小華，你好' })).toBeVisible();
-  await phoneB.getByRole('button', { name: '重新整理' }).click();
+  await expect(phoneB.getByRole('button', { name: '重新整理' })).toHaveCount(0);
   await phoneB.getByRole('button', { name: '我到了，報到' }).click();
   await expect(phoneB.getByTestId('attendee-checkin')).toHaveText('✓ 已報到');
   await expect(stagePage.getByTestId('welcome-count')).toContainText('已報到 2', { timeout: 2000 });

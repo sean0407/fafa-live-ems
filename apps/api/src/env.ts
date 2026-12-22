@@ -1,3 +1,4 @@
+import type { AlertBox } from './alert-box.js';
 import type { EventRoom } from './room.js';
 import type { RoomShard } from './shard.js';
 
@@ -5,6 +6,8 @@ export interface Env {
   ASSETS: Fetcher;
   EVENT_ROOM: DurableObjectNamespace<EventRoom>;
   ROOM_SHARD: DurableObjectNamespace<RoomShard>;
+  /** 系統通知的紀錄與去重（alert-box.ts） */
+  ALERT_BOX: DurableObjectNamespace<AlertBox>;
   HYPERDRIVE: Hyperdrive;
   /** 參加者換連線憑證的次數限制（AC-OPS-08），設定在 wrangler.jsonc 的 ratelimits */
   SESSION_LIMITER: RateLimit;
@@ -16,4 +19,8 @@ export interface Env {
   SUPABASE_PUBLISHABLE_KEY: string;
   /** 部署的 commit（部署腳本用 --var 帶入；本機沒有） */
   BUILD_COMMIT?: string;
+  /** 系統通知要送到哪個聊天服務的 webhook（wrangler secret）。網址就是金鑰：不能進日誌、錯誤紀錄、回應。沒設定就不通知 */
+  ALERT_WEBHOOK_URL?: string;
+  /** staging 或 production（部署腳本用 --var 帶入）：通知標明是哪個環境 */
+  DEPLOY_ENV?: string;
 }

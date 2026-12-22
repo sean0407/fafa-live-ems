@@ -1,5 +1,5 @@
 import type { Env } from './env.js';
-import { queryOnce } from './db.js';
+import { runEach } from './db.js';
 
 // 錯誤紀錄（AC-OPS-04）：錯誤寫進資料庫，平台「今日活動」看得到；不存個資。
 //
@@ -8,6 +8,8 @@ import { queryOnce } from './db.js';
 // * 錯誤風暴時不把資料庫拖垮：同一個 Worker 內，同一種錯誤 60 秒只寫一次、每分鐘最多 30 筆；
 //   連線類的資料庫錯誤（資料庫本身出事）不寫資料庫，只記日誌；寫入 2 秒逾時。
 //   資料庫端同一小時同一種錯誤合併成一列並累加次數（app.error_record）。
+// * 節流時略過的次數記在記憶體，同一場活動下次寫入時一起加進每分鐘的筆數（app.error_count）：
+//   系統通知（alert-rules.ts）靠它判斷錯誤是不是突然變多。最慢晚一分鐘；執行個體中途被收掉的那一點會少算。
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOURCES = ['api', 'room', 'scheduled'] as const;
@@ -62,9 +64,17 @@ export function allowRecord(key: string, now: number): boolean {
   return true;
 }
 
+/** 節流時略過、還沒寫進每分鐘筆數的次數，照活動分（分不出是哪一場的是空字串） */
+const skipped = new Map<string, number>();
+const addSkipped = (event: string, n: number): void => {
+  // 活動編號來自網址，可能是亂填的：種類太多時併到「分不出是哪一場」
+  const key = skipped.has(event) || skipped.size < 500 ? event : '';
+  skipped.set(key, (skipped.get(key) ?? 0) + n);
+};
+
 /** 測試用：清掉節流狀態 */
 export function resetErrorThrottle(): void {
-  recent.clear(); windowStart = 0; windowCount = 0;
+  recent.clear(); skipped.clear(); windowStart = 0; windowCount = 0;
 }
 
 /**
@@ -77,16 +87,29 @@ export async function recordError(env: Env, source: Source, where: string, e: un
   const event = eventId && UUID.test(eventId) ? eventId : null;
   console.error(JSON.stringify({ at: 'error', source, path, ...row }));
   if (isConnectionTrouble(row.name, row.code)) return;
-  if (!allowRecord(`${source}|${path}|${row.name}|${row.code ?? ''}|${event ?? ''}`, Date.now())) return;
+  // 排程自己的失敗另外通知（alerts.ts），不算進筆數
+  const counts = source !== 'scheduled';
+  if (!allowRecord(`${source}|${path}|${row.name}|${row.code ?? ''}|${event ?? ''}`, Date.now())) {
+    if (counts) addSkipped(event ?? '', 1);
+    return;
+  }
+  let n = 0;
+  if (counts) { n = 1 + (skipped.get(event ?? '') ?? 0); skipped.delete(event ?? ''); }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      queryOnce(env, 'select app.error_record($1, $2, $3, $4, $5, $6)', [source, path, row.name, row.code, row.message, event]),
+      runEach(env, [
+        // 先記筆數：error_record 有全域的鎖，錯誤風暴時會排隊
+        ...(n > 0 ? [{ text: 'select app.error_count($1, $2)', values: [event, n], done: () => { n = 0; } }] : []),
+        { text: 'select app.error_record($1, $2, $3, $4, $5, $6)', values: [source, path, row.name, row.code, row.message, event] },
+      ]),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 2000); }),
     ]);
   } catch {
     console.error(JSON.stringify({ at: 'error_record_failed' }));
   } finally {
     if (timer) clearTimeout(timer);
+    // 筆數沒寫進去：留到下一次一起寫
+    if (n > 0) addSkipped(event ?? '', n);
   }
 }

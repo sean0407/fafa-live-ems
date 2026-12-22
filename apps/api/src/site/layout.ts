@@ -1,5 +1,6 @@
 import { html, raw } from 'hono/html';
 import { themeVars } from '@fafa/core/theme';
+import { SHOTS } from './shots.js';
 import { SITE_CSS } from './style.js';
 
 // 官網與法務頁（T20，AC-PLT-10）：伺服器直接輸出完整的 HTML，不靠 JavaScript 也讀得到全部內容。
@@ -13,6 +14,16 @@ export const LEGAL_DRAFT = true;
 export type Html = ReturnType<typeof html>;
 
 export const cssVars = (vars: Record<string, string>) => Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';');
+
+/**
+ * 一張產品畫面（檔案由 scripts/site-shots.mjs 產生）。sizes：在頁面上佔多寬，瀏覽器照它挑檔案（只有一種寬度的圖不必寫）。
+ * 寬高寫在標籤上，圖還沒到時版面不會跳動；first 是一打開就看得到的那張，其他的捲到附近才載。
+ */
+export function shot(name: keyof typeof SHOTS, input: { alt: string; sizes?: string; first?: boolean }): Html {
+  const files = SHOTS[name];
+  const { file, width, height } = files[0];
+  return html`<img src="/site/${file}"${files.length > 1 ? html` srcset="${files.map((f) => `/site/${f.file} ${f.width}w`).join(', ')}" sizes="${input.sizes ?? '100vw'}"` : ''} width="${width}" height="${height}" alt="${input.alt}" ${raw(input.first ? 'fetchpriority="high"' : 'loading="lazy"')} decoding="async">`;
+}
 
 export function page(input: { title: string; description: string; path: string; body: Html }): Html {
   const nav: [string, string][] = [['/#price', '價格'], ['/guide', '快速上手'], ['/app/', '登入']];
