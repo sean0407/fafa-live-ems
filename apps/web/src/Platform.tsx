@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ADDONS, DISCOUNT_LABELS, ntd, ORG_DISCOUNTS, TIERS, type DiscountKind, type OrgDiscount } from '@fafa/core';
 import { api, ApiError } from './supabase';
+import { PlatformAlerts } from './PlatformAlerts';
 import { PlatformToday } from './PlatformToday';
 import { useAsync } from './hooks';
 import { STATUS_LABELS } from './EventDetail';
@@ -98,6 +99,7 @@ export function Platform() {
       {data && (
         <>
           <PlatformToday />
+          <PlatformAlerts />
 
           <section className="card stack" data-testid="platform-todo">
             <h2 style={{ margin: 0 }}>待確認的訂單（{todo.length}）</h2>

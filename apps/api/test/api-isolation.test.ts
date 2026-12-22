@@ -233,6 +233,7 @@ const BODY: Record<string, unknown> = {
   'POST /api/events/:id/delete': { confirmName: `${MARK}尾牙`, whole: true },
   'POST /api/events/:id/support': { hours: 24 },
   'POST /api/platform/orgs/:id/discount': { discount: 'ten' },
+  'POST /api/platform/alerts/test': {},
   'POST /api/platform/tiers/:key': { open: true, report: '乙方的報告', rehearsalDate: '2027-01-05' },
 };
 // 要帶查詢參數才合法的路徑

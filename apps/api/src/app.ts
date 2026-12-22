@@ -26,6 +26,7 @@ import { guidePage } from './site/guide.js';
 import { homePage } from './site/home.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { openTierCache } from './site/tiers.js';
+import { alertsView, sendTest } from './alerts.js';
 import { recordError } from './errors.js';
 import { NO_EVENT, RULE_ERRORS } from './messages.js';
 import { routePath } from 'hono/route';
@@ -196,7 +197,8 @@ app.onError((e, c) => {
   let where = 'unknown';
   try { where = routePath(c, -1) || 'unknown'; } catch { /* 沒對到路由 */ }
   let eventId: string | undefined;
-  try { eventId = c.req.param('id'); } catch { /* 沒有 :id */ }
+  // 控台、舞台的路徑用 :eventId；兩種都認，系統通知才說得出是哪一場
+  try { eventId = c.req.param('id') ?? c.req.param('eventId'); } catch { /* 沒有 :id */ }
   const p = recordError(c.env, 'api', where, e, eventId);
   try { c.executionCtx.waitUntil(p); } catch { void p; }
   return c.json({ error: '系統忙碌，請稍後再試。' }, 500);
@@ -3482,6 +3484,16 @@ auth.get('/platform/today', async (c) => {
   clearTimeout(timer);
   const total = data.events[0]?.total ?? 0;
   return c.json({ events: data.events.map(({ total: _t, ...e }) => ({ ...e, connections: live[e.id] ?? null })), total, errors: data.errors }, 200, { 'cache-control': 'no-store' });
+});
+
+// 系統通知：有沒有設定、最近一次送出的結果。網址只能由部署設定，這裡不收也不回
+auth.get('/platform/alerts', async (c) => c.json(await alertsView(c.env), 200, { 'cache-control': 'no-store' }));
+
+auth.post('/platform/alerts/test', async (c) => {
+  if ((await alertsView(c.env)).setup !== 'ready') return err('還沒設定通知，沒有地方可以送。請先在部署設定加上通知的網址。', 409, 'alerts_off');
+  const r = await sendTest(c.env);
+  if (!r.sent) return Response.json({ error: '測試通知送得太頻繁了，請過 10 分鐘再試。', code: 'rate_limited' }, { status: 429 });
+  return c.json({ result: r.result });
 });
 
 // 支援模式期間讀名單與中獎資料（AC-PLT-07）：每次都記在組織的操作紀錄

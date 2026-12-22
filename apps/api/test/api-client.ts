@@ -1,6 +1,8 @@
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
 import { queryOnce } from '../src/db.js';
+import { AlertDesk } from '../src/alert-desk.js';
+import type { AlertState } from '../src/alert-rules.js';
 import { decideStart, type DbGame, type StartRequest } from '../src/quiz-room.js';
 import { local, type TestUser, asAdmin } from './local-db';
 
@@ -48,6 +50,12 @@ export const offlineSets: { eventId: string; offline: unknown }[] = [];
 export const imaged: { eventId: string; gone?: string }[] = [];
 /** 房間收到的「解除舞台配對」通知 */
 export const unpaired: { eventId: string; pairing: string }[] = [];
+
+/** 系統通知：webhook 沒填就是沒設定；down 模擬 AlertBox 連不上；state 是它記著的狀態。真的用 AlertDesk 的規則跑。 */
+export const alerts = { webhook: undefined as string | undefined, down: false, state: undefined as AlertState | undefined, now: () => Date.now() };
+const desk = () => new AlertDesk(
+  { get: async () => structuredClone(alerts.state), put: async (s) => { alerts.state = structuredClone(s); } },
+  { webhook: alerts.webhook, deployEnv: 'staging' }, () => alerts.now());
 
 export function env(): Env {
   const db = new URL(local.dbUrl);
@@ -136,6 +144,14 @@ export function env(): Env {
       }),
     } as unknown as Env['EVENT_ROOM'],
     ROOM_SHARD: {} as Env['ROOM_SHARD'],
+    ALERT_BOX: {
+      idFromName: (name: string) => name,
+      get: () => {
+        if (alerts.down) throw new Error('AlertBox 沒有回應');
+        return desk();
+      },
+    } as unknown as Env['ALERT_BOX'],
+    ALERT_WEBHOOK_URL: alerts.webhook,
     HYPERDRIVE: { connectionString: db.toString() } as Hyperdrive,
     SESSION_LIMITER: { limit: async ({ key }: { key: string }) => { limiter.keys.push(key); return { success: limiter.allows }; } } as RateLimit,
     ROOM_SECRET: 'test-room-secret-test-room-secret',

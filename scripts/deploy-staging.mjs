@@ -71,7 +71,7 @@ writeFileSync(
   { mode: 0o600 },
 );
 writeFileSync(configFile, wranglerConfig, { mode: 0o600 });
-const deploy = spawnSync('npx', ['wrangler', 'deploy', '--config', 'wrangler.staging.jsonc', '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--message', `commit ${head.slice(0, 7)}`], {
+const deploy = spawnSync('npx', ['wrangler', 'deploy', '--config', 'wrangler.staging.jsonc', '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--var', 'DEPLOY_ENV:staging', '--message', `commit ${head.slice(0, 7)}`], {
   cwd: join(ROOT, 'apps/api'),
   stdio: 'inherit',
   env: { ...process.env, CLOUDFLARE_API_TOKEN: cfToken, CLOUDFLARE_ACCOUNT_ID: ACCOUNT },
