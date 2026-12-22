@@ -49,6 +49,13 @@ for (const width of [320, 375]) {
     }
     await expectMobileLayoutOk(page);
     await shot(page.locator('body'), `layout-${width}-event`);
+    // 名單的表格要左右捲著看：欄位不能被擠成一行一個字
+    const cells = page.getByTestId('attendee-row').nth(3).locator('td');
+    for (const i of [1, 3]) expect((await cells.nth(i).boundingBox())!.width, `名單第 ${i + 1} 欄被擠扁`).toBeGreaterThanOrEqual(100);
+    await cells.nth(3).scrollIntoViewIfNeeded();
+    await page.locator('.table-wrap').evaluateAll((els) => els.forEach((el) => { el.scrollLeft = 420; }));
+    await shot(page.locator('.table-wrap').last(), `layout-${width}-roster`);
+    await page.locator('.table-wrap').evaluateAll((els) => els.forEach((el) => { el.scrollLeft = 0; }));
     const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
     // 名單匯入的每一步（T05）：欄位對應、逐列問題、預覽

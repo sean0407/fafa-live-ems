@@ -305,8 +305,9 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         {data.search && <p className="muted" style={{ margin: 0 }}>「{data.search}」找到 {data.attendees.length} 位{data.attendees.length >= 200 ? '以上（只顯示前 200 位）' : ''}。</p>}
         {!data.search && usage.total > data.attendees.length && <p className="muted" style={{ margin: 0 }}>只顯示前 {data.attendees.length} 位，其他人請用搜尋。</p>}
         <div className="table-wrap">
-          <table>
-            <thead><tr><th>姓名</th><th>員工編號</th><th>部門</th><th>桌次</th><th>身分</th><th>驗證碼</th><th>個人連結</th></tr></thead>
+          {/* 手機上左右捲著看，欄位才不會被擠成一行一個字 */}
+          <table style={{ minWidth: 860 }}>
+            <thead style={{ whiteSpace: 'nowrap' }}><tr><th style={{ minWidth: 120 }}>姓名</th><th style={{ minWidth: 110 }}>員工編號</th><th style={{ minWidth: 110 }}>部門</th><th style={{ minWidth: 110 }}>桌次</th><th>身分</th><th>驗證碼</th><th>個人連結</th></tr></thead>
             <tbody>
               {data.attendees.map((a) => (
                 <tr key={a.id} data-testid="attendee-row">
