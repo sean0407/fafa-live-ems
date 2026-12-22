@@ -201,3 +201,22 @@ test('試用活動 20 人上限、修改與複製活動、開放報到（AC-PLT-
   await expect(page.getByText('明年的尾牙')).toBeVisible();
   await expect(page.getByText('改名後的尾牙')).toBeVisible();
 });
+
+test('驗證碼和備註對應到同一欄：說明原因、不能上傳，什麼都沒送出（AC-CHK-04）', async ({ page }) => {
+  await loginAndCreateOrg(page);
+  await createEvent(page, '欄位重複對應');
+  const uploads: string[] = [];
+  page.on('request', (r) => { if (/\/imports/.test(r.url())) uploads.push(r.url()); });
+  await choose(page, csvFile('名單.csv', [['姓名', '驗證碼', '備註'], ['王小明', 'TREE88', '坐輪椅']]));
+  const upload = page.getByRole('button', { name: '上傳並預覽' });
+  await expect(upload).toBeEnabled();
+  await page.getByLabel('備註在哪一欄').selectOption('1');
+  await expect(page.getByTestId('verify-conflict')).toContainText('「驗證碼」和「備註」對應到檔案的同一欄（B 欄）');
+  await expect(page.getByTestId('verify-conflict')).not.toContainText('TREE88');
+  await expect(upload).toBeDisabled();
+  expect(uploads).toEqual([]);
+  await page.getByLabel('備註在哪一欄').selectOption('2');
+  await expect(page.getByTestId('verify-conflict')).toHaveCount(0);
+  await upload.click();
+  await expect(page.getByTestId('preview-added')).toHaveText('1');
+});

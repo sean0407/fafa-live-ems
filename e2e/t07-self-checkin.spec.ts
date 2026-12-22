@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { accessToken, addAttendee, createEvent, csvFile, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // T07：自助報到（員工編號＋姓名、掃過座位卡的人按「我到了」、動態 QR）、桌次與座位圖、控台報到看板、舞台歡迎牆。
@@ -238,6 +238,80 @@ test('動態 QR：歡迎牆上的 QR 帶短碼；掃了才看得到表單並能�
   await seatOnly.getByRole('button', { name: '我到了，報到' }).click();
   await expect(seatOnly.getByTestId('attendee-checkin')).toHaveText('✓ 已報到');
   await organizer.close();
+});
+
+test('驗證碼：匯入沒有員工編號的名單，手機用姓名＋驗證碼報到；錯誤只有一般提示；後台與網址都看不到驗證碼（AC-CHK-04）', async ({ browser }) => {
+  const organizer = await browser.newContext();
+  const page = await organizer.newPage();
+  await loginAndCreateOrg(page);
+  await createEvent(page, `驗證碼報到 ${Date.now()}`);
+  const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
+
+  await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [
+    ['姓名', '桌次', '驗證碼'], ['王小明', 'A1', 'Tree0088'], ['陳怡君', 'B1', '00112233'], ['陳怡君', 'B2', 'moon22'], ['李小華', 'C1', ''],
+  ]));
+  await expect(page.getByLabel('驗證碼在哪一欄')).toHaveValue('2');
+  await expect(page.getByTestId('unmapped-fields')).not.toContainText('驗證碼');
+  await page.getByRole('button', { name: '上傳並預覽' }).click();
+  await expect(page.getByTestId('preview-added')).toHaveText('4');
+  await page.getByRole('button', { name: '確認匯入' }).click();
+  await expect(page.getByTestId('attendee-row')).toHaveCount(4);
+  // 後台只看得到有沒有設
+  await expect(page.getByRole('columnheader', { name: '驗證碼' })).toBeVisible();
+  expect(await page.getByTestId('attendee-row').evaluateAll((els) => els.map((el) => el.querySelectorAll('td')[5]!.textContent))).toEqual(['有', '有', '有', '—']);
+  expect(await page.content()).not.toMatch(/tree0088|00112233|moon22/i);
+  await openCheckin(page);
+
+  const phone = await phoneOn(browser, eventLink);
+  const urls: string[] = [];
+  phone.on('request', (r) => urls.push(decodeURIComponent(r.url())));
+  // 預設還是員工編號＋姓名；按了才換
+  await expect(phone.getByTestId('self-form')).toBeVisible();
+  await expect(phone.getByLabel('驗證碼')).toHaveCount(0);
+  await phone.getByRole('button', { name: '用驗證碼報到' }).click();
+  await expect(phone.getByTestId('self-form')).toContainText('員工編號和姓名填其中一項就可以；兩項都填的話，兩項都要對。');
+  const submit = phone.getByRole('button', { name: '報到', exact: true });
+  for (const [name, code] of [['王小明', 'moon22'], ['沒有這個人', 'moon22'], ['李小華', 'moon22']] as const) {
+    await phone.getByLabel('姓名').fill(name);
+    await phone.getByLabel('驗證碼').fill(code);
+    // 先把請求攔住：上一輪的提示要已經收起來，之後看到的才是這一次的
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await phone.route('**/self-checkin', async (route) => { await held; await route.continue(); }, { times: 1 });
+    await submit.click();
+    await expect(phone.getByRole('button', { name: '報到中…' })).toBeVisible();
+    await expect(phone.getByRole('alert')).toHaveCount(0);
+    const answered = phone.waitForResponse((r) => r.url().endsWith('/self-checkin'));
+    release();
+    expect((await answered).status()).toBe(401);
+    await expect(phone.getByRole('alert')).toHaveText('資料不符，請再確認一次。還是不行的話，請到報到站請工作人員協助。');
+    await expect(submit).toBeEnabled();
+  }
+  // 同名的兩個人，用驗證碼分得出來；大小寫與空白不計
+  await phone.getByLabel('姓名').fill('陳 怡君');
+  await phone.getByLabel('驗證碼').fill(' MOON 22');
+  await submit.click();
+  await expect(phone.getByRole('heading', { name: '陳怡君，你好' })).toBeVisible();
+  await expect(phone.getByTestId('attendee-table')).toHaveText('B2');
+  await expect(phone.getByTestId('attendee-checkin')).toHaveText('✓ 已報到');
+  for (const u of urls) for (const bad of ['MOON', 'moon22', '怡君']) expect(u, `網址裡不能有 ${bad}`).not.toContain(bad);
+  expect(await phone.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toMatch(/moon/i);
+  await organizer.close();
+});
+
+test('沒有人設驗證碼的活動：手機上沒有「用驗證碼報到」', async ({ page, browser }) => {
+  await loginAndCreateOrg(page);
+  await createEvent(page, `一般報到 ${Date.now()}`);
+  await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
+  const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
+  await openCheckin(page);
+  const phone = await phoneOn(browser, eventLink);
+  await expect(phone.getByTestId('self-form')).toBeVisible();
+  await expect(phone.getByRole('button')).toHaveText(['報到']);
+  await expect(phone.getByRole('textbox')).toHaveCount(2);
+  await expect(phone.getByText('驗證碼')).toHaveCount(0);
+  await fillSelf(phone, 'E001', '王小明');
+  await expect(phone.getByTestId('attendee-checkin')).toHaveText('✓ 已報到');
 });
 
 test('歡迎牆原本顯示全名、主辦在沒有人連線時改成不顯示：之後連上的舞台第一個訊息裡沒有任何姓名', async ({ page }) => {

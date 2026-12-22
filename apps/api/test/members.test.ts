@@ -71,6 +71,8 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     const eventOfA = (await rows<{ id: string }>(a.ctx, 'select id from events'))[0]!.id;
     const { batch } = await one<{ batch: string }>(a.ctx, "select batch from app.import_start($1, 'x.csv', 1)", [eventOfA]);
     await one(a.ctx, `select app.import_add_rows($1, '[{"row_no": 1, "name": "暫存的人"}]')`, [batch]);
+    // 有驗證碼的參加者
+    await one(a.ctx, `select app.add_attendee($1, '{"name": "有驗證碼的人", "verify_code": "TREE88"}', 'manual')`, [eventOfA]);
     // 主視覺的圖
     await one(a.ctx, "select app.set_event_asset($1, 'logo', 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA]);
     // 一張舞台圖片

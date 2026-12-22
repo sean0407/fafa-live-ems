@@ -15,7 +15,7 @@ const MARK = `甲方機密${crypto.randomUUID().slice(0, 8)}`;
 interface Fixture {
   owner: TestUser; member: TestUser; orgId: string; eventId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
 }
-const ROW = { row_no: 1, employee_no: 'E900', name: '匯入的人', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null };
+const ROW = { row_no: 1, employee_no: 'E900', name: '匯入的人', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null, verify_code: 'DRAFT7788' };
 let a: Fixture;
 let b: { owner: TestUser; orgId: string };
 
@@ -39,7 +39,7 @@ beforeAll(async () => {
   await join(orgA, member);
   const ev = await call('POST', '/api/events', { user: orgA.owner, org: orgA.orgId, body: { name: `${MARK}尾牙`, date: '2027-01-22' } });
   const event = ev.json.event as { id: string; code: string };
-  await call('POST', `/api/events/${event.id}/attendees`, { user: orgA.owner, org: orgA.orgId, body: { name: `${MARK}員工`, employeeNo: 'E001', table: '第 1 桌' } });
+  await call('POST', `/api/events/${event.id}/attendees`, { user: orgA.owner, org: orgA.orgId, body: { name: `${MARK}員工`, employeeNo: 'E001', table: '第 1 桌', verifyCode: 'ISO7788' } });
   const inviteEmail = `pending-${crypto.randomUUID().slice(0, 8)}@example.test`;
   const inv = await call('POST', '/api/invites', { user: orgA.owner, org: orgA.orgId, body: { email: inviteEmail } });
   // 一份上傳到一半的匯入草稿：裡面有還沒寫進名單的個資，別的組織一樣不能碰
@@ -105,6 +105,7 @@ async function fingerprintOfA(): Promise<string> {
       await q('select * from org_invites where org_id = $1 order by id'),
       await q('select * from events where org_id = $1 order by id'),
       await q('select * from attendees where org_id = $1 order by id'),
+      await q('select * from attendee_verify_codes where org_id = $1 order by attendee_id'),
       await q('select id, action, actor_user_id from audit_log where org_id = $1 order by id'),
       await q('select id, status, expected_rows, summary from import_batches where org_id = $1 order by id'),
       await q('select * from import_rows where org_id = $1 order by batch_id, row_no'),

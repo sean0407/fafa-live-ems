@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   buildRoster, CATEGORY_LABELS, columnName, decodeText, findIdNumberColumns, guessMapping, parseCsv,
-  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage,
+  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
   type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Table,
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
@@ -13,6 +13,8 @@ interface Ask { row: number; name: string; employeeNo: string | null; department
 interface Preview {
   rosterVersion: number; staged: number; expected: number;
   duplicates: { employeeNo: string; rows: number[] }[];
+  /** 匯入後姓名和驗證碼都一樣的人：檔案裡的列、會留在名單上的人數、要不要移除還沒決定的人數 */
+  codeClashes: { rows: number[]; kept: number; removable: number }[];
   added: number; updated: number; unchanged: number; removable: number; removableSample: string[]; kept: number;
   ask: Ask[]; askTotal: number; trial: boolean; limit: number; totalLimit: number; currentTotal: number; walkIns: number;
 }
@@ -88,6 +90,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
   }
 
   function check(s: Extract<Step, { at: 'map' }>) {
+    if (verifyCodeConflict(s.mapping)) return; // 畫面上已經說明，按鈕也按不下去
     const built = buildRoster(s.table, s.mapping);
     if (built.rows.length === 0) { setStep({ ...s, problems: [{ line: 0, message: '這個檔案裡沒有名單。請確認「姓名」那一欄有填資料，再重新選擇檔案。' }] }); return; }
     if (built.problems.length > 0) { setStep({ ...s, problems: built.problems }); return; }
@@ -199,15 +202,20 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
             ))}
           </div>
           {step.mapping.name === null && <p className="error">請選擇「姓名」在哪一欄。</p>}
+          {verifyCodeConflict(step.mapping) && <p className="error" role="alert" data-testid="verify-conflict">{verifyCodeConflict(step.mapping)}</p>}
           {(() => {
-            // 檔案是最新的名單：沒對應到的欄位，重新匯入時名單上已經有的人那一欄會被清空（抽獎資格、身分類別回到預設）
-            const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && step.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
+            // 檔案是最新的名單：沒對應到的欄位，重新匯入時名單上已經有的人那一欄會被清空（抽獎資格、身分類別回到預設）。
+            // 驗證碼例外：沒有這一欄就保留原本的
+            const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && step.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
             return missing.length > 0 && (
               <p className="muted" style={{ margin: 0 }} data-testid="unmapped-fields">
                 這個檔案沒有：{missing.join('、')}。名單上已經有的人如果在這個檔案裡，這幾項會改成空白（身分類別改成員工、抽獎資格改成「是」）；不想改到就先把這些欄位補進檔案。
               </p>
             );
           })()}
+          {step.mapping.verifyCode !== null && (
+            <p className="muted" style={{ margin: 0 }}>驗證碼匯入後不會再顯示，只看得到有沒有設。留空的人保留原本的；要拿掉請填「{VERIFY_CODE_CLEAR}」。</p>
+          )}
           {step.problems && (
             <div className="warn" role="alert" data-testid="row-problems">
               <strong>有 {step.problems.length} 個問題，還沒有匯入任何資料。</strong>請在檔案裡修正後重新選擇檔案。
@@ -221,7 +229,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
             按下「上傳並預覽」後，名單會先傳到伺服器暫存，和現在的名單比對出差異給你看；在你按「確認匯入」之前不會改動名單，取消就會刪掉暫存的資料。
           </p>
           <div className="row">
-            <button type="button" className="primary" disabled={busy || step.mapping.name === null} onClick={() => check(step)}>上傳並預覽</button>
+            <button type="button" className="primary" disabled={busy || step.mapping.name === null || verifyCodeConflict(step.mapping) !== null} onClick={() => check(step)}>上傳並預覽</button>
             <button type="button" disabled={busy} onClick={reset}>選別的檔案</button>
           </div>
         </>
@@ -256,6 +264,8 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefres
   const taken = new Set(Object.values(s.choices));
   const needsRemoveChoice = p.removable > 0 && s.remove === null;
   const lineOf = (rowNo: number) => s.lines[rowNo - 1] ?? rowNo;
+  // 不在檔案裡的人選了移除，就不算會撞到的
+  const clashes = p.codeClashes.filter((c) => c.rows.length + c.kept + (s.remove === true ? 0 : c.removable) > 1);
   const nothing = p.added === 0 && p.updated === 0 && removed === 0;
 
   return (
@@ -274,6 +284,18 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefres
           <ul className="problems">
             {p.duplicates.map((d) => <li key={d.employeeNo}>{d.employeeNo}：第 {d.rows.map(lineOf).join('、')} 列</li>)}
           </ul>
+        </div>
+      )}
+
+      {clashes.length > 0 && (
+        <div className="warn" role="alert" data-testid="code-clashes">
+          <strong>這些人和別人同名、驗證碼也一樣，報到時分不出是誰，不能匯入：</strong>
+          <ul className="problems">
+            {clashes.map((c) => (
+              <li key={c.rows[0]}>第 {c.rows.map(lineOf).join('、')} 列{c.kept + c.removable > 0 ? '，和名單上不在這個檔案裡的人' : ''}</li>
+            ))}
+          </ul>
+          <p style={{ margin: 0 }}>{p.ask.length > 0 && '其實是同一個人的話，在下面選「同一人」就好；不是的話，'}請在檔案裡把驗證碼改成不一樣的，再重新選擇檔案。</p>
         </div>
       )}
 
@@ -332,7 +354,7 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefres
       {s.stale && <div className="warn" role="alert">預覽之後名單或選擇有變動，要重新預覽才能匯入。<button type="button" disabled={busy} onClick={onRefresh}>重新預覽</button></div>}
 
       <div className="row">
-        <button type="button" className="primary" disabled={busy || s.stale || overLimit || tooManyAsks || needsRemoveChoice || p.duplicates.length > 0 || nothing} aria-describedby="import-hint" onClick={onApply}>確認匯入</button>
+        <button type="button" className="primary" disabled={busy || s.stale || overLimit || tooManyAsks || needsRemoveChoice || p.duplicates.length > 0 || clashes.length > 0 || nothing} aria-describedby="import-hint" onClick={onApply}>確認匯入</button>
         <button type="button" disabled={busy} onClick={onCancel}>取消</button>
       </div>
       <div id="import-hint">

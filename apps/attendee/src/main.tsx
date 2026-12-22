@@ -19,7 +19,7 @@ interface Session {
 }
 /** 我得的獎。won：還沒領（code 是兌獎碼）；claimed：已領取；void：主辦作廢了。 */
 interface Prize { id: string; prize: string; state: 'won' | 'claimed' | 'void'; claimedAt: string | null; code: string | null }
-interface Gate { eventName: string; mode: SelfMode; checkin: Phase; look?: PublicLook; pass?: string }
+interface Gate { eventName: string; mode: SelfMode; checkin: Phase; look?: PublicLook; pass?: string; /** 這場有人設了驗證碼 */ verify?: boolean }
 
 const eventCode = /^\/a\/([a-z0-9]{6,12})\/?$/.exec(location.pathname)?.[1] ?? null;
 const STORAGE_KEY = `fafa:pc:${eventCode}`;
@@ -313,12 +313,14 @@ function useLock(): [number, (seconds: number) => void] {
   return [Math.max(0, Math.ceil((until - now) / 1000)), (seconds) => { setNow(Date.now()); setUntil(Date.now() + seconds * 1000); }];
 }
 
-/** 還沒有身分的手機：輸入員工編號＋姓名自助報到（AC-CHK-04）。成功後拿到個人碼，之後就和掃座位卡的人一樣。 */
+/** 還沒有身分的手機：輸入員工編號＋姓名自助報到；這場有人設了驗證碼時，也可以用驗證碼代替其中一項（AC-CHK-04）。成功後拿到個人碼，之後就和掃座位卡的人一樣。 */
 function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string) => void }) {
   const [info, setInfo] = useState<Gate | null>(null);
   const [loadError, setLoadError] = useState('');
   const [employeeNo, setEmployeeNo] = useState('');
   const [name, setName] = useState('');
+  /** 用驗證碼報到；null 是員工編號＋姓名 */
+  const [verifyCode, setVerifyCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [locked, setLocked] = useLock();
@@ -336,13 +338,13 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
   async function submit(e: Event) {
     e.preventDefault();
     if (busy || locked > 0) return;
-    const key = `${employeeNo}\n${name}`;
+    const key = `${employeeNo}\n${name}\n${verifyCode ?? ''}`;
     if (pending.current?.key !== key) pending.current = { key, id: newId() };
     setBusy(true);
     setError('');
     try {
       const held = validPass();
-      const r = await post<{ result: string; code: string }>('self-checkin', { id: pending.current.id, device, employeeNo, name, ...(held ? { pass: held } : {}) });
+      const r = await post<{ result: string; code: string }>('self-checkin', { id: pending.current.id, device, employeeNo, name, ...(verifyCode === null ? {} : { verifyCode }), ...(held ? { pass: held } : {}) });
       store.set(r.code);
       onDone(r.code);
     } catch (err) {
@@ -384,18 +386,30 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
         </section>
       ) : (
         <form class="card stack" onSubmit={(e) => void submit(e)} data-testid="self-form">
+          {verifyCode !== null && <p style="margin:0">員工編號和姓名填其中一項就可以；兩項都填的話，兩項都要對。</p>}
           <label>員工編號
-            <input value={employeeNo} onInput={(e) => setEmployeeNo((e.target as HTMLInputElement).value)} required maxLength={40}
+            <input value={employeeNo} onInput={(e) => setEmployeeNo((e.target as HTMLInputElement).value)} required={verifyCode === null || !name.trim()} maxLength={40}
               autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck={false} enterkeyhint="next" />
           </label>
           <label>姓名
-            <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} required maxLength={100} autocomplete="name" enterkeyhint="done" />
+            <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} required={verifyCode === null || !employeeNo.trim()} maxLength={100} autocomplete="name" enterkeyhint={verifyCode === null ? 'done' : 'next'} />
           </label>
+          {verifyCode !== null && (
+            <label>驗證碼
+              <input value={verifyCode} onInput={(e) => setVerifyCode((e.target as HTMLInputElement).value)} required maxLength={40}
+                autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck={false} enterkeyhint="done" />
+            </label>
+          )}
           {error && <p class="error" role="alert" style="margin:0">{error}</p>}
           <button class="primary" type="submit" disabled={busy || locked > 0} style="min-height:56px">
             {locked > 0 ? `請等 ${locked} 秒` : busy ? '報到中…' : '報到'}
           </button>
-          <p class="muted" style="margin:0">沒有員工編號，或一直不成功？請到報到站請工作人員協助。</p>
+          {info.verify && (
+            <button type="button" disabled={busy} onClick={() => { setError(''); setVerifyCode(verifyCode === null ? '' : null); }}>
+              {verifyCode === null ? '用驗證碼報到' : '用員工編號＋姓名報到'}
+            </button>
+          )}
+          <p class="muted" style="margin:0">{verifyCode === null ? '沒有員工編號' : '不知道驗證碼'}，或一直不成功？請到報到站請工作人員協助。</p>
         </form>
       )}
     </main>

@@ -116,7 +116,7 @@ export function CheckinPanel({ eventId, status, total, closed, seatmap, onLookCh
 
 const SELF_HELP: Record<SelfMode, string> = {
   off: '參加者只能到報到站，由工作人員掃座位卡上的個人 QR。',
-  static: '大螢幕的歡迎牆顯示一個固定的 QR；也可以印在海報或邀請函上。知道員工編號和姓名的人，不在現場也能報到。',
+  static: '大螢幕的歡迎牆顯示一個固定的 QR；也可以印在海報或邀請函上。知道員工編號和姓名（或驗證碼）的人，不在現場也能報到。',
   dynamic: '歡迎牆上的 QR 每 30 秒換一次，一定要在現場用手機掃大螢幕才能報到；截圖超過 1 分鐘就不能用。',
 };
 
@@ -161,7 +161,7 @@ function SelfCheckinOptions({ eventId, code, self, welcome, closed, seatmap, onL
             <option value="static">開放（固定 QR）</option>
             <option value="dynamic">開放（動態 QR，要在現場掃大螢幕）</option>
           </select>
-          <span className="muted">{SELF_HELP[mode]}{mode !== 'off' && '報到方式：輸入員工編號＋姓名，或先掃過座位卡的人按「我到了」。連續輸錯 5 次會暫停 1 分鐘。'}</span>
+          <span className="muted">{SELF_HELP[mode]}{mode !== 'off' && '報到方式：輸入員工編號＋姓名，或先掃過座位卡的人按「我到了」。名單上有人設了驗證碼時，驗證碼可以代替員工編號或姓名。連續輸錯 5 次會暫停 1 分鐘。'}</span>
         </label>
         <label>歡迎牆顯示剛報到的人
           <select value={names} disabled={closed || busy} onChange={(e) => { dirty.current = true; setNames(e.target.value as WelcomeNames); }}>

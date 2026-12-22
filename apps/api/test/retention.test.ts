@@ -69,6 +69,7 @@ async function fullEvent(name: string, date: string): Promise<{ id: string; atte
       insert into import_batches (org_id, event_id, created_by, expected_rows, status, before) values ($1, $2, $3, 1, 'applied', '{"names":["王小明"]}') returning id
     )
     select 1`, [orgId, ev.id, owner.id, ids[0]]);
+  await admin('insert into attendee_verify_codes (attendee_id, org_id, event_id, code_hash) values ($3, $1, $2, sha256($4))', [orgId, ev.id, ids[0], Buffer.from(name)]);
   await admin(`insert into checkin_replays (id, org_id, event_id, attendee_id) values (gen_random_uuid(), $1, $2, $3)`, [orgId, ev.id, ids[0]]);
   await admin(`insert into stage_pairings (org_id, event_id, code_hash, secret_hash, expires_at) values ($1, $2, md5(random()::text) || md5(random()::text), $3, now())`, [orgId, ev.id, H('a')]);
   await admin(`insert into self_checkin_failures (event_id, org_id, kind, key_hash) values ($1, $2, 'emp', '\\x03')`, [ev.id, orgId]);
@@ -87,6 +88,7 @@ async function fullEvent(name: string, date: string): Promise<{ id: string; atte
  */
 const LEFT: Record<string, string> = {
   attendees: 'select count(*)::int as n from attendees where event_id = $1',
+  attendee_verify_codes: 'select count(*)::int as n from attendee_verify_codes where event_id = $1',
   checkin_events: 'select count(*)::int as n from checkin_events where event_id = $1',
   checkin_replays: 'select count(*)::int as n from checkin_replays where event_id = $1',
   quiz_answers: 'select count(*)::int as n from quiz_answers where event_id = $1',

@@ -91,11 +91,12 @@ export async function createEvent(page: Page, name: string): Promise<string> {
   return page.url();
 }
 
-export async function addAttendee(page: Page, a: { name: string; employeeNo?: string; table?: string }): Promise<void> {
+export async function addAttendee(page: Page, a: { name: string; employeeNo?: string; table?: string; verifyCode?: string }): Promise<void> {
   const before = await page.getByTestId('personal-link').count();
   await page.getByLabel('姓名', { exact: true }).fill(a.name);
   if (a.employeeNo) await page.getByLabel('員工編號（選填）').fill(a.employeeNo);
   if (a.table) await page.getByLabel('桌次（選填）').fill(a.table);
+  if (a.verifyCode) await page.getByLabel('驗證碼（選填，自助報到用）').fill(a.verifyCode);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   // 本機資料庫累積很多場活動、機器忙時，新增後重讀名單會超過 5 秒
   await expect(page.getByTestId('personal-link')).toHaveCount(before + 1, { timeout: 15_000 });
