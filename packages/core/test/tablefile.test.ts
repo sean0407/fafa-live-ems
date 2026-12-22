@@ -165,10 +165,24 @@ describe('Excel 的上限與壞檔', () => {
     });
     expect(problemOf(() => readXlsx(elsewhere))).toBe('no_sheet');
   });
-  it('沒有結尾的 <row> 重複幾千次：很快就處理完，不會卡住', () => {
-    const started = performance.now();
-    const sheet = '<row r="1"><c r="A1"><v>1</v></c>'.repeat(20000);
-    try { readXlsx(fakeXlsx(sheet)); } catch { /* 拒絕或讀出部分內容都可以，重點是不卡住 */ }
-    expect(performance.now() - started).toBeLessThan(3000);
+  it('沒有結尾的標籤重複二十萬次（列、格、內容、文字、連標籤本身都沒關）：很快就處理完，不會卡住', () => {
+    const n = 200_000;
+    const bad: Record<string, string> = {
+      列: '<row r="1"><c r="A1"><v>1</v></c>'.repeat(n),
+      格: `<row r="1">${'<c r="A1"><v>1</v>'.repeat(n)}</row>`,
+      內容: `<row r="1"><c r="A1">${'<v>1'.repeat(n)}</c></row>`,
+      文字: `<row r="1"><c r="A1" t="inlineStr"><is>${'<t>a'.repeat(n)}</is></c></row>`,
+      注音: `<row r="1"><c r="A1" t="inlineStr"><is>${'<rPh>a'.repeat(n)}</is></c></row>`,
+      標籤沒關: '<row r="1" '.repeat(n),
+    };
+    for (const [name, sheet] of Object.entries(bad)) {
+      const started = performance.now();
+      try { readXlsx(fakeXlsx(sheet)); } catch { /* 拒絕或讀出部分內容都可以，重點是不卡住 */ }
+      expect(performance.now() - started, name).toBeLessThan(3000);
+    }
+  });
+  it('注音標示不算在文字裡；自己關閉的列與格不影響後面的', () => {
+    const phonetic = '<si><r><t>東</t></r><rPh sb="0" eb="1"><t>ㄉㄨㄥ</t></rPh><r><t>京</t></r><rPh sb="1" eb="2"><t>ㄐㄧㄥ</t></rPh></si>'.replaceAll('si>', 'is>');
+    expect(readXlsx(fakeXlsx(`<row r="1"/><row r="2"><c r="A2"/><c r="B2" t="inlineStr">${phonetic}</c><c r="C2"><v>7</v></c></row>`))).toEqual([[], ['', '東京', '7']]);
   });
 });

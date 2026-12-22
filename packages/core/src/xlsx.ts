@@ -38,11 +38,45 @@ function attr(tag: string, name: string): string | undefined {
   return m ? unescapeXml(m[1]!) : undefined;
 }
 
+/**
+ * 依序找出每一個 <tag …>…</tag> 或 <tag …/>，回傳 [屬性, 內容]。
+ * 從頭到尾只掃一遍：用正規表示式找結尾的話，檔案少了結尾標籤時每個開頭都會掃到檔案最後，
+ * 幾 MB 的壞檔就能讓瀏覽器卡住好幾分鐘。找不到結尾就停，後面不可能再有完整的。
+ */
+function* elements(xml: string, tag: string): Generator<[attrs: string, body: string | undefined]> {
+  const open = new RegExp(`<${tag}\\b`, 'g');
+  const close = `</${tag}>`;
+  while (open.exec(xml)) {
+    const start = open.lastIndex;
+    const end = xml.indexOf('>', start);
+    if (end < 0) return;
+    if (xml[end - 1] === '/') {
+      yield [xml.slice(start, end - 1), undefined];
+      open.lastIndex = end + 1;
+      continue;
+    }
+    const stop = xml.indexOf(close, end + 1);
+    if (stop < 0) return;
+    yield [xml.slice(start, end), xml.slice(end + 1, stop)];
+    open.lastIndex = stop + close.length;
+  }
+}
+/** 第一個 <tag> 的內容。 */
+function firstBody(xml: string, tag: string): string | undefined {
+  for (const [, body] of elements(xml, tag)) return body;
+  return undefined;
+}
+
 /** 一個 <si> 或 <is> 裡的文字：把各段 <t> 接起來，注音標示（<rPh>）不算。 */
 function richText(xml: string): string {
-  const body = xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '');
+  let body = xml;
+  if (body.includes('<rPh')) {
+    // 注音標示裡面也有 <t>，整段拿掉再讀
+    const parts = body.split('</rPh>');
+    body = parts.map((p, i) => (i < parts.length - 1 && p.includes('<rPh') ? p.slice(0, p.indexOf('<rPh')) : p)).join('');
+  }
   let out = '';
-  for (const m of body.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) out += unescapeXml(m[1] ?? '');
+  for (const [, t] of elements(body, 't')) out += unescapeXml(t ?? '');
   return out;
 }
 
@@ -77,7 +111,7 @@ function readStyles(xml: string | undefined): CellStyle[] {
     const code = attr(m[1]!, 'formatCode');
     if (Number.isFinite(id) && code !== undefined) custom.set(id, code);
   }
-  const block = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? '';
+  const block = firstBody(xml, 'cellXfs') ?? '';
   const styles: CellStyle[] = [];
   for (const m of block.matchAll(/<xf\b([^>]*?)\/?>/g)) {
     const id = Number(attr(m[1]!, 'numFmtId') ?? 0);
@@ -169,23 +203,22 @@ export function readXlsx(bytes: Uint8Array, maxRows = 6000): Table {
 
   const shared: string[] = [];
   const sst = part(files, 'xl/sharedStrings.xml');
-  if (sst) for (const m of sst.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)) shared.push(richText(m[1] ?? ''));
+  if (sst) for (const [, si] of elements(sst, 'si')) shared.push(richText(si ?? ''));
   const styles = readStyles(part(files, 'xl/styles.xml'));
 
   const rows: Table = [];
-  for (const rm of sheet.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
-    const rowNo = Number(attr(rm[1]!, 'r'));
+  for (const [rowAttrs, cells] of elements(sheet, 'row')) {
+    const rowNo = Number(attr(rowAttrs, 'r'));
     const index = Number.isFinite(rowNo) && rowNo >= 1 ? rowNo - 1 : rows.length;
     const row: string[] = [];
     let next = 0;
-    for (const cm of (rm[2] ?? '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const ref = attr(cm[1]!, 'r');
+    for (const [cellAttrs, inner = ''] of elements(cells ?? '', 'c')) {
+      const ref = attr(cellAttrs, 'r');
       const col = ref ? columnIndex(ref) : next;
       next = col + 1;
       if (col < 0) continue;
-      const type = attr(cm[1]!, 't') ?? 'n';
-      const inner = cm[2] ?? '';
-      const v = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(inner)?.[1];
+      const type = attr(cellAttrs, 't') ?? 'n';
+      const v = firstBody(inner, 'v');
       // 公式的結果是錯誤，或檔案裡沒存算出來的結果：不能當成空白（員工編號會不見、抽獎資格會變成預設的「是」）
       if (type === 'e' || (/<f\b/.test(inner) && (v === undefined || v === ''))) {
         throw new TableFileError('formula', ref ?? `第 ${index + 1} 列`);
@@ -201,7 +234,7 @@ export function readXlsx(bytes: Uint8Array, maxRows = 6000): Table {
       else if (type === 'str') text = unescapeXml(v ?? '');
       else if (type === 'b') text = v === '1' ? 'TRUE' : 'FALSE';
       else if (v !== undefined && v !== '') {
-        const style = styles[Number(attr(cm[1]!, 's') ?? 0)] ?? { kind: 'general' };
+        const style = styles[Number(attr(cellAttrs, 's') ?? 0)] ?? { kind: 'general' };
         if (style.kind === 'date') text = excelSerialToDate(Number(v), date1904) ?? numberText(v);
         else if (style.kind === 'zeros' && /^\d+$/.test(numberText(v))) text = numberText(v).padStart(style.width, '0');
         else text = numberText(v);
