@@ -180,11 +180,12 @@ async function runRetention(query) {
 }
 
 /** 開放使用之前要人處理的事（白話，不含編號；編號在 detail） */
-export function todoList({ list, held, reactivate, review, strangers }) {
+export function todoList({ list, held, expired, reactivate, review, strangers }) {
   const todo = [list
     ? `刪除清單匯出的時間（${list.exportedAt.slice(0, 16).replace('T', ' ')} UTC）之後，到原本的資料庫停用之前，主辦提早刪除過的活動要再刪一次；那段時間有沒有人付款，也要對帳。`
     : '沒有刪除清單：備份之後主辦提早刪除、或試用到期刪掉的活動，已經跟著回來，要逐一確認並補刪。'];
   if (held.trials.length) todo.push(`${held.trials.length} 場沒開通的試用活動不確定後來有沒有付款，先保留 ${HOLD_DAYS} 天（名單也留著），要逐一確認。`);
+  if (expired.length) todo.push(`其中 ${expired.length} 場試用已經到期：原本可能已經刪掉，又跟著備份回來。確認沒有付款的，開放使用之前就要整場刪掉，不要等保留期滿。`);
   if (reactivate.length) todo.push(`${reactivate.length} 場活動是備份之後才開通或付款的，要重新開通。`);
   if (held.moved.length) todo.push(`${held.moved.length} 場活動在備份之後改過日期，要改回後來的日期；到期刪除先停 ${HOLD_DAYS} 天。`);
   if (held.undated.length) todo.push(`${held.undated.length} 場活動已經到期、或 ${HOLD_DAYS} 天內會到期，沒有清單就不知道有沒有改過日期：名單先保留 ${HOLD_DAYS} 天，確認日期沒變的要再刪一次。`);
@@ -252,9 +253,12 @@ export async function restore({ io, conn, query, file, keyFile, header, digests,
     const held = { trials: await still(kept.trials), moved: await still(kept.moved), undated: await still(kept.undated) };
     const reactivate = (await query(`select e.id from public.events e where e.id = any($1::uuid[]) and e.activated_at is null
       and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) order by 1`, [paid])).map((r) => r.id);
+    // 試用已經到期、清單裡也沒有付款的：原本的資料庫可能在匯出清單之後就照排程刪掉了，不能放到保留期滿
+    const expired = (await query(`select e.id from public.events e where e.id = any($1::uuid[]) and e.id <> all($2::uuid[]) and app.trial_due(e.created_at) <= now()
+      and not exists (select 1 from public.orders o where o.event_id = e.id and o.status in ('reported', 'paid')) order by 1`, [held.trials, paid])).map((r) => r.id);
     const [{ n: strangers }] = await query('select count(*)::int as n from public.org_members m where not exists (select 1 from auth.users u where u.id = m.user_id)');
-    const todo = todoList({ list, held, reactivate, review, strangers });
-    const detail = { ...held, reactivate, review };
+    const todo = todoList({ list, held, expired, reactivate, review, strangers });
+    const detail = { ...held, expired, reactivate, review };
     await finishRestore(query, todo, detail);
     committing = true;
     await query('commit');

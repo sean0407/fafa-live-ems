@@ -202,7 +202,9 @@ describe('備份與還原演練', () => {
     // e 清單匯出前就付款；f、i 匯出時沒付款，但之後可能付了：都保留，名單也留著。h 改過日期：到期刪除跳過。
     // b 已開通、日期沒變、真的過了 91 天：照樣刪
     expect(r.retention).toMatchObject({ trials: 0, events: 1 });
-    expect(r.detail).toMatchObject({ trials: [ids.e, ids.f, ids.i].sort(), reactivate: [ids.e], moved: [ids.h], undated: [] });
+    expect(r.detail).toMatchObject({ trials: [ids.e, ids.f, ids.i].sort(), expired: [ids.f, ids.i].sort(), reactivate: [ids.e], moved: [ids.h], undated: [] });
+    // 已經到期、沒有付款的：原本的資料庫可能早就刪掉了，要提醒人在開放之前刪，不是放著等 30 天
+    expect(r.todo.join('\n')).toMatch(/2 場試用已經到期.*開放使用之前就要整場刪掉/);
     expect(r.detail.review.map((x: { action: string; detail: object }) => [x.action, x.detail])).toEqual([['station.link_revoke', { link }], ['member.remove', { user_id: banned }]]);
     expect(r.todo.join('\n')).not.toMatch(/[0-9a-f]{8}-/);
 
@@ -256,6 +258,12 @@ describe('備份與還原演練', () => {
     expect(await on(target, restoreState)).toMatchObject({ status: 'review', todo: r.todo });
     await expect(restoreTo(target, made, list)).rejects.toThrow(/等人確認/);
     expect(await on(target, (q) => count(q, 'attendees', ids.a!))).toBe(120);
+    // 手冊寫的補刪指令：保留中的也刪得掉
+    await on(target, async (q) => {
+      await q("select app.trial_delete($1, 'trial', null)", [ids.f]);
+      expect(await q('select 1 from public.events where id = $1', [ids.f])).toEqual([]);
+      expect(await count(q, 'attendees', ids.f!)).toBe(0);
+    });
     // 狀態一步一步來，每一步都只能從正確的上一步走：不能再「還原完成」一次，確認只能一次
     await expect(on(target, (q) => finishRestore(q, [], {}))).rejects.toThrow(/途中被改過/);
     await on(target, confirmRestore);
@@ -280,7 +288,7 @@ describe('備份與還原演練', () => {
     const target = await copy(BLANK);
     const r = await restoreTo(target, await backupOf(source));
     expect(r.retention).toMatchObject({ trials: 0, events: 0, winners: 0 });
-    expect(r.detail).toMatchObject({ trials: [ids.d, ids.e, ids.f, ids.i, ids.j].sort(), undated: [ids.b, ids.h].sort(), moved: [] });
+    expect(r.detail).toMatchObject({ trials: [ids.d, ids.e, ids.f, ids.i, ids.j].sort(), expired: [ids.e, ids.f, ids.i].sort(), undated: [ids.b, ids.h].sort(), moved: [] });
     expect(r.todo[0]).toContain('沒有刪除清單');
     expect(r.todo.join('\n')).toMatch(/2 場活動已經到期、或 30 天內會到期/);
     await on(target, async (q) => {

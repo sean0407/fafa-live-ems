@@ -17,7 +17,7 @@ const HYPERDRIVE = 'ab'.repeat(16);
 let dir = '';
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = ''; });
 
-interface Fake { dirty?: string; remote?: string; caching?: boolean; user?: string; limit?: number; guard?: unknown; build?: number; wrangler?: number; version?: string; csp?: boolean; database?: string; state?: string; db?: 'down' | 'no-password'; dbHost?: string; events?: number; args?: string[]; typed?: string }
+interface Fake { dirty?: string; remote?: string; caching?: boolean; user?: string; limit?: number; guard?: unknown; build?: number; wrangler?: number; version?: string; csp?: boolean; database?: string; state?: string; db?: 'down' | 'no-password'; dbHost?: string; events?: number; /** 建置之後才開始的活動 */ late?: number; args?: string[]; typed?: string }
 
 function deploy(fake: Fake = {}) {
   dir = mkdtempSync(join(tmpdir(), 'fafa-deploy-test-'));
@@ -51,7 +51,7 @@ exit ${fake.wrangler ?? 0}`);
   };
   // --import 會帶到子程序（部署保護是另外開的 node）；等重試的時間縮成 0
   writeFileSync(join(dir, 'fake.mjs'), `
-    import { appendFileSync } from 'node:fs';
+    import { appendFileSync, readFileSync } from 'node:fs';
     const answers = ${JSON.stringify(answers)};
     const later = globalThis.setTimeout;
     globalThis.setTimeout = (fn, ms, ...a) => later(fn, ms === 9000 ? 0 : ms, ...a);
@@ -70,7 +70,7 @@ exit ${fake.wrangler ?? 0}`);
       if (text.startsWith('update fafa_restore.state')) { note('db ' + /set status = '(\\w+)'/.exec(text)[1]); return [{ status: 'x' }]; }
       if (text.includes('from fafa_restore.state')) return [{ status: state, todo: ['a'], detail: {}, claim: null, claim_commit: '${HEAD}', claim_minutes: 3 }];
       if (text.includes('to_regprocedure(')) return [{ ready: true }];
-      if (text.includes('app.deploy_window_events() w')) return Array.from({ length: ${fake.events ?? 0} }, (_, i) => ({ code: 'c' + i, status: 'live', date: '2027-01-01', starts_at: null }));
+      if (text.includes('app.deploy_window_events() w')) return Array.from({ length: ${fake.events ?? 0} + (readFileSync(${JSON.stringify(calls)}, 'utf8').includes('npm run build') ? ${fake.late ?? 0} : 0) }, (_, i) => ({ code: 'c' + i, status: 'live', date: '2027-01-01', starts_at: null }));
       throw new Error('測試沒有準備這個查詢');
     };
     pg.Client.prototype.query = async (text) => ({ rows: answer(text) });
@@ -160,6 +160,10 @@ describe('測試環境部署指令', () => {
     const failed = deploy({ state: 'confirmed', args: ['--after-restore'], typed, csp: false });
     expect([failed.code, failed.out]).toEqual([1, expect.stringContaining('--after-restore --takeover')]);
     expect(failed.calls).not.toContain('db deployed');
+    // 等人確認、建置的時候有活動開始：不換上去，資格也還沒用掉
+    const late = deploy({ state: 'confirmed', args: ['--after-restore'], typed, late: 1 });
+    expect([late.code, late.out]).toEqual([1, expect.stringContaining('有 1 場活動正在進行或 3 小時內開始')]);
+    expect(steps(late.calls)).toEqual(['npm run']);
     const wrong = deploy({ state: 'confirmed', args: ['--after-restore'], typed: '好' });
     expect([wrong.code, wrong.out]).toEqual([1, expect.stringContaining('確認文字不對')]);
     expect(steps(wrong.calls)).toEqual([]);

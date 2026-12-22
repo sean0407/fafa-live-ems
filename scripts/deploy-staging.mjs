@@ -62,6 +62,8 @@ try {
   // 6. 部署。wrangler.jsonc 裡的 Hyperdrive 代號是佔位的 0，換成測試環境的
   const secrets = await workerSecrets(io, staging);
   const wranglerConfig = withHyperdrive(baseWranglerConfig(), staging.hyperdriveId);
+  // 等人確認與建置可能過了好一陣子：換上去之前再看一次活動
+  if (afterRestore) await inDatabase((query) => guardEvents(io, staging, query, 'after-restore', { takeover }));
   const claim = afterRestore ? await inDatabase((query) => claimDeploy(query, head, previous)) : null;
   if (claim) await inDatabase((query) => holdsClaim(query, claim));
   if (wranglerDeploy(io, { config: staging, environment: 'staging', wranglerConfig, secrets, head }).status !== 0) fail(`wrangler deploy 失敗。${claim ? AGAIN : ''}`);
