@@ -80,7 +80,7 @@ describe('舞台配對（AC-LIV-02）', () => {
     await live(ev.id, 'stage/pair', { code: a.code });
     const tk = (await state(a.id, a.secret)).json.token as string;
     const as = (path: string, body: unknown = {}) => call('POST', `/api/live/${ev.id}/${path}`, { body, headers: { authorization: `Room ${tk}` } });
-    for (const path of ['draw/board', 'draw/winners', 'draw/start', 'draw/reveal', 'draw/bonus', 'award/search', 'award/assign', 'quiz/board', 'quiz/start', 'quiz/command', 'team/command',
+    for (const path of ['draw/board', 'draw/winners', 'draw/start', 'draw/reveal', 'draw/bonus', 'award/search', 'award/assign', 'award/ranks', 'award/quiz', 'quiz/board', 'quiz/start', 'quiz/command', 'quiz/show', 'team/command',
       'control', 'control/take', 'stage/pair', 'stage/list', 'stage/unpair']) {
       expect((await as(path)).status, path).toBe(401);
     }

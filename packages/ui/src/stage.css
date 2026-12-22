@@ -308,7 +308,7 @@
 @keyframes card-open { from { transform: rotateX(90deg); opacity: 0; } to { transform: rotateX(0); opacity: 1; } }
 @keyframes ball-drop { from { transform: translateY(-12cqw) scale(.6); opacity: 0; } 70% { opacity: 1; } to { transform: translateY(0) scale(1); opacity: 1; } }
 /* 指定頒獎不是抽獎：沒有停輪的動畫 */
-.stage-panel.draw[data-kind="assigned"] .reel { animation: none; }
+.stage-panel.draw[data-kind="assigned"] .reel, .stage-panel.draw[data-kind="contest"] .reel { animation: none; }
 /* 得獎者總覽（T11c）：不是揭曉，沒有停輪的動畫；換頁時整頁淡入 */
 .stage-panel.board-winners .reel { animation: none; }
 @media (prefers-reduced-motion: no-preference) { .stage-panel.board-winners .draw-grid { animation: board-page .4s ease-out; } }
@@ -422,6 +422,10 @@
 .quiz-rows li, .quiz-podium li { display: grid; grid-template-columns: 6cqw minmax(0, 1fr) auto; gap: 1.6cqw; align-items: center; padding: .5cqw 1.6cqw; font-size: 2.8cqw; font-weight: 800; line-height: 1.25; }
 .quiz-rows[data-cols="2"], .quiz-podium[data-cols="2"] { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; gap: .5cqw 2cqw; }
 .quiz-rows[data-cols="2"] li, .quiz-podium[data-cols="2"] li, .quiz-podium[data-cols="2"] li[data-rank="1"] { font-size: 2.2cqw; padding: .3cqw 1.4cqw; }
+/* 各桌、各部門平均分：多一欄作答人數 */
+.quiz-rows[data-groups] li { grid-template-columns: 4cqw minmax(0, 1fr) auto auto; }
+.quiz-rows[data-groups] .quiz-score { min-width: 3.4em; text-align: right; }
+.quiz-people { white-space: nowrap; font-size: .8em; font-variant-numeric: tabular-nums; }
 .quiz-podium li { grid-template-columns: auto minmax(0, 1fr) auto; padding: .5cqw 2cqw; }
 .quiz-podium li[data-rank="1"] { font-size: 3.4cqw; }
 .quiz-rank { white-space: nowrap; }
@@ -430,6 +434,7 @@
 .team-gain { margin-left: .8cqw; font-size: .7em; }
 :where(.stage-frame)[data-theme="ticket"] .quiz-rows li, :where(.stage-frame)[data-theme="ticket"] .quiz-podium li { background: var(--tex), var(--card); color: var(--on-card); border-radius: .3cqw; box-shadow: 0 .3cqw .6cqw #0004, 0 0 0 .15cqw var(--card-edge); }
 :where(.stage-frame)[data-theme="ticket"] .quiz-rank, :where(.stage-frame)[data-theme="ticket"] .quiz-score { color: var(--num); }
+:where(.stage-frame)[data-theme="ticket"] .quiz-rows[data-groups] .quiz-score { color: inherit; }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-rows li, :where(.stage-frame)[data-theme="broadcast"] .quiz-podium li { background: var(--card); color: var(--on-card); border-left: .5cqw solid var(--brand); }
 :where(.stage-frame)[data-theme="newspaper"] .quiz-rows li, :where(.stage-frame)[data-theme="newspaper"] .quiz-podium li { border-bottom: .09cqw solid var(--line); padding-left: 0; padding-right: 0; font-family: var(--f-ming); }
 :where(.stage-frame)[data-theme="newspaper"] .quiz-podium li[data-rank="1"] { border-bottom-width: .42cqw; }

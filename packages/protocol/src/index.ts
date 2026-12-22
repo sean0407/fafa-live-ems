@@ -41,7 +41,7 @@ export type ClientMessage =
 export interface CheckinFeed { n: number; total: number; recent: string[] }
 
 /** 舞台與控台看到的獎項。image 是圖片網址（沒有圖是 null）。 */
-/** kind：一般、加碼、指定頒獎（指定頒獎不是抽獎，舞台不播抽獎動畫）。provider：提供者（加碼公告會顯示）。 */
+/** kind：一般、加碼、指定頒獎、問答頒獎（contest；這兩種不是抽獎，舞台不播抽獎動畫）。provider：提供者（加碼公告會顯示）。 */
 export type PrizeKind = 'normal' | 'bonus' | 'assigned' | 'contest';
 export interface DrawPrize { id: string; name: string; animation: 'slot' | 'cards' | 'balls'; image: string | null; quantity: number; left: number; kind: PrizeKind; provider: string | null }
 /** id：得獎紀錄的編號（控台作廢時用）。v：已經作廢。 */
@@ -59,7 +59,7 @@ export type VoidReason = (typeof VOID_REASONS)[number];
  * 舞台上的抽獎現在的樣子（只給控台與舞台）。
  * ready：選好獎項、還沒開始。spinning：結果已經定了、還沒揭曉，這時沒有任何畫面拿得到得獎者；
  * sample 是動畫用的名字，從獎池另外隨機取，和結果無關。revealed：揭曉，這時才有 winners。
- * redraw：這一輪是重抽（補作廢空出來的缺額），舞台會標明。指定頒獎直接是 revealed（prize.kind 是 assigned）。
+ * redraw：這一輪是重抽（補作廢空出來的缺額），舞台會標明。指定頒獎、問答頒獎直接是 revealed（prize.kind 是 assigned、contest）。
  * mask：只在 API 與房間之間用（這場活動選了遮名）；房間送給舞台前把名字遮好、拿掉這個欄位（drawFor）。
  */
 export type DrawView =
@@ -73,6 +73,8 @@ export type QuizPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'rev
 export interface QuizQuestionView { kind: 'single' | 'truefalse'; text?: string; options: string[]; limit: number; points: 'standard' | 'double' | 'none'; image?: string | null }
 /** 排行榜的一列：名次、顯示名稱、總分。 */
 export interface QuizBoardRow { r: number; n: string; s: number }
+/** 平均分排行的一列：名次、桌名或部門、平均分、作答人數。 */
+export interface QuizGroupRow { r: number; n: string; s: number; c: number }
 /**
  * 一場問答現在的樣子。控台、舞台、手機看到的欄位不同：
  * - 正解（answer）：控台一直看得到；舞台與手機要到公布答案之後才有（design.md 5.3）。
@@ -103,6 +105,12 @@ export interface QuizView {
   podium?: { tiers: number[]; shown: number };
   /** 頒獎台：前 3 名並列太多、舞台放不下的人數（完整名次看匯出） */
   podiumMore?: number;
+  /**
+   * 控台選了舞台要顯示哪一種排行（只在排行榜階段與結束後）：個人、各桌平均、各部門平均。沒有就是原本的畫面。
+   * groups 是平均分排行。舊版舞台不認得這兩個欄位，照原本的畫面顯示。
+   */
+  by?: 'person' | 'table' | 'dept';
+  groups?: QuizGroupRow[];
 }
 /** 舞台模式問答的階段（流程見 packages/core 的 team-quiz.ts）。 */
 export type TeamPhase = 'lobby' | 'question' | 'answer' | 'scores' | 'final' | 'ended';

@@ -206,6 +206,8 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       }
       case 'award/assign':
       case 'award/search':
+      case 'award/ranks':
+      case 'award/quiz':
         throw fail('offline_only');
       case 'claim/search':
         return searchWinners(s, typeof b.q === 'string' ? b.q : '');

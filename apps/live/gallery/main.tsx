@@ -46,6 +46,7 @@ const quiz = (over: Partial<QuizView>): QuizView => ({
   q: { kind: 'single', text: '公司成立至今幾年？', options: OPTS, limit: 20, points: 'standard', image: null }, ...over,
 });
 const board = (n: number) => Array.from({ length: n }, (_, i) => ({ r: Math.min(i + 1, 10), n: person(i).n, s: 9800 - i * 420 }));
+const groups = (n: number) => Array.from({ length: n }, (_, i) => ({ r: i + 1, n: i === 3 ? '主桌' : `第 ${i + 1} 桌`, s: 8421.3 - i * 367.4, c: 12 - (i % 5) }));
 const TEAMS = ['紅隊', '藍隊', '綠隊', '黃隊', '第 5 桌 研發一處與財務部聯隊', '第 6 桌', '第 7 桌', '第 8 桌', '第 9 桌', '第 10 桌', '第 11 桌', '第 12 桌', '第 13 桌', '第 14 桌'];
 const team = (over: Partial<TeamView>, teams = 4): TeamView => ({
   game: 't1', name: '舉牌搶答', total: 8, step: 2, phase: 'question', idx: 1, teams: TEAMS.slice(0, teams), totals: TEAMS.slice(0, teams).map((_, i) => 300 - i * 20),
@@ -150,6 +151,15 @@ export const STATES: Record<string, Shot> = {
   'quiz-podium': q(quiz({ phase: 'podium', board: board(3), podium: { tiers: [3, 2, 1], shown: 3 } })),
   'quiz-podium-12': q(quiz({ phase: 'podium', board: board(12).map((r, i) => ({ ...r, r: i < 2 ? 1 : i < 6 ? 2 : 3 })), podium: { tiers: [3, 2, 1], shown: 3 }, podiumMore: 8 })),
   'quiz-ended': q(quiz({ phase: 'ended', q: undefined })),
+  // 各桌、各部門平均分（AC-QUZ-09）：一般、上榜最多的 15 列、部門名稱很長、還沒有人上榜；結束後的個人排行
+  'quiz-tables': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: groups(5) })),
+  'quiz-tables-10': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: groups(10) })),
+  'quiz-tables-15': q(quiz({ phase: 'ended', q: undefined, board: board(5), by: 'table', groups: groups(15).map((r, i) => (i >= 9 ? { ...r, r: 10, s: 512.5 } : r)) })),
+  'x-depts-10': q(quiz({ phase: 'ended', q: undefined, board: board(5), by: 'dept', groups: groups(10).map((r, i) => ({ ...r, n: i % 2 ? `${X_DEPT}${i}` : DEPTS[i % DEPTS.length]! + (i || ''), s: 123456.7 - i, c: 1234 })) })),
+  'quiz-tables-empty': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: [] })),
+  'quiz-ended-person': q(quiz({ phase: 'ended', q: undefined, board: board(10), by: 'person' })),
+  // 問答頒獎：不是抽獎，直接公布
+  'draw-contest-3': draw(revealed(people(3), { name: '問答冠軍獎', kind: 'contest', provider: '總經理' })),
   'team-lobby': t(team({ phase: 'lobby', q: undefined })),
   'team-question': t(team({})),
   'team-answer': t(team({ phase: 'answer', answer: 2 })),

@@ -1,12 +1,14 @@
 import { useContext, createContext, useCallback, useEffect, useRef, useState } from 'react';
-import { primaryAction, type QuizCommand } from '@fafa/core';
+import { GROUP_MIN, primaryAction, type QuizCommand, type RankView } from '@fafa/core';
 import { optionLook } from '@fafa/core/quiz-look';
 import type { QuizPhase, QuizView, TeamView } from '@fafa/protocol';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
+import { QuizAward, type EndedGame } from './QuizAward';
 import { TeamPanel, type TeamSend } from './TeamConsole';
 
-interface Board { epoch: number; status: string; tables: number; quizzes: { id: string; name: string; count: number }[] }
+/** tablesClash：桌次轉成桌名後會撞名，排不出各桌平均。depts：有幾個部門。games：最近結束、可以頒獎的個人模式問答。 */
+interface Board { epoch: number; status: string; tables: number; tablesClash?: boolean; depts?: number; games?: EndedGame[]; quizzes: { id: string; name: string; count: number }[] }
 type Failure = Error & { status?: number; code?: string };
 
 export const QUIZ_PHASE_LABELS: Record<QuizPhase, string> = {
@@ -38,6 +40,33 @@ export function OptionChip({ i, text, state }: { i: number; text: string; state?
       <span className="qshape" data-shape={look.shape} aria-hidden="true" />
       <span className="qopt-text">{text}</span>
     </span>
+  );
+}
+
+/**
+ * 舞台顯示哪一種排行（AC-QUZ-09）：個人、各桌平均、各部門平均；結束後多一個「結束畫面」。
+ * 名單上沒有桌次或部門就沒有那個選項。只換舞台的畫面，不影響計分與流程。
+ */
+function RankPicker({ view, board, ready, show }: { view: QuizView; board: Board; ready: boolean; show: (by: RankView | null) => void }) {
+  const ended = view.phase === 'ended';
+  const tables = board.tables > 0 && !board.tablesClash;
+  const depts = (board.depts ?? 0) > 0;
+  if (!ended && !tables && !depts && !board.tablesClash) return null;
+  const now = view.by ?? (ended ? null : 'person');
+  const options: [RankView | null, string, boolean][] = [[null, '結束畫面', ended], ['person', '個人排行', true], ['table', '各桌平均', tables], ['dept', '各部門平均', depts]];
+  return (
+    <div className="stack" style={{ gap: 6 }} data-testid="quiz-rank-picker">
+      <span>舞台顯示</span>
+      <div className="scenes" role="group" aria-label="舞台顯示的排行">
+        {options.filter(([, , on]) => on).map(([by, label]) => <button key={label} aria-pressed={now === by} disabled={!ready} onClick={() => show(by)}>{label}</button>)}
+      </div>
+      {board.tablesClash && <span className="muted">名單上的桌次有重複（例如「5」和「第 5 桌」）或超過 20 字，不能排各桌平均。</span>}
+      {view.groups && (view.groups.length === 0 ? <span className="muted">還沒有平均分：至少要 {GROUP_MIN} 人作答，而且有人得分。</span> : (
+        <ol className="quiz-board" data-testid="quiz-groups">
+          {view.groups.map((r) => <li key={r.n}><span>{r.r}.</span> <span>{r.n}（{r.c} 人）</span> <strong>{r.s.toFixed(1)}</strong></li>)}
+        </ol>
+      ))}
+    </div>
   );
 }
 
@@ -139,6 +168,23 @@ export function QuizConsole({ eventId, online, view, team: live, skew, getToken 
     }
   }
 
+  /** 舞台換一種排行（null 是原本的畫面）；畫面跟著房間的即時訊息更新 */
+  async function show(by: RankView | null) {
+    if (!view || !board) return;
+    setBusy(true);
+    setError('');
+    try {
+      await post('show', { game: view.game, by, epoch: board.epoch });
+    } catch (e) {
+      const f = e as Failure;
+      if (f.code === 'control_lost') void load();
+      fail(f);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+  const awardFail = useCallback((e: Failure) => { if (e.code === 'control_lost') void load(); fail(e); }, [load, fail]);
+
   const sendTeam: TeamSend = async (body) => {
     if (!team || !board) return;
     setBusy(true);
@@ -167,6 +213,9 @@ export function QuizConsole({ eventId, online, view, team: live, skew, getToken 
   const canEnd = view && soloRunning && !['open', 'closing', 'podium'].includes(view.phase);
   const secondsLeft = (until?: number) => (until ? Math.max(0, Math.ceil((until - serverNow) / 1000)) : 0);
   const q = view?.q;
+  // 剛結束的這一場排在最前面（面板 15 秒才重讀一次，不等它）
+  const justEnded = view?.phase === 'ended' && !!view.board?.length ? [{ id: view.game, name: view.name }] : [];
+  const awardGames = [...justEnded, ...(board?.games ?? []).filter((g) => g.id !== justEnded[0]?.id)];
 
   return (
     <section className="card stack" data-testid="quiz-console">
@@ -174,6 +223,8 @@ export function QuizConsole({ eventId, online, view, team: live, skew, getToken 
       {!running && (
         <>
           {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{view.name}」已經結束。</p>}
+          {view?.phase === 'ended' && !!view.board?.length && board && <RankPicker view={view} board={board} ready={ready} show={(by) => void show(by)} />}
+          {board && <QuizAward games={awardGames} epoch={board.epoch} ready={ready} post={post} onFail={awardFail} />}
           {team?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{team.name}」已經結束。</p>}
           {board && board.quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>這場活動還沒有題庫。請先到後台的「問答題庫」新增。</p>}
           {board && board.quizzes.length > 0 && (
@@ -254,7 +305,8 @@ export function QuizConsole({ eventId, online, view, team: live, skew, getToken 
           )}
           {view.count !== undefined && (view.phase === 'open' || view.phase === 'closing' || view.phase === 'closed') && <p style={{ margin: 0 }} data-testid="quiz-count">已作答 <strong>{view.count}</strong> 人</p>}
           {view.missing !== undefined && view.missing > 0 && <p className="warn" style={{ margin: 0 }} data-testid="quiz-missing">有 {view.missing} 群手機的答案沒收到（連線出了問題），這些人這一題沒有分數。需要的話可以作廢本題。</p>}
-          {view.board && view.board.length > 0 && (view.phase === 'board' || view.phase === 'podium') && (
+          {view.phase === 'board' && board && <RankPicker view={view} board={board} ready={ready} show={(by) => void show(by)} />}
+          {view.board && view.board.length > 0 && !view.groups && (view.phase === 'board' || view.phase === 'podium') && (
             <ol className="quiz-board" data-testid="quiz-board">
               {view.board.map((r, i) => <li key={i}><span>{r.r}.</span> <span>{r.n}</span> <strong>{r.s}</strong></li>)}
             </ol>

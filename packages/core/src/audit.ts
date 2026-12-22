@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'winner.void': '作廢得獎者',
   'prize.bonus': '現場加碼',
   'award.assign': '指定頒獎',
+  'award.quiz': '問答頒獎',
   'prize.record': '修改獎品類型或價值依據',
   'winners.export': '匯出中獎清冊',
   'draw_audit.export': '匯出抽獎稽核紀錄',
