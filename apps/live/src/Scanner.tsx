@@ -130,7 +130,7 @@ export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
       {state === 'blocked' && (
         <div className="scanner-note stack" data-testid="scanner-blocked">
           <span>{inAppBrowser(navigator.userAgent)
-            ? '這個 App 裡的瀏覽器打不開相機。請從選單選「用其他瀏覽器開啟」，改用手機內建的瀏覽器或 Chrome；也可以用下面的欄位輸入，或改用「搜尋」。'
+            ? '從聊天軟體裡打開的網頁不能用相機。請從選單選「用其他瀏覽器開啟」，改用 Chrome 或手機原本的瀏覽器；也可以用下面的欄位輸入，或改用「搜尋」。'
             : '相機打不開。請在瀏覽器允許這個網頁使用相機；也可以用下面的欄位輸入，或改用「搜尋」。'}</span>
           <div><button type="button" onClick={() => setAttempt((n) => n + 1)}>再試一次</button></div>
         </div>
