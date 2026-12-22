@@ -161,7 +161,8 @@ function personalLink(origin: string, eventCode: string, code: string): string {
 }
 
 // ---------------------------------------------------------------- 公開
-app.get('/api/health', (c) => c.json({ ok: true }));
+// version：部署時帶進來的 commit，讓部署腳本確認線上真的是這一版（AC-OPS-02）
+app.get('/api/health', (c) => c.json({ ok: true, version: c.env.BUILD_COMMIT ?? null }));
 
 /** 部署前檢查：只回答能不能部署，不透露是哪場活動。 */
 app.get('/api/ops/deploy-check', async (c) => {

@@ -14,4 +14,6 @@ export interface Env {
   ROOM_SECRET: string;
   SUPABASE_URL: string;
   SUPABASE_PUBLISHABLE_KEY: string;
+  /** 部署的 commit（部署腳本用 --var 帶入；本機沒有） */
+  BUILD_COMMIT?: string;
 }

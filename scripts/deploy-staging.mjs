@@ -71,7 +71,7 @@ writeFileSync(
   { mode: 0o600 },
 );
 writeFileSync(configFile, wranglerConfig, { mode: 0o600 });
-const deploy = spawnSync('npx', ['wrangler', 'deploy', '--config', 'wrangler.staging.jsonc', '--secrets-file', secretsFile, '--message', `commit ${head.slice(0, 7)}`], {
+const deploy = spawnSync('npx', ['wrangler', 'deploy', '--config', 'wrangler.staging.jsonc', '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--message', `commit ${head.slice(0, 7)}`], {
   cwd: join(ROOT, 'apps/api'),
   stdio: 'inherit',
   env: { ...process.env, CLOUDFLARE_API_TOKEN: cfToken, CLOUDFLARE_ACCOUNT_ID: ACCOUNT },
@@ -81,18 +81,19 @@ if (deploy.status !== 0) fail('wrangler deploy 失敗。');
 
 // 6. 線上讀回（新的 workers.dev 網址生效可能要一兩分鐘，最多重試 90 秒）
 async function readBack() {
-  const health = await fetch(`${URL_BASE}/api/health`);
+  const health = await fetch(`${URL_BASE}/api/health`, { cache: 'no-store' });
+  const version = health.ok ? (await health.json()).version : null;
   const checkRes = await fetch(`${URL_BASE}/api/ops/deploy-check`, { cache: 'no-store' });
   const isJson = (checkRes.headers.get('content-type') ?? '').includes('application/json');
   const check = isJson ? await checkRes.json() : null;
   const page = await fetch(`${URL_BASE}/app/`);
-  return { ok: health.ok && check !== null && typeof check.ok === 'boolean' && page.ok, csp: !!page.headers.get('content-security-policy') };
+  return { version, ok: version === head && check !== null && typeof check.ok === 'boolean' && page.ok, csp: !!page.headers.get('content-security-policy') };
 }
-let result = { ok: false, csp: false };
+let result = { ok: false, csp: false, version: null };
 for (let i = 0; i < 10 && !result.ok; i++) {
   if (i > 0) await new Promise((r) => setTimeout(r, 9000));
-  result = await readBack().catch(() => ({ ok: false, csp: false }));
+  result = await readBack().catch(() => ({ ok: false, csp: false, version: null }));
 }
 console.log(`已部署 commit ${head.slice(0, 7)} 到 ${URL_BASE}`);
-console.log(`讀回：${result.ok ? '網站、API、資料庫連線都正常' : '失敗'}；安全標頭 ${result.csp ? '有' : '沒有'}`);
+console.log(`讀回：${result.ok ? '網站、API、資料庫連線都正常，線上就是這個 commit' : `失敗（線上版本：${result.version ?? '讀不到'}）`}；安全標頭 ${result.csp ? '有' : '沒有'}`);
 if (!result.ok || !result.csp) process.exit(1);

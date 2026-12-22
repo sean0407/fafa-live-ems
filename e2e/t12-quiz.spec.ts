@@ -129,6 +129,9 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   const frames: string[] = [];
   for (const [i, link] of links.entries()) {
     const ctx = await browser.newContext({ viewport: { width: i === 0 ? 320 : 375, height: 700 }, isMobile: true });
+    // 兩支手機的時鐘快、慢 10 分鐘：倒數與出題要照伺服器的時間，和別人同時開始（AC-QUZ-04）
+    const skew = i === 1 ? 600_000 : i === 2 ? -600_000 : 0;
+    if (skew) await ctx.addInitScript((ms) => { const real = Date.now.bind(Date); Date.now = () => real() + ms; }, skew);
     const phone = await ctx.newPage();
     phone.on('websocket', (ws) => ws.on('framereceived', (f) => frames.push(String(f.payload))));
     await phone.goto(link);
@@ -157,7 +160,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await expect(qc.getByTestId('quiz-answer')).toHaveCount(1); // 控台看得到正解
   await expect(stagePage.getByTestId('stage-quiz-right')).toHaveCount(0); // 舞台還沒有
   // 手機只有選項按鈕（字母、形狀、顏色、文字），沒有題目
-  for (const phone of phones) await expect(phone.getByTestId('quiz-option')).toHaveCount(4, SLOW);
+  await Promise.all(phones.map((phone, i) => expect(phone.getByTestId('quiz-option'), `第 ${i + 1} 支手機和舞台同時出題`).toHaveCount(4, { timeout: 2_000 })));
   await expect(phones[0]!.getByTestId('attendee-quiz')).not.toContainText(Q1);
   const opt = phones[0]!.getByTestId('quiz-option').first();
   await expect(opt.locator('.qopt-letter')).toHaveText('A');
@@ -199,6 +202,8 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await expect(phones[3]!.getByTestId('quiz-correct')).toContainText('正確答案是 B');
   await expect(phones[0]!.getByTestId('quiz-correct')).toHaveCount(0);
   await expect(phones[3]!.getByTestId('quiz-score')).toHaveText('0');
+  // 每題結束手機看得到自己目前的名次（AC-QUZ-02）
+  await expect(phones[0]!.getByTestId('attendee-quiz')).toContainText(/目前第 [1-3] 名/);
   await shot(phones[1]!, 't12-phone-result');
   await shot(stagePage, 't12-stage-reveal');
 
