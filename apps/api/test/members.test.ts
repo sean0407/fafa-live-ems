@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error 腳本是 .mjs，沒有型別
+import { OPEN_FUNCTIONS_SQL, TABLES_SQL } from '../../../scripts/ops/db-checks.mjs';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T04：成員、邀請與組織隔離的資料庫規則（AC-PLT-01、02、08）。需要本機 Supabase。
@@ -146,10 +148,7 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
 
   it('每張資料表都開了資料列權限、都登記在資料分類表', async () => {
     const info = await asAdmin(async (c) =>
-      (await c.query(`select c.relname as t, c.relrowsecurity as rls,
-                             exists (select 1 from public.data_registry r where r.table_name = c.relname) as registered
-                      from pg_class c join pg_namespace n on n.oid = c.relnamespace
-                      where n.nspname = 'public' and c.relkind = 'r' order by 1`)).rows as { t: string; rls: boolean; registered: boolean }[],
+      (await c.query(TABLES_SQL)).rows as { t: string; rls: boolean; registered: boolean }[],
     );
     expect(info.length).toBeGreaterThan(5);
     for (const r of info) {
@@ -160,9 +159,7 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
 
   it('app 的函式都不開放給公開金鑰或一般登入者執行', async () => {
     const open = await asAdmin(async (c) =>
-      (await c.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                      where n.nspname = 'app' and (has_function_privilege('public', p.oid, 'execute')
-                        or has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`)).rows.map((r) => r.proname),
+      (await c.query(OPEN_FUNCTIONS_SQL)).rows.map((r) => r.proname),
     );
     expect(open).toEqual([]);
   });

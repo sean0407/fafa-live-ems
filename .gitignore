@@ -53,9 +53,18 @@ apps/api/public/*
 # 只在維護者電腦上的東西：測試環境設定、內部筆記的位置、壓測報告
 wrangler.staging.jsonc
 staging.json
+wrangler.production.jsonc
+production.json
 CLAUDE.local.md
 tools/loadgen/reports/
 .scratch/
 *.p12
 *.pfx
 secrets*.json
+
+# 資料庫備份與刪除清單：一律放在專案以外，萬一放錯也不進版控
+*.age
+*.age.partial
+*.age.json
+*.restore.json
+fafa-*-deletions-*.json

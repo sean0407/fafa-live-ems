@@ -32,6 +32,7 @@ describe('金鑰掃描', () => {
     ['Slack', fake('xoxb-', 30)],
     ['GitHub 細部權杖', fake('github_pat_', 40)],
     ['Supabase 個人權杖', fake('sbp_', 40)],
+    ['age 私鑰', fake('AGE-SECRET-KEY-1', 58).toUpperCase()],
   ])('抓得到 %s 金鑰', (_n, key) => {
     expect(scan({ 'x.txt': `${key}\n` })).toBe(1);
   });

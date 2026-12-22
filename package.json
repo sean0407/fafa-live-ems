@@ -23,7 +23,11 @@
     "scan:secrets": "node scripts/secret-scan.mjs",
     "audit:deps": "npm audit --omit=dev --audit-level=high",
     "seed:demo": "node scripts/seed-demo.mjs",
-    "seed:rehearsal": "node scripts/seed-rehearsal.mjs"
+    "seed:rehearsal": "node scripts/seed-rehearsal.mjs",
+    "check:env": "node scripts/check-env.mjs",
+    "db:backup": "node scripts/db-backup.mjs",
+    "db:deletions": "node scripts/db-deletions.mjs",
+    "db:restore": "node scripts/db-restore.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

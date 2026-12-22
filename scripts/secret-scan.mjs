@@ -15,6 +15,7 @@ const PATTERNS = [
   ['Anthropic 或 OpenAI 金鑰', /\bsk-(ant-)?[A-Za-z0-9_-]{20,}/],
   ['GitHub token', /\bgh[pousr]_[A-Za-z0-9]{30,}/],
   ['Google API 金鑰', /\bAIza[0-9A-Za-z_-]{35}\b/],
+  ['age 私鑰（備份加密）', /\bAGE-SECRET-KEY-(PQ-)?1[A-Z0-9]{20,}/],
   ['連線字串裡的密碼', /postgres(?:ql)?:\/\/[^:\s/]+:(?!fafa_app_local_only@|postgres@)[^@\s]{6,}@/],
 ];
 const SKIP = [/^package-lock\.json$/, /\.(png|jpg|jpeg|gif|webp|ico|woff2?)$/i];

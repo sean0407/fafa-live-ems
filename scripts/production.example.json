@@ -1,0 +1,16 @@
+{
+  "environment": "production",
+  "url": "https://<正式環境的網域>",
+  "accountId": "<Cloudflare 帳號代號，不能和測試環境相同>",
+  "hyperdriveId": "<Hyperdrive 設定代號>",
+  "supabaseRef": "<Supabase 專案代號，不能和測試環境相同>",
+  "dbHost": "<Supabase 連線池的主機名稱>",
+  "dbCaFile": "<從 Supabase 後台下載的資料庫根憑證檔>",
+  "secretFiles": {
+    "cloudflareToken": "<檔案位置>",
+    "supabaseToken": "<檔案位置>",
+    "roomSecret": "<檔案位置>",
+    "dbPassword": "<檔案位置>",
+    "backupKey": "<檔案位置>"
+  }
+}

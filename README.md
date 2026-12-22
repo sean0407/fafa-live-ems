@@ -19,7 +19,7 @@
 
 ## 開發
 
-需要：Node 22 以上、npm、Docker、Supabase CLI、Google Chrome（測試用，不另外下載瀏覽器）。
+需要：Node 22 以上、npm、Docker、Supabase CLI、Google Chrome（測試用，不另外下載瀏覽器）、age（還原演練用的加密工具）。正式環境的工具要 Node 22.18 以上。
 
 ```bash
 npm install
@@ -35,6 +35,10 @@ npm run dev           # 建置前端並啟動，打開 http://localhost:8787/app
 | `npm run db:reset` | 清空本機資料庫並重跑全部 migration |
 | `npm run seed:demo -- --owner <登入的 Email>` | 建立一場示範活動（假名單、3 個獎項） |
 | `npm run seed:rehearsal -- --owner <登入的 Email> --date <彩排日期>` | 建立實機彩排用的兩場假活動，並存一份驗證碼 CSV 到 `rehearsal-out/`（不進版控） |
+| `npm run check:env -- --target staging` | 檢查測試或正式環境的設定（只讀） |
+| `npm run db:backup`、`db:deletions`、`db:restore` | 備份、匯出刪除清單、還原到空的資料庫 |
+
+正式環境的建立、部署、撤回、備份與還原見 `docs/runbook/production.md`。
 
 本機登入的驗證信在假信箱：`supabase status` 列出的 Mailpit 網址。
 

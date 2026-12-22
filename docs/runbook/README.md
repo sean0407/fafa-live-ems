@@ -10,12 +10,13 @@
 | [offline.md](offline.md) | 現場工作人員、主辦方 | 網路斷了，或事先練習 |
 | [incident.md](incident.md) | 現場工作人員、平台管理員 | 出狀況時 |
 | [data-deletion.md](data-deletion.md) | 主辦方、平台管理員、現場工作人員 | 活動後 |
+| [production.md](production.md) | 平台管理員 | 建立正式環境、每次上線、撤回、備份、還原 |
 
 ## 閱讀順序
 
 1. 主辦方：quick-start → before-event → event-night → data-deletion。
 2. 現場工作人員：event-night → offline → incident → data-deletion 的「清除報到站資料」。
-3. 平台管理員：incident 的第六、七節 → data-deletion。
+3. 平台管理員：incident 的第六、七節 → data-deletion → production。
 
 ## 寫法約定
 

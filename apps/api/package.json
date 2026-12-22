@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy:staging": "node ../../scripts/deploy-staging.mjs"
+    "deploy:staging": "node ../../scripts/deploy-staging.mjs",
+    "deploy:production": "node ../../scripts/deploy-production.mjs",
+    "rollback:production": "node ../../scripts/rollback-production.mjs"
   },
   "dependencies": {
     "@fafa/core": "*",

@@ -40,8 +40,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm i -g supabase@3.7.0
-      - name: 安裝中文字型（字型檢查與版面檢查要用真的中文字）
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - name: 安裝中文字型（字型檢查與版面檢查要用真的中文字）與 age（還原演練加密備份用）
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk age
       - name: 啟動本機資料庫
         # 先把 556xx 留給資料庫：它在系統隨機分配的範圍裡，偶爾會被別的連線先占走
         run: |
