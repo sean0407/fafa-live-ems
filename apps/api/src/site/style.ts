@@ -35,7 +35,6 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--num);outline-offse
 .hero h1{font-size:min(10.6vw,44px);line-height:1.14;letter-spacing:.01em}
 .hero h1 span{display:inline-block}
 .hero .lead{font-size:clamp(18px,2vw,21px);max-width:32em}
-.hero .lead span{display:inline-block}
 .go{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center}
 .go a:not(.btn){min-height:44px;display:inline-flex;align-items:center}
 figure{margin:0}
@@ -123,6 +122,7 @@ section.band{padding-block:clamp(64px,9vw,120px)}
 .hero h1{font-size:clamp(44px,5vw,72px)}
 .pitch{grid-template-columns:1fr auto;align-items:center;justify-items:stretch;gap:20px 48px}
 .pitch h1{grid-column:1/-1}
+.lead span{display:inline-block}
 .night{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,64px)}
 .night li{grid-template-columns:1fr;gap:24px;align-content:start}
 .pair{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}

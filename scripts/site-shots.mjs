@@ -41,6 +41,17 @@ const settle = async (page) => {
   await page.waitForTimeout(300);
 };
 
+/**
+ * 倒數停在指定的數字時拍（圖上的秒數要和替代文字一致）。count：只有顯示那個數字時才找得到的元素。
+ * 拍完數字已經換了就停下來報錯，重跑一次，不會留下秒數不對的圖。
+ */
+async function atCount(count, take) {
+  await count.waitFor();
+  const png = await take();
+  if (!(await count.isVisible())) throw new Error('拍的時候倒數剛好換了數字，請再跑一次。');
+  return png;
+}
+
 /** 舞台：樣張頁的一個畫面。picture：把樣張裡的測試圖換成真的節目表。 */
 async function stage(state, { theme = 'ticket', clip, picture } = {}) {
   const page = await open(1280, 720, 1.25);
@@ -69,15 +80,13 @@ async function attendee({ prizes = [], scene = 'welcome', quiz = null, ready }) 
   await page.getByTestId('attendee-page').waitFor();
   await page.getByTestId(ready).waitFor();
   await settle(page);
-  // 作答倒數固定停在同一個數字再拍，重跑出來的圖才會一樣
-  if (quiz) await page.getByText('14', { exact: true }).waitFor();
-  const png = await page.screenshot();
+  const png = await (quiz ? atCount(page.getByText('14', { exact: true }), () => page.screenshot()) : page.screenshot());
   await page.context().close();
   return png;
 }
 
-/** 控台：用假的登入與伺服器回應開真的控台，拍其中一塊。welcome：連上時房間說的現在狀態；pick：要拍哪一塊。 */
-async function controls({ width, welcome, pick }) {
+/** 控台：用假的登入與伺服器回應開真的控台，拍其中一塊。welcome：連上時房間說的現在狀態；pick：要拍哪一塊；count：畫面上有倒數時，要停在哪個數字。 */
+async function controls({ width, welcome, pick, count }) {
   const page = await open(width, 900, 2);
   const answers = {
     control: { epoch: 1, holder: 'me', status: 'open', at: new Date().toISOString(), offline: null, rehearsal: false },
@@ -108,7 +117,7 @@ async function controls({ width, welcome, pick }) {
   const part = await pick(page);
   // 卡片自己的框線與圓角拿掉：官網的外框會再畫一次
   await part.evaluate((el) => { el.style.border = '0'; el.style.borderRadius = '0'; });
-  const png = await part.screenshot();
+  const png = await (count ? atCount(count(page), () => part.screenshot()) : part.screenshot());
   await page.context().close();
   return png;
 }
@@ -135,12 +144,11 @@ const SHOTS = {
     take: () => controls({
       width: 456, welcome: { scene: 'draw', draw: { phase: 'spinning', prize: GRAND, count: 1, id: 'd1', seq: 1, round: 1, sample: [] } },
       pick: async (page) => {
-        const left = page.getByTestId('draw-auto-left');
-        await left.waitFor();
+        await page.getByTestId('draw-auto-left').waitFor();
         await settle(page);
-        await left.filter({ hasText: /^5$/ }).waitFor();
         return page.getByTestId('draw-panel');
       },
+      count: (page) => page.getByTestId('draw-auto-left').filter({ hasText: /^5$/ }),
     }),
   },
   'console-scenes': {
@@ -174,12 +182,13 @@ async function toWebp(page, png, width, quality) {
 }
 
 /**
- * 同一個畫面每次拍，字的邊緣會有肉眼看不出的差別。和現有的檔案比，沒有一個點差超過 SAME（0～255）就沿用舊檔，
- * 重跑才不會整批換檔名。
+ * 同一個畫面每次拍，字的邊緣會有肉眼看不出的差別。和現有的檔案比，沒有一個點差超過 SAME（0～255）、
+ * 平均差也不到 SAME_MEAN（底色小改會超過）就沿用舊檔，重跑才不會整批換檔名。
  */
-const SAME = 24;
+const SAME = 40;
+const SAME_MEAN = 0.6;
 async function sameAs(page, a, b) {
-  return page.evaluate(async ({ urls, limit }) => {
+  return page.evaluate(async ({ urls, limit, mean }) => {
     const [x, y] = await Promise.all(urls.map(async (src) => {
       const img = new Image();
       img.src = src;
@@ -191,8 +200,15 @@ async function sameAs(page, a, b) {
       ctx.drawImage(img, 0, 0);
       return ctx.getImageData(0, 0, canvas.width, canvas.height);
     }));
-    return x.width === y.width && x.height === y.height && x.data.every((v, i) => Math.abs(v - y.data[i]) <= limit);
-  }, { urls: [a, b].map((f) => `data:image/webp;base64,${f.toString('base64')}`), limit: SAME });
+    if (x.width !== y.width || x.height !== y.height) return false;
+    let sum = 0;
+    for (let i = 0; i < x.data.length; i++) {
+      const diff = Math.abs(x.data[i] - y.data[i]);
+      if (diff > limit) return false;
+      sum += diff;
+    }
+    return sum / x.data.length <= mean;
+  }, { urls: [a, b].map((f) => `data:image/webp;base64,${f.toString('base64')}`), limit: SAME, mean: SAME_MEAN });
 }
 
 const page = await open(800, 600, 1);

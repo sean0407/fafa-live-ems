@@ -1,5 +1,5 @@
 import { html } from 'hono/html';
-import { ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
+import { ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
 import { STAGE_IMAGE_LIMIT, THEME_LABELS, type Theme } from '@fafa/core/color';
 import { page, shot, type Html } from './layout.js';
 
@@ -33,7 +33,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 </div>
 <figure>
 <div class="screen">${shot('stage-draw', { first: true, sizes: '(min-width:1160px) 1120px, calc(100vw - 40px)', alt: '大螢幕揭曉畫面：頭獎旅遊券，得獎者林志強，業務部，蓋上「得獎」的章' })}</div>
-<figcaption>大螢幕揭曉的實際畫面。這一頁的圖都是從系統直接截下來的，姓名、獎項和活動是虛構的。</figcaption>
+<figcaption>大螢幕揭曉的實際畫面。這一頁的圖都是系統的畫面，用虛構的姓名、獎項和活動拍的。</figcaption>
 </figure>
 </div></div>
 
@@ -52,7 +52,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 <section class="band paper" aria-labelledby="fair"><div class="wrap">
 <div class="pair">
 <div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>得獎者在動畫開始前由系統亂數決定。揭曉之前，畫面上不會顯示是誰，操作的人也看不到。取消、作廢、重抽都會再記一筆，原本的紀錄不會被改掉。</p>
-<h3><span>等主持人喊，</span><span>或讓它自己揭曉</span></h3><p>每個獎項可以選自己按「揭曉」，或開始後 ${AUTO_REVEAL_MIN} 到 ${AUTO_REVEAL_MAX} 秒自動揭曉。主持人還沒準備好，按一下就改回自己按。</p></div>
+<h3><span>等主持人喊，</span><span>或讓它自己揭曉</span></h3><p>事先設定的獎項，每一個都可以選自己按「揭曉」，或開始後 ${AUTO_REVEAL_MIN} 到 ${AUTO_REVEAL_MAX} 秒自動揭曉。主持人還沒準備好，按一下，這一輪就改成自己按。</p></div>
 <div class="panel">${shot('console-draw', { alt: '控台的抽獎區：頭獎旅遊券第 1 輪，結果已經決定，還沒公布，這台電腦現在也看不到是誰；5 秒後自動揭曉，旁邊有「先不要自動揭曉」「揭曉」「整輪取消」三個按鈕' })}</div>
 </div>
 <figure>
@@ -73,7 +73,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 </div>
 <div class="two">
 <div class="say"><div class="screen">${shot('stage-tables', { alt: '大螢幕的各桌平均分排行：第 1 桌 8421.3 分，第 2 桌 8053.9 分，第 3 桌 7686.5 分，主桌和第 5 桌在後面' })}</div>
-<h3>不只比個人，也比哪一桌</h3><p>排行可以換成各桌或各部門的平均分。用平均算，人多的桌不會比較占便宜。</p></div>
+<h3>不只比個人，也比哪一桌</h3><p>排行可以換成各桌或各部門的平均分，有 ${GROUP_MIN} 個人以上作答就列入。用平均算，人多的桌不會比較占便宜。</p></div>
 <div class="say"><div class="screen">${shot('stage-award', { alt: '大螢幕公布問答冠軍獎：王小明、林怡君、陳冠宇三位，標明是問答頒獎，由總經理頒發' })}</div>
 <h3>問答前幾名，直接頒獎</h3><p>結束後選要頒給前幾名，大螢幕馬上公布，得獎的人手機也會收到通知。中獎清冊會標明是競賽，不是抽出來的。</p></div>
 </div>
