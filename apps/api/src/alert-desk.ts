@@ -1,14 +1,25 @@
 import {
-  allowTest, applyReport, freshState, parseWebhook, planSend, settleSend, testText, webhookBody,
+  allowTest, applyReport, freshState, parseWebhook, planSend, settleSend, testText, waiting, webhookBody,
   type AlertState, type LastSend, type Report, type SendResult, type Service,
 } from './alert-rules.js';
 
 /** 等聊天服務回應最多這麼久 */
 export const SEND_TIMEOUT_MS = 5_000;
+/** 測試排隊最多等這麼久（前面有正式的通知在送）；輪到時已經超過就不送了 */
+export const TEST_WAIT_MS = 6_000;
 
 export interface DeskStore { get(): Promise<AlertState | undefined>; put(state: AlertState): Promise<void> }
 export interface DeskConfig { webhook: string | undefined; deployEnv: string | undefined }
-export interface DeskStatus { last: LastSend | null; checkedAt: number | null }
+export interface DeskStatus {
+  last: LastSend | null;
+  /** 最近一次檢查資料庫的時間與結果 */
+  checkedAt: number | null; dbDown: boolean;
+  /** 最近一次收到排程工作的結果 */
+  jobsAt: number | null;
+  /** 該說但還沒送到的 */
+  waiting: string[];
+}
+export type TestResult = { sent: false; why: 'none' | 'bad' | 'limited' | 'busy' } | { sent: true; result: SendResult };
 
 /**
  * 送一則到聊天服務。只回結果的種類：錯誤物件與對方的回應都可能帶著網址，一律不往外傳、不記錄。
@@ -65,23 +76,35 @@ export class AlertDesk {
     });
   }
 
-  /** 平台後台的「送一則測試」。太頻繁或還沒設定時不送。 */
-  test(): Promise<{ sent: false; why: 'off' | 'limited' } | { sent: true; result: SendResult }> {
-    return this.inTurn(async () => {
-      const hook = parseWebhook(this.config.webhook);
-      if (hook.state !== 'ready') return { sent: false as const, why: 'off' as const };
+  /**
+   * 平台後台的「送一則測試」。正式的通知優先：測試只在排隊時占次數、記結果，等聊天服務回應時不擋後面的正式通知。
+   * 太頻繁、還沒設定、排太久時不送。
+   */
+  async test(): Promise<TestResult> {
+    const hook = parseWebhook(this.config.webhook);
+    if (hook.state !== 'ready') return { sent: false, why: hook.state };
+    const asked = this.now();
+    const no = await this.inTurn(async () => {
+      if (this.now() - asked > TEST_WAIT_MS) return 'busy' as const;
       const state = (await this.store.get()) ?? freshState();
-      if (!allowTest(state, this.now())) return { sent: false as const, why: 'limited' as const };
+      if (!allowTest(state, this.now())) return 'limited' as const;
       await this.store.put(state);
-      const result = await sendWebhook(hook, testText(this.config.deployEnv, this.now()));
+      return null;
+    });
+    if (no) return { sent: false, why: no };
+    const result = await sendWebhook(hook, testText(this.config.deployEnv, this.now()));
+    const saved = this.inTurn(async () => {
+      const state = (await this.store.get()) ?? freshState();
       state.last = { at: this.now(), kind: 'test', result };
       await this.store.put(state);
-      return { sent: true as const, result };
-    });
+    }).catch(() => undefined);
+    // 前面若有正式的通知在送，不等它：結果先回給畫面
+    await Promise.race([saved, new Promise((r) => setTimeout(r, 1_000))]);
+    return { sent: true, result };
   }
 
   async status(): Promise<DeskStatus> {
-    const state = await this.store.get();
-    return { last: state?.last ?? null, checkedAt: state?.checkedAt ?? null };
+    const st = (await this.store.get()) ?? freshState();
+    return { last: st.last, checkedAt: st.checkedAt, dbDown: !!st.streaks.db, jobsAt: st.jobsAt, waiting: waiting(st) };
   }
 }

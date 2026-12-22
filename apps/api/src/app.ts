@@ -3490,10 +3490,11 @@ auth.get('/platform/today', async (c) => {
 auth.get('/platform/alerts', async (c) => c.json(await alertsView(c.env), 200, { 'cache-control': 'no-store' }));
 
 auth.post('/platform/alerts/test', async (c) => {
-  if ((await alertsView(c.env)).setup !== 'ready') return err('還沒設定通知，沒有地方可以送。請先在部署設定加上通知的網址。', 409, 'alerts_off');
   const r = await sendTest(c.env);
-  if (!r.sent) return Response.json({ error: '測試通知送得太頻繁了，請過 10 分鐘再試。', code: 'rate_limited' }, { status: 429 });
-  return c.json({ result: r.result });
+  if (r.sent) return c.json({ result: r.result });
+  if (r.why === 'limited') return Response.json({ error: '測試通知送得太頻繁了，請過 10 分鐘再試。', code: 'rate_limited' }, { status: 429 });
+  if (r.why === 'busy') return Response.json({ error: '測試通知等太久沒有結果，不確定有沒有送出。請過一分鐘重新整理，看「最近一次送出」。', code: 'alerts_busy' }, { status: 503 });
+  return r.why === 'bad' ? err('通知的網址格式不對，測試送不出去。請檢查部署設定裡的網址。', 409, 'alerts_bad') : err('還沒設定通知，沒有地方可以送。請先在部署設定加上通知的網址。', 409, 'alerts_off');
 });
 
 // 支援模式期間讀名單與中獎資料（AC-PLT-07）：每次都記在組織的操作紀錄

@@ -1,8 +1,7 @@
 import type { Env } from './env.js';
 import { queryOnce } from './db.js';
 import { wipeRooms } from './app.js';
-import type { JobKey, Outcome } from './alert-rules.js';
-import { jobOutcome, reportJobs } from './alerts.js';
+import { jobDone, reportJobs, type Jobs } from './alerts.js';
 import { recordError } from './errors.js';
 
 /** 每小時的這一分鐘跑資料刪除（其他分鐘只跑使用期限） */
@@ -21,10 +20,10 @@ export interface RetentionResult {
  * 做完把每件工作的結果報給系統通知（alerts.ts）。
  */
 export async function runScheduled(env: Env, at: number = Date.now()): Promise<{ expired: number; retention: RetentionResult | null }> {
-  const jobs: Partial<Record<JobKey, Outcome>> = {};
-  const [row] = await queryOnce<{ n: number }>(env, 'select app.expire_events_now() as n', []).then((rows) => { jobs.expire = 'ok'; return rows; }, async (e: unknown) => {
+  const jobs: Jobs = {};
+  const [row] = await queryOnce<{ n: number }>(env, 'select app.expire_events_now() as n', []).then((rows) => { jobs.expire = jobDone(true); return rows; }, async (e: unknown) => {
     // 使用期限失敗不能擋住刪除
-    jobs.expire = jobOutcome(e);
+    jobs.expire = jobDone(false);
     await recordError(env, 'scheduled', 'scheduled/expire', e);
     return [] as { n: number }[];
   });
@@ -32,12 +31,12 @@ export async function runScheduled(env: Env, at: number = Date.now()): Promise<{
   try {
     if (new Date(at).getUTCMinutes() === RETENTION_MINUTE) {
       retention = await runRetention(env);
-      jobs.retention = retention.failed > 0 ? 'failed' : 'ok';
-      jobs.wipe = retention.cleared ? 'ok' : 'failed';
+      jobs.retention = jobDone(retention.failed === 0);
+      jobs.wipe = jobDone(retention.cleared);
     }
   } catch (e) {
     // 失敗時先寫錯誤紀錄，再往外丟：排程本身照樣顯示失敗
-    jobs.retention = jobOutcome(e);
+    jobs.retention = jobDone(false);
     await recordError(env, 'scheduled', 'scheduled/retention', e);
     throw e;
   } finally {

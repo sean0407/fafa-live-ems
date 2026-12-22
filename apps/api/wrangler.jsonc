@@ -21,7 +21,7 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["EventRoom"] },
     { "tag": "v2", "new_sqlite_classes": ["RoomShard"] },
-    // 系統通知（src/alert-box.ts）。部署過之後這一筆與 AlertBox 類別要一直留著：要停用通知是拿掉 ALERT_WEBHOOK_URL，不是退掉這裡
+    // 系統通知（src/alert-box.ts）。部署過之後這一筆與 AlertBox 類別永遠留著，不要退回沒有它們的舊版（docs/runbook/incident.md 第八節）。要停用通知是移除 ALERT_WEBHOOK_URL
     { "tag": "v3", "new_sqlite_classes": ["AlertBox"] }
   ],
   // Hyperdrive：id 是佔位的 0，部署腳本會換成設定檔裡的。以應用程式角色 fafa_app 經 Supabase 連線池（session 模式）連線。

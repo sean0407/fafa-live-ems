@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './supabase';
 import { useAsync } from './hooks';
 
@@ -7,7 +7,7 @@ import { useAsync } from './hooks';
 
 type Result = 'ok' | 'timeout' | 'network' | 'redirect' | 'refused' | 'server';
 type Alerts = { setup: 'none' | 'bad' } | {
-  setup: 'ready'; service: string; reachable: boolean; checkedAt: number | null;
+  setup: 'ready'; service: string; reachable: boolean; checkedAt: number | null; dbDown: boolean; jobsAt: number | null; waiting: string[];
   last: { at: number; kind: 'alert' | 'test'; result: Result } | null;
 };
 
@@ -24,16 +24,28 @@ const RESULT: Record<Result, string> = {
 export function PlatformAlerts() {
   const [data, setData] = useState<Alerts | null>(null);
   const [notice, setNotice] = useState('');
+  const [stale, setStale] = useState(false);
   const { error, busy, run } = useAsync();
+  // 第幾次讀：先送出的比較晚回來時，不蓋掉後面讀到的
+  const turn = useRef(0);
   const fetchAlerts = useCallback(async () => {
+    const mine = ++turn.current;
     try {
-      setData(await api<Alerts>('/platform/alerts'));
+      const next = await api<Alerts>('/platform/alerts');
+      if (mine === turn.current) { setData(next); setStale(false); }
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setData(null);
       throw e;
     }
   }, []);
   useEffect(() => { void run(fetchAlerts); }, [run, fetchAlerts]);
+  // 開著的時候每 30 秒更新一次，分頁在背景時不更新。安靜地更新：不清掉剛才測試的結果與錯誤
+  useEffect(() => {
+    const quiet = () => { if (document.visibilityState === 'visible') void fetchAlerts().catch(() => setStale(true)); };
+    const t = setInterval(quiet, 30_000);
+    document.addEventListener('visibilitychange', quiet);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', quiet); };
+  }, [fetchAlerts]);
 
   const test = () => run(async () => {
     setNotice('');
@@ -56,11 +68,14 @@ export function PlatformAlerts() {
           {data.reachable ? (
             <>
               <span data-testid="alerts-last">{data.last ? `最近一次送出：${time(data.last.at)}（${data.last.kind === 'test' ? '測試' : '系統狀況'}），${RESULT[data.last.result]}。` : '還沒有送出過通知。'}</span>
-              <span className="muted">{data.checkedAt ? `最近一次檢查：${time(data.checkedAt)}（每分鐘一次）` : '還沒有檢查過，部署後要等一兩分鐘。'}</span>
+              {data.waiting.length > 0 && <span className="warn-text" data-testid="alerts-waiting">還沒送達：{data.waiting.join('；')}。系統會自動再送。</span>}
+              <span className={data.dbDown ? 'warn-text' : 'muted'} data-testid="alerts-checked">{data.checkedAt ? `最近一次檢查資料庫：${time(data.checkedAt)}，${data.dbDown ? '連不上' : '連得上'}（每分鐘一次）` : '還沒有檢查過資料庫，部署後要等一兩分鐘。'}</span>
+              <span className="muted" data-testid="alerts-jobs">{data.jobsAt ? `最近一次排程工作回報：${time(data.jobsAt)}（每分鐘一次）` : '還沒有收到排程工作的回報。'}</span>
             </>
           ) : <span className="warn-text">讀不到通知的紀錄，請重新整理這一頁。</span>}
         </>
       )}
+      {stale && <span className="warn-text">自動更新沒有成功，上面是剛才的資料。</span>}
       {data && <div><button disabled={busy || data.setup !== 'ready'} onClick={() => void test()}>送一則測試</button></div>}
     </section>
   );

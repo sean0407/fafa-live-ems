@@ -2,18 +2,19 @@
 -- 要不要通知、通知過哪些，記在 AlertBox（Durable Object，apps/api/src/alert-box.ts），不在資料庫：資料庫連不上時也要能通知。
 --
 -- * error_events 同一種錯誤會一直累加在同一列，算不出「最近 5 分鐘幾筆」。多一張 error_minutes 記每分鐘、每場活動的筆數，
---   由 app.error_record 順便寫；沒有錯誤就沒有任何寫入。排程自己的錯誤不算進去（排程失敗另外通知）。
--- * 每小時最多 500 列的上限只管 error_events；滿了之後的錯誤照樣算進筆數，錯誤風暴時才看得出來。
+--   由 app.error_count 寫；沒有錯誤就沒有任何寫入。排程自己的錯誤 API 不會算進去（排程失敗另外通知）。
+-- * app.error_count 和 app.error_record 是分開的兩句：error_record 整筆交易拿著全域的鎖，錯誤風暴時會排隊；
+--   筆數只鎖自己那一列（主鍵衝突就累加），一句只碰一列，不會和別人互等。每小時 500 列的上限也只管 error_events。
 -- * app.alert_snapshot 只回筆數與活動代碼：沒有組織與活動名稱，沒有個資。
 --
 -- 上線順序：先套用這個 migration，再部署 API（新版 API 設了通知網址之後會呼叫 app.alert_snapshot）。
---   舊版 API 配新的資料庫可以照常用：app.error_record 的參數與回傳都沒變。
+--   舊版 API 配新的資料庫可以照常用：app.error_record 完全沒動。
 --
 -- 回滾：
 --   只是不要通知：拿掉部署設定的 ALERT_WEBHOOK_URL 就停了，資料庫不用動。
 --   真的要退資料庫（先確認通知已經停用；這張表只有一天的筆數，不用備份）：
---   1. app.error_record、app.error_events_prune 換回 20261223000021 的版本。
---   2. drop function app.alert_snapshot()。
+--   1. app.error_events_prune 換回 20261223000021 的版本。
+--   2. drop function app.alert_snapshot(), app.error_count(uuid, integer)。
 --   3. drop table public.error_minutes; delete from public.data_registry where table_name = 'error_minutes'。
 
 create table public.error_minutes (
@@ -29,41 +30,28 @@ insert into public.data_registry (table_name, has_personal_data, retention, purg
 alter table public.error_minutes enable row level security;
 revoke all on public.error_minutes from public, anon, authenticated, fafa_app;
 
--- 其餘同 20261223000021，多了 error_minutes 那一段
-create or replace function app.error_record(p_source text, p_path text, p_name text, p_code text, p_message text, p_event uuid) returns boolean
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  v_event uuid := case when exists (select 1 from public.events where id = p_event) then p_event end;
-  v_path text := left(coalesce(p_path, ''), 200);
-  v_name text := left(coalesce(p_name, 'Error'), 60);
-  v_code text := left(p_code, 20);
-  v_id bigint;
-begin
-  perform pg_advisory_xact_lock(hashtextextended('error_events', 0));
-  if p_source <> 'scheduled' then
-    insert into public.error_minutes as m (minute, event_id) values (date_trunc('minute', now()), v_event)
-      on conflict (minute, event_id) do update set count = m.count + 1;
-  end if;
-  select id into v_id from public.error_events
-   where at > now() - interval '1 hour' and source = p_source and path = v_path and name = v_name
-     and code is not distinct from v_code and event_id is not distinct from v_event
-   order by at desc limit 1;
-  if v_id is not null then
-    update public.error_events set count = count + 1, at = now() where id = v_id;
-    return true;
-  end if;
-  if (select count(*) from public.error_events where at > now() - interval '1 hour') >= 500 then return false; end if;
-  insert into public.error_events (source, path, name, code, message, event_id)
-    values (p_source, v_path, v_name, v_code, left(coalesce(p_message, ''), 200), v_event);
-  return true;
-end $$;
+-- 這一分鐘多了幾筆錯誤（Worker 用）。p_count 含節流時略過、沒有逐筆寫的。活動不存在就算在「分不出是哪一場」。
+create function app.error_count(p_event uuid, p_count integer) returns void
+language sql security definer set search_path = public, pg_temp as $$
+  insert into public.error_minutes as m (minute, event_id, count)
+    values (date_trunc('minute', now()), (select e.id from public.events e where e.id = p_event), least(greatest(p_count, 1), 1000000))
+    on conflict (minute, event_id) do update set count = least(m.count::bigint + excluded.count, 2000000000)::integer
+$$;
+revoke all on function app.error_count(uuid, integer) from public, anon, authenticated;
+grant execute on function app.error_count(uuid, integer) to fafa_app;
 
--- 其餘同 20261223000021：順便清一天前的每分鐘筆數（回傳的還是 error_events 刪了幾列）
+-- 其餘同 20261223000021：順便清一天前的每分鐘筆數（回傳的還是 error_events 刪了幾列）。
+-- 分批刪，一次最多 100,000 列；每小時跑一次，一天清得掉 240 萬列。一天 1,440 分鐘，要同時有一千六百多場活動每分鐘都出錯才會追不上。
 create or replace function app.error_events_prune(p_now timestamptz) returns integer
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare n integer;
 begin
-  delete from public.error_minutes where minute < p_now - interval '1 day';
+  for i in 1..10 loop
+    delete from public.error_minutes where ctid = any (array(
+      select ctid from public.error_minutes where minute < p_now - interval '1 day' order by minute limit 10000));
+    get diagnostics n = row_count;
+    exit when n < 10000;
+  end loop;
   delete from public.error_events where id in (select id from public.error_events where at < p_now - interval '30 days' limit 20000);
   get diagnostics n = row_count;
   return n;

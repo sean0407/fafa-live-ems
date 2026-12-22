@@ -19,8 +19,11 @@ export const QUIET_BELOW = 3;
 /** 連續失敗幾次才通知。有活動進行中就快一點；排程每分鐘一次，刪除與清房間每小時一次。 */
 export const STREAK_LIVE: Record<JobKey, number> = { db: 1, expire: 1, retention: 1, wipe: 1, check: 3 };
 export const STREAK_IDLE: Record<JobKey, number> = { db: 1, expire: 3, retention: 2, wipe: 2, check: 5 };
-/** 好了之後要穩定這麼久才說「已恢復」：時好時壞不會一直來回通知 */
+/** 每分鐘看得到的狀況：連續看到好的這麼久才算恢復，時好時壞不會一直來回通知。每小時才做一次的，成功一次就算。 */
 export const RECOVER_MS = 5 * MIN;
+const RECOVER: Record<AlertKey, number> = { db: RECOVER_MS, errors: RECOVER_MS, expire: RECOVER_MS, check: RECOVER_MS, retention: 0, wipe: 0 };
+/** 一次觀測的有效時間：比這更久的不拿來通知，也不算「連續」；晚這麼久才送到的回報不收 */
+const FRESH: Record<AlertKey, number> = { db: 5 * MIN, errors: 5 * MIN, expire: 5 * MIN, check: 5 * MIN, retention: 150 * MIN, wipe: 150 * MIN };
 /** 同一種狀況（恢復後又壞）最快隔這麼久才再通知 */
 export const COOLDOWN_MS = 10 * MIN;
 /** 一直沒好：隔這麼久再提醒一次 */
@@ -28,12 +31,13 @@ export const REMIND_LIVE_MS = 30 * MIN;
 export const REMIND_IDLE_MS = 6 * HOUR;
 /** 每小時最多送幾則（送失敗的也算）；測試另外算 */
 export const MAX_PER_HOUR = 12;
-/** 送失敗後隔這麼久再試 */
+/** 送失敗後隔這麼久再試，連續失敗就慢慢拉長到 RETRY_MAX_MS（一小時不超過 8 次，不會把每小時上限用完） */
 export const RETRY_MS = 3 * MIN;
-/** 「已恢復」一直送不出去，過這麼久就算了 */
-const GIVE_UP_MS = HOUR;
-/** 這麼久沒有檢查過（例如中間拿掉設定）：之前記的狀況都不算數，重新開始 */
-const STALE_MS = HOUR;
+export const RETRY_MAX_MS = 10 * MIN;
+/** 「已恢復」送不出去時最多留這麼久；這麼久沒有任何回報（例如拿掉設定）時，之前記的狀況也不算數 */
+export const KEEP_MS = 24 * HOUR;
+/** 資料庫連不上之後，之前看到的「有活動進行中」最多再算這麼久 */
+const LIVE_KEEP_MS = 6 * HOUR;
 /** 平台後台的「送一則測試」：10 分鐘最多 3 則 */
 export const TEST_LIMIT = 3;
 export const TEST_WINDOW_MS = 10 * MIN;
@@ -70,10 +74,10 @@ export const webhookBody = (service: Service, text: string): Record<string, unkn
 /** db：連不連得上資料庫；check：連得上但讀不到錯誤筆數；其他是排程的工作 */
 export type JobKey = 'db' | 'expire' | 'retention' | 'wipe' | 'check';
 export type AlertKey = JobKey | 'errors';
-/** unknown：資料庫連不上才沒做成，不能說是這件工作壞了 */
-export type Outcome = 'ok' | 'failed' | 'unknown';
+/** 一次觀測：什麼時候看到的、是好是壞。同一種狀況只收比手上新的，晚到的舊結果不算。 */
+export interface Seen { result: 'ok' | 'failed'; at: number }
 
-/** app.alert_snapshot() 的結果。筆數來自 error_minutes：Worker 端有節流，實際的錯誤只會更多。 */
+/** app.alert_snapshot() 的結果。筆數來自 error_minutes（errors.ts 節流時略過的也算在裡面，最慢晚一分鐘）。 */
 export interface Snapshot {
   /** 進行中的活動代碼（今天的、已開放報到到結束），最多 20 個；liveTotal 是總數 */
   live: string[]; liveTotal: number;
@@ -81,31 +85,41 @@ export interface Snapshot {
   /** 最近 10 分鐘的錯誤分得出是哪一場的 */
   events: { code: string; n: number }[];
 }
-export interface Report { outcomes: Partial<Record<JobKey, Outcome>>; snapshot?: Snapshot }
+/** watch：每分鐘看一次資料庫與錯誤；jobs：排程的工作做完。只寫這一次真的看到的，沒看到的不要放。 */
+export interface Report { from: 'watch' | 'jobs'; outcomes: Partial<Record<JobKey, Seen>>; snapshot?: Snapshot }
 
 // ---- 記著的狀態（存在 AlertBox，沒有個資）
 interface Incident {
   since: number;
-  /** 從什麼時候開始是好的；還壞著是 null */
+  /** 從什麼時候開始連續看到好的；還壞著、或中間斷了看不到是 null */
   okSince: number | null;
+  /** 確定恢復的時間；「已恢復」還沒送到之前一直留著，除非同一種狀況又發生 */
+  recovered: number | null;
   /** 最近一次送成功（出狀況或提醒）的時間；還沒送出過是 null */
   told: number | null;
 }
 export type SendResult = 'ok' | 'timeout' | 'network' | 'redirect' | 'refused' | 'server';
 export interface LastSend { at: number; kind: 'alert' | 'test'; result: SendResult }
 export interface AlertState {
+  /** 最近一次收到「看資料庫與錯誤」與「排程工作」的回報 */
   checkedAt: number | null;
+  jobsAt: number | null;
+  /** 每種狀況最近一次真的看到的時間 */
+  seen: Partial<Record<AlertKey, number>>;
   streaks: Partial<Record<JobKey, { n: number; since: number }>>;
   snapshot: Snapshot | null;
+  snapshotAt: number;
   incidents: Partial<Record<AlertKey, Incident>>;
   told: Partial<Record<AlertKey, number>>;
   sends: number[];
   tests: number[];
+  /** 連續送失敗幾次 */
+  fails: number;
   retryAt: number;
   last: LastSend | null;
 }
 export const freshState = (): AlertState =>
-  ({ checkedAt: null, streaks: {}, snapshot: null, incidents: {}, told: {}, sends: [], tests: [], retryAt: 0, last: null });
+  ({ checkedAt: null, jobsAt: null, seen: {}, streaks: {}, snapshot: null, snapshotAt: 0, incidents: {}, told: {}, sends: [], tests: [], fails: 0, retryAt: 0, last: null });
 
 // 嚴重的排前面：一則裝不下、快到上限時先說重要的
 const KEYS: AlertKey[] = ['db', 'errors', 'expire', 'wipe', 'retention', 'check'];
@@ -119,38 +133,61 @@ export function errorLevel(s: Snapshot | null): Level {
   return spike || s.hour >= HOURLY_MAX ? 'raise' : 'hold';
 }
 
-const isLive = (st: AlertState): boolean => (st.snapshot?.liveTotal ?? 0) > 0;
+const isLive = (st: AlertState, now: number): boolean => (st.snapshot?.liveTotal ?? 0) > 0 && now - st.snapshotAt <= LIVE_KEEP_MS;
 
-function levelOf(st: AlertState, key: AlertKey): Level {
-  if (key === 'errors') return st.streaks.check ? 'hold' : errorLevel(st.snapshot);
+function levelOf(st: AlertState, key: AlertKey, now: number): Level {
+  if (key === 'errors') return errorLevel(st.snapshot);
   const n = st.streaks[key]?.n ?? 0;
-  return n === 0 ? 'clear' : n >= (isLive(st) ? STREAK_LIVE : STREAK_IDLE)[key] ? 'raise' : 'hold';
+  return n === 0 ? 'clear' : n >= (isLive(st, now) ? STREAK_LIVE : STREAK_IDLE)[key] ? 'raise' : 'hold';
 }
 
-/** 把這次檢查的結果記進狀態（就地更新） */
-export function applyReport(st: AlertState, report: Report, now: number): void {
-  if (st.checkedAt !== null && now - st.checkedAt > STALE_MS) { st.incidents = {}; st.streaks = {}; st.snapshot = null; }
-  st.checkedAt = now;
-  if (report.snapshot) st.snapshot = report.snapshot;
-  for (const [key, outcome] of Object.entries(report.outcomes) as [JobKey, Outcome][]) {
-    if (outcome === 'ok') delete st.streaks[key];
-    else if (outcome === 'failed') st.streaks[key] = { n: (st.streaks[key]?.n ?? 0) + 1, since: st.streaks[key]?.since ?? now };
+/** 這次觀測比手上的新、也沒有晚到太久才收 */
+const isNews = (st: AlertState, key: AlertKey, at: number, now: number): boolean => at > (st.seen[key] ?? -Infinity) && now - at <= FRESH[key];
+
+/** 收下一次觀測，重新判斷這一種狀況（只有這一種：沒看到的不能因為別的回報來了就往前推） */
+function observe(st: AlertState, key: AlertKey, at: number, failed: boolean): void {
+  const gap = at - (st.seen[key] ?? -Infinity) > FRESH[key];
+  st.seen[key] = at;
+  if (key !== 'errors') {
+    const before = gap ? undefined : st.streaks[key];
+    if (failed) st.streaks[key] = { n: (before?.n ?? 0) + 1, since: before?.since ?? at };
+    else delete st.streaks[key];
   }
-  for (const key of KEYS) {
-    const inc = st.incidents[key];
-    // 資料庫連不上時其他的都看不準：不新增也不算恢復，等連上再說
-    const level = st.streaks.db && key !== 'db' ? 'hold' : levelOf(st, key);
-    if (level === 'raise') {
-      if (inc) inc.okSince = null;
-      else st.incidents[key] = { since: key === 'errors' ? now : st.streaks[key]!.since, okSince: null, told: null };
-    } else if (inc && level === 'hold') {
-      inc.okSince = null;
-    } else if (inc) {
-      inc.okSince ??= now;
-      const calm = now - inc.okSince;
-      // 從頭到尾都沒通知出去的，好了也不用說
-      if ((calm >= RECOVER_MS && inc.told === null) || calm >= GIVE_UP_MS) delete st.incidents[key];
-    }
+  const inc = st.incidents[key];
+  const level = levelOf(st, key, at);
+  if (level === 'raise') {
+    if (inc) { inc.okSince = null; inc.recovered = null; }
+    else st.incidents[key] = { since: key === 'errors' ? at : st.streaks[key]!.since, okSince: null, recovered: null, told: null };
+  } else if (!inc || inc.recovered !== null) {
+    // 沒有這種狀況，或已經確定恢復、只等「已恢復」送到
+  } else if (level === 'hold') {
+    inc.okSince = null;
+  } else {
+    if (inc.okSince === null || gap) inc.okSince = at;
+    if (at - inc.okSince < RECOVER[key]) return;
+    // 從頭到尾都沒通知出去的，好了也不用說
+    if (inc.told === null) delete st.incidents[key];
+    else inc.recovered = at;
+  }
+}
+
+/** 把一份回報記進狀態（就地更新） */
+export function applyReport(st: AlertState, report: Report, now: number): void {
+  if (now - Math.max(st.checkedAt ?? now, st.jobsAt ?? 0) > KEEP_MS) Object.assign(st, { incidents: {}, streaks: {}, snapshot: null });
+  for (const key of KEYS) if (now - (st.incidents[key]?.recovered ?? now) > KEEP_MS) delete st.incidents[key];
+  if (report.from === 'watch') st.checkedAt = now; else st.jobsAt = now;
+  const { db, ...others } = report.outcomes;
+  if (db && isNews(st, 'db', db.at, now)) observe(st, 'db', db.at, db.result === 'failed');
+  if (st.streaks.db) {
+    // 資料庫連不上：其他的都看不準，這一份裡的不收。事故留著，等連上之後有新的觀測再判斷
+    for (const key of KEYS) { const inc = st.incidents[key]; if (key !== 'db' && inc && inc.recovered === null) inc.okSince = null; }
+    return;
+  }
+  for (const [key, seen] of Object.entries(others) as [JobKey, Seen][]) {
+    if (!isNews(st, key, seen.at, now)) continue;
+    if (key === 'check' && report.snapshot) { st.snapshot = report.snapshot; st.snapshotAt = seen.at; }
+    observe(st, key, seen.at, seen.result === 'failed');
+    if (key === 'check' && report.snapshot) observe(st, 'errors', seen.at, false);
   }
 }
 
@@ -159,11 +196,16 @@ export interface Plan { items: { key: AlertKey; kind: Kind }[]; text: string }
 
 function dueKind(st: AlertState, key: AlertKey, now: number): Kind | null {
   const inc = st.incidents[key];
-  if (!inc) return null;
-  if (inc.okSince !== null) return inc.told !== null && now - inc.okSince >= RECOVER_MS ? 'recovered' : null;
+  if (!inc || now - (st.seen[key] ?? -Infinity) > FRESH[key]) return null;
+  // 資料庫連不上時只說資料庫：其他的數字都是連不上之前的
+  if ((st.streaks.db && key !== 'db') || (st.streaks.check && key === 'errors')) return null;
+  if (inc.recovered !== null) return 'recovered';
+  if (inc.okSince !== null) return null;
   if (inc.told === null) return now - (st.told[key] ?? -Infinity) >= COOLDOWN_MS ? 'new' : null;
-  return now - inc.told >= (isLive(st) ? REMIND_LIVE_MS : REMIND_IDLE_MS) ? 'remind' : null;
+  return now - inc.told >= (isLive(st, now) ? REMIND_LIVE_MS : REMIND_IDLE_MS) ? 'remind' : null;
 }
+
+const retryIn = (fails: number): number => Math.min(RETRY_MS * 2 ** fails, RETRY_MAX_MS);
 
 /**
  * 現在該送什麼；沒有就回 null。同一次檢查的幾件事合成一則。
@@ -175,7 +217,7 @@ export function planSend(st: AlertState, now: number, deployEnv?: string): Plan 
   const items = KEYS.flatMap((key) => { const kind = dueKind(st, key, now); return kind ? [{ key, kind }] : []; });
   if (items.length === 0) return null;
   st.sends.push(now);
-  st.retryAt = now + RETRY_MS;
+  st.retryAt = now + retryIn(st.fails);
   const parts = items.map((i) => section(st, i.key, i.kind, now));
   if (st.sends.length >= MAX_PER_HOUR) parts.push('這一小時的通知到上限了，接下來先不送。請直接到平台後台看。');
   return { items, text: clip([header(deployEnv), ...parts].join('\n\n')) };
@@ -184,14 +226,22 @@ export function planSend(st: AlertState, now: number, deployEnv?: string): Plan 
 /** 送完之後記結果（就地更新） */
 export function settleSend(st: AlertState, plan: Plan, result: SendResult, now: number): void {
   st.last = { at: now, kind: 'alert', result };
-  if (result !== 'ok') { st.retryAt = now + RETRY_MS; return; }
+  if (result !== 'ok') { st.retryAt = now + retryIn(st.fails); st.fails += 1; return; }
   st.retryAt = 0;
+  st.fails = 0;
   for (const { key, kind } of plan.items) {
     if (kind === 'recovered') { delete st.incidents[key]; continue; }
     st.incidents[key]!.told = now;
     st.told[key] = now;
   }
 }
+
+/** 該說但還沒送到的（送失敗、到上限、還在冷卻）：平台後台列出來 */
+export const waiting = (st: AlertState): string[] => KEYS.flatMap((key) => {
+  const inc = st.incidents[key];
+  if (inc?.recovered) return [`已恢復：${WHAT[key]}`];
+  return inc && inc.told === null && inc.okSince === null ? [`出狀況：${WHAT[key]}`] : [];
+});
 
 /** 還能不能送測試；能送就記一次 */
 export function allowTest(st: AlertState, now: number): boolean {
