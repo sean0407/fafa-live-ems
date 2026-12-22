@@ -107,10 +107,11 @@ export interface QuizView {
   podiumMore?: number;
   /**
    * 控台選了舞台要顯示哪一種排行（只在排行榜階段與結束後）：個人、各桌平均、各部門平均。沒有就是原本的畫面。
-   * groups 是平均分排行。舊版舞台不認得這兩個欄位，照原本的畫面顯示。
+   * groups 是平均分排行；groupsMore 是夠資格但列不下的（n 個，其中 tied 個和最後一列同分）。舊版舞台不認得這幾個欄位，照原本的畫面顯示。
    */
   by?: 'person' | 'table' | 'dept';
   groups?: QuizGroupRow[];
+  groupsMore?: { n: number; tied: number };
 }
 /** 舞台模式問答的階段（流程見 packages/core 的 team-quiz.ts）。 */
 export type TeamPhase = 'lobby' | 'question' | 'answer' | 'scores' | 'final' | 'ended';

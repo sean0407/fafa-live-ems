@@ -206,9 +206,10 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       }
       case 'award/assign':
       case 'award/search':
+        throw fail('offline_only');
       case 'award/ranks':
       case 'award/quiz':
-        throw fail('offline_only');
+        throw fail('offline_only', '離線時不能把獎頒給問答的前幾名。請回到線上後，再到「問答」面板頒獎。');
       case 'claim/search':
         return searchWinners(s, typeof b.q === 'string' ? b.q : '');
       case 'claim/mark': {

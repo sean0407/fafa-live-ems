@@ -425,6 +425,8 @@
 /* 各桌、各部門平均分：多一欄作答人數 */
 .quiz-rows[data-groups] li { grid-template-columns: 4cqw minmax(0, 1fr) auto auto; }
 .quiz-rows[data-groups] .quiz-score { min-width: 3.4em; text-align: right; }
+.quiz-how { text-align: center; }
+.quiz-how strong { display: block; }
 .quiz-people { white-space: nowrap; font-size: .8em; font-variant-numeric: tabular-nums; }
 .quiz-podium li { grid-template-columns: auto minmax(0, 1fr) auto; padding: .5cqw 2cqw; }
 .quiz-podium li[data-rank="1"] { font-size: 3.4cqw; }

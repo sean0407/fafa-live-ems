@@ -1,9 +1,11 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { rankStandings, secretFromString, signRoomToken } from '@fafa/core';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { poolFingerprint, rankStandings, secretFromString, signRoomToken } from '@fafa/core';
 import { call, holdControl, prized, quizRoom, quizzes, staged, TEST_DEVICE } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T27a 問答頒獎與各桌、各部門平均分（AC-QUZ-09）。需要本機 Supabase。
+// 每個測試要建活動、開問答、寫答案，雲端主機忙的時候會超過預設的 5 秒
+vi.setConfig({ testTimeout: 60_000 });
 
 type Ctx = { userId: string; orgId: string };
 const admin = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
@@ -77,8 +79,14 @@ const ranks = async (ev: Event, game: string, top: number) => {
   expect(r.status, r.text).toBe(200);
   return r.json as unknown as { name: string; rows: Row[]; awards: { prize: string; name: string; count: number; live: number }[] };
 };
-const award = (ev: Event, game: string, over: Record<string, unknown> = {}, tk?: string) =>
-  live(ev.id, 'award/quiz', { epoch: 0, request: uuid(), game, top: 1, exclude: [], name: '問答冠軍獎', ...over }, tk);
+/** 和控台一樣：照看到的名單（前幾名扣掉不頒的人）算指紋再送。over.confirm 可以指定「當時看到的是哪一批」。 */
+const award = async (ev: Event, game: string, over: Record<string, unknown> = {}, tk?: string) => {
+  const body = { epoch: 0, request: uuid(), game, top: 1, exclude: [] as unknown, name: '問答冠軍獎', ...over };
+  const seen = await live(ev.id, 'award/ranks', { game, top: body.top });
+  const off = Array.isArray(body.exclude) ? body.exclude : [];
+  const confirm = await poolFingerprint(((seen.json.rows ?? []) as Row[]).filter((r) => !off.includes(r.id)).map((r) => r.id));
+  return live(ev.id, 'award/quiz', { confirm, ...body }, tk);
+};
 type View = { phase: string; id: string; count: number; prize: { id: string; name: string; kind: string; provider: string | null }; winners: { id: string; n: string; v?: boolean }[] };
 const viewOf = (r: { json: Record<string, unknown> }) => r.json.view as View;
 const names = (r: { json: Record<string, unknown> }) => viewOf(r).winners.map((w) => w.n);
@@ -163,13 +171,29 @@ describe('頒給前幾名：名次由資料庫照成績算（AC-QUZ-09）', () =
     expect(await admin("select rules->'quiz'->'ranks' as ranks, rules->'quiz'->'skipped' as skipped from draws where id = $1", [viewOf(res).id])).toEqual([{ ranks: [2], skipped: [1, 3] }]);
   });
 
+  it('審查回歸：操作者確認之後名次變了（不是同一批人）：整筆不頒，重看名單再確認才頒；指紋不能用來指定頒給誰', async () => {
+    const ev = await makeEvent(3);
+    const game = await play(ev, [[[1000, 100], [500, 1000], [300, 1000]], [[0, 100], [300, 1000], [600, 1000]]]);
+    const seen = await poolFingerprint((await ranks(ev, game, 1)).rows.map((r) => r.id));
+    // 看過名單之後第 1 題作廢：第 1 名從參加者 1 換成參加者 3
+    const before = (await ranks(ev, game, 1)).rows.map((r) => r.name);
+    await one({}, 'select app.quiz_void($1, $2, 0)', [ev.id, game]);
+    const after = (await ranks(ev, game, 1)).rows.map((r) => r.name);
+    expect(after).not.toEqual(before);
+    expect(code(await award(ev, game, { confirm: seen }))).toEqual([409, 'quiz_award_changed']);
+    // 送別人的指紋：只會被拒絕
+    expect(code(await award(ev, game, { confirm: await poolFingerprint([ev.ids[1]!]) }))).toEqual([409, 'quiz_award_changed']);
+    expect(await contests(ev)).toBe(0);
+    expect(names(await award(ev, game))).toEqual(after);
+  });
+
   it('控台多送名單、名次、分數都沒有作用：只看資料庫的成績', async () => {
     const ev = await makeEvent(3);
     const game = await play(ev, [[[900, 1000], [800, 1000], [100, 9000]]]);
     const res = await award(ev, game, { attendee: ev.ids[2], attendees: [ev.ids[2]], winners: [ev.ids[2]], rows: [{ id: ev.ids[2], rank: 1 }], ranks: [1] });
     expect(names(res)).toEqual(['參加者1']);
     const [src] = await admin<{ body: string; args: string }>("select prosrc as body, pg_get_function_arguments(p.oid) as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname = 'award_quiz'");
-    expect(src!.args).toBe('p_event uuid, p_user uuid, p_epoch integer, p_request uuid, p_game uuid, p_top integer, p_exclude uuid[], p_name text, p_provider text');
+    expect(src!.args).toBe('p_event uuid, p_user uuid, p_epoch integer, p_request uuid, p_game uuid, p_top integer, p_exclude uuid[], p_name text, p_provider text, p_confirm text');
     expect(src!.body).not.toMatch(/pick_random|pick_from_stream/);
   });
 });
@@ -184,7 +208,7 @@ describe('不會重複頒（AC-QUZ-09）', () => {
     expect(new Set(all.map((r) => viewOf(r).id)).size).toBe(1);
     expect(await contests(ev)).toBe(1);
     expect(Number((await admin<{ n: string }>('select count(*) as n from winners where event_id = $1', [ev.id]))[0]!.n)).toBe(2);
-    for (const change of [{ top: 3 }, { name: '別的獎' }, { exclude: [ev.ids[0]] }, { provider: '董事長' }]) {
+    for (const change of [{ top: 3 }, { name: '別的獎' }, { exclude: [ev.ids[0]] }, { provider: '董事長' }, { confirm: 'a'.repeat(64) }]) {
       expect(code(await award(ev, game, { request, top: 2, ...change })), JSON.stringify(change)).toEqual([409, 'request_conflict']);
     }
     // 同一個編號拿去加碼、指定頒獎也是衝突；反過來也是
@@ -219,11 +243,56 @@ describe('不會重複頒（AC-QUZ-09）', () => {
     // 另一場問答的同名獎項不受影響
     const second = await play(ev, [[[900, 1000], null, null, null]], { name: '第二場' });
     expect((await award(ev, second, { name: '冠軍獎' })).status).toBe(200);
-    expect((await live(ev.id, 'quiz/board')).json.games).toEqual([{ id: second, name: '第二場' }, { id: game, name: '暖身題' }]);
+    expect((await live(ev.id, 'quiz/board')).json.games).toMatchObject([{ id: second, name: '第二場', at: expect.stringMatching(/^20/) }, { id: game, name: '暖身題' }]);
     // 冠軍離場：作廢後可以再頒同一個獎
     expect((await live(ev.id, 'draw/void', { winner: viewOf(gold).winners[0]!.id, epoch: 0, reason: 'mistake', returnToPool: false })).status).toBe(200);
     expect((await ranks(ev, game, 1))).toMatchObject({ rows: [{ won: [{ prize: '冠軍獎', v: true }] }], awards: [{ name: '冠軍獎', count: 1, live: 0 }, { count: 2, live: 2 }, { count: 1, live: 1 }] });
     expect((await award(ev, game, { name: '冠軍獎' })).status).toBe(200);
+  });
+
+  it('審查回歸：頒過的全部作廢之後，拿同一個編號重送不會回成功；還有人有效就照樣回同一筆；換新的編號可以重頒', async () => {
+    const ev = await makeEvent(2);
+    const game = await play(ev, [[[900, 1000], [800, 1000]]]);
+    const request = uuid();
+    const first = await award(ev, game, { request, top: 2 });
+    const [w1, w2] = viewOf(first).winners;
+    const drop = (winner: string) => live(ev.id, 'draw/void', { winner, epoch: 0, reason: 'mistake', returnToPool: false });
+    expect((await drop(w1!.id)).status).toBe(200);
+    const partly = await award(ev, game, { request, top: 2 });
+    expect([partly.status, viewOf(partly).id, viewOf(partly).winners.map((w) => !!w.v)]).toEqual([200, viewOf(first).id, [true, false]]);
+    expect((await drop(w2!.id)).status).toBe(200);
+    staged.length = 0;
+    expect(code(await award(ev, game, { request, top: 2 }))).toEqual([409, 'quiz_award_voided']);
+    expect(staged).toEqual([]);
+    const again = await award(ev, game, { top: 2 });
+    expect([again.status, viewOf(again).winners.map((w) => !!w.v)]).toEqual([200, [false, false]]);
+    expect(viewOf(again).id).not.toBe(viewOf(first).id);
+  });
+
+  it('超過 300 人並列：一次頒不了，照訊息取消勾選一部分、分兩次頒得完，同一個人不會得兩次', async () => {
+    const ev = await makeEvent(305);
+    const game = await play(ev, [ev.ids.map(() => [500, 1000] as const)]);
+    const all = (await ranks(ev, game, 1)).rows;
+    expect(all).toHaveLength(305);
+    const many = await award(ev, game);
+    expect(code(many)).toEqual([409, 'quiz_award_many']);
+    expect(many.json.error).toContain('取消勾選');
+    const late = all.slice(300).map((r) => r.id);
+    expect(viewOf(await award(ev, game, { exclude: late })).count).toBe(300);
+    const rest = (await ranks(ev, game, 1)).rows.filter((r) => r.won.length > 0).map((r) => r.id);
+    expect(viewOf(await award(ev, game, { exclude: rest })).count).toBe(5);
+  });
+
+  it('控台選得到最近 20 場，帶著開始時間（同一份題庫開好幾場分得出來）', async () => {
+    const ev = await makeEvent(1);
+    await play(ev, [[[900, 1000]]]);
+    await admin(`with g as (insert into quiz_games (org_id, event_id, quiz_id, quiz_name, questions, request_id, control_epoch, status, started_at)
+        select g.org_id, g.event_id, g.quiz_id, g.quiz_name, g.questions, gen_random_uuid(), 0, 'ended', now() + n * interval '1 minute' from quiz_games g, generate_series(1, 24) n where g.event_id = $1 returning id, org_id, event_id)
+      insert into quiz_answers (game_id, org_id, event_id, idx, attendee_id, choice, time_ms, observed_ms, correct, points) select g.id, g.org_id, g.event_id, 0, $2, 0, 1, 1, true, 500 from g`, [ev.id, ev.ids[0]]);
+    const games = (await live(ev.id, 'quiz/board')).json.games as { name: string; at: string }[];
+    expect(games).toHaveLength(20);
+    expect(new Set(games.map((g) => g.at)).size).toBe(20);
+    expect(games.map((g) => g.at)).toEqual([...games.map((g) => g.at)].sort().reverse());
   });
 
   it('不算「中過獎」：得到的人之後照樣抽得到「中過獎的不再抽」的獎，中過獎的人也照樣領得到問答的獎', async () => {
@@ -247,7 +316,7 @@ describe('誰能頒、什麼時候能頒', () => {
   it('內容不對、找不到場次、舞台模式、還沒結束、別場活動的場次', async () => {
     const ev = await makeEvent(2);
     const game = await play(ev, [[[900, 1000], [800, 1000]]]);
-    for (const bad of [{ top: 0 }, { top: 51 }, { top: '1' }, { exclude: 'all' }, { exclude: ['x'] }, { exclude: undefined }, { request: 'x' }, { epoch: null }]) {
+    for (const bad of [{ top: 0 }, { top: 51 }, { top: '1' }, { exclude: 'all' }, { exclude: ['x'] }, { exclude: undefined }, { request: 'x' }, { epoch: null }, { confirm: null }, { confirm: 'x' }, { confirm: 'A'.repeat(64) }]) {
       expect(code(await award(ev, game, bad)), JSON.stringify(bad)).toEqual([400, 'bad_option']);
     }
     for (const bad of [{ name: '' }, { name: '   ' }, { name: 'x'.repeat(61) }, { name: 5 }, { provider: 'y'.repeat(61) }]) {
@@ -275,7 +344,7 @@ describe('誰能頒、什麼時候能頒', () => {
     const stage = await token(ev.id, 'stage');
     const stranger = await token(ev.id, 'console', other.user.id);
     for (const path of ['award/ranks', 'award/quiz', 'quiz/show']) {
-      const body = { game, top: 1, epoch: 0, request: uuid(), exclude: [], name: '獎', by: 'person' };
+      const body = { game, top: 1, epoch: 0, request: uuid(), exclude: [], confirm: 'a'.repeat(64), name: '獎', by: 'person' };
       expect((await live(ev.id, path, body, stage)).status, path).toBe(403);
       expect((await live(ev.id, path, body, stranger)).status, path).toBe(401);
       expect((await call('POST', `/api/live/${ev.id}/${path}`, { body })).status, path).toBe(401);
@@ -411,7 +480,7 @@ describe('各桌、各部門平均分的資料（AC-QUZ-09）', () => {
     for (const bad of [{ by: 'name' }, { by: undefined }, { epoch: 'x' }]) expect((await live(ev.id, 'quiz/show', { game, by: 'table', epoch: 0, ...bad })).status).toBe(400);
     expect((await live(ev.id, 'quiz/show', { game: 'x', by: 'table', epoch: 0 })).status).toBe(404);
     expect(code(await live(ev.id, 'quiz/show', { game, by: 'table', epoch: 2 }))).toEqual([409, 'control_lost']);
-    for (const [error, status, want] of [['bad_state', 409, 'quiz_state'], ['table_clash', 409, 'table_clash'], ['no_game', 404, 'quiz_not_found'], ['control_lost', 409, 'control_lost']] as const) {
+    for (const [error, status, want] of [['bad_state', 409, 'quiz_state'], ['table_clash', 409, 'table_clash'], ['draw_pending', 409, 'draw_pending'], ['no_game', 404, 'quiz_not_found'], ['control_lost', 409, 'control_lost']] as const) {
       quizRoom.reply = { ok: false, error };
       expect(code(await live(ev.id, 'quiz/show', { game, by: 'table', epoch: 0 }))).toEqual([status, want]);
     }
@@ -420,7 +489,7 @@ describe('各桌、各部門平均分的資料（AC-QUZ-09）', () => {
     await admin("update events set status = 'ended' where id = $1", [ev.id]);
     quizRoom.down = false;
     expect(code(await live(ev.id, 'quiz/show', { game, by: 'table', epoch: 0 }))).toEqual([409, 'event_closed']);
-    expect(quizzes.shows).toHaveLength(8);
+    expect(quizzes.shows).toHaveLength(9);
   });
 
   it('這次新增的函式：外部角色叫不動；沒有直接開放給應用程式的只能從別的函式裡用', async () => {

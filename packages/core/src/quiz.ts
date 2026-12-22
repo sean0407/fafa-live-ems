@@ -151,12 +151,15 @@ export type RankView = (typeof RANK_VIEWS)[number];
 export interface GroupPlayer { g: string | null; s: number; n: number }
 /** 平均分排行的一列：名次、桌名或部門、平均分（到小數一位）、作答人數。 */
 export interface GroupRow { r: number; n: string; s: number; c: number }
+/** 平均分排行：列出來的，與夠資格但沒有列出的（more.n 是總共幾個，more.tied 是其中和最後一列同分的）。 */
+export interface GroupBoard { rows: GroupRow[]; more: { n: number; tied: number } }
 
 /**
  * 各桌（部門）平均分：有作答過至少一題的人的總分平均。只答過作廢題目的人不算作答；沒有桌次（部門）的人不列入。
  * 平均分四捨五入到小數一位，舞台上看到的一樣就是並列（「1、1、3」的算法）；平均 0 分的不上榜，和個人排行榜一樣。
+ * 第 10 名同分的太多時列不完：沒列出的有幾個一起回報，畫面要說清楚。
  */
-export function groupBoard(players: readonly GroupPlayer[]): GroupRow[] {
+export function groupBoard(players: readonly GroupPlayer[]): GroupBoard {
   const groups = new Map<string, { sum: number; c: number }>();
   for (const p of players) {
     const name = p.g?.trim();
@@ -171,7 +174,9 @@ export function groupBoard(players: readonly GroupPlayer[]): GroupRow[] {
     .sort((a, b) => b.s - a.s || a.n.localeCompare(b.n, 'zh-TW', { numeric: true }));
   const out: GroupRow[] = [];
   rows.forEach((row, i) => { const prev = out[i - 1]; out.push({ r: prev && prev.s === row.s ? prev.r : i + 1, ...row }); });
-  return out.filter((row, i) => i < GROUP_TOP || (row.r <= GROUP_TOP && i < GROUP_TOP + 5));
+  const shown = out.filter((row, i) => i < GROUP_TOP || (row.r <= GROUP_TOP && i < GROUP_TOP + 5));
+  const last = shown[shown.length - 1];
+  return { rows: shown, more: { n: out.length - shown.length, tied: out.slice(shown.length).filter((x) => x.r === last?.r).length } };
 }
 
 // 個人模式的流程 ---------------------------------------------------------------

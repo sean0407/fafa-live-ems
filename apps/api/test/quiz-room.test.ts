@@ -75,6 +75,11 @@ describe('舞台換一種排行（AC-QUZ-09）', () => {
     expect(quizView(rq, 'e', 'attendee')).toEqual(quizView(at('board'), 'e', 'attendee'));
     expect(quizView({ ...ended(), by: 'dept', groups }, 'e', 'stage')).toMatchObject({ phase: 'ended', by: 'dept', groups });
   });
+  it('列不完的平均分：帶著還有幾個沒列出；都列得完就不帶', () => {
+    const rq = { ...at('board'), by: 'table' as const, groups };
+    expect(quizView({ ...rq, groupsMore: { n: 5, tied: 5 } }, 'e', 'stage').groupsMore).toEqual({ n: 5, tied: 5 });
+    expect(quizView({ ...rq, groupsMore: { n: 0, tied: 0 } }, 'e', 'stage')).not.toHaveProperty('groupsMore');
+  });
   it('個人排行不帶平均分；沒有選就和以前一模一樣', () => {
     const v = quizView({ ...ended(), by: 'person', groups }, 'e', 'stage');
     expect(v.by).toBe('person');

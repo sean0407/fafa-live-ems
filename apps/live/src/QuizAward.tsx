@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { poolFingerprint } from '@fafa/core';
 import type { DrawView, DrawWinner } from '@fafa/protocol';
 import { WinnerList } from './DrawForms';
 
-export interface EndedGame { id: string; name: string }
+/** at：什麼時候開始的（剛結束、還沒重讀面板時沒有） */
+export interface EndedGame { id: string; name: string; at?: string }
 interface RankRow { id: string; rank: number; score: number; name: string | null; department: string | null; employeeNo: string | null; gone: boolean; won: { prize: string; v: boolean }[] }
 interface Ranks { game: string; name: string; top: number; rows: RankRow[]; awards: { prize: string; name: string; count: number; live: number }[] }
 type Post = <T>(path: string, body?: unknown) => Promise<T>;
 type Failure = Error & { status?: number; code?: string };
-interface Sent { epoch: number; request: string; game: string; top: number; exclude: string[]; name: string; provider: string | null }
+interface Sent { epoch: number; request: string; game: string; top: number; exclude: string[]; confirm: string; name: string; provider: string | null }
 
 /** 前幾名的選項；一次最多取前 50 名（伺服器也擋）。 */
 const TOPS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, 50];
+/** 一次最多頒給幾位（伺服器也擋）；確認框最多列出幾個名字 */
+const AWARD_MAX = 300;
+const NAMES_MAX = 20;
+const gameLabel = (g: EndedGame) => (g.at ? `${g.name}（${new Date(g.at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 開始）` : g.name);
 const personOf = (r: RankRow) => r.name ?? '（已從名單刪除）';
 
 /**
  * 問答頒獎（AC-QUZ-09）：把一個獎頒給剛結束那一場問答的前幾名。
- * 名單由伺服器照成績算好給這裡看；送出時只送哪一場、取前幾名、不頒給誰、什麼獎，伺服器會重算一次，對不上就不頒。
+ * 名單由伺服器照成績算好給這裡看；送出時只送哪一場、取前幾名、不頒給誰、什麼獎，
+ * 和確認的那批人的指紋；伺服器會重算一次，不是同一批人就不頒，這裡重讀名單請操作者再確認。
  * 並列的人全部列出來。已經得過這一場的獎、作廢過、已從名單刪除的人預設不勾。
  */
 export function QuizAward({ games, epoch, ready, post, onFail }: {
@@ -85,29 +92,38 @@ export function QuizAward({ games, epoch, ready, post, onFail }: {
     setOff((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   };
 
+  /** 名單很長時一次改很多個：on 說哪些要勾（已經從名單刪掉的不能勾） */
+  const choose = (on: (r: RankRow, i: number) => boolean) => {
+    setConfirming(false);
+    let i = 0;
+    setOff(new Set(rows.filter((r) => r.gone || !on(r, r.won.length > 0 ? -1 : i++)).map((r) => r.id)));
+  };
+
   async function send(again?: Sent) {
     if (busy || (!again && (!current || chosen.length === 0 || !prize))) return;
-    const what = again ?? (() => {
-      const body = { game, top, exclude: rows.filter((r) => off.has(r.id)).map((r) => r.id), name: prize, provider: provider.trim() || null };
-      const text = JSON.stringify(body);
-      if (request.current?.body !== text) request.current = { id: crypto.randomUUID(), body: text };
-      return { epoch, request: request.current.id, ...body };
-    })();
     setBusy(true);
     setError('');
     try {
+      const what = again ?? await (async () => {
+        const body = { game, top, exclude: rows.filter((r) => off.has(r.id)).map((r) => r.id), confirm: await poolFingerprint(chosen.map((r) => r.id)), name: prize, provider: provider.trim() || null };
+        const text = JSON.stringify(body);
+        if (request.current?.body !== text) request.current = { id: crypto.randomUUID(), body: text };
+        return { epoch, request: request.current.id, ...body };
+      })();
       const r = await post<{ view: DrawView; stage: boolean }>('award/quiz', what);
       if (!alive.current) return;
       request.current = null;
       setResend(r.stage ? null : what);
-      setDone(`已經把「${what.name}」頒給 ${r.view.count} 位${r.stage ? '，舞台正在公布。' : '，但舞台沒有收到畫面。'}`);
+      setDone(`已經把「${what.name}」頒給 ${r.view.phase === 'revealed' ? r.view.winners.filter((w) => !w.v).length : r.view.count} 位${r.stage ? '，舞台正在公布。' : '，但舞台沒有收到畫面。'}`);
       if (!again) { setName(''); setProvider(''); }
       await load();
     } catch (e) {
       const f = e as Failure;
       if (f.code === 'network') f.message = `${f.message}這一次可能已經頒了：不要改內容，直接再按一次，不會頒兩次。`;
-      // 名單變了：換成最新的，請操作者重新看過
-      if (f.code === 'quiz_award_changed') void load();
+      // 這個編號頒的已經作廢了：再頒要用新的編號
+      if (f.code === 'quiz_award_voided') request.current = null;
+      // 名單變了、別台先頒了、先前頒的作廢了：換成最新的，請操作者重新看過
+      if (f.code === 'quiz_award_changed' || f.code === 'quiz_award_dup' || f.code === 'quiz_award_voided') void load();
       fail(f);
     } finally {
       if (alive.current) setBusy(false);
@@ -129,6 +145,9 @@ export function QuizAward({ games, epoch, ready, post, onFail }: {
     try {
       const r = await post<{ view: DrawView }>('draw/void', { winner, epoch, reason, returnToPool });
       if (!alive.current) return;
+      // 作廢之後再頒同樣的內容是新的一次：不能沿用沒收到回應的那個編號（伺服器會當成重送）
+      request.current = null;
+      setResend(null);
       if (r.view.phase === 'revealed') setShown({ ...shown, winners: r.view.winners });
       await load();
     } catch (e) { fail(e as Failure); } finally { if (alive.current) setBusy(false); }
@@ -148,10 +167,10 @@ export function QuizAward({ games, epoch, ready, post, onFail }: {
       {games.length > 1 ? (
         <label>哪一場問答
           <select value={game} disabled={busy} onChange={(e) => setPick(e.target.value)} data-testid="quiz-award-game">
-            {games.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            {games.map((g) => <option key={g.id} value={g.id}>{gameLabel(g)}</option>)}
           </select>
         </label>
-      ) : <p className="muted" style={{ margin: 0 }}>{games[0]!.name}</p>}
+      ) : <p className="muted" style={{ margin: 0 }}>{gameLabel(games[0]!)}</p>}
       {ranks && ranks.awards.length > 0 && (
         <div className="stack" style={{ gap: 6 }} data-testid="quiz-award-past">
           <span>這一場已經頒過（可以再頒別的獎，同一個人不會重複得同一個獎）：</span>
@@ -181,6 +200,14 @@ export function QuizAward({ games, epoch, ready, post, onFail }: {
       {!current && !error && <p className="muted" style={{ margin: 0 }} role="status">讀取名次中…</p>}
       {current && rows.length === 0 && <p className="muted" style={{ margin: 0 }}>這一場沒有人得分，沒有名次可以頒。</p>}
       {current && rows.length > top && <p className="warn" style={{ margin: 0 }} data-testid="quiz-award-tie">第 {rows[rows.length - 1]!.rank} 名有人並列，前 {top} 名一共 {rows.length} 位，都列在下面。不想全部頒，就取消勾選。</p>}
+      {rows.length > 10 && (
+        <div className="row" data-testid="quiz-award-bulk">
+          <button type="button" disabled={disabled} onClick={() => choose(() => true)}>全部勾選</button>
+          <button type="button" disabled={disabled} onClick={() => choose(() => false)}>全部取消</button>
+          {rows.length > AWARD_MAX && <button type="button" disabled={disabled} onClick={() => choose((_, i) => i >= 0 && i < AWARD_MAX)}>勾還沒得獎的前 {AWARD_MAX} 位</button>}
+        </div>
+      )}
+      {chosen.length > AWARD_MAX && <p className="warn" style={{ margin: 0 }} data-testid="quiz-award-many">一次最多頒給 {AWARD_MAX} 位，現在勾了 {chosen.length} 位。請分幾次頒：頒過的人下一次預設不勾。</p>}
       {rows.length > 0 && (
         <ul className="team-list" data-testid="quiz-award-rows">
           {rows.map((r) => (
@@ -198,7 +225,7 @@ export function QuizAward({ games, epoch, ready, post, onFail }: {
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {confirming ? (
         <div className="warn stack" data-testid="quiz-award-confirm">
-          <span>要把「{prize}」頒給這 <strong>{chosen.length}</strong> 位：{chosen.map((r) => `第 ${r.rank} 名 ${personOf(r)}`).join('、')}。舞台會馬上公布，得獎的人手機會收到通知。</span>
+          <span>要把「{prize}」頒給這 <strong>{chosen.length}</strong> 位：{chosen.slice(0, NAMES_MAX).map((r) => `第 ${r.rank} 名 ${personOf(r)}`).join('、')}{chosen.length > NAMES_MAX ? `…等 ${chosen.length} 位（完整名單是上面打勾的人）` : ''}。舞台會馬上公布，得獎的人手機會收到通知。</span>
           <div className="row">
             <button className="primary" disabled={disabled} onClick={() => void send()}>確定頒獎</button>
             <button disabled={busy} onClick={() => setConfirming(false)}>先不要</button>
@@ -206,7 +233,7 @@ export function QuizAward({ games, epoch, ready, post, onFail }: {
         </div>
       ) : rows.length > 0 && (
         <div className="row">
-          <button className="primary" disabled={disabled || chosen.length === 0 || !prize} onClick={() => { setDone(''); setConfirming(true); }} data-testid="quiz-award-ask">頒給 {chosen.length} 位</button>
+          <button className="primary" disabled={disabled || chosen.length === 0 || chosen.length > AWARD_MAX || !prize} onClick={() => { setDone(''); setConfirming(true); }} data-testid="quiz-award-ask">頒給 {chosen.length} 位</button>
           {!prize && <span className="muted">先填獎項名稱</span>}
         </div>
       )}

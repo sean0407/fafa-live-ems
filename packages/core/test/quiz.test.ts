@@ -358,26 +358,36 @@ describe('個人模式的流程（AC-QUZ-06）', () => {
 describe('各桌、各部門平均分（AC-QUZ-09）', () => {
   const table = (g: string | null, ...scores: number[]) => scores.map((s) => ({ g, s, n: 1 }));
   it('有作答的人總分平均，四捨五入到小數一位；答錯的人也算進人數', () => {
-    expect(groupBoard([...table('第 1 桌', 1000, 500, 0), ...table('第 2 桌', 900, 900, 901)])).toEqual([
+    expect(groupBoard([...table('第 1 桌', 1000, 500, 0), ...table('第 2 桌', 900, 900, 901)]).rows).toEqual([
       { r: 1, n: '第 2 桌', s: 900.3, c: 3 }, { r: 2, n: '第 1 桌', s: 500, c: 3 },
     ]);
   });
   it('不到 3 人作答的不上榜；沒有桌次（空白也算）的人不列入；整桌 0 分的不上榜', () => {
-    expect(groupBoard([...table('第 1 桌', 2000, 2000), ...table('第 2 桌', 10, 10, 10), ...table(null, 900, 900, 900), ...table('', 900, 900, 900), ...table('  ', 900, 900, 900), ...table('第 3 桌', 0, 0, 0)]))
+    expect(groupBoard([...table('第 1 桌', 2000, 2000), ...table('第 2 桌', 10, 10, 10), ...table(null, 900, 900, 900), ...table('', 900, 900, 900), ...table('  ', 900, 900, 900), ...table('第 3 桌', 0, 0, 0)]).rows)
       .toEqual([{ r: 1, n: '第 2 桌', s: 10, c: 3 }]);
-    expect(groupBoard([])).toEqual([]);
+    expect(groupBoard([])).toEqual({ rows: [], more: { n: 0, tied: 0 } });
   });
   it('只答過作廢題目的人（有效的題目一題都沒答）不算作答：不拉低平均，也不湊人數', () => {
     const nobody = { g: '第 1 桌', s: 0, n: 0 };
-    expect(groupBoard([...table('第 1 桌', 600, 600, 600), nobody])).toEqual([{ r: 1, n: '第 1 桌', s: 600, c: 3 }]);
-    expect(groupBoard([...table('第 1 桌', 600, 600), nobody])).toEqual([]);
+    expect(groupBoard([...table('第 1 桌', 600, 600, 600), nobody]).rows).toEqual([{ r: 1, n: '第 1 桌', s: 600, c: 3 }]);
+    expect(groupBoard([...table('第 1 桌', 600, 600), nobody]).rows).toEqual([]);
   });
   it('看起來一樣的平均分就並列（1、1、3）；同名次照桌號排；最多列到第 10 名，第 10 名並列的一起列', () => {
-    const same = groupBoard([...table('第 10 桌', 100, 100, 101), ...table('第 2 桌', 100, 100, 101, 100, 100, 101), ...table('第 3 桌', 50, 50, 50)]);
+    const same = groupBoard([...table('第 10 桌', 100, 100, 101), ...table('第 2 桌', 100, 100, 101, 100, 100, 101), ...table('第 3 桌', 50, 50, 50)]).rows;
     expect(same.map((x) => [x.r, x.n, x.s])).toEqual([[1, '第 2 桌', 100.3], [1, '第 10 桌', 100.3], [3, '第 3 桌', 50]]);
     const many = groupBoard(Array.from({ length: 14 }, (_, i) => table(`第 ${i + 1} 桌`, ...Array(3).fill(i < 9 ? 1000 - i : 100))).flat());
-    expect(many.map((x) => x.r)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 10]);
-    expect(groupBoard(Array.from({ length: 14 }, (_, i) => table(`第 ${i + 1} 桌`, ...Array(3).fill(1000 - i))).flat())).toHaveLength(10);
+    expect(many.rows.map((x) => x.r)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 10]);
+    expect(many.more).toEqual({ n: 0, tied: 0 });
+    expect(groupBoard(Array.from({ length: 14 }, (_, i) => table(`第 ${i + 1} 桌`, ...Array(3).fill(1000 - i))).flat())).toMatchObject({ rows: { length: 10 }, more: { n: 4, tied: 0 } });
+  });
+  it('審查回歸：同分太多列不下時，回報還有幾個沒列出、其中幾個同分', () => {
+    const board = (scores: number[]) => groupBoard(scores.flatMap((s, i) => table(`第 ${i + 1} 桌`, s, s, s)));
+    // 20 桌全部同分：列 15 桌，另外 5 桌也是並列第 1
+    const all = board(Array(20).fill(500));
+    expect([all.rows.length, all.rows.at(-1)!.r, all.more]).toEqual([15, 1, { n: 5, tied: 5 }]);
+    // 前 9 名不同分、8 桌並列第 10、再低的 2 桌
+    const mix = board([...Array.from({ length: 9 }, (_, i) => 1000 - i), ...Array(8).fill(100), 50, 40]);
+    expect([mix.rows.length, mix.more]).toEqual([15, { n: 4, tied: 2 }]);
   });
 });
 

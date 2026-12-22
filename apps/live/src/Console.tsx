@@ -520,7 +520,7 @@ export function Console({ eventId }: { eventId: string }) {
             : '離線進行中：線上的抽獎與問答先停用。回到線上後再操作。'}</p>}
           {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
           <fieldset className="plain stack" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
-          {!offline && <QuizConsole eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} getToken={getToken.current} />}
+          {!offline && <QuizConsole eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} />}
           {!offline && <DrawPanel eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current} />}
           </fieldset>
         </fieldset>

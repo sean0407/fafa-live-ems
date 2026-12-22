@@ -155,6 +155,9 @@ export const STATES: Record<string, Shot> = {
   'quiz-tables': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: groups(5) })),
   'quiz-tables-10': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: groups(10) })),
   'quiz-tables-15': q(quiz({ phase: 'ended', q: undefined, board: board(5), by: 'table', groups: groups(15).map((r, i) => (i >= 9 ? { ...r, r: 10, s: 512.5 } : r)) })),
+  // 同分太多列不下：寫明還有幾桌（AC-QUZ-09）
+  'quiz-tables-more': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: groups(15).map((r) => ({ ...r, r: 1, s: 500 })), groupsMore: { n: 123, tied: 123 } })),
+  'x-depts-more': q(quiz({ phase: 'ended', q: undefined, board: board(5), by: 'dept', groups: groups(15).map((r, i) => (i >= 9 ? { ...r, r: 10, s: 512.5, n: `${X_DEPT}${i}` } : { ...r, n: `${X_DEPT}${i}` })), groupsMore: { n: 234, tied: 123 } })),
   'x-depts-10': q(quiz({ phase: 'ended', q: undefined, board: board(5), by: 'dept', groups: groups(10).map((r, i) => ({ ...r, n: i % 2 ? `${X_DEPT}${i}` : DEPTS[i % DEPTS.length]! + (i || ''), s: 123456.7 - i, c: 1234 })) })),
   'quiz-tables-empty': q(quiz({ phase: 'board', board: board(5), by: 'table', groups: [] })),
   'quiz-ended-person': q(quiz({ phase: 'ended', q: undefined, board: board(10), by: 'person' })),

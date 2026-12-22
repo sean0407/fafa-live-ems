@@ -60,6 +60,17 @@ export function QuizQuestion({ idx, total, note, text, image, textTestid, clock 
   );
 }
 
+/** 平均分排行沒列完時的說明（舞台與控台同一句）：同分卻列不下的一定要說，不能讓他們以為自己沒上榜。 */
+export function groupsMoreText(view: QuizView): string | null {
+  const more = view.groupsMore;
+  if (!more?.n) return null;
+  const unit = view.by === 'dept' ? '個部門' : '桌';
+  const last = view.groups?.[view.groups.length - 1]?.r ?? 0;
+  if (more.tied === 0) return `還有 ${more.n} ${unit}沒有列出`;
+  if (more.tied === more.n) return `還有 ${more.n} ${unit}同分並列第 ${last} 名，沒有列出`;
+  return `還有 ${more.n} ${unit}沒有列出，其中 ${more.tied} ${unit}同分並列第 ${last} 名`;
+}
+
 /**
  * 各桌或各部門的平均分（AC-QUZ-09）：名次、名稱、作答人數、平均分，底下一行說明怎麼算。
  * 只影響舞台顯示；人數門檻、並列都在伺服器算好（packages/core 的 groupBoard）。
@@ -67,6 +78,7 @@ export function QuizQuestion({ idx, total, note, text, image, textTestid, clock 
 function GroupRanks({ view }: { view: QuizView }) {
   const rows = view.groups ?? [];
   const unit = view.by === 'dept' ? '部門' : '桌';
+  const more = groupsMoreText(view);
   const cols = rows.length > 5 ? 2 : 1;
   return (
     <div className="stage-panel quiz list" data-testid="stage-quiz" data-phase={view.phase} data-by={view.by}>
@@ -79,7 +91,7 @@ function GroupRanks({ view }: { view: QuizView }) {
           ))}
         </ol>
       )}
-      <p className="stage-sub quiz-how">平均分＝作答者的總分平均，不到 {GROUP_MIN} 人作答的{unit}不列入</p>
+      <p className="stage-sub quiz-how">{more && <strong data-testid="stage-quiz-groups-more">{more}</strong>}平均分＝作答者的總分平均，不到 {GROUP_MIN} 人作答的{unit}不列入</p>
     </div>
   );
 }

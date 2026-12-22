@@ -162,7 +162,8 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await panel.getByTestId('quiz-award-ask').click();
   await panel.getByRole('button', { name: '確定頒獎' }).click();
   await expect(panel.getByRole('alert')).toContainText('已經在這場問答得過同一個獎');
-  await rows.nth(0).getByRole('checkbox').uncheck();
+  // 審查回歸：被擋下後名單重讀，已經得過的人回到不勾
+  await expect(rows.nth(0).getByRole('checkbox')).not.toBeChecked();
   await panel.getByRole('textbox', { name: '獎項名稱' }).fill('參加獎');
   await panel.getByTestId('quiz-award-ask').click();
   await panel.getByRole('button', { name: '確定頒獎' }).click();
@@ -178,6 +179,43 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await shot(consolePage, 't27-console-award-past-320');
   await consolePage.setViewportSize({ width: 1280, height: 800 });
 
+  // 審查回歸：頒獎寫進去了但回應沒回來 → 把那次頒的作廢 → 再頒同樣內容，要真的重頒一次，不是把已作廢的那筆當成功
+  const flower = async () => (await dbAdmin("select count(*)::int as n, (count(*) filter (where app.winner_voided(w.id)))::int as v from winners w join prizes p on p.id = w.prize_id where w.event_id = $1 and p.name = '神秘獎'", [eventId]))[0];
+  const only = async () => {
+    await panel.getByTestId('quiz-award-top').selectOption('1');
+    await expect(rows).toHaveCount(1);
+    if (!(await rows.nth(0).getByRole('checkbox').isChecked())) await rows.nth(0).getByRole('checkbox').check();
+    await panel.getByRole('textbox', { name: '獎項名稱' }).fill('神秘獎');
+    await panel.getByTestId('quiz-award-ask').click();
+    await panel.getByRole('button', { name: '確定頒獎' }).click();
+  };
+  await consolePage.route('**/award/quiz', async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
+  await only();
+  await expect(panel.getByRole('alert')).toContainText('這一次可能已經頒了');
+  expect(await flower()).toEqual({ n: 1, v: 0 });
+  await panel.getByRole('button', { name: '關閉' }).click();
+  await qc.getByTestId('quiz-award-open').click();
+  await panel.getByRole('button', { name: /「神秘獎」的得獎者/ }).click();
+  await panel.getByTestId('quiz-award-winners').getByRole('button', { name: /^作廢 李小華/ }).click();
+  await panel.getByRole('button', { name: '確定作廢' }).click();
+  await expect(panel.getByTestId('quiz-award-past')).toContainText('「神秘獎」0 位（另有 1 位已作廢）');
+  await only();
+  await expect(panel.getByTestId('quiz-award-done')).toContainText('「神秘獎」頒給 1 位');
+  expect(await flower()).toEqual({ n: 2, v: 1 });
+
+  // 審查回歸：有抽獎還沒揭曉時不能換舞台的排行，揭曉後才可以
+  await dbAdmin(`insert into prizes (org_id, event_id, name, quantity, per_draw, rules) values ($1, $2, '頭獎', 1, 1,
+    '{"requireEligible":false,"categories":[],"departments":[],"tags":[],"hiredOnOrBefore":null,"requireCheckedIn":false,"excludeWinners":false}'::jsonb)`, [ev!.org_id, eventId]);
+  const draw = consolePage.getByTestId('draw-panel');
+  await draw.getByTestId('draw-reload').click();
+  await draw.getByTestId('draw-prizes').getByRole('button').first().click();
+  await draw.getByRole('button', { name: '開始抽獎' }).click();
+  await draw.getByRole('button', { name: '確定開始' }).click();
+  await expect(picker.getByTestId('quiz-rank-hold')).toBeVisible();
+  await expect(picker.getByRole('button', { name: '各桌平均' })).toBeDisabled();
+  await draw.getByRole('button', { name: '揭曉', exact: true }).click();
+  await expect(picker.getByTestId('quiz-rank-hold')).toHaveCount(0);
+
   // 舞台正在公布得獎者：按「各桌平均」會切回問答；結束後也能叫出個人排行，再換回結束畫面
   await picker.getByRole('button', { name: '各桌平均' }).click();
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'quiz');
@@ -187,11 +225,38 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await picker.getByRole('button', { name: '結束畫面' }).click();
   await expect(stage).toContainText('問答結束');
 
+  // 同一份題庫的另一場、305 人並列第 1：分得出是哪一場；一次最多 300 位，照畫面分兩次頒；手機寬度不超出
+  await dbAdmin('update events set activated_at = now(), attendee_limit = 1000 where id = $1', [eventId]);
+  await dbAdmin(`with a as (insert into attendees (org_id, event_id, short_id, name) select $1, $2, 2000 + n, '並列者' || n from generate_series(1, 305) n returning id),
+      g as (insert into quiz_games (org_id, event_id, quiz_id, quiz_name, questions, request_id, control_epoch, status, started_at)
+        select org_id, event_id, quiz_id, quiz_name, questions, gen_random_uuid(), 0, 'ended', started_at - interval '1 hour' from quiz_games where id = $3 returning id)
+    insert into quiz_answers (game_id, org_id, event_id, idx, attendee_id, choice, time_ms, reported_ms, observed_ms, correct, points) select g.id, $1, $2, 0, a.id, 0, 300, 300, 300, true, 500 from a, g`, [ev!.org_id, eventId, game!.id]);
+  await consolePage.reload();
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+  await qc.getByTestId('quiz-award-open').click();
+  const labels = await panel.getByTestId('quiz-award-game').locator('option').allTextContents();
+  expect(labels).toHaveLength(2);
+  for (const label of labels) expect(label).toMatch(/^頒獎題（.*\d{2}:\d{2} 開始）$/);
+  await panel.getByTestId('quiz-award-game').selectOption({ index: 1 });
+  await expect(rows).toHaveCount(305);
+  await panel.getByRole('textbox', { name: '獎項名稱' }).fill('滿分獎');
+  await expect(panel.getByTestId('quiz-award-many')).toContainText('一次最多頒給 300 位，現在勾了 305 位');
+  await expect(panel.getByTestId('quiz-award-ask')).toBeDisabled();
+  await consolePage.setViewportSize({ width: 320, height: 700 });
+  await expectMobileLayoutOk(consolePage);
+  await shot(consolePage, 't27-console-award-many-320');
+  await panel.getByRole('button', { name: '勾還沒得獎的前 300 位' }).click();
+  await panel.getByTestId('quiz-award-ask').click();
+  await expect(panel.getByTestId('quiz-award-confirm')).toContainText('…等 300 位');
+  await expectMobileLayoutOk(consolePage);
+  await panel.getByRole('button', { name: '確定頒獎' }).click();
+  await expect(panel.getByTestId('quiz-award-done')).toContainText('頒給 300 位');
+  await expect(panel.getByTestId('quiz-award-ask')).toHaveText('頒給 5 位');
+
   // 後台的得獎清冊
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
   const winners = page.getByTestId('winners-panel');
-  await expect(winners.getByTestId('winner-row')).toHaveCount(4);
   await expect(winners.getByTestId('winner-row').first()).toContainText('競賽');
 
   await phoneCtx.close();

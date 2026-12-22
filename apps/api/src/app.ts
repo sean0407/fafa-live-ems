@@ -1006,6 +1006,7 @@ app.post('/api/live/:eventId/award/assign', async (c) => {
 });
 
 // 問答頒獎（AC-QUZ-09）：也不是抽獎。名次由資料庫照已存的成績重算，控台只送哪一場、取前幾名、不頒給誰、什麼獎。
+// confirm 是操作者確認時看到的那批人的指紋：和重算出來的不一樣就不頒（只能讓這次被拒絕，不能指定頒給誰）。
 
 /** 要頒給一場問答的前幾名時會是哪些人（並列的都列出來）、這一場已經頒過什麼。只給控台。 */
 app.post('/api/live/:eventId/award/ranks', async (c) => {
@@ -1030,14 +1031,14 @@ app.post('/api/live/:eventId/award/quiz', async (c) => {
   const body = await jsonBody(c, 256 * 1024);
   if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_game_not_found![0], 404, 'quiz_game_not_found');
   if (typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch) || !INT4(body.top)
-    || !Array.isArray(body.exclude) || !body.exclude.every((x) => typeof x === 'string' && UUID.test(x))) {
+    || typeof body.confirm !== 'string' || !/^[0-9a-f]{64}$/.test(body.confirm) || !Array.isArray(body.exclude) || !body.exclude.every((x) => typeof x === 'string' && UUID.test(x))) {
     return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   }
   if (!TEXT(body.name, 200) || !(body.provider === undefined || body.provider === null || TEXT(body.provider, 200))) {
     return err(RULE_ERRORS.bad_prize![0], 400, 'bad_prize');
   }
-  const v = await liveCall<RevealedRow>(c, `select app.award_quiz($1, $2, ${gate(10, 3)}, $4, $5, $6, $7::uuid[], $8, $9) as v`,
-    [eventId, user, body.epoch, body.request, body.game, body.top, body.exclude, body.name, body.provider ?? null, held.device]);
+  const v = await liveCall<RevealedRow>(c, `select app.award_quiz($1, $2, ${gate(11, 3)}, $4, $5, $6, $7::uuid[], $8, $9, $10) as v`,
+    [eventId, user, body.epoch, body.request, body.game, body.top, body.exclude, body.name, body.provider ?? null, body.confirm, held.device]);
   if (v instanceof Response) return v;
   drawChanged(c, eventId, v.draw);
   const view = revealedView(eventId, v);
