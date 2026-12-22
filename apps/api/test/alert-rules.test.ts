@@ -698,9 +698,8 @@ describe('節流時略過的錯誤也要算（審查回歸）', () => {
 });
 
 describe('部署設定', () => {
-  it('traces 關著（它會記下對外請求的完整網址）；測試環境的部署會標明環境', () => {
+  it('traces 關著（它會記下對外請求的完整網址）。部署有沒有標明環境：scripts/test/deploy-staging.test.ts 與 production.test.ts 看實際的指令', () => {
     const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
     expect(wrangler).toMatch(/"traces": \{ "enabled": false \}/);
-    expect(readFileSync(new URL('../../../scripts/deploy-staging.mjs', import.meta.url), 'utf8')).toContain('DEPLOY_ENV:staging');
   });
 });
