@@ -1,0 +1,563 @@
+import { useEffect, useRef, useState } from 'react';
+import { drawSeq, nextDraw, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type TeamView } from '@fafa/protocol';
+import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
+import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
+import { localChannel, OfflineCard, useOfflineData, type LocalMessage } from './offline';
+import { MustUpdate, usePwa } from './pwa';
+import { staleLocalOffline } from './offline-store';
+import { StagePairs } from './StagePairs';
+import { useEventLook } from './look';
+import { applyTheme } from '@fafa/core/theme-apply';
+import { DrawPanel } from './Draw';
+import { ControlSync, OfflinePanels } from './offline-panels';
+import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
+import { TEAM_PHASE_LABELS } from './TeamConsole';
+
+const SCENE_LABELS: Record<Scene, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑' };
+const PHASE_LABELS: Record<DrawView['phase'], string> = { ready: '準備抽', spinning: '抽獎中（還沒揭曉）', revealed: '已揭曉' };
+const STATUS_LABELS: Record<ConnectionStatus, string> = {
+  connecting: '連線中', online: '已連線', reconnecting: '重新連線中', closed: '已斷線',
+};
+
+/** 這台控台看到的主控權（AC-OFF-07）：me 是這台、other 是別台、none 是還沒有人開場。 */
+interface Control { epoch: number; holder: 'me' | 'other' | 'none'; status: string; at: string | null; offline?: { since: string; source: OfflineSource } | null; rehearsal?: boolean }
+/** 斷線多久之後建議切換離線（只建議，不會自己切） */
+const SUGGEST_AFTER_MS = 10_000;
+/** 請求沒送到伺服器（沒有網路、等太久），不是伺服器拒絕 */
+/** 沒連著線時，問伺服器最多等這麼久就當作連不上（現場不能為了一個多半會失敗的請求等十幾秒） */
+const OFFLINE_TRY_MS = 3_000;
+const within = <T,>(work: Promise<T>, ms: number) => Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(Object.assign(new Error('連不上伺服器。'), { code: 'network' })), ms))]);
+const unreachable = (e: unknown) => (e as { code?: string }).code === 'network' || ((e as { status?: number }).status === undefined && !(e as { fatal?: boolean }).fatal);
+
+export function Console({ eventId }: { eventId: string }) {
+  const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [control, setControl] = useState<Control | null>(null);
+  const [controlBusy, setControlBusy] = useState(false);
+  const [controlError, setControlError] = useState('');
+  /** 接手的確認框：開著的時候記著當時看到的世代編號（確認的是「從那一台接手」） */
+  const [takeover, setTakeover] = useState<number | null>(null);
+  const [scene, setScene] = useState<Scene | null>(null);
+  const [error, setError] = useState('');
+  /** 確定不能用了（沒有權限、活動不見了、要重新登入、版本太舊）：操作區與離線區塊收起來。暫時連不上不算。 */
+  const [fatal, setFatal] = useState(false);
+  /** 房間說現在是不是離線（null：還沒連上過） */
+  const [roomOffline, setRoomOffline] = useState<boolean | null>(null);
+  const [offNotice, setOffNotice] = useState('');
+  const [tick, setTick] = useState(0);
+  /** 沒有網路時在這台換的場景，連上後等確認這台還是主控就送給房間 */
+  const [resend, setResend] = useState<{ scene: Scene; after: number } | null>(null);
+  /** 問到主控狀態的次數（用來分辨「連上之後問到的」和連上之前的舊答案） */
+  const asked = useRef(0);
+  const [askedNow, setAskedNow] = useState(0);
+  /** 伺服器不收這一版的程式了：要更新 */
+  const [outdated, setOutdated] = useState(false);
+  /** 這台還有沒補傳的離線紀錄：線上的抽獎與問答先鎖住 */
+  // 一開始先鎖著，等補傳元件確認這台沒有沒補傳的離線紀錄
+  const [unsynced, setUnsynced] = useState(true);
+  const [syncedRound, setSyncedRound] = useState(0);
+  const [offBusy, setOffBusy] = useState(false);
+  const [offError, setOffError] = useState('');
+  const [suggest, setSuggest] = useState(false);
+  const pwa = usePwa();
+  const [feed, setFeed] = useState<CheckinFeed | null>(null);
+  const [draw, setDraw] = useState<DrawView | null>(null);
+  const [quiz, setQuiz] = useState<QuizView | null>(null);
+  const [team, setTeam] = useState<TeamView | null>(null);
+  /** 伺服器時間減這台電腦的時間（倒數用） */
+  const [skew, setSkew] = useState(0);
+  const client = useRef<RoomClient | null>(null);
+  // 抽獎畫面有兩個來源（房間的即時訊息、這台自己送出的請求的回應），先後不一定：
+  // 用和房間同一套規則決定要不要換，晚到的舊內容不會蓋掉新的（例如已揭曉退回轉動中）。
+  const drawNow = useRef<DrawView | null>(null);
+  const drawLast = useRef(0);
+  const applyDraw = useRef((view: DrawView | null, base?: number) => {
+    const next = nextDraw(drawNow.current, view, drawLast.current, base);
+    if (next === 'keep') return;
+    drawNow.current = next;
+    drawLast.current = Math.max(drawLast.current, drawSeq(next), base ?? 0);
+    setDraw(next);
+  });
+  // 離線進行時抽獎畫面改由這台的離線紀錄決定：直接換掉，序號也從這台的重新算起
+  const resetDraw = useRef((view: DrawView | null) => {
+    drawNow.current = view;
+    drawLast.current = drawSeq(view);
+    setDraw(view);
+  });
+  /** 離線時舞台視窗要顯示的抽獎與問答畫面（同一台電腦的第二個視窗） */
+  const [stageLocal, setStageLocal] = useState<{ draw: DrawView | null; team: TeamView | null; board: StageBoard | null }>({ draw: null, team: null, board: null });
+  const onStage = useRef((v: { draw: DrawView | null; team: TeamView | null; board: StageBoard | null }) => setStageLocal(v));
+  // 抽獎 API 用的控台憑證：和連線用的是同一種，快到期才換新的
+  const held = useRef<{ token: string; until: number } | null>(null);
+  const getToken = useRef(async () => {
+    if (held.current && held.current.until > Date.now()) return held.current.token;
+    const token = await fetchRoomToken(eventId, 'console');
+    held.current = { token, until: Date.now() + 8 * 60_000 };
+    return token;
+  });
+
+  // 主控權：連上、收到「主控換人了」的通知時都重新問一次；問的過程中又有通知就再問一次
+  const controlRun = useRef<{ busy: boolean; again: boolean }>({ busy: false, again: false });
+  // 這一次沒問到（網路閃了一下）也要把收到的通知問完：隔一下再問，最多再試 4 次；較舊的世代不會蓋掉較新的
+  const loadControl = useRef(async () => {
+    const run = controlRun.current;
+    if (run.busy) { run.again = true; return; }
+    run.busy = true;
+    try {
+      let failed = 0;
+      do {
+        run.again = false;
+        try {
+          const next = await livePost<Control>(eventId, 'control', {}, await getToken.current());
+          setControl((now) => (now && next.epoch < now.epoch ? now : next));
+          asked.current += 1;
+          setAskedNow(asked.current);
+          failed = 0;
+        } catch {
+          failed += 1;
+          if (failed > 4) break;
+          await new Promise((r) => setTimeout(r, 1000 * failed));
+          run.again = true;
+        }
+      } while (run.again);
+    } finally { run.busy = false; }
+  });
+  // 任何面板的請求被伺服器以「不是主控／世代對不上／現場離線」擋下、或這個分頁回到前景：重讀主控狀態
+  useEffect(() => {
+    const stale = (ev: Event) => { if ((ev as CustomEvent<string>).detail === eventId) void loadControl.current(); };
+    const shown = () => { if (document.visibilityState === 'visible') void loadControl.current(); };
+    window.addEventListener(CONTROL_STALE, stale);
+    document.addEventListener('visibilitychange', shown);
+    return () => { window.removeEventListener(CONTROL_STALE, stale); document.removeEventListener('visibilitychange', shown); };
+  }, [eventId]);
+  async function takeControl(expect: number | null) {
+    setControlBusy(true);
+    setControlError('');
+    try {
+      setControl(await livePost<Control>(eventId, 'control/take', expect === null ? {} : { expect }, await getToken.current()));
+      setTakeover(null);
+    } catch (e) {
+      setControlError((e as Error).message);
+      setTakeover(null);
+      void loadControl.current();
+    } finally { setControlBusy(false); }
+  }
+
+  useEffect(() => {
+    const c = connectRoom({
+      url: roomUrl(eventId),
+      // 暫時連不上（沒有網路、伺服器沒回應）不當成錯誤：畫面右上角已經顯示連線狀態，
+      // 離線區塊要留著——這正是要用「切換離線」的時候
+      getToken: () => fetchRoomToken(eventId, 'console'),
+      onStatus: setStatus,
+      onFatal: (e) => {
+        setError(e.message);
+        setFatal(true);
+        if (e instanceof OldVersionError) setOutdated(true);
+        // 不是成員了、活動不見了：這台電腦上這場活動的名單也清掉
+        if (e instanceof AccessDeniedError) void off.current.clear();
+      },
+      onMessage: (m) => {
+        if (m.t === 'welcome') {
+          // 沒有網路的這段時間在這台換過場景（sceneDirty）：連上後把這台的送給房間。
+          // 沒換過就以房間的為準——這台記的可能是很久以前的，不能拿來蓋掉現在的畫面
+          // 先照房間的顯示；要不要把這台的送過去，等伺服器確認這台還是主控再說（見下面的 resend）
+          const mineNow = live.current;
+          setResend(mineNow.dirty && mineNow.offline && mineNow.holder && mineNow.scene && mineNow.scene !== m.scene ? { scene: mineNow.scene, after: asked.current } : null);
+          setScene(m.scene);
+          setRoomOffline(!!m.offline);
+        }
+        if (m.t === 'offline') { setRoomOffline(m.on); void loadControl.current(); }
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setError(''); if (m.checkin) setFeed(m.checkin); applyDraw.current(m.draw ?? null, m.drawLast ?? 0); void loadControl.current(); }
+        if (m.t === 'control') void loadControl.current();
+        if (m.t === 'draw') applyDraw.current(m.d, m.d === null || m.d.phase === 'ready' ? m.last ?? 0 : undefined);
+        if (m.t === 'scene') setScene(m.s);
+        if (m.t === 'quiz') setQuiz(m.v);
+        if (m.t === 'team') setTeam(m.v);
+        if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent });
+      },
+    });
+    client.current = c;
+    return () => c.close();
+  }, [eventId]);
+
+  async function openStage() {
+    const w = window.open('', '_blank');
+    try {
+      const token = await fetchRoomToken(eventId, 'stage');
+      if (w) w.location.href = `/live/stage/${eventId}#tk=${encodeURIComponent(token)}`;
+    } catch (e) {
+      // 沒有網路：照樣開，舞台視窗會跟著這台電腦的控台顯示
+      if (unreachable(e) && w) w.location.href = `/live/stage/${eventId}`;
+      else { w?.close(); setError((e as Error).message); }
+    }
+  }
+
+  // 離線資料：主控而且連著線時持續存到這台電腦
+  const data = useOfflineData(eventId, { holder: control?.holder ?? null, online: status === 'online', getToken: getToken.current });
+  const off = useRef(data);
+  off.current = data;
+  // 沒有網路重開瀏覽器：伺服器問不到，用這台電腦上次存的（存的時候這台是主控）
+  const view: Control | null = control ?? (data.local ? { epoch: data.local.epoch, holder: 'me', status: data.local.pack.event.status, at: null } : null);
+  /** 主控狀態是伺服器說的（true），還是這台上次存的（false：現在沒辦法確認，可能已經被別台接手） */
+  const confirmed = control !== null;
+  const mine = view?.holder === 'me';
+  const localOff = data.local?.offline ?? null;
+  // 現在是不是離線進行：這台自己切了、伺服器還不知道的優先；連著線就聽伺服器的；連不上就看這台記的
+  const offline = localOff && !localOff.reported ? localOff : status === 'online' && control ? control.offline ?? null : localOff ?? control?.offline ?? null;
+  const live = useRef({ offline: false, holder: false, scene: null as Scene | null, dirty: false });
+  live.current = { offline: !!offline, holder: mine, scene, dirty: data.local?.sceneDirty === true };
+  // 這台是主控時跟著記現在的場景：沒有網路重開時，舞台接著顯示同一個畫面
+  useEffect(() => { if (control?.holder === 'me' && status === 'online' && scene && data.local && data.local.scene !== scene) void data.patch({ scene }); }, [scene, status, control?.holder, data.local?.scene, data.local === null]);
+
+  // 沒連上時場景用這台記的（離線中切過的）
+  const savedScene = data.local?.scene;
+  useEffect(() => { if (status !== 'online' && savedScene) setScene((now) => now ?? savedScene); }, [status, savedScene]);
+
+  // 斷線 10 秒：建議切換離線。只建議，不自己切
+  useEffect(() => {
+    if (status === 'online') { setSuggest(false); return; }
+    const timer = setTimeout(() => setSuggest(true), SUGGEST_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [status === 'online']);
+
+  async function goOffline(source: OfflineSource) {
+    if (!view) return;
+    setOffBusy(true);
+    setOffError('');
+    setOffNotice('');
+    const since = new Date().toISOString();
+    try {
+      const ask = (async () => livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source, epoch: view.epoch }, await getToken.current()))();
+      const r = await (status === 'online' ? ask : within(ask, OFFLINE_TRY_MS));
+      setControl((c) => (c ? { ...c, offline: r.offline ?? null } : c));
+      await data.patch({ offline: r.offline ? { ...r.offline, reported: true } : null });
+      // 伺服器已經停用線上的抽獎：再下載一次，離線抽獎用的就是最後的狀態（剛剛才抽出的也在裡面）
+      void data.refresh();
+    } catch (e) {
+      if (!unreachable(e)) { setOffError((e as Error).message); void loadControl.current(); }
+      // 連不上伺服器：這台有資料、又是主控，就先在這台切，連上後補報
+      else if (data.local && mine) await data.patch({ offline: { since, source, reported: false, epoch: view.epoch } });
+      else setOffError('連不上伺服器，這台電腦也沒有這場活動的離線資料，不能切換離線。');
+    } finally { setOffBusy(false); }
+  }
+  async function goOnline() {
+    if (!view) return;
+    setOffBusy(true);
+    setOffError('');
+    try {
+      const token = await getToken.current();
+      // 這台自己切的離線還沒報給伺服器：先補報（紀錄上要有「什麼時候開始離線」），再回到線上
+      if (localOff && !localOff.reported) await livePost(eventId, 'offline/set', { on: true, source: localOff.source, epoch: view.epoch, since: localOff.since }, token);
+      await livePost(eventId, 'offline/set', { on: false, epoch: view.epoch }, token);
+      setControl((c) => (c ? { ...c, offline: null } : c));
+      await data.patch({ offline: null, sceneDirty: false });
+    } catch (e) {
+      setOffError(unreachable(e) ? '還連不上伺服器，先繼續離線進行。網路回來後再按一次。' : (e as Error).message);
+      if (!unreachable(e)) void loadControl.current();
+    } finally { setOffBusy(false); }
+  }
+  // 沒有網路時在這台切的離線：連上後自動補報（手機才會顯示「請看大螢幕」，線上的抽獎也才會停用）。
+  // 只補報「同一個主控世代、24 小時內」的決定：這段時間主控換過、或是放了很久的（例如前一天彩排留下的），
+  // 不自己套用——作廢，告訴操作者，需要的話請他重新切換（要再確認一次）。
+  const unreported = localOff && !localOff.reported ? localOff : null;
+  const staleLocal = !!unreported && status === 'online' && control !== null && staleLocalOffline(unreported, control);
+  useEffect(() => {
+    if (!staleLocal) return;
+    setOffNotice('這台電腦先前在沒有網路時切換過離線，但沒有送到伺服器（主控換過，或已經超過一天），所以沒有套用。需要的話請重新切換離線。');
+    // 那次離線作廢了，離線時在這台換的場景也不送
+    setResend(null);
+    void data.patch({ offline: null, sceneDirty: false });
+  }, [staleLocal]);
+  const pending = status === 'online' && control?.holder === 'me' && !!unreported && !staleLocal;
+  useEffect(() => {
+    if (!pending || !unreported || !control) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void (async () => {
+      try {
+        const r = await livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source: unreported.source, epoch: control.epoch, since: unreported.since }, await getToken.current());
+        if (stop) return;
+        setOffError('');
+        setControl((c) => (c ? { ...c, offline: r.offline ?? null } : c));
+        await data.patch({ offline: r.offline ? { ...r.offline, reported: true } : null });
+      } catch (e) {
+        if (stop) return;
+        const { status: http, code } = e as { status?: number; code?: string };
+        // 伺服器不收（時間太久、世代對不上、不是主控）：作廢，不再試
+        if (code === 'bad_option' || code === 'control_lost' || code === 'not_holder' || code === 'event_closed') {
+          setOffNotice('這台電腦先前在沒有網路時切換的離線，伺服器沒有接受，所以沒有套用。需要的話請重新切換離線。');
+          await data.patch({ offline: null, sceneDirty: false });
+          void loadControl.current();
+          return;
+        }
+        // 暫時沒送到（網路又斷、房間沒回應）：說清楚，5 秒後再試，一直到送到為止
+        setOffError(unreachable(e) || http === 503 ? '離線的狀態還沒送到伺服器，正在重試…' : (e as Error).message);
+        if (http === 503) void loadControl.current();
+        timer = setTimeout(() => setTick((t) => t + 1), 5000);
+      }
+    })();
+    return () => { stop = true; if (timer) clearTimeout(timer); };
+  }, [pending, tick]);
+
+  // 沒有網路時在這台換過場景：連上、伺服器確認這台還是主控（而且那次離線沒有作廢）才送給房間
+  useEffect(() => {
+    if (status !== 'online') { setResend(null); return; }
+    if (!resend || !control || askedNow <= resend.after || staleLocal) return;
+    if (control.holder === 'me') client.current?.send({ t: 'scene', s: resend.scene });
+    setResend(null);
+    void data.patch({ sceneDirty: false });
+  }, [resend, status, control, askedNow, staleLocal]);
+
+  // 資料庫記的和房間知道的對不上（切換時房間沒收到通知）：主控的控台自己把同一個狀態再送一次，直到對上。
+  // 重送同一個狀態不會多記紀錄，只會重新通知房間（手機與舞台才會跟著標示）。
+  const mismatch = status === 'online' && control?.holder === 'me' && roomOffline !== null && !pending && !offBusy && !!control.offline !== roomOffline;
+  useEffect(() => {
+    if (!mismatch || !control) return;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const body = control.offline ? { on: true, source: control.offline.source, epoch: control.epoch } : { on: false, epoch: control.epoch };
+          await livePost(eventId, 'offline/set', body, await getToken.current());
+        } catch { /* 下一輪再試 */ }
+        setTick((t) => t + 1);
+      })();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [mismatch, tick]);
+
+  // 同一台電腦的舞台視窗：沒有網路時靠這個通道知道場景與是否離線
+  const offSource = offline?.source ?? null;
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = localChannel(eventId);
+    channel.current = ch;
+    ch.onmessage = (ev: MessageEvent<LocalMessage>) => {
+      if (ev.data?.t === 'ask' && live.current.holder) ch.postMessage(stateNow.current());
+    };
+    return () => { channel.current = null; ch.close(); };
+  }, [eventId]);
+  const stateNow = useRef((): LocalMessage => ({ t: 'state', scene: null, offline: null }));
+  stateNow.current = () => ({ t: 'state', scene, offline: offSource ? { source: offSource } : null, ...(offSource ? { draw: stageLocal.draw, team: stageLocal.team, board: stageLocal.board } : {}) });
+  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, offSource, stageLocal]);
+  // 離線時在這台操作的畫面（抽獎、舞台模式問答）
+  const offlineHere = !!offline && mine && data.local !== null;
+  const shownDraw = draw;
+  const shownTeam = offlineHere ? stageLocal.team : team;
+  // 回到線上：離線時的抽獎畫面（這台算的）收起來，之後聽房間的
+  const wasOfflineHere = useRef(false);
+  useEffect(() => {
+    if (wasOfflineHere.current && !offlineHere) { resetDraw.current(null); setStageLocal({ draw: null, team: null, board: null }); }
+    wasOfflineHere.current = offlineHere;
+  }, [offlineHere]);
+  // 切到離線時線上正在進行的問答：離線時不能繼續，提醒操作者
+  const pausedGame = team && team.phase !== 'ended' ? team.name : quiz && quiz.phase !== 'ended' ? quiz.name : null;
+
+  function pickScene(s: Scene) {
+    if (status === 'online') client.current?.send({ t: 'scene', s });
+    // 離線中又連不上：場景記在這台，舞台視窗跟著這台；連上後要把這台的送給房間（sceneDirty）
+    else if (offline && mine) { setScene(s); void data.patch({ scene: s, sceneDirty: true }); }
+  }
+
+  // 彩排用的分身活動：控台也標示，免得和正式的搞混
+  // 先看伺服器回的主控狀態（已經驗過身分），再看主視覺與這台存的資料：主視覺沒讀到時標示也不會不見
+  const eventLook = useEventLook(eventId);
+  const lookRehearsal = eventLook.look.rehearsal;
+  // 整頁跟著活動的主題與主辦主色（T02d）；還沒向伺服器確認主題前先用系統字型，不為了過時的主題抓字型檔
+  useEffect(() => {
+    applyTheme(document.documentElement, eventLook.look.theme, eventLook.look.primary, 'tool');
+    if (!eventLook.settled) document.documentElement.dataset.fonts = 'system';
+  }, [eventLook.look.theme, eventLook.look.primary, eventLook.settled]);
+  const rehearsal = control?.rehearsal === true || lookRehearsal || data.local?.pack.look.rehearsal === true;
+  return (
+    <ConsoleTheme.Provider value={eventLook.look.theme}>
+    <main className="page stack">
+      <header className="row top-bar" style={{ justifyContent: 'space-between' }} data-testid="console-top">
+        <h1 style={{ margin: 0 }}>控台{rehearsal && <span className="tag rehearsal-tag" data-testid="console-rehearsal">彩排</span>}</h1>
+        <span className="row">
+          {offline && <span className="tag offline-tag" data-testid="console-offline">離線</span>}
+          {view && <span className="status" data-holder={view.holder} data-confirmed={confirmed} data-testid="control-state">{view.holder === 'me' ? (confirmed ? '這台是主控' : '這台是主控（上次連線時；現在無法確認）') : view.holder === 'other' ? '只能看' : '還沒開場'}</span>}
+          <span className="status" data-s={status} data-testid="console-status">{STATUS_LABELS[status]}</span>
+        </span>
+      </header>
+      {error && <p className="error" role="alert">{error}</p>}
+      {outdated && <MustUpdate />}
+      {!fatal && control && control.holder !== 'me' && (
+        <section className="card stack control-bar" data-testid="control-bar">
+          {control.holder === 'none' ? (
+            <>
+              <p style={{ margin: 0 }}>還沒有人開場。按下「開場」後這台電腦就是主控：只有主控能切換舞台、抽獎與控制問答，其他控台只能看。</p>
+              <div className="row"><button className="primary" disabled={controlBusy || status !== 'online'} onClick={() => void takeControl(null)} data-testid="control-take">開場（由這台主控）</button></div>
+            </>
+          ) : takeover === null ? (
+            <>
+              <p style={{ margin: 0 }}>另一台控台正在主控，這台只能看。</p>
+              <div className="row"><button disabled={controlBusy || status !== 'online'} onClick={() => setTakeover(control.epoch)} data-testid="control-takeover">改由這台主控…</button></div>
+            </>
+          ) : (
+            <div className="warn stack" role="alertdialog" aria-label="確認接手主控">
+              <span>確定改由這台主控？原本那台會變成只能看，它還沒送出的抽獎與問答操作會被擋下。</span>
+              <div className="row">
+                <button className="primary" disabled={controlBusy} onClick={() => void takeControl(takeover)} data-testid="control-takeover-confirm">確定，由這台主控</button>
+                <button disabled={controlBusy} onClick={() => setTakeover(null)}>先不要</button>
+              </div>
+            </div>
+          )}
+          {controlError && <p className="error" role="alert" style={{ margin: 0 }}>{controlError}</p>}
+        </section>
+      )}
+      <section className="card stack">
+        <h2 style={{ margin: 0 }}>舞台場景</h2>
+        <div className="scenes">
+          {(Object.keys(SCENE_LABELS) as Scene[]).map((s) => (
+            <button key={s} aria-pressed={scene === s} disabled={!mine || (status !== 'online' && !offline)}
+              onClick={() => pickScene(s)}>{SCENE_LABELS[s]}</button>
+          ))}
+        </div>
+        {/* 舞台現在的畫面（小預覽） */}
+        <div className="stage-mini" data-scene={scene ?? 'none'} data-testid="stage-mini" aria-label="舞台現在的畫面">
+          <span className="muted">目前舞台</span>
+          <strong data-testid="console-scene">{scene ? SCENE_LABELS[scene] : '—'}</strong>
+          {scene === 'draw' && (shownDraw
+            ? <span data-testid="stage-mini-draw" className="stage-mini-draw"><span className="stage-mini-name">{shownDraw.prize.name}</span><span>{PHASE_LABELS[shownDraw.phase]}</span></span>
+            : <span data-testid="stage-mini-draw">還沒選獎項</span>)}
+          {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・舞台模式・${TEAM_PHASE_LABELS[shownTeam.phase]}` : offlineHere ? '沒有進行中的問答' : quiz && quiz.phase !== 'ended' ? `${quiz.name}・${QUIZ_PHASE_LABELS[quiz.phase]}` : '沒有進行中的問答'}</span>}
+          {scene === 'welcome' && feed && <span>已報到 {feed.n}／{feed.total}</span>}
+        </div>
+      </section>
+      {/* 不是主控的控台只能看：整塊操作區鎖起來。主控換人（世代編號變了）時整塊重讀 */}
+      {/* 回到線上後補傳這台的離線紀錄（不是主控了也要傳：伺服器會列進對帳） */}
+      {!fatal && !offline && <ControlSync eventId={eventId} online={status === 'online'} getToken={getToken.current} onState={setUnsynced}
+        refreshPack={() => data.refresh()} onDone={() => setSyncedRound((n) => n + 1)} />}
+      {!fatal && (
+        <fieldset className="plain stack" disabled={!mine || !!offline} data-testid="control-area" key={control?.epoch ?? -1}>
+          {offline && <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-hold">{offlineHere
+            ? '離線進行中：線上的抽獎與問答先停用。下面的抽獎、舞台模式問答與領獎核銷在這台電腦上進行，結果標示「離線產生」，回到線上後補傳。'
+            : '離線進行中：線上的抽獎與問答先停用。回到線上後再操作。'}</p>}
+          {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
+          <fieldset className="plain stack" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
+          {!offline && <QuizConsole eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} getToken={getToken.current} />}
+          {!offline && <DrawPanel eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current} />}
+          </fieldset>
+        </fieldset>
+      )}
+      {!fatal && offlineHere && offline && data.local && view && (
+        <OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={applyDraw.current}
+          resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} />
+      )}
+      {!fatal && <OfflineCard data={data} pwa={pwa} mine={mine} online={status === 'online'} offline={offline} suggest={suggest} busy={offBusy} error={offError} notice={offNotice}
+        onOffline={(source) => void goOffline(source)} onOnline={() => void goOnline()} />}
+      {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
+      {!fatal && <Board eventId={eventId} feed={feed} />}
+      <section className="card row">
+        <button onClick={() => void openStage()}>開啟舞台視窗</button>
+        <span className="muted">把新視窗拖到投影機或 LED 的螢幕，按 F11 全螢幕。</span>
+        {!fatal && <StagePairs eventId={eventId} online={status === 'online'} getToken={getToken.current} />}
+      </section>
+    </main>
+    </ConsoleTheme.Provider>
+  );
+}
+
+interface BoardData {
+  total: number; checkedIn: number; missingTotal: number;
+  departments: { name: string; total: number; checkedIn: number }[];
+  missing: { name: string; employeeNo: string | null; department: string; table: string | null }[];
+}
+const percent = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+
+const PAGE = 300;
+const MAX_LIST = 3000;
+
+/**
+ * 報到看板（AC-CHK-06）：全部與各部門的報到率、還沒到的人。
+ * 人數跟著即時連線的通知更新；明細（各部門、未到名單）在人數變動後重讀，最多每秒一次，另外每 30 秒保底重讀。
+ */
+function Board({ eventId, feed }: { eventId: string; feed: CheckinFeed | null }) {
+  // 讀到的明細記著它是哪個部門、列幾位的結果：換了條件之後，舊的那份不會掛在新條件底下
+  const [loaded, setLoaded] = useState<{ key: string; data: BoardData } | null>(null);
+  const [department, setDepartment] = useState<string | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+  const [error, setError] = useState('');
+  const [gone, setGone] = useState(false);
+  const key = JSON.stringify([department, limit]);
+  const dirty = useRef(true);
+  const count = `${feed?.n}/${feed?.total}`;
+  useEffect(() => { dirty.current = true; }, [count]);
+
+  useEffect(() => {
+    if (gone) return;
+    let stop = false;
+    let busy = false;
+    let last = 0;
+    dirty.current = true;
+    const tick = () => {
+      if (busy || (!dirty.current && Date.now() - last < 30_000)) return;
+      busy = true;
+      dirty.current = false;
+      last = Date.now();
+      hostPost<BoardData>(`/events/${eventId}/checkin/board`, { ...(department === null ? {} : { department }), limit }).then(
+        (v) => { if (!stop) { setLoaded({ key, data: v }); setError(''); } },
+        (e: Error & { status?: number }) => {
+          if (stop) return;
+          setError(e.message);
+          // 沒有權限了、活動不見了：名單馬上收起來，也不再問
+          if (e.status === 401 || e.status === 403 || e.status === 404) { setLoaded(null); setGone(true); }
+        },
+      ).finally(() => { busy = false; });
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [eventId, key, gone]);
+
+  const data = loaded?.data ?? null;
+  const fresh = loaded?.key === key;
+  const n = feed?.n ?? data?.checkedIn ?? 0;
+  const total = feed?.total ?? data?.total ?? 0;
+  return (
+    <section className="card stack" data-testid="board">
+      <h2 style={{ margin: 0 }}>報到</h2>
+      <p className="board-total" data-testid="board-total">
+        <strong>{n}</strong> ／ {total} 位<span className="muted">（{percent(n, total)}%）</span>
+      </p>
+      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      {data && data.departments.length > 1 && (
+        <ul className="board-depts" data-testid="board-depts">
+          {data.departments.map((d) => (
+            <li key={d.name}>
+              <span className="board-dept-name">{d.name || '（沒填部門）'}</span>
+              <span className="board-bar" aria-hidden="true"><span style={{ width: `${percent(d.checkedIn, d.total)}%` }} /></span>
+              <span className="board-dept-num">{d.checkedIn}／{d.total}（{percent(d.checkedIn, d.total)}%）</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data && (
+        <div className="stack">
+          <label>還沒到的人
+            <select value={department ?? '\u0000all'} onChange={(e) => { setLimit(PAGE); setDepartment(e.target.value === '\u0000all' ? null : e.target.value); }} aria-label="未到名單的部門">
+              <option value={'\u0000all'}>全部部門</option>
+              {data.departments.map((d) => <option key={d.name} value={d.name}>{d.name || '（沒填部門）'}</option>)}
+            </select>
+          </label>
+          {!fresh ? <p className="muted" role="status" style={{ margin: 0 }}>載入中…</p> : data.missingTotal === 0 ? <p className="muted" style={{ margin: 0 }}>都到了。</p> : (
+            <>
+              <ul className="board-missing" data-testid="board-missing">
+                {data.missing.map((m, i) => (
+                  <li key={i}><strong>{m.name}</strong><span className="muted">{[m.employeeNo, m.department, m.table && `桌次 ${m.table}`].filter(Boolean).join('・')}</span></li>
+                ))}
+              </ul>
+              <p className="muted" style={{ margin: 0 }} data-testid="board-missing-total">
+                共 {data.missingTotal} 位還沒到{data.missingTotal > data.missing.length ? `，這裡先列出前 ${data.missing.length} 位。` : '。'}
+              </p>
+              {data.missingTotal > data.missing.length && limit < MAX_LIST && (
+                <div className="row"><button onClick={() => setLimit((n) => Math.min(n + PAGE, MAX_LIST))}>再列出 {PAGE} 位</button></div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

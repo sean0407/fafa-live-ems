@@ -1,0 +1,37 @@
+/* 座位卡：螢幕上是預覽（窄螢幕一欄），列印時 A4 一頁 10 張（2 欄 × 5 列）。 */
+.cards-page { max-width: 210mm; margin: 0 auto; padding: var(--space); }
+.sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; }
+/* 螢幕上不分頁：每一頁的卡片直接排進同一個格線 */
+.sheet-page { display: contents; }
+.seat-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  background: #fff; color: #000; border: 1px dashed #999; padding: 12px; min-width: 0; overflow: hidden;
+  break-inside: avoid;
+}
+.seat-text { display: grid; gap: 4px; min-width: 0; align-content: center; }
+/* 次要資訊最多一、兩行，放不下就截掉；名字與桌次一定完整 */
+.seat-event, .seat-meta { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.seat-event { font-size: 11px; color: #444; -webkit-line-clamp: 1; line-clamp: 1; }
+.seat-name { font-size: 26px; line-height: 1.15; }
+.seat-name[data-size="m"] { font-size: 19px; }
+.seat-name[data-size="l"] { font-size: 14px; }
+.seat-name[data-size="xl"] { font-size: 10px; }
+.seat-meta { font-size: 12px; color: #222; -webkit-line-clamp: 2; line-clamp: 2; }
+.seat-table { font-size: 14px; }
+.seat-table strong { font-size: 20px; }
+.seat-table[data-long] strong { font-size: 14px; }
+.seat-qr { display: grid; justify-items: center; gap: 2px; font-size: 10px; color: #222; }
+.seat-qr svg { width: 108px; height: 108px; display: block; }
+
+@page { size: A4; margin: 10mm; }
+@media print {
+  html, body { background: #fff; }
+  .cards-bar { display: none; }
+  .cards-page { max-width: none; margin: 0; padding: 0; }
+  .sheet { display: block; }
+  .sheet-page { display: grid; grid-template-columns: 1fr 1fr; break-after: page; break-inside: avoid; }
+  .sheet-page:last-child { break-after: auto; }
+  /* 可印高度 277mm ÷ 5 列（留一點餘裕，不會被擠到下一頁）；寬 95mm */
+  .seat-card { height: 55mm; padding: 4mm 5mm; border-color: #bbb; }
+  .seat-qr svg { width: 32mm; height: 32mm; }
+}

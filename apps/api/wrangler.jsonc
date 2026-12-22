@@ -1,0 +1,36 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "fafa-live",
+  "main": "src/index.ts",
+  // 帳號代號不寫在這裡：部署時由環境變數 CLOUDFLARE_ACCOUNT_ID 帶入（scripts/deploy-staging.mjs）
+  "workers_dev": true,
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "EVENT_ROOM", "class_name": "EventRoom" },
+      { "name": "ROOM_SHARD", "class_name": "RoomShard" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["EventRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["RoomShard"] }
+  ],
+  // Hyperdrive：id 是佔位的 0，部署腳本會換成設定檔裡的。以應用程式角色 fafa_app 經 Supabase 連線池（session 模式）連線。
+  // 本機開發時改用環境變數 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE（scripts/dev.mjs 帶入）。
+  // Hyperdrive 必須關閉查詢快取：同一句查詢在不同組織的結果不同，快取可能把甲公司的資料回給乙公司。
+  // scripts/deploy-staging.mjs 每次部署前都會檢查，快取沒關就拒絕部署。
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+  // 參加者換連線憑證的次數限制：同一個來源 IP 對同一場活動，10 秒內最多 600 次。
+  // 整個會場常常共用一個對外 IP，所以門檻訂得高：擋的是有人拿程式猛打，不是擋現場的人。
+  // 個人碼的簽章有 72 位元，本來就猜不到；這個限制主要保護資料庫連線。T21 壓測時再依實測調整。
+  "ratelimits": [{ "name": "SESSION_LIMITER", "namespace_id": "1001", "simple": { "limit": 600, "period": 10 } }, { "name": "PAIR_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }],
+  // 每小時跑一次排程（src/scheduled.ts）：開通的活動過了使用期限轉成唯讀
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

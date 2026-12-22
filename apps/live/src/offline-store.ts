@@ -1,0 +1,242 @@
+import type { PublicLook } from '@fafa/core/color';
+import { themeFontUrls } from '@fafa/core/theme-apply';
+import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
+import type { OfflineSource, Scene } from '@fafa/protocol';
+
+/**
+ * 這台電腦上的離線資料（AC-OFF-01）：主控的控台把現場要用的資料存在瀏覽器的 IndexedDB，圖片存在快取。
+ * 名單是個資：只有主控那台存；失去主控、失去權限、活動日過了 24 小時、或按「清除」就刪掉。
+ */
+export interface OfflinePack {
+  v: number;
+  /** 伺服器產生這一份的時間 */
+  at: string;
+  event: { id: string; code: string; name: string; date: string; status: string; epoch: number; rosterVersion: number; walkInLottery: boolean; offline: { since: string; source: OfflineSource } | null };
+  look: PublicLook;
+  /** 名單：s 短編號、n 姓名、e 員編、d 部門、t 桌次、c 類別、l 可不可以抽獎、h 到職日、g 標籤、w 現場新增 */
+  roster: { id: string; s: string; n: string; e: string | null; d: string | null; t: string | null; c: string | null; l: boolean; h: string | null; g: string[]; w: boolean }[];
+  here: { a: string; at: string }[];
+  prizes: { id: string; name: string; quantity: number; perDraw: number; kind: string; animation: string; rules: unknown; version: number; image: string | null; provider?: string | null; round?: number }[];
+  /** 已揭曉的有效得獎者（還沒揭曉的那一輪不在裡面） */
+  won: { a: string; p: string; d: string }[];
+  /** 存的時候有一輪抽獎還沒揭曉 */
+  pending: boolean;
+  /** 已揭曉、沒被取消的每一輪（含作廢與領取狀態）：離線抽獎算剩餘、缺額與獎池用。舊版的資料包沒有 */
+  draws?: BaseDraw[];
+  lastSeq?: number;
+  /** 這台控台的離線紀錄，伺服器在下載這份資料時已經入帳到第幾筆（那些已經算在上面的資料裡） */
+  synced?: number;
+  /** 還沒揭曉的那一輪（得獎者不在裡面：揭曉前只有伺服器知道） */
+  pendingDraw?: BasePending | null;
+  quizzes: { id: string; name: string; version: number; questions: { id: string; image: string | null }[] }[];
+  /** 驗證報到站同步碼、同步檔用的金鑰（這場活動專用；和報到站拿到的是同一把） */
+  syncKey?: string;
+  /** 控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開：報到站做不出控台的備份檔） */
+  controlKey?: string;
+}
+
+export interface LocalOffline {
+  since: string; source: OfflineSource;
+  /** 伺服器知道了沒（沒有網路時先在這台切，連上再補報） */
+  reported: boolean;
+  /** 在這台切的時候的主控世代編號。連上後世代不一樣了（這段時間換過主控）就不補報，要操作者重新確認。 */
+  epoch?: number;
+}
+
+export interface LocalEvent {
+  eventId: string;
+  pack: OfflinePack;
+  /** 這台電腦存好的時間 */
+  savedAt: number;
+  /** 存的時候這台是主控，世代編號是這個 */
+  epoch: number;
+  /** 圖片都存好了 */
+  media: boolean;
+  offline: LocalOffline | null;
+  /** 舞台的場景（這台是主控時跟著記；沒有網路重開時用它） */
+  scene?: Scene;
+  /** 沒有網路的期間在這台換過場景、還沒送給房間：連上後只有這種情況才把這台的場景送過去 */
+  sceneDirty?: boolean;
+  /** 離線時從各報到站收來的報到狀態（同步碼、同步檔）：每站只留最新的一份，鍵是報到站的裝置編號 */
+  stations?: Record<string, StationSnapshot>;
+}
+
+const DB = 'fafa-live';
+const STORE = 'events';
+const MEDIA = 'fafa-live-media';
+/** 活動日結束後多久清掉 */
+const KEEP_AFTER_MS = 24 * 3_600_000;
+
+// 這一頁共用一條連線：每次寫入不必重新開資料庫（按了場景馬上重新整理，也來得及寫進去）
+let shared: Promise<IDBDatabase> | null = null;
+function open(): Promise<IDBDatabase> {
+  shared ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(STORE, { keyPath: 'eventId' }); };
+    req.onsuccess = () => {
+      const db = req.result;
+      // 連線被瀏覽器關掉、或別的分頁要升級資料庫：放手，下一次重新開
+      db.onclose = () => { shared = null; };
+      db.onversionchange = () => { shared = null; db.close(); };
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error ?? new Error('這個瀏覽器不能存離線資料。'));
+  });
+  shared.catch(() => { shared = null; });
+  return shared;
+}
+
+async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const req = work(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('離線資料沒有存成功。'));
+    });
+  } catch (e) {
+    // 連線壞了（例如已經關閉）：下一次重新開
+    if ((e as { name?: string }).name === 'InvalidStateError') shared = null;
+    throw e;
+  }
+}
+
+export const getLocal = (eventId: string) => run<LocalEvent | undefined>('readonly', (s) => s.get(eventId) as IDBRequest<LocalEvent | undefined>).then((v) => v ?? null);
+export const putLocal = (record: LocalEvent) => run('readwrite', (s) => s.put(record)).then(() => undefined);
+
+/**
+ * 讀出來、改、寫回去，在同一筆交易裡做完：定期下載和「切換離線」「換場景」同時發生時，
+ * 誰都不會拿著舊的整筆資料把對方剛寫的蓋掉。change 回傳 null 表示不寫。回傳寫進去的那一筆。
+ */
+export async function updateLocal(eventId: string, change: (prev: LocalEvent | null) => LocalEvent | null): Promise<LocalEvent | null> {
+  const db = await open();
+  try {
+    return await new Promise<LocalEvent | null>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      let out: LocalEvent | null = null;
+      const get = store.get(eventId) as IDBRequest<LocalEvent | undefined>;
+      get.onsuccess = () => {
+        try {
+          out = change(get.result ?? null);
+          if (out) store.put(out);
+        } catch (e) { reject(e); tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('離線資料沒有存成功。'));
+    });
+  } catch (e) {
+    // 連線壞了（例如已經關閉）：下一次重新開
+    if ((e as { name?: string }).name === 'InvalidStateError') shared = null;
+    throw e;
+  }
+}
+
+/** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖）。 */
+export function mediaUrls(pack: OfflinePack): string[] {
+  const look = pack.look;
+  const urls = [look.logo, look.bg, look.bgSmall, look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image))];
+  return [...new Set(urls.filter((u): u is string => typeof u === 'string' && u.startsWith('/api/look/')))];
+}
+
+/** 把圖片都存到這台電腦。回傳是不是全部存好了。 */
+export async function saveMedia(urls: string[]): Promise<boolean> {
+  if (!('caches' in window)) return urls.length === 0;
+  const cache = await caches.open(MEDIA);
+  const results = await Promise.all(urls.map(async (url) => {
+    try {
+      if (await cache.match(url)) return true;
+      const res = await fetch(url);
+      if (!res.ok) return false;
+      await cache.put(url, res);
+      return true;
+    } catch {
+      return false;
+    }
+  }));
+  return results.every(Boolean);
+}
+
+/** 字型另外放一格（和離線外殼 sw.js 用的同一格），換活動、清名單都不刪：字型不是個資，下一場還用得到。 */
+const FONTS = 'fafa-live-fonts';
+/**
+ * 把這場活動主題用到的字型檔存到這台電腦，離線時舞台的字型還在。
+ * 存不了（沒有網路、瀏覽器不支援）就算了：畫面會用系統字型，不影響能不能離線進行。
+ */
+export async function saveFonts(theme: unknown): Promise<void> {
+  if (!('caches' in window)) return;
+  try {
+    const cache = await caches.open(FONTS);
+    await Promise.all(themeFontUrls(theme).map(async (url) => {
+      if (await cache.match(url)) return;
+      const res = await fetch(url);
+      if (res.ok) await cache.put(url, res);
+    }));
+  } catch { /* 字型是加分的，不擋離線準備 */ }
+}
+
+/** 清除這台電腦上這場活動的離線資料（名單、題庫、圖片）。 */
+export async function clearLocal(eventId: string): Promise<void> {
+  await run('readwrite', (s) => s.delete(eventId));
+  if ('caches' in window) {
+    // 這場活動存過的每一版圖片都刪（網址帶指紋：換過的座位圖是另一個網址，只照最新資料包列的刪會留下舊的）
+    const cache = await caches.open(MEDIA);
+    const prefix = `/api/look/${eventId}/`;
+    await Promise.all((await cache.keys()).filter((req) => new URL(req.url).pathname.startsWith(prefix)).map((req) => cache.delete(req)));
+  }
+}
+
+/** 沒有網路時在這台切的離線，超過這麼久沒補報就作廢（伺服器也只收 24 小時內的） */
+export const LOCAL_OFFLINE_MAX_MS = 23 * 3_600_000;
+
+/**
+ * 沒有網路時在這台切的離線（還沒報給伺服器），連上後還能不能自動補報。
+ * 不能（回傳 true）的情況：這台已經不是主控、主控世代和切的時候不一樣（中間換過主控）、放太久了。
+ * 沒記世代的舊紀錄只看是不是主控與時間。
+ */
+export function staleLocalOffline(off: Pick<LocalOffline, 'since' | 'epoch'>, control: { holder: string; epoch: number }, now = Date.now()): boolean {
+  if (control.holder !== 'me') return true;
+  if (off.epoch !== undefined && off.epoch !== control.epoch) return true;
+  const since = Date.parse(off.since);
+  return Number.isNaN(since) || now - since > LOCAL_OFFLINE_MAX_MS || since > now + 60_000;
+}
+
+/** 彩排分身的資料最多留多久（彩排結束時分身就刪了，這台沒開著控台的話收不到通知） */
+const REHEARSAL_KEEP_MS = 24 * 3_600_000;
+
+/**
+ * 這一份離線資料該不該刪了：活動日（當地時間）結束後超過 24 小時；彩排分身的資料存了超過 24 小時。
+ * 日期讀不出來的也算：寧可重新下載，不留一份不知道什麼時候該刪的名單。
+ */
+export function localExpired(r: { pack: { event: { date: string }; look: { rehearsal?: boolean } }; savedAt: number }, now = Date.now()): boolean {
+  const day = new Date(`${r.pack.event.date}T00:00:00`).getTime();
+  if (Number.isNaN(day) || now > day + 24 * 3_600_000 + KEEP_AFTER_MS) return true;
+  return r.pack.look.rehearsal === true && now > r.savedAt + REHEARSAL_KEEP_MS;
+}
+
+/** 把過期的離線資料清掉（每個現場頁面開啟時、控台開著時定期做）。回傳清掉了哪幾場。 */
+export async function sweepLocal(now = Date.now()): Promise<string[]> {
+  const all = await run<LocalEvent[]>('readonly', (s) => s.getAll() as IDBRequest<LocalEvent[]>);
+  const gone: string[] = [];
+  for (const r of all) {
+    if (localExpired(r, now)) {
+      await clearLocal(r.eventId);
+      gone.push(r.eventId);
+    }
+  }
+  return gone;
+}
+
+/**
+ * 請瀏覽器長期保存這個網站的資料（不然硬碟空間不夠時瀏覽器可以自己清掉）。
+ * 回傳瀏覽器答不答應；不答應就不能算「離線就緒」。
+ */
+export async function keepForever(): Promise<boolean> {
+  try {
+    if (!navigator.storage?.persist) return false;
+    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
+  } catch {
+    return false;
+  }
+}

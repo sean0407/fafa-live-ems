@@ -1,0 +1,74 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, download } from './supabase';
+import { useAsync } from './hooks';
+
+interface Winner {
+  id: string; prize: string; round: number; method: string; name: string | null; employeeNo: string | null; department: string | null;
+  state: 'won' | 'claimed' | 'void'; status: string; claimedAt: string | null; station: string | null;
+}
+const PAGE = 50;
+const time = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+
+/**
+ * 得獎清冊（AC-DRW-09、10）：已經揭曉的每一筆得獎與領取狀態；匯出中獎清冊與抽獎稽核紀錄。
+ * 活動結束後也看得到、匯得出來。
+ */
+export function WinnersPanel({ eventId }: { eventId: string }) {
+  const [list, setList] = useState<Winner[] | null>(null);
+  const [q, setQ] = useState('');
+  const [shown, setShown] = useState(PAGE);
+  const { error, busy, run } = useAsync();
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const load = useCallback(() => run(async () => {
+    const next = await api<{ rows: Winner[] }>(`/events/${eventId}/winners`);
+    if (alive.current) setList(next.rows);
+  }), [eventId, run]);
+  useEffect(() => { void load(); }, [load]);
+
+  const key = q.trim().toLowerCase();
+  const hits = (list ?? []).filter((w) => !key || [w.prize, w.name, w.employeeNo, w.department, w.status].some((v) => v?.toLowerCase().includes(key)));
+  const count = (state: Winner['state']) => (list ?? []).filter((w) => w.state === state).length;
+
+  return (
+    <section className="card stack" data-testid="winners-panel">
+      <h2 style={{ margin: 0 }}>得獎清冊</h2>
+      {list && (
+        <p style={{ margin: 0 }} data-testid="winners-summary">
+          已揭曉 <strong>{list.length}</strong> 筆：已領取 {count('claimed')}、未領取 {count('won')}、已作廢 {count('void')}
+        </p>
+      )}
+      <div className="row">
+        <button disabled={busy} onClick={() => void load()}>重新整理</button>
+        <button disabled={busy} onClick={() => void run(() => download(`/events/${eventId}/winners/export`, '中獎清冊.csv'))}>匯出中獎清冊</button>
+        <button disabled={busy} onClick={() => void run(() => download(`/events/${eventId}/draws/export`, '抽獎稽核紀錄.csv'))}>匯出抽獎稽核紀錄</button>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>清冊有每位得獎者的獎項、價值與領取狀態；稽核紀錄有每次抽獎的獎池人數、規則、操作人，以及每一筆作廢、重抽與取消。兩份都不含身分證字號。</p>
+      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      {!list && !error && <p className="muted" role="status" style={{ margin: 0 }}>載入中…</p>}
+      {list && list.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有揭曉的得獎者。</p>}
+      {list && list.length > 0 && (
+        <>
+          <label>找得獎者（姓名、員工編號、部門、獎項或狀態）
+            <input type="search" value={q} maxLength={50} onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} />
+          </label>
+          {hits.length === 0 ? <p className="muted" style={{ margin: 0 }}>沒有符合的得獎紀錄。</p> : (
+            <ul className="list">
+              {hits.slice(0, shown).map((w) => (
+                <li key={w.id} data-testid="winner-row" data-state={w.state}>
+                  <div className="list-main">
+                    <strong>{w.name ?? '（姓名已刪除）'}<span className="tag">{w.status}</span></strong>
+                    <span>{w.prize}・第 {w.round} 輪・{w.method}</span>
+                    <span className="muted">{[w.employeeNo, w.department, w.claimedAt ? `${time(w.claimedAt)} 領取${w.station ? `（${w.station}）` : ''}` : null].filter(Boolean).join('・') || '—'}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {hits.length > shown && <div className="row"><button onClick={() => setShown(shown + PAGE)}>再顯示 {Math.min(PAGE, hits.length - shown)} 筆（共 {hits.length} 筆）</button></div>}
+        </>
+      )}
+    </section>
+  );
+}

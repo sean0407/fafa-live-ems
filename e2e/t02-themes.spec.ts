@@ -1,0 +1,236 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast } from './helpers';
+
+// T02：三種主題（號外 newspaper、轉播 broadcast、摸彩券 ticket）。切主題後舞台、參加者手機真的換。
+// 設 SHOTS=資料夾 會把截圖存下來（舞台 1920×1080 與 1280×720、手機 320 與 375），存完要逐張看過。
+
+const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+type Theme = (typeof THEMES)[number];
+const LABEL: Record<Theme, string> = { newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+/** 每個主題整片的底色，與沒有自己選主色時的預設主色 */
+const GROUND: Record<Theme, string> = { newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)' };
+const BRAND: Record<Theme, string> = { newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+
+const eventIdOf = async (page: Page) => /\/live\/console\/([0-9a-f-]{36})/.exec((await page.locator('a[href^="/live/console/"]').getAttribute('href'))!)![1]!;
+async function shot(page: Page, name: string) {
+  if (!process.env.SHOTS) return;
+  mkdirSync(process.env.SHOTS, { recursive: true });
+  writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot());
+}
+/** 這個頁面抓了哪些字型檔（從開始記錄到現在）。 */
+function watchFonts(page: Page): string[] {
+  const got: string[] = [];
+  page.on('request', (r) => { const m = /\/fonts\/([a-z0-9-]+)\.woff2/.exec(r.url()); if (m) got.push(m[1]!); });
+  return got;
+}
+/**
+ * 這個頁面的樣式實際用到（開始下載或已經載入）的字型。
+ * 不看網路請求：Chrome 會自己猜「上次這一頁用過的字型」先抓起來（那是瀏覽器的行為，而且抓的是已經在快取裡的檔），
+ * 這裡要量的是頁面自己有沒有用到。
+ */
+const usedFonts = (page: Page) => page.evaluate(async () => {
+  await document.fonts.ready;
+  return [...document.fonts].filter((f) => f.status !== 'unloaded').map((f) => f.family.replace(/"/g, '')).sort();
+});
+const FONTS_USED: Record<Theme, string[]> = { newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: [] };
+
+async function saveTheme(page: Page, theme: Theme) {
+  await page.getByTestId('theme-picker').getByRole('radio', { name: LABEL[theme] }).check();
+  const save = page.getByRole('button', { name: '儲存主題' });
+  if (await save.isEnabled()) await save.click();
+  // 存好了：「還沒儲存」的提示消失、按鈕不能再按
+  await expect(page.getByTestId('theme-unsaved')).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', theme);
+}
+
+test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著換；主辦主色在三種主題都套得上、字都看得清楚', async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  await loginAndCreateOrg(page);
+  await createEvent(page, '主題測試春酒');
+  const eventId = await eventIdOf(page);
+  await addAttendee(page, { name: '王小明', table: '第 3 桌' });
+  const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
+
+  // 新活動是摸彩券；還沒改之前不能按儲存
+  const picker = page.getByTestId('theme-picker');
+  await expect(picker.getByRole('radio')).toHaveCount(3);
+  await expect(picker.getByRole('radio', { name: '摸彩券' })).toBeChecked();
+  await expect(page.getByRole('button', { name: '儲存主題' })).toBeDisabled();
+  await expect(page.getByLabel('色碼')).toHaveValue(BRAND.ticket);
+
+  // 點一下就先在預覽看到（還沒存）：舞台與手機的預覽都換，色碼跟著這個主題的預設主色
+  await picker.getByRole('radio', { name: '轉播' }).check();
+  await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', 'broadcast');
+  await expect(page.getByTestId('preview-stage')).toHaveCSS('background-color', GROUND.broadcast);
+  await expect(page.getByTestId('preview-phone')).toHaveAttribute('data-theme', 'broadcast');
+  await expect(page.getByLabel('色碼')).toHaveValue(BRAND.broadcast);
+  await expect(page.getByTestId('theme-unsaved')).toContainText('還沒儲存');
+  expect(((await (await page.request.get(`/api/look/${eventId}`)).json()) as { look: { theme: string } }).look.theme).toBe('ticket');
+
+  // 舞台與手機各開一個（之後每換一次主題重新整理來看）
+  const ctx = page.context();
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+  await takeControl(consolePage);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  // 還沒存的主題不會出現在舞台上
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+  await consolePage.close();
+  const phone = await browser.newContext({ viewport: { width: 375, height: 700 }, isMobile: true });
+  const phonePage = await phone.newPage();
+  const phoneFonts = watchFonts(phonePage);
+
+  for (const theme of THEMES) {
+    await saveTheme(page, theme);
+    expect(((await (await page.request.get(`/api/look/${eventId}`)).json()) as { look: { theme: string; primary: string } }).look).toMatchObject({ theme, primary: BRAND[theme] });
+
+    // 舞台：重新整理後是新的主題；只抓這個主題的中文字型（兩個大檔不會都抓）
+    await stage.setViewportSize({ width: 1920, height: 1080 });
+    await stage.reload();
+    const scene = stage.getByTestId('stage-scene');
+    await expect(scene).toHaveAttribute('data-theme', theme);
+    await expect(scene).toHaveCSS('background-color', GROUND[theme]);
+    await expect(scene).toHaveAttribute('data-fonts', 'web');
+    await expect(stage.getByTestId('stage-panel')).toContainText('主題測試春酒');
+    expect(await paintsColor(scene, BRAND[theme]), `${theme} 的主色`).toBe(true);
+    const worst = await worstTextContrast(scene);
+    expect(worst.ratio, `${theme}：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
+    // 待機畫面的大標用這個主題的中文字型；另一個主題的大檔沒有用到（上一輪的主題還記在這台電腦上，也不會為了它去抓）
+    await expect.poll(() => usedFonts(stage), theme).toEqual(FONTS_USED[theme]);
+    await stage.waitForLoadState('networkidle');
+    await shot(stage, `a-stage-standby-${theme}-1920`);
+    await stage.setViewportSize({ width: 1280, height: 720 });
+    await shot(stage, `a-stage-standby-${theme}-1280`);
+
+    // 手機：同一個主題；不抓任何字型檔
+    await phonePage.goto(link);
+    await expect(phonePage.getByTestId('attendee-scene')).toBeVisible();
+    await expect(phonePage.getByTestId('attendee-page')).toHaveAttribute('data-theme', theme);
+    expect(await paintsColor(phonePage.getByTestId('attendee-page'), BRAND[theme])).toBe(true);
+    const phoneWorst = await worstTextContrast(phonePage.getByTestId('attendee-page'));
+    expect(phoneWorst.ratio, `${theme} 手機：${JSON.stringify(phoneWorst)}`).toBeGreaterThanOrEqual(4.5);
+    await expectMobileLayoutOk(phonePage);
+    await shot(phonePage, `a-phone-waiting-${theme}-375`);
+  }
+  expect(phoneFonts, '參加者手機頁不抓字型檔').toEqual([]);
+
+  // 主辦自己選的主色：換主題不會被改掉，三種主題都套得上
+  await page.getByLabel('色碼').fill('#123e9c');
+  await page.getByRole('button', { name: '儲存主色' }).click();
+  await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
+  for (const theme of THEMES) {
+    await saveTheme(page, theme);
+    await expect(page.getByLabel('色碼')).toHaveValue('#123e9c');
+    await stage.reload();
+    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', theme);
+    expect(await paintsColor(stage.getByTestId('stage-scene'), '#123e9c'), `${theme} 套主辦主色`).toBe(true);
+    expect((await worstTextContrast(stage.getByTestId('stage-scene'))).ratio).toBeGreaterThanOrEqual(4.5);
+  }
+
+  // 重新整理後台再進這場活動：選的主題還在
+  const reopen = async () => { await page.reload(); await page.getByRole('button', { name: '管理' }).click(); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
+  await reopen();
+  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '摸彩券' })).toBeChecked();
+  await saveTheme(page, 'newspaper');
+  await reopen();
+  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '號外' })).toBeChecked();
+  await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', 'newspaper');
+  await phone.close();
+  await stage.close();
+});
+
+test('舊的舞台存檔沒有主題：當成摸彩券，不會壞掉', async ({ page }) => {
+  await loginAndCreateOrg(page);
+  await createEvent(page, '舊存檔');
+  const eventId = await eventIdOf(page);
+  const ctx = page.context();
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+  await takeControl(consolePage);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+  // 等這次的主視覺讀回來、記到這台電腦上，再改存檔；不然晚到的回應會把下面放進去的蓋掉
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
+  // 上一版存在這台電腦的主視覺（沒有 theme）、以及被改成怪值的：重新開舞台、讀不到伺服器時都還是摸彩券
+  for (const saved of [{ primary: '#000080', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null }, { theme: 'festive', primary: '#000080' }]) {
+    await stage.evaluate(([id, look]) => localStorage.setItem(`fafa.look.${id}`, JSON.stringify({ name: '舊存檔', look })), [eventId, saved] as const);
+    await stage.route(`**/api/look/${eventId}`, (route) => route.abort());
+    await stage.reload();
+    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+    await expect(stage.getByTestId('stage-panel')).toContainText('舊存檔');
+    // 問不到伺服器（現場沒網路）：確定問不到之後，照記下來的主題用字型
+    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
+    expect(await paintsColor(stage.getByTestId('stage-scene'), '#000080')).toBe(true);
+    await stage.unroute(`**/api/look/${eventId}`);
+  }
+  await stage.close();
+  await consolePage.close();
+});
+
+test('伺服器忙（429、503）不算問到了：舞台先用系統字型，不會為了過期的主題抓字型；問到之後只抓現在主題的', async ({ page }) => {
+  await loginAndCreateOrg(page);
+  await createEvent(page, '伺服器忙');
+  const eventId = await eventIdOf(page);
+  await saveTheme(page, 'broadcast');
+  const ctx = page.context();
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+  await takeControl(consolePage);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'broadcast');
+  // 等這次的主視覺讀回來、記到這台電腦上，再改存檔；不然晚到的回應會把下面放進去的蓋掉
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
+  // 這台舞台記著的是舊主題（號外）；重開時伺服器回 429、再來 503
+  await stage.evaluate(([id]) => localStorage.setItem(`fafa.look.${id}`, JSON.stringify({ name: '伺服器忙', look: { theme: 'newspaper', primary: '#c4301b' } })), [eventId] as const);
+  let asked = 0;
+  await stage.route(`**/api/look/${eventId}`, (route) => { asked += 1; return route.fulfill({ status: asked === 1 ? 429 : 503, contentType: 'application/json', body: '{"error":"busy"}' }); });
+  await stage.reload();
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'newspaper');
+  // 過幾秒會再問一次；兩次都沒問到，這段時間一直是系統字型，沒有用到號外的字型檔
+  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'system');
+  expect(await usedFonts(stage)).toEqual([]);
+  // 伺服器恢復：換成現在的主題（轉播），只用到轉播的字型
+  await stage.unroute(`**/api/look/${eventId}`);
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'broadcast', { timeout: 20_000 });
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
+  await expect.poll(() => usedFonts(stage)).toEqual(FONTS_USED.broadcast);
+  await stage.close();
+  await consolePage.close();
+});
+
+test('舞台的字型離線也在：拿過一次就存在這台電腦，沒有網路重開舞台照樣是主題的字型', async ({ page }) => {
+  await loginAndCreateOrg(page);
+  await createEvent(page, '離線字型');
+  await saveTheme(page, 'newspaper');
+  const ctx = page.context();
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+  await takeControl(consolePage);
+  // 控台準備離線資料時，順便把這場活動主題的字型存下來（舞台還沒開過也有）
+  await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-fonts')).keys()).map((r) => new URL(r.url).pathname)), { timeout: 20_000 }).toContain('/fonts/fafa-serif-900.woff2');
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'newspaper');
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
+  const loaded = () => stage.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')); });
+  await expect.poll(loaded).toEqual(['FaFa Serif']);
+  // 離線外殼接手之後才算數（第一次開啟時它還在安裝）
+  await stage.evaluate(() => navigator.serviceWorker.ready);
+  // 字型的回應有說可以留一個星期
+  const res = await page.request.get('/fonts/fafa-serif-900.woff2');
+  expect(res.headers()['cache-control']).toBe('public, max-age=604800');
+  expect(res.headers()['content-type']).toContain('font/woff2');
+
+  await ctx.setOffline(true);
+  await stage.reload();
+  expect(await stage.evaluate(() => fetch('/api/health').then(() => 'ok', () => 'failed'))).toBe('failed');
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'newspaper');
+  await expect(stage.getByTestId('stage-panel')).toContainText('離線字型');
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
+  await expect.poll(loaded).toEqual(['FaFa Serif']);
+  await ctx.setOffline(false);
+  await stage.close();
+  await consolePage.close();
+});

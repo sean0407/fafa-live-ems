@@ -1,0 +1,427 @@
+/* 舞台（T02b）：三種主題各一套，照 design/directions-v2.html 的 D 號外、E 轉播、F 摸彩券。
+   顏色只用主題算出來的變數（packages/core 的 themeVars；每一組字與底的對比都測過 4.5 以上），主辦主色怎麼選都看得清楚。
+   尺寸都用 cqw：1cqw 是那張「紙」（.stage-sheet）寬度的 1%，1280 到 3840 的畫面都是同一個比例。紙是 16:9，高 56.25cqw。
+   結構：.stage-frame（畫框，背景圖在這）> .stage-marks（試用、彩排、離線）＋ .stage-sheet（不透明的紙，字都在這上面）
+         > .stage-top（刊頭）＋ .stage-panel（內容區）> .stage-card（> .card-stub ＋ .card-body）＋ .stage-foot（底下一行）。
+   內容區的可用高度：43.25cqw（轉播有底下那一條時 46.05cqw）。每一種排法加起來都要放得進去，e2e 會量。
+   後台的預覽與主題縮圖也用同一套。這個檔只給舞台與後台載入，參加者手機頁不載。
+   主題的規則一律寫成 :where(.stage-frame)[data-theme="…"]：只認畫框自己標的主題。
+   控台、後台的整個頁面也會標 data-theme（自己的外觀），頁面裡的預覽與縮圖可以是別的主題，兩邊不能互相蓋。 */
+.stage-frame {
+  container-type: size; position: relative; overflow: hidden; text-align: left; line-height: 1.2;
+  background: var(--ground, #0c5a47) center / cover no-repeat; color: var(--on-ground, #f6efdd);
+  --tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .16 0 0 0 0 .1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E");
+}
+.stage-frame[data-scene="blackout"] { background: #000; }
+.stage-frame p, .stage-frame ul, .stage-frame ol { margin: 0; padding: 0; list-style: none; }
+.stage-defs { position: absolute; width: 0; height: 0; }
+
+/* 紙：有背景圖時往內縮（比例不變，內容等比例縮小），圖從四邊露出來；字永遠在不透明的紙上 */
+.stage-sheet { position: absolute; inset: 0; container-type: size; overflow: hidden; isolation: isolate; background: var(--ground); color: var(--on-ground); }
+.stage-frame[data-bg] > .stage-sheet { inset: 2.5%; box-shadow: 0 .4cqw 2cqw #0006; }
+.stage-frame[data-bg][data-view="standby"] > .stage-sheet, .stage-frame[data-bg][data-view="welcome"] > .stage-sheet { inset: 9%; }
+.stage-sheet::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+:where(.stage-frame)[data-theme="newspaper"] > .stage-sheet::before { background: var(--tex); }
+:where(.stage-frame)[data-theme="broadcast"] > .stage-sheet::before { color: var(--on-ground); opacity: .07; background: radial-gradient(circle, currentColor .09cqw, transparent .1cqw) 0 0 / 1.6cqw 1.6cqw; }
+:where(.stage-frame)[data-theme="ticket"] > .stage-sheet::before { inset: -20%; color: var(--on-ground); opacity: .09; background: repeating-radial-gradient(circle at 18% 110%, currentColor 0 .07cqw, transparent .07cqw 1.1cqw), repeating-radial-gradient(circle at 84% -12%, currentColor 0 .07cqw, transparent .07cqw 1.4cqw); }
+
+/* 標示：試用、彩排、離線。每個畫面都在（全黑也在），放在刊頭那一排的中間，不搶主畫面 */
+.stage-marks { position: absolute; z-index: 6; left: 47cqw; top: 2.8cqw; height: 4.9cqw; display: flex; align-items: center; gap: .8cqw; }
+/* 待機與歡迎牆有背景圖時紙縮得比較多：標示放在紙上方那一條，不要跨在紙的邊上 */
+.stage-frame[data-bg][data-view="standby"] > .stage-marks, .stage-frame[data-bg][data-view="welcome"] > .stage-marks { top: .08cqw; }
+.trial-mark, .rehearsal-mark, .offline-mark { flex: none; padding: .25cqw .9cqw; border-radius: .5cqw; font-weight: 700; line-height: 1.3; white-space: nowrap; color: #fff; border: .15cqw solid #fff; }
+.trial-mark { font-size: 1.6cqw; background: #000; }
+.rehearsal-mark { font-size: 2.2cqw; background: #b00020; }
+.offline-mark { font-size: 1.8cqw; background: #333; }
+
+/* 刊頭：左邊是場景與活動名稱，右邊是主辦的 logo */
+.stage-top { position: absolute; z-index: 2; left: 5cqw; right: 5cqw; top: 2.8cqw; height: 4.9cqw; display: flex; align-items: center; gap: 2.2cqw; font-size: 1.9cqw; font-weight: 700; letter-spacing: .06em; }
+.stage-top-left { flex: 0 1 auto; min-width: 0; max-width: 40.6cqw; align-self: stretch; display: flex; align-items: center; gap: 1.8cqw; }
+.stage-top-left:empty { display: none; }
+.stage-tab { display: none; flex: none; align-self: stretch; place-items: center; padding: 0 1.5cqw; font-size: 2.2cqw; font-weight: 800; letter-spacing: .3em; text-indent: .3em; background: var(--brand); color: var(--on-brand); box-shadow: inset 0 0 0 .15cqw var(--brand-edge); }
+.stage-ev { flex: 0 1 auto; min-width: 0; max-width: 36cqw; line-height: 1.5; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.stage-meta { margin-left: auto; flex: none; display: flex; align-items: center; }
+.stage-frame .logo-chip { background: #fff; object-fit: contain; border-radius: .6cqw; padding: .5cqw; height: 8cqw; max-width: 100%; }
+.stage-frame .stage-meta .logo-chip { height: 4cqw; max-width: 14cqw; padding: .3cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-top { border-bottom: .42cqw solid var(--line); font-family: var(--f-ming); }
+:where(.stage-frame)[data-theme="newspaper"] .stage-top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -.95cqw; border-bottom: .09cqw solid var(--line); }
+:where(.stage-frame)[data-theme="newspaper"] .stage-tab { display: grid; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-ev { font-size: 2.6cqw; letter-spacing: .04em; }
+/* 轉播：左上角一塊主色的角標，有斜切色塊的畫面會跟色塊連成一片 */
+:where(.stage-frame)[data-theme="broadcast"] .stage-top-left { margin: -2.8cqw 0 0 -5cqw; padding: 2.8cqw 3.4cqw 0 5cqw; background: var(--brand); color: var(--on-brand); clip-path: polygon(0 0, 100% 0, calc(100% - 1.6cqw) 100%, 0 100%); }
+
+/* 內容區 */
+.stage-panel { --drop: 2.8cqw; position: absolute; z-index: 1; left: 5cqw; right: 5cqw; top: 10.2cqw; bottom: 2.8cqw; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 1.2cqw; min-height: 0; }
+.stage-panel[data-foot] { --drop: 1.2cqw; grid-template-rows: minmax(0, 1fr) auto; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel[data-foot] { bottom: 0; }
+.stage-card { position: relative; min-width: 0; min-height: 0; display: flex; }
+.card-stub { flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 1cqw; }
+.card-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.2cqw; }
+.stage-sub { font-size: 2.4cqw; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.stage-sub strong, .stub-num strong, .welcome-count strong { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.stage-sub strong { font-size: 1.25em; line-height: 1; }
+
+/* 底下一行：這一輪幾位、已作答幾人這些 */
+.stage-foot { min-width: 0; height: 3.4cqw; display: flex; align-items: center; gap: 1.6cqw; font-size: 1.9cqw; font-weight: 700; white-space: nowrap; }
+.stage-foot .stage-sub { font-size: 2.1cqw; line-height: 1.3; flex: 0 1 auto; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; }
+.stage-foot > :last-child:not(:first-child) { margin-left: auto; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-foot { height: 4.1cqw; border-top: .09cqw solid var(--line); padding-top: .6cqw; font-family: var(--f-ming); }
+:where(.stage-frame)[data-theme="broadcast"] .stage-foot { margin: 0 -5cqw; padding-right: 5cqw; height: 5.4cqw; background: var(--card); color: var(--on-card); border-top: .09cqw solid var(--line); }
+:where(.stage-frame)[data-theme="broadcast"] .stage-foot::before { content: attr(data-tab); flex: none; align-self: stretch; display: grid; place-items: center; padding: 0 2.2cqw 0 5cqw; background: var(--on-card); color: var(--card); font-weight: 900; letter-spacing: .2em; }
+
+/* ---- 摸彩券：內容是一張米白的票，左邊票根、中間撕線、上下各一個缺口（用底色畫的圓） ---- */
+:where(.stage-frame)[data-theme="ticket"] .stage-card {
+  --px: 24cqw; --r: 1.5cqw; --stub-bg: var(--card); margin: 1.2cqw 3cqw .8cqw; border-radius: .3cqw; color: var(--on-card);
+  background: radial-gradient(circle var(--r) at var(--px) 0, var(--ground) 97%, transparent) top / 100% 51% no-repeat, radial-gradient(circle var(--r) at var(--px) 100%, var(--ground) 97%, transparent) bottom / 100% 51% no-repeat, var(--tex), var(--card);
+  box-shadow: 0 .25cqw .3cqw #0005, 0 1.2cqw 2cqw #0006, 0 0 0 .2cqw var(--card-edge);
+}
+:where(.stage-frame)[data-theme="ticket"] .stage-card[data-stub="none"] { --px: -10cqw; }
+:where(.stage-frame)[data-theme="ticket"] .card-stub { width: var(--px); padding: 2.4cqw 2.2cqw 2.2cqw 2.8cqw; justify-content: space-between; border-right: .22cqw dashed var(--card-line); }
+:where(.stage-frame)[data-theme="ticket"] .card-body { padding: 2cqw 3.2cqw 2cqw 3.4cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-foot { padding: 0 3cqw; }
+
+/* ---- 轉播：左邊一塊斜切的主色色塊（票根的位置），右邊是內容，底下是跑馬燈那一條 ---- */
+:where(.stage-frame)[data-theme="broadcast"] .stage-card { gap: 3cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub { --stub-bg: var(--brand); position: relative; z-index: 0; width: 41cqw; padding: 1cqw 11cqw 2.4cqw 0; justify-content: flex-end; color: var(--on-brand); }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub::before, :where(.stage-frame)[data-theme="broadcast"] .card-stub::after { content: ""; position: absolute; left: -5cqw; top: -10.2cqw; bottom: calc(-1 * var(--drop)); clip-path: polygon(0 0, 100% 0, 80% 100%, 0 100%); }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub::before { z-index: -2; right: -.3cqw; background: var(--brand-edge); }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub::after { z-index: -1; right: 0; background: var(--brand); }
+:where(.stage-frame)[data-theme="broadcast"] .card-body { align-items: flex-end; text-align: right; padding: 1cqw 0 2cqw; }
+
+/* ---- 號外：上面一行小標（票根的位置），下面是大標，右邊一條主色的直排色帶 ---- */
+:where(.stage-frame)[data-theme="newspaper"] .stage-card { --stub-bg: var(--ground); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: .8cqw; padding: 1.2cqw 13cqw 0 0; font-family: var(--f-ming); }
+:where(.stage-frame)[data-theme="newspaper"] .stage-card::after { content: attr(data-band); position: absolute; right: 0; top: 1.2cqw; bottom: 0; width: 10.5cqw; display: grid; place-items: center; writing-mode: vertical-rl; text-orientation: upright; background: var(--brand); color: var(--on-brand); box-shadow: inset 0 0 0 .2cqw var(--brand-edge); font: 900 7.4cqw/1 var(--f-head); letter-spacing: .12em; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-card[data-stub="none"] { grid-template-rows: minmax(0, 1fr); }
+:where(.stage-frame)[data-theme="newspaper"] .card-stub { flex-direction: row; align-items: center; gap: 1.8cqw; min-height: 5.4cqw; }
+
+/* 大標：活動名稱、題庫名稱、要抽的獎項。字數越多字越小（titleSize），100 個字也放得進去 */
+.stage-title { font-family: var(--f-head); font-weight: 900; line-height: 1.15; letter-spacing: .02em; word-break: keep-all; overflow-wrap: anywhere; min-width: 0; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-title { font-size: 9cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-title[data-size="m"] { font-size: 6.4cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-title[data-size="l"] { font-size: 4.4cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-title[data-size="xl"] { font-size: 3.2cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-title { font-size: 7.2cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-title[data-size="m"] { font-size: 5.2cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-title[data-size="l"] { font-size: 3.8cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-title[data-size="xl"] { font-size: 2.8cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-title { font-size: 7.6cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-title[data-size="m"] { font-size: 5.4cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-title[data-size="l"] { font-size: 4cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-title[data-size="xl"] { font-size: 3cqw; }
+
+/* 票根上的字：一句話（這一輪抽出、問答結束）與大數字（幾位、幾題） */
+.stub-word { font-size: 2.6cqw; font-weight: 800; letter-spacing: .08em; overflow-wrap: anywhere; }
+.stub-num { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 .6cqw; font-size: 2.6cqw; font-weight: 800; white-space: nowrap; }
+.stub-num strong { font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+:where(.stage-frame)[data-theme="ticket"] .stub-num strong { font-size: 9cqw; color: var(--num); }
+:where(.stage-frame)[data-theme="broadcast"] .stub-num strong { font-size: 13cqw; font-weight: 600; }
+:where(.stage-frame)[data-theme="newspaper"] .stub-num strong { font-size: 5cqw; font-weight: 400; }
+:where(.stage-frame)[data-theme="newspaper"] .card-stub > * + * { padding-left: 1.8cqw; border-left: .09cqw solid var(--line); }
+
+/* ---- 待機 ---- */
+.stage-panel.standby .card-stub .stage-sub { font-size: 2.8cqw; font-weight: 800; letter-spacing: .06em; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.standby .card-stub .stage-sub { font-size: 3.4cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.standby .card-stub .logo-chip { height: 5cqw; padding: .3cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.standby .card-stub > * + * { border-left: 0; padding-left: 0; }
+
+/* ---- 歡迎牆：票根的位置放活動 QR（白底，遠處也掃得到），右邊是人數與剛報到的人 ---- */
+.welcome-qr { align-items: center; justify-content: center; text-align: center; gap: .8cqw; }
+.welcome-qr-code { display: block; width: 23cqw; height: 23cqw; background: #fff; padding: 1cqw; border-radius: .6cqw; box-sizing: border-box; }
+.welcome-qr-text { font-size: 2.2cqw; font-weight: 800; }
+.welcome-main .stage-sub { font-size: 2.6cqw; }
+.welcome-count { font-size: 2.8cqw; font-weight: 700; font-variant-numeric: tabular-nums; }
+.welcome-count strong { font-size: 8cqw; line-height: 1; font-weight: 800; color: var(--num); }
+:where(.stage-frame)[data-theme="broadcast"] .welcome-count strong { font-weight: 600; color: var(--accent); }
+:where(.stage-frame)[data-theme="newspaper"] .welcome-count strong { font-weight: 400; }
+/* 一個名字高 4cqw：最多兩排，第三排整排收起來，不會切到一半 */
+.stage-frame .welcome-recent { flex: none; display: flex; flex-wrap: wrap; gap: .8cqw 1.2cqw; max-height: 8.8cqw; overflow: hidden; }
+.welcome-recent li { box-sizing: border-box; height: 4cqw; line-height: 3.5cqw; font-size: 2.4cqw; font-weight: 700; padding: 0 1.2cqw; border: .2cqw solid currentColor; white-space: nowrap; max-width: 100%; overflow-x: clip; text-overflow: ellipsis; }
+:where(.stage-frame)[data-theme="ticket"] .welcome-recent li { border-radius: 99cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .welcome-recent { justify-content: flex-end; }
+/* 抽獎規則（T11c）：一行一則、前面是編號；字多時字小一點（data-size），都放得進同一頁 */
+.stage-panel.rules .card-body { align-items: stretch; text-align: left; }
+.stage-frame .rules-list { flex: none; margin: 0; padding: 0 0 0 1.6em; list-style: decimal; display: flex; flex-direction: column; gap: .5em; font-size: 2.7cqw; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; min-height: 0; overflow: hidden; }
+.stage-frame .rules-list[data-size="m"] { font-size: 2.2cqw; }
+.stage-frame .rules-list[data-size="s"] { font-size: 1.8cqw; gap: .35em; line-height: 1.3; }
+.rules-list li { padding-left: .2em; }
+.rules-list li::marker { font-family: var(--f-num); font-weight: 900; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.welcome .stage-card:not([data-stub]) { --px: 30cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.welcome .card-stub { justify-content: center; padding: 2cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.welcome .card-stub { justify-content: center; align-items: flex-start; padding: 0 13cqw 0 0; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.welcome .stage-card:not([data-stub]) { grid-template-columns: 26cqw minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 3cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.welcome .card-stub { flex-direction: column; border-right: .09cqw solid var(--line); padding-right: 3cqw; justify-content: center; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.welcome .card-stub > * + * { border-left: 0; padding-left: 0; }
+
+/* ---- 抽獎 ---- */
+/* 加碼、重抽、指定頒獎的標示：一定要和一般抽獎分得出來（有字，不只靠顏色） */
+.draw-label { flex: none; align-self: flex-start; padding: .2cqw 1.2cqw; font-size: 2.2cqw; font-weight: 800; line-height: 1.3; white-space: nowrap; border: .2cqw solid currentColor; }
+.stage-panel.draw[data-phase="ready"][data-kind="bonus"] .draw-label { font-size: 3.6cqw; padding: .2cqw 1.6cqw; }
+:where(.stage-frame)[data-theme="ticket"] .draw-label { color: var(--num); border-radius: 99cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .draw-label { background: var(--on-brand); color: var(--brand); border-color: var(--on-brand); }
+:where(.stage-frame)[data-theme="newspaper"] .draw-label { align-self: center; background: var(--on-ground); color: var(--ground); border-color: var(--on-ground); }
+.draw-image { flex: none; align-self: flex-start; height: 7cqw; max-width: 100%; object-fit: contain; background: #fff; border-radius: .6cqw; padding: .4cqw; }
+/* 票根上的獎項名稱：字數越多字越小，最多四行 */
+.card-stub .draw-prize { font-family: var(--f-head); font-weight: 900; line-height: 1.25; letter-spacing: .03em; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: 5.6cqw; }
+.card-stub .draw-prize[data-size="m"] { font-size: 3.8cqw; }
+.card-stub .draw-prize[data-size="l"], .card-stub .draw-prize[data-size="xl"] { font-size: 2.6cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub .draw-prize { font-size: 6.4cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub .draw-prize[data-size="m"] { font-size: 4.4cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .card-stub .draw-prize[data-size="l"], :where(.stage-frame)[data-theme="broadcast"] .card-stub .draw-prize[data-size="xl"] { font-size: 3cqw; }
+/* 號外的小標是一行：太長就截掉 */
+:where(.stage-frame)[data-theme="newspaper"] .card-stub .draw-prize, :where(.stage-frame)[data-theme="newspaper"] .card-stub .draw-prize[data-size] { flex: 0 1 auto; min-width: 0; font-size: 4cqw; line-height: 1.3; display: block; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+:where(.stage-frame)[data-theme="newspaper"] .card-stub .draw-image { height: 5cqw; align-self: center; }
+:where(.stage-frame)[data-theme="newspaper"] .card-stub .stub-num { flex: none; }
+/* 獎項名稱與提供者很長時，先縮圖片把高度讓出來；字不縮、不被切 */
+.stage-panel.draw .card-body .draw-image { flex: 0 1 11cqw; height: 11cqw; min-height: 0; max-width: 30cqw; }
+.stage-panel.draw .card-body .stage-title, .stage-panel.draw .card-body .draw-provider { flex: none; }
+/* 獎項名稱最多 60 個字：四行放得完（各主題的 l、xl 字級都算過），行數上限只是最後一道保險 */
+.stage-panel.draw .card-body .stage-title { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw .card-body .stage-title[data-size="l"] { font-size: 3.6cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw .card-body .stage-title[data-size="l"] { font-size: 3.2cqw; }
+/* 長的獎項名稱（超過 24 個字）每一行排滿：不為了在標點或空格斷行而浪費行數 */
+.stage-panel.draw .card-body .stage-title[data-size="l"], .stage-panel.draw .card-body .stage-title[data-size="xl"] { word-break: normal; }
+.draw-provider { font-size: 2.8cqw; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* 提供者很長（最多 60 個字）：字縮小、最多四行，整句放得完 */
+.draw-provider[data-long] { font-size: 2cqw; -webkit-line-clamp: 4; }
+:where(.stage-frame)[data-theme] .draw-provider[data-long] strong { font-size: 1em; line-height: inherit; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw .card-body .draw-image { align-self: flex-end; }
+
+/* 名字。字高至少是畫面高度的 4%（2.4cqw 以上）。框高跟著字走、行高留足，下緣不會被切到 */
+.draw-grid { width: 100%; display: grid; gap: .5cqw 1.6cqw; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); align-content: center; }
+.draw-grid[data-cols="2"] { --cols: 2; }
+.draw-grid[data-cols="4"] { --cols: 4; }
+.draw-grid[data-cols="5"] { --cols: 5; }
+.reel { box-sizing: border-box; min-width: 0; display: flex; align-items: baseline; gap: 1cqw; padding: .3cqw 0; font-family: var(--f-head); font-weight: 900; line-height: 1.3; white-space: nowrap; border-bottom: .12cqw solid var(--card-line); }
+.reel span { flex: 0 0 auto; max-width: 100%; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.reel small { flex: 1 1 0; min-width: 0; overflow-x: clip; text-overflow: ellipsis; font-family: var(--f-hei); font-size: .5em; font-weight: 700; color: var(--mute-card); }
+/* 員工編號末三碼：用來分辨同名的人，一定完整顯示；名字最寬到「格子寬減掉末三碼的位置」。
+   部門放在會換行的框裡（前面一個看不見的換行點）：整個放得下才留在第一行看得到，放不下就換到被切掉的第二行（不會只剩半個字）。 */
+.reel small.reel-no { flex: none; margin-left: auto; font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.reel:has(.reel-no) span { max-width: calc(100% - 1.2em - 1cqw); }
+.reel-dept { flex: 0 1 auto; min-width: 0; white-space: normal; font-size: .5em; line-height: 1.3; height: 1.3em; overflow: hidden; }
+.reel .reel-dept small { display: inline-block; white-space: nowrap; font-size: 1em; }
+.draw-grid:not([data-cols="1"]) .reel:has(.reel-no) { padding-right: 2.2cqw; }
+.draw-grid[data-cols="1"] .reel { font-size: 3.8cqw; }
+.draw-grid[data-cols="1"][data-few] .reel { font-size: 6cqw; padding: .5cqw 0; }
+.draw-grid[data-cols="2"] .reel { font-size: 3.6cqw; }
+.draw-grid[data-cols="4"] .reel { font-size: 3.2cqw; padding: .4cqw 0; }
+.draw-grid[data-cols="5"] { gap: .3cqw 1.2cqw; }
+.draw-grid[data-cols="5"] .reel { font-size: 2.5cqw; padding: .1cqw 0; line-height: 1.2; }
+.reel.spinning { color: var(--mute-card); }
+:where(.stage-frame)[data-theme="newspaper"] .reel small, :where(.stage-frame)[data-theme="newspaper"] .reel.spinning { color: var(--mute-ground); }
+:where(.stage-frame)[data-theme="broadcast"] .reel { text-align: left; padding-left: 1.2cqw; padding-right: 1cqw; background: var(--card); color: var(--on-card); border-bottom: 0; border-left: .5cqw solid var(--brand); }
+:where(.stage-frame)[data-theme="broadcast"] .draw-grid[data-cols="5"] .reel { border-left-width: .3cqw; padding-left: .7cqw; padding-right: .4cqw; }
+/* 作廢的得獎者：留在畫面上、劃掉，旁邊寫「已作廢」（不只靠顏色） */
+.reel[data-voided="true"] { color: var(--mute-card); }
+:where(.stage-frame)[data-theme="newspaper"] .reel[data-voided="true"] { color: var(--mute-ground); }
+.reel[data-voided="true"] span { flex: 0 1 auto; text-decoration: line-through; }
+.reel[data-voided="true"] small { flex: none; font-weight: 800; color: inherit; border: .12cqw solid currentColor; padding: 0 .4cqw; }
+.draw-grid[data-cols="5"] .reel[data-voided="true"] { gap: .4cqw; }
+.draw-grid[data-cols="5"] .reel[data-voided="true"] small { font-size: .44em; border: 0; padding: 0; }
+
+/* 只抽一位：名字放到最大（三、四個字的姓名都在畫面高度的 20% 以上），獎項退到票根 */
+.stage-panel.draw[data-single] .draw-grid { display: block; }
+.stage-panel.draw[data-single] .reel { display: block; padding: 0; border: 0; background: none; overflow: visible; white-space: normal; text-align: inherit; }
+.stage-panel.draw[data-single] .reel span { display: block; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; line-height: 1.25; font-size: min(var(--hero-max), calc(var(--hero-w) / var(--u, 4))); }
+/* 很長的姓名（英文全名）：排兩行，字不小於畫面高度的 7%；再長才用刪節號 */
+.stage-panel.draw[data-single] .reel span[data-long] { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: max(4.2cqw, min(var(--hero-max) * .5, calc(var(--hero-w) * 1.8 / var(--u, 12)))); }
+.stage-panel.draw[data-single] .reel small { display: block; max-width: 100%; overflow-x: clip; text-overflow: ellipsis; margin-top: 1.2cqw; padding-top: 1cqw; border-top: .12cqw solid currentColor; font-size: 3.2cqw; line-height: 1.3; font-weight: 800; letter-spacing: .08em; color: inherit; white-space: nowrap; }
+.stage-panel.draw[data-single] .reel[data-voided="true"] small { border: 0; border-top: .12cqw solid currentColor; padding: 1cqw 0 0; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single] { --hero-max: 15cqw; --hero-w: 51cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-single] { --hero-max: 15.2cqw; --hero-w: 49cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-single] .card-stub { width: 38cqw; padding-right: 10cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-single] { --hero-max: 18cqw; --hero-w: 76cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-single] .reel small { display: inline-block; border: 0; border-left: .7cqw solid var(--brand); background: var(--card); color: var(--on-card); padding: .8cqw 2.2cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single] .card-body { justify-content: flex-end; }
+/* 摸彩券揭曉一位：票後面墊兩張歪的票，右上角蓋一個章 */
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single][data-phase="revealed"]::before, :where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single][data-phase="revealed"]::after { content: ""; position: absolute; z-index: -1; left: 4cqw; right: 4cqw; top: 2cqw; height: 34cqw; border-radius: .3cqw; background: var(--card); filter: brightness(.9); box-shadow: 0 .8cqw 1.6cqw #0005; transform: rotate(-1.6deg); }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single][data-phase="revealed"]::after { transform: rotate(1.2deg); filter: brightness(.94); }
+.draw-stamp { display: none; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single][data-settled="true"] .draw-stamp { position: absolute; right: 2.6cqw; top: 2.2cqw; width: 9cqw; height: 9cqw; box-sizing: border-box; border-radius: 50%; border: .4cqw solid var(--num); color: var(--num); display: grid; place-items: center; transform: rotate(-11deg); font-size: 2.8cqw; font-weight: 900; letter-spacing: .1em; text-indent: .1em; filter: url(#stage-rough); }
+:where(.stage-frame)[data-theme="ticket"] .draw-stamp::before { content: ""; position: absolute; inset: .5cqw; border-radius: 50%; border: .12cqw solid currentColor; }
+
+/* 很多位（一頁超過 10 位）：票根收成上面一行，底下那一行也併上來，把高度讓給名字；50 位（5 欄 × 10 列）放得進一個畫面 */
+.stage-panel.draw[data-wide] .stage-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: .8cqw; }
+:where(.stage-frame)[data-theme] .stage-panel.draw[data-wide] .card-stub { --stub-bg: var(--ground); width: auto; flex-direction: row; align-items: center; justify-content: flex-start; gap: 1.6cqw; padding: 0; border: 0; height: 3.6cqw; min-height: 0; }
+:where(.stage-frame)[data-theme] .stage-panel.draw[data-wide] .card-stub .draw-prize, :where(.stage-frame)[data-theme] .stage-panel.draw[data-wide] .card-stub .draw-prize[data-size] { flex: 0 1 auto; min-width: 0; display: block; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; font-size: 2.8cqw; line-height: 1.25; }
+.stage-panel.draw[data-wide] .card-stub .draw-image { height: 3.4cqw; align-self: center; padding: .2cqw; }
+.stage-panel.draw[data-wide] .card-stub .draw-label { align-self: center; font-size: 1.9cqw; }
+.stage-panel.draw[data-wide] .card-stub .stage-sub { margin-left: auto; flex: none; font-size: 2.1cqw; white-space: nowrap; border: 0; padding: 0; }
+:where(.stage-frame)[data-theme] .stage-panel.draw[data-wide] .card-body { padding: 0; align-items: stretch; text-align: left; justify-content: center; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-wide] .stage-card { --px: -10cqw; margin: 0 0 .2cqw; padding: 1cqw 2cqw 1.2cqw; }
+:where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-wide] .card-stub { --stub-bg: var(--card); }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-wide] { bottom: 2cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-wide] .card-stub { color: var(--on-ground); }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-wide] .card-stub::before, :where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-wide] .card-stub::after { display: none; }
+:where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-wide] .draw-label { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .stage-card { padding: .6cqw 0 0; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .stage-card::after { display: none; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .card-stub { border-bottom: .09cqw solid var(--line); }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .card-stub > * + * { border-left: 0; padding-left: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .reel.spinning span { animation: reel-roll .18s linear infinite; }
+  .reel:not(.spinning) { animation: reel-stop .35s ease-out; }
+  .stage-panel.draw[data-single] .reel.spinning span { animation: none; filter: blur(.4cqw); }
+  :where(.stage-frame)[data-theme="ticket"] .stage-panel.draw[data-single][data-settled="true"] .draw-stamp { animation: stamp-in .3s ease-out; }
+}
+/* 翻牌牆（AC-DRW-08）：轉動時一面朝下的牌輪流翻動；揭曉時得獎者一位接一位翻開 */
+.flip-wall { width: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: .8cqw; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); align-content: center; perspective: 120cqw; }
+.flip-wall[data-cols="2"] { --cols: 2; }
+.flip-wall[data-cols="4"] { --cols: 4; }
+.flip-wall[data-cols="5"] { --cols: 5; }
+.flip-wall[data-cols="3"] { --cols: 3; }
+.flip-wall[data-cols="8"] { --cols: 8; }
+.flip-wall[data-cols="10"] { --cols: 10; gap: .6cqw; }
+.flip-wall li { aspect-ratio: 5 / 2; max-height: 9cqw; border-radius: .6cqw; background: var(--brand); box-shadow: inset 0 0 0 .15cqw var(--brand-edge), inset 0 0 0 .5cqw var(--brand), inset 0 0 0 .62cqw var(--on-brand); }
+.flip-wall[data-cols="1"] li, .flip-wall[data-cols="2"] li { max-height: 12cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .flip-wall li { border-radius: 0; background: var(--on-ground); box-shadow: inset 0 0 0 .5cqw var(--on-ground), inset 0 0 0 .6cqw var(--ground); }
+/* 彩球機：圓形的機器裡球在滾；揭曉時得獎者一位接一位掉下來 */
+.ball-drum { position: relative; width: min(30cqw, 100%); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; overflow: hidden; background: var(--card); box-shadow: inset 0 0 0 .5cqw var(--card-line), inset 0 -2cqw 4cqw rgb(0 0 0 / .12); }
+.ball { position: absolute; left: calc(50% - 2.6cqw); top: calc(50% - 2.6cqw); width: 5.2cqw; height: 5.2cqw; border-radius: 50%; background: var(--brand); box-shadow: inset -.6cqw -.6cqw 0 rgb(0 0 0 / .18), inset .5cqw .5cqw 0 rgb(255 255 255 / .35); transform: rotate(calc(var(--i) * 20deg)) translateY(calc(var(--i) * .5cqw + 4cqw)); }
+.ball:nth-child(3n + 1) { background: var(--accent); }
+.ball:nth-child(3n + 2) { background: var(--num); }
+:where(.stage-frame)[data-theme="newspaper"] .ball-drum { border-radius: 50%; background: var(--ground); box-shadow: inset 0 0 0 .3cqw var(--on-ground); }
+:where(.stage-frame)[data-theme="newspaper"] .ball { background: var(--on-ground); }
+:where(.stage-frame)[data-theme="newspaper"] .ball:nth-child(3n + 1) { background: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .flip-wall li { animation: card-shuffle 1.2s ease-in-out infinite; animation-delay: calc(var(--i) * -137ms); }
+  .ball { animation: ball-tumble 1.1s linear infinite; animation-delay: calc(var(--i) * -173ms); }
+  .draw-grid[data-enter] .reel { animation-duration: .6s; animation-timing-function: cubic-bezier(.2, .8, .3, 1.15); animation-fill-mode: both; animation-delay: calc(var(--i, 0) * 70ms); }
+  .draw-grid[data-enter="cards"] { perspective: 120cqw; }
+  .draw-grid[data-enter="cards"] .reel { animation-name: card-open; transform-origin: 50% 50%; backface-visibility: hidden; }
+  .draw-grid[data-enter="balls"] .reel { animation-name: ball-drop; }
+}
+@keyframes card-shuffle { 0%, 60%, 100% { transform: rotateY(0); } 80% { transform: rotateY(180deg); } }
+@keyframes ball-tumble { from { transform: rotate(calc(var(--i) * 20deg)) translateY(calc(var(--i) * .5cqw + 4cqw)) rotate(0); } to { transform: rotate(calc(var(--i) * 20deg + 360deg)) translateY(calc(var(--i) * .5cqw + 4cqw)) rotate(-360deg); } }
+@keyframes card-open { from { transform: rotateX(90deg); opacity: 0; } to { transform: rotateX(0); opacity: 1; } }
+@keyframes ball-drop { from { transform: translateY(-12cqw) scale(.6); opacity: 0; } 70% { opacity: 1; } to { transform: translateY(0) scale(1); opacity: 1; } }
+/* 指定頒獎不是抽獎：沒有停輪的動畫 */
+.stage-panel.draw[data-kind="assigned"] .reel { animation: none; }
+/* 得獎者總覽（T11c）：不是揭曉，沒有停輪的動畫；換頁時整頁淡入 */
+.stage-panel.board-winners .reel { animation: none; }
+@media (prefers-reduced-motion: no-preference) { .stage-panel.board-winners .draw-grid { animation: board-page .4s ease-out; } }
+@keyframes reel-roll { from { transform: translateY(-35%); } to { transform: translateY(35%); } }
+@keyframes reel-stop { from { transform: scale(1.06); } to { transform: scale(1); } }
+@keyframes board-page { from { opacity: 0; } to { opacity: 1; } }
+@keyframes stamp-in { from { transform: rotate(-11deg) scale(1.2); opacity: 0; } to { transform: rotate(-11deg) scale(1); opacity: 1; } }
+
+/* ---- 問答 ---- */
+/* 四個選項：字母、形狀、顏色、文字四樣都有。顏色是固定的四色（不跟主辦主色走），只畫在左邊那一塊；選項的字在主題自己的底上 */
+.stage-panel.quiz.question { grid-template-rows: minmax(0, 1fr) auto auto; gap: 1.3cqw; }
+.quiz-qrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2.4cqw; min-height: 0; align-items: stretch; }
+.quiz-q { min-height: 0; }
+.quiz-step { font-size: 2.2cqw; font-weight: 800; white-space: nowrap; display: flex; align-items: baseline; gap: .5cqw; }
+.quiz-step em { font-style: normal; font-family: var(--f-num); font-size: 2em; line-height: 1; }
+.quiz-step small { font-size: .85em; margin-left: 1cqw; padding: 0 .8cqw; border: .15cqw solid currentColor; }
+.quiz-text { flex: none; min-width: 0; font-family: var(--f-head); font-weight: 900; font-size: 5cqw; line-height: 1.22; letter-spacing: .01em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.quiz-text[data-size="m"] { font-size: 3.8cqw; }
+.quiz-text[data-size="l"] { font-size: 2.9cqw; }
+.quiz-text[data-size="xl"] { font-size: 2.4cqw; -webkit-line-clamp: 5; }
+.quiz-image { flex: none; align-self: flex-start; height: 9cqw; max-width: 30cqw; object-fit: contain; border-radius: .6cqw; background: #fff; }
+/* 有圖：圖在左、題目在右，選項矮一點 */
+.stage-panel.quiz[data-image] .quiz-q .card-body { flex-direction: row; align-items: center; justify-content: flex-start; gap: 2cqw; }
+.stage-panel.quiz[data-image] .quiz-image { align-self: center; max-width: 16cqw; }
+:where(.stage-frame)[data-theme] .stage-panel.quiz[data-image] .quiz-text { flex: 1 1 0; font-size: 3.4cqw; -webkit-line-clamp: 4; }
+:where(.stage-frame)[data-theme] .stage-panel.quiz[data-image] .quiz-text[data-size="m"] { font-size: 2.9cqw; }
+:where(.stage-frame)[data-theme] .stage-panel.quiz[data-image] .quiz-text[data-size="l"] { font-size: 2.7cqw; }
+:where(.stage-frame)[data-theme] .stage-panel.quiz[data-image] .quiz-text[data-size="xl"] { font-size: 2.4cqw; -webkit-line-clamp: 5; }
+.quiz-clock { flex: none; width: 17cqw; height: 17cqw; align-self: start; display: grid; place-items: center; text-align: center; }
+.quiz-timer { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 9.6cqw; line-height: 1; letter-spacing: -.03em; }
+:where(.stage-frame)[data-theme] .quiz-timer[data-done] { font-family: var(--f-head); font-weight: 900; font-size: 3.6cqw; line-height: 1.3; letter-spacing: .06em; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-clock { position: relative; border-radius: 50%; background: var(--tex), var(--card); color: var(--num); box-shadow: 0 .5cqw 1cqw #0005, 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="ticket"] .quiz-clock::before { content: ""; position: absolute; inset: 1cqw; border-radius: 50%; border: .16cqw solid var(--card-line); }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-clock { background: var(--brand); color: var(--on-brand); box-shadow: 0 0 0 .2cqw var(--brand-edge); }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-timer { font-weight: 600; font-size: 13cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-clock { width: 20cqw; height: auto; align-self: stretch; place-items: start end; border-left: .09cqw solid var(--line); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-timer { font-weight: 400; font-size: 15cqw; }
+/* 題目那一塊：摸彩券是一張票（票根是第幾題）；號外、轉播直接排在底上 */
+:where(.stage-frame)[data-theme="ticket"] .quiz-q { --px: 14cqw; --r: 1.2cqw; margin: 0 0 .6cqw; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-q .card-stub { align-items: center; justify-content: center; padding: 1cqw; text-align: center; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-q .quiz-step { flex-direction: column; align-items: center; gap: .6cqw; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-q .quiz-step em { font-size: 3.2em; color: var(--num); }
+:where(.stage-frame)[data-theme="ticket"] .quiz-q .quiz-step small { margin: 0; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-q .card-body { padding: 1.4cqw 2.6cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-q, :where(.stage-frame)[data-theme="newspaper"] .quiz-q { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: .6cqw; padding: 0; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-stub, :where(.stage-frame)[data-theme="newspaper"] .quiz-q .card-stub { --stub-bg: var(--ground); width: auto; padding: 0; min-height: 0; color: var(--mute-ground); justify-content: flex-start; flex-direction: row; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-stub::before, :where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-stub::after, :where(.stage-frame)[data-theme="newspaper"] .quiz-q::after { display: none; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-q .quiz-step em, :where(.stage-frame)[data-theme="newspaper"] .quiz-q .quiz-step em { color: var(--on-ground); }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-body, :where(.stage-frame)[data-theme="newspaper"] .quiz-q .card-body { align-items: flex-start; text-align: left; justify-content: flex-start; padding: 0; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-text, :where(.stage-frame)[data-theme="newspaper"] .quiz-text { font-size: 5.6cqw; -webkit-line-clamp: 2; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-text[data-size="m"], :where(.stage-frame)[data-theme="newspaper"] .quiz-text[data-size="m"] { font-size: 4.2cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-text[data-size="l"], :where(.stage-frame)[data-theme="newspaper"] .quiz-text[data-size="l"] { font-size: 3.2cqw; -webkit-line-clamp: 3; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-text[data-size="xl"], :where(.stage-frame)[data-theme="newspaper"] .quiz-text[data-size="xl"] { font-size: 2.6cqw; -webkit-line-clamp: 4; }
+
+.quiz-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2cqw 1.6cqw; }
+.quiz-opt { position: relative; box-sizing: border-box; min-width: 0; height: 8cqw; display: flex; align-items: stretch; font-weight: 800; }
+.quiz-key { flex: none; width: 10cqw; display: flex; align-items: center; justify-content: center; gap: .8cqw; background: var(--opt-bg); color: var(--opt-fg); font-size: 2.6cqw; }
+.quiz-key .qopt-letter { font-family: var(--f-num); font-size: 1.6em; line-height: 1; min-width: 0; }
+.quiz-key .qshape { width: 1em; height: 1em; }
+.quiz-opt .qopt-text { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 1.8cqw; font-family: var(--f-head); font-weight: 900; font-size: 3.6cqw; line-height: 1.15; letter-spacing: .03em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.quiz-opt[data-long] .qopt-text { font-size: 2.5cqw; -webkit-line-clamp: 2; }
+.quiz-opt[data-long="2"] .qopt-text, .quiz-opt[data-long][data-state] .qopt-text { font-size: 2.2cqw; -webkit-line-clamp: 3; }
+.quiz-dist { flex: none; align-self: center; display: grid; justify-items: end; padding-right: 1.4cqw; font-family: var(--f-num); font-size: 2.2cqw; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quiz-dist small { font-size: .8em; }
+/* 公布答案時右邊多了人數與「正解」：長的選項把字母色塊收窄（字母在上、形狀在下）、字再小一級，40 個字（上限）也放得完 */
+.quiz-opt[data-long][data-state] .quiz-key { width: 6cqw; flex-direction: column; gap: .3cqw; font-size: 1.9cqw; }
+.quiz-opt[data-long][data-state] .quiz-dist { padding-right: .8cqw; font-size: 1.6cqw; }
+.quiz-opt[data-long][data-state] .qopt-text { padding: 0 1.2cqw; }
+.quiz-opt[data-long="2"][data-state] .qopt-text { font-size: 1.9cqw; -webkit-line-clamp: 3; }
+/* 有圖的題目選項比較矮：有很長的選項（超過 22 個字）時，公布答案那一刻四個選項一起加高，三行才不會被正解的粗框壓到 */
+.stage-panel.quiz[data-image][data-phase="reveal"]:has(.quiz-opt[data-long="2"]) .quiz-opt { height: 7.8cqw; }
+.stage-panel.quiz[data-image] .quiz-opt[data-long="2"][data-state] .qopt-text { font-size: 1.9cqw; -webkit-line-clamp: 3; }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-opt[data-long][data-state] .quiz-key { width: auto; height: auto; padding: .4cqw .9cqw; }
+.stage-panel.quiz[data-image] .quiz-opt { height: 6.4cqw; }
+.stage-panel.quiz[data-image] .quiz-opt .qopt-text { font-size: 2.8cqw; }
+.stage-panel.quiz[data-image] .quiz-opt[data-long] .qopt-text { font-size: 2.2cqw; -webkit-line-clamp: 2; }
+.stage-panel.quiz[data-image] .quiz-key { font-size: 2.2cqw; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-opt { background: var(--tex), var(--card); color: var(--on-card); border-radius: .3cqw; box-shadow: 0 .4cqw .7cqw #0005, 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="ticket"] .quiz-key { border-right: .22cqw dashed var(--card-line); border-radius: .3cqw 0 0 .3cqw; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-opt { background: var(--card); color: var(--on-card); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-opt { border-top: .42cqw solid var(--line); border-bottom: .09cqw solid var(--line); align-items: center; }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-key { width: auto; height: 5.4cqw; padding: 0 1.2cqw; align-self: center; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.quiz[data-image] .quiz-key { height: 4.4cqw; }
+/* 公布答案：正解加粗框與「正解」；其他選項的色塊收成外框、字改成次要色（不用透明度淡掉，字還是看得清楚） */
+.quiz-opt[data-state="right"] { outline: .5cqw solid var(--on-card); outline-offset: -.5cqw; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-opt[data-state="right"] { outline-color: var(--num); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-opt[data-state="right"] { outline-color: var(--on-ground); outline-offset: 0; }
+.quiz-opt[data-state="right"]::after { content: "✓\A正解"; white-space: pre; flex: none; align-self: stretch; display: flex; align-items: center; text-align: center; padding: 0 1cqw; font-family: var(--f-hei); font-size: 1.7cqw; line-height: 1.2; font-weight: 800; letter-spacing: .06em; background: var(--on-card); color: var(--card); }
+.quiz-opt[data-long][data-state="right"]::after { content: "✓\A正\A解"; padding: 0 .6cqw; font-size: 1.6cqw; line-height: 1.15; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-opt[data-state="right"]::after { background: var(--num); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-opt[data-state="right"]::after { background: var(--on-ground); color: var(--ground); }
+:where(.stage-frame)[data-theme] .quiz-opt[data-state="wrong"] { color: var(--mute-card); box-shadow: none; }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-opt[data-state="wrong"] { color: var(--mute-ground); border-top-width: .09cqw; }
+.quiz-opt[data-state="wrong"] .quiz-key { background: none; color: inherit; box-shadow: inset 0 0 0 .2cqw currentColor; }
+.quiz-count strong { font-size: 1.3em; }
+
+/* 預備倒數 */
+.stage-panel.quiz[data-phase="ready"] { grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; align-items: center; text-align: center; padding-bottom: 2cqw; }
+.stage-panel.quiz[data-phase="ready"] > .stage-sub { font-size: 2.8cqw; }
+.quiz-countdown { display: grid; place-items: center; width: 26cqw; height: 26cqw; font-family: var(--f-num); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 15cqw; line-height: 1; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-countdown { border-radius: 50%; background: var(--tex), var(--card); color: var(--num); box-shadow: 0 .6cqw 1.2cqw #0005, 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-countdown { background: var(--brand); color: var(--on-brand); font-weight: 600; font-size: 20cqw; box-shadow: 0 0 0 .2cqw var(--brand-edge); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-countdown { font-weight: 400; font-size: 22cqw; border-top: .42cqw solid var(--line); border-bottom: .09cqw solid var(--line); width: 40cqw; }
+
+/* 排行榜、頒獎台、舞台模式的分數板 */
+.stage-panel.quiz.list { grid-template-rows: auto minmax(0, 1fr) auto; gap: 1cqw; }
+.quiz-heading { font-family: var(--f-head); font-weight: 900; font-size: 3.6cqw; line-height: 1.2; letter-spacing: .04em; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; }
+.stage-panel.quiz.list > .stage-sub { align-self: center; justify-self: center; font-size: 2.8cqw; }
+.stage-panel.quiz.list > .stage-sub:last-child:not(:nth-child(2)) { align-self: end; font-size: 2.2cqw; line-height: 1.3; }
+.quiz-rows, .quiz-podium { align-self: center; justify-self: center; display: grid; gap: .6cqw; width: 70cqw; max-width: 100%; }
+.quiz-rows li, .quiz-podium li { display: grid; grid-template-columns: 6cqw minmax(0, 1fr) auto; gap: 1.6cqw; align-items: center; padding: .5cqw 1.6cqw; font-size: 2.8cqw; font-weight: 800; line-height: 1.25; }
+.quiz-rows[data-cols="2"], .quiz-podium[data-cols="2"] { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; gap: .5cqw 2cqw; }
+.quiz-rows[data-cols="2"] li, .quiz-podium[data-cols="2"] li, .quiz-podium[data-cols="2"] li[data-rank="1"] { font-size: 2.2cqw; padding: .3cqw 1.4cqw; }
+.quiz-podium li { grid-template-columns: auto minmax(0, 1fr) auto; padding: .5cqw 2cqw; }
+.quiz-podium li[data-rank="1"] { font-size: 3.4cqw; }
+.quiz-rank { white-space: nowrap; }
+.quiz-name { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-family: var(--f-head); font-weight: 900; }
+.quiz-rank, .quiz-score { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.team-gain { margin-left: .8cqw; font-size: .7em; }
+:where(.stage-frame)[data-theme="ticket"] .quiz-rows li, :where(.stage-frame)[data-theme="ticket"] .quiz-podium li { background: var(--tex), var(--card); color: var(--on-card); border-radius: .3cqw; box-shadow: 0 .3cqw .6cqw #0004, 0 0 0 .15cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="ticket"] .quiz-rank, :where(.stage-frame)[data-theme="ticket"] .quiz-score { color: var(--num); }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-rows li, :where(.stage-frame)[data-theme="broadcast"] .quiz-podium li { background: var(--card); color: var(--on-card); border-left: .5cqw solid var(--brand); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-rows li, :where(.stage-frame)[data-theme="newspaper"] .quiz-podium li { border-bottom: .09cqw solid var(--line); padding-left: 0; padding-right: 0; font-family: var(--f-ming); }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-podium li[data-rank="1"] { border-bottom-width: .42cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .quiz-rank, :where(.stage-frame)[data-theme="newspaper"] .quiz-score { font-weight: 400; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-rank, :where(.stage-frame)[data-theme="broadcast"] .quiz-score { font-weight: 600; font-size: 1.15em; line-height: 1; }

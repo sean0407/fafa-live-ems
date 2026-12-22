@@ -1,0 +1,233 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ShardCore, type AnswerRow, type ShardDeps } from '../src/shard-core';
+
+/** 第 1 次出題，伺服器時間 0 開始、10 秒截止，4 個選項。 */
+const OPEN = { round: 1, at: 0, end: 10_000, n: 4 };
+function deps(over: Partial<ShardDeps> = {}) {
+  const store = new Map<string, AnswerRow[]>();
+  const clock = { now: 1000 };
+  const d: ShardDeps & { store: Map<string, AnswerRow[]>; clock: typeof clock; reports: [number, number][] } = {
+    store,
+    clock,
+    reports: [],
+    join: async () => ({ seq: 0, scene: 'quiz', quiz: OPEN }),
+    putBatch: async (k, rows) => void store.set(k, rows),
+    listBatches: async (prefix) => [...store.entries()].filter(([k]) => k.startsWith(prefix)),
+    deleteBatches: async (keys) => { for (const k of keys) store.delete(k); },
+    report: (round, n) => void d.reports.push([round, n]),
+    now: () => clock.now,
+    sleep: async () => {},
+    ...over,
+  };
+  return d;
+}
+
+describe('分片的目前狀態', () => {
+  it('較舊的廣播晚到時不會蓋掉新狀態', () => {
+    const core = new ShardCore(deps());
+    expect(core.apply({ seq: 2, scene: 'welcome' })).toBe(true);
+    expect(core.apply({ seq: 1, scene: 'standby' })).toBe(false);
+    expect(core.apply({ seq: 2, scene: 'standby' })).toBe(false);
+  });
+
+  it('冷啟動時一律向主房間取目前狀態', async () => {
+    const join = vi.fn(async () => ({ seq: 7, scene: 'blackout' }));
+    const core = new ShardCore(deps({ join }));
+    expect(await core.current()).toEqual({ seq: 7, scene: 'blackout' });
+    await core.current();
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it('主房間沒回應時不會一直卡住', async () => {
+    vi.useFakeTimers();
+    const core = new ShardCore(deps({ join: () => new Promise(() => {}) }));
+    const p = core.current();
+    vi.advanceTimersByTime(5001);
+    await expect(p).rejects.toThrow('房間沒有回應');
+    vi.useRealTimers();
+  });
+});
+
+describe('分片收答案', () => {
+  it('寫入成功才回覆；同一題重送也回已收到但只存一筆', async () => {
+    const d = deps();
+    const core = new ShardCore(d);
+    const replies: boolean[] = [];
+    await core.submit('p1', 1, 2, 'a', 500, (ok) => replies.push(ok));
+    await core.submit('p1', 1, 3, 'b', 500, (ok) => replies.push(ok));
+    expect(replies).toEqual([]);
+    await core.flush();
+    expect(replies).toEqual([true, true]);
+    expect([...d.store.values()].flat()).toHaveLength(1);
+  });
+
+  it('寫入暫時失敗會重試，成功後回覆', async () => {
+    let fails = 1;
+    const d = deps();
+    const core = new ShardCore({ ...d, putBatch: async (k, r) => { if (fails-- > 0) throw new Error('x'); d.store.set(k, r); } });
+    const replies: boolean[] = [];
+    await core.submit('p1', 1, 2, 'a', 500, (ok) => replies.push(ok));
+    await core.flush();
+    expect(replies).toEqual([true]);
+  });
+
+  it('一直寫不進去時回覆失敗，之後重送的答案仍會被寫入', async () => {
+    let broken = true;
+    const d = deps();
+    const core = new ShardCore({ ...d, putBatch: async (k, r) => { if (broken) throw new Error('x'); d.store.set(k, r); } });
+    const replies: boolean[] = [];
+    await core.submit('p1', 1, 2, 'a', 500, (ok) => replies.push(ok));
+    await core.flush();
+    expect(replies).toEqual([false]);
+    broken = false;
+    expect(await core.submit('p1', 1, 2, 'a', 500, (ok) => replies.push(ok))).toBe('queued');
+    await core.flush();
+    expect(replies).toEqual([false, true]);
+    expect([...d.store.values()].flat()).toHaveLength(1);
+  });
+
+  it('物件重啟後重送同一題不會存第二筆', async () => {
+    const d = deps();
+    const first = new ShardCore(d);
+    await first.submit('p1', 1, 2, 'a', 500, () => {});
+    await first.flush();
+    const restarted = new ShardCore(d);
+    const replies: boolean[] = [];
+    expect(await restarted.submit('p1', 1, 2, 'a', 500, (ok) => replies.push(ok))).toBe('duplicate');
+    expect(replies).toEqual([true]);
+    await restarted.flush();
+    expect([...d.store.values()].flat()).toHaveLength(1);
+  });
+});
+
+describe('分片只收正在作答的那一題（AC-QUZ-04）', () => {
+  it('不是現在這一題、選項超出範圍：不收', async () => {
+    const core = new ShardCore(deps());
+    expect(await core.submit('p1', 2, 0, 'a', 0, () => {})).toBe('closed');
+    expect(await core.submit('p1', 1, 4, 'b', 0, () => {})).toBe('closed');
+    const idle = new ShardCore(deps({ join: async () => ({ seq: 0, scene: 'standby' }) }));
+    expect(await idle.submit('p1', 1, 0, 'c', 0, () => {})).toBe('closed');
+  });
+
+  it('截止加 1.5 秒寬限之內還收，之後不收', async () => {
+    const d = deps();
+    const core = new ShardCore(d);
+    d.clock.now = 11_500;
+    expect(await core.submit('p1', 1, 0, 'a', 9000, () => {})).toBe('queued');
+    d.clock.now = 11_501;
+    expect(await core.submit('p2', 1, 0, 'b', 9000, () => {})).toBe('late');
+  });
+
+  it('記下收到的時間與手機量到的時間；每寫一批就回報這一題收到幾個', async () => {
+    const d = deps();
+    const core = new ShardCore(d);
+    d.clock.now = 3200;
+    await core.submit('p1', 1, 2, 'a', 3000, () => {});
+    await core.submit('p2', 1, 1, 'b', undefined, () => {});
+    await core.flush();
+    expect([...d.store.values()].flat()).toEqual([
+      { a: 'p1', q: 1, c: 2, id: 'a', at: 3200, ms: 3000 },
+      { a: 'p2', q: 1, c: 1, id: 'b', at: 3200 },
+    ]);
+    expect(d.reports).toEqual([[1, 2]]);
+  });
+
+  it('截止時收這一題的答案：還沒寫進去的也會先寫；更早的題目清掉', async () => {
+    let window = OPEN;
+    const d = deps({ join: async () => ({ seq: 0, scene: 'quiz', quiz: window }) });
+    const core = new ShardCore(d);
+    await core.submit('p1', 1, 0, 'a', 100, () => {});
+    await core.flush();
+    // 下一題
+    core.apply({ seq: 5, scene: 'quiz', quiz: (window = { round: 2, at: 20_000, end: 30_000, n: 2 }) });
+    d.clock.now = 21_000;
+    const replies: boolean[] = [];
+    await core.submit('p1', 2, 1, 'b', 900, (ok) => replies.push(ok));
+    await core.submit('p2', 2, 0, 'c', 950, (ok) => replies.push(ok));
+    const rows = await core.collect(2);
+    expect(rows.map((r) => [r.a, r.c])).toEqual([['p1', 1], ['p2', 0]]);
+    expect(replies).toEqual([true, true]);
+    expect([...d.store.keys()].every((k) => k.startsWith('ans:2:'))).toBe(true);
+    // 再收一次（房間重試）一樣的結果
+    expect((await core.collect(2)).length).toBe(2);
+  });
+
+  it('重啟後再收，答案還在', async () => {
+    const d = deps();
+    const first = new ShardCore(d);
+    await first.submit('p1', 1, 3, 'a', 100, () => {});
+    await first.flush();
+    expect((await new ShardCore(d).collect(1)).map((r) => r.c)).toEqual([3]);
+  });
+});
+
+describe('審查後補的情境', () => {
+  it('冷啟動時同一人同時送兩個答案：只收第一個，兩個都會收到回覆，已作答人數只算一次', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const d = deps({ join: async () => { await gate; return { seq: 0, scene: 'quiz', quiz: OPEN }; } });
+    const core = new ShardCore(d);
+    const replies: string[] = [];
+    const p1 = core.submit('p1', 1, 1, 'a', 500, (ok) => replies.push(`a:${ok}`));
+    const p2 = core.submit('p1', 1, 2, 'b', 500, (ok) => replies.push(`b:${ok}`));
+    release();
+    expect((await Promise.all([p1, p2])).sort()).toEqual(['duplicate', 'queued']);
+    await core.flush();
+    expect(replies.sort()).toEqual(['a:true', 'b:true']);
+    expect([...d.store.values()].flat()).toHaveLength(1);
+    expect(d.reports.at(-1)).toEqual([1, 1]);
+  });
+
+  it('第一次讀暫存失敗之後，下一次會重新讀，不會一直壞著', async () => {
+    let fail = true;
+    const d = deps();
+    const core = new ShardCore({ ...d, listBatches: async (prefix) => { if (fail) throw new Error('暫時壞了'); return d.listBatches(prefix); } });
+    await expect(core.submit('p1', 1, 1, 'a', 500, () => {})).rejects.toThrow('暫時壞了');
+    fail = false;
+    expect(await core.submit('p1', 1, 1, 'a', 500, () => {})).toBe('queued');
+  });
+
+  it('問答結束後清掉暫存的答案（個資不留副本）', async () => {
+    const d = deps();
+    const core = new ShardCore(d);
+    await core.submit('p1', 1, 1, 'a', 500, () => {});
+    await core.flush();
+    expect(d.store.size).toBe(1);
+    await core.purge();
+    expect(d.store.size).toBe(0);
+  });
+});
+
+describe('重連時還原已選的答案（AC-QUZ-05）', () => {
+  it('記得每人每題第一次送出的選項；寫不進去的忘掉（手機會再送）；重啟後從暫存讀回', async () => {
+    let broken = false;
+    const d = deps();
+    const core = new ShardCore({ ...d, putBatch: async (k, r) => { if (broken) throw new Error('x'); d.store.set(k, r); } });
+    await core.submit('p1', 1, 2, 'a', 500, () => {});
+    await core.submit('p1', 1, 3, 'b', 500, () => {});
+    // 還在等寫入：先寫完再回答（審查回歸：沒寫進去就說已收到，手機會不再重送）
+    expect(await core.choiceOf('p1', 1)).toBe(2);
+    expect([...d.store.values()].flat()).toHaveLength(1);
+    expect(await core.choiceOf('p2', 1)).toBeNull();
+    expect(await new ShardCore(d).choiceOf('p1', 1)).toBe(2);
+    broken = true;
+    await core.submit('p2', 1, 1, 'c', 500, () => {});
+    // 寫不進去：不說已收到
+    expect(await core.choiceOf('p2', 1)).toBeNull();
+  });
+
+  it('下一題截止收答案時清掉上一題的；問答結束全部清掉', async () => {
+    const d = deps();
+    const core = new ShardCore(d);
+    await core.submit('p1', 1, 2, 'a', 500, () => {});
+    await core.flush();
+    d.clock.now = 1000;
+    await core.collect(2);
+    expect(await core.choiceOf('p1', 1)).toBeNull();
+    const again = new ShardCore(d);
+    await again.submit('p1', 1, 0, 'b', 500, () => {});
+    await again.flush();
+    await again.purge();
+    expect(await again.choiceOf('p1', 1)).toBeNull();
+  });
+});

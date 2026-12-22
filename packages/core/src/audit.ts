@@ -1,0 +1,78 @@
+/** 操作紀錄的動作名稱（給後台顯示與匯出用）。沒列到的動作顯示原始代碼。 */
+export const AUDIT_ACTIONS: Record<string, string> = {
+  'org.create': '建立組織',
+  'event.create': '建立活動',
+  'member.invite': '邀請成員',
+  'member.invite_revoke': '撤回邀請',
+  'member.invite_decline': '婉拒邀請',
+  'member.join': '加入組織',
+  'member.remove': '移除成員',
+  'member.role': '變更成員角色',
+  'member.leave': '離開組織',
+  'audit.export': '匯出操作紀錄',
+  'event.update': '修改活動',
+  'event.copy': '複製活動',
+  'event.open_checkin': '開放報到',
+  'event.branding': '修改主視覺',
+  'attendee.add': '新增參加者',
+  'roster.import': '匯入名單',
+  'roster.import_undo': '復原匯入',
+  'roster.export_links': '匯出個人連結',
+  'event.regenerate_codes': '重新產生個人 QR',
+  'event.checkin_options': '修改報到設定',
+  'event.live_options': '修改自助報到與歡迎牆設定',
+  'station.link_create': '建立報到站連結',
+  'station.link_revoke': '停用報到站連結',
+  'checkin.export': '匯出報到明細',
+  'prize.create': '新增獎項',
+  'prize.update': '修改獎項',
+  'prize.delete': '刪除獎項',
+  'draw.start': '開始抽獎',
+  'draw.reveal': '揭曉得獎者',
+  'draw.cancel': '整輪取消抽獎',
+  'winner.void': '作廢得獎者',
+  'prize.bonus': '現場加碼',
+  'award.assign': '指定頒獎',
+  'prize.record': '修改獎品類型或價值依據',
+  'winners.export': '匯出中獎清冊',
+  'draw_audit.export': '匯出抽獎稽核紀錄',
+  'quiz.start': '開始問答',
+  'quiz.void': '作廢問答題目',
+  'quiz.export': '匯出問答成績',
+  'control.take': '開場或接手主控',
+  'stage.pair': '配對舞台電腦',
+  'stage.unpair': '解除舞台配對',
+  'rehearsal.start': '開始彩排',
+  'rehearsal.end': '結束彩排並清除',
+  'offline.pack': '把活動資料存到主控的電腦',
+  'offline.upload': '補傳控台的離線紀錄',
+  'reconcile.decide': '決定一筆離線對帳',
+  'offline.enter': '切換離線',
+  'offline.source': '更改離線期間的報到資料來源',
+  'offline.leave': '回到線上',
+  'order.create': '下單',
+  'order.report': '回報匯款末五碼',
+  'order.cancel': '取消訂單',
+  'order.paid': '確認收款並開通',
+  'org.discount': '設定組織折扣',
+  'event.expire': '過了使用期限，轉為唯讀',
+  'data.purge': '刪除個資',
+  'event.delete': '刪除整場活動',
+  'support.open': '開啟支援模式',
+  'support.close': '關閉支援模式',
+  'support.access': '平台人員在支援模式讀取名單與中獎資料',
+  'deletions.export': '下載刪除紀錄',
+};
+
+export function auditActionLabel(action: string): string {
+  return AUDIT_ACTIONS[action] ?? action;
+}
+
+/** 台北時間的「YYYY-MM-DD HH:mm:ss」。 */
+export function taipeiDateTime(d: Date): string {
+  const p = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }).format(d);
+  return p.replace('T', ' ');
+}

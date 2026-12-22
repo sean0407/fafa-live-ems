@@ -1,0 +1,20 @@
+{
+  "name": "@fafa/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy:staging": "node ../../scripts/deploy-staging.mjs"
+  },
+  "dependencies": {
+    "@fafa/core": "*",
+    "@fafa/protocol": "*",
+    "hono": "^5.0.3",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
+    "@types/pg": "^8.23.1",
+    "wrangler": "^4.173.1"
+  }
+}

@@ -1,0 +1,112 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
+import { showVars } from '@fafa/core/theme';
+import { getLocal } from './offline-store';
+import { lookRetryMs } from './stage-fit';
+
+export interface EventLook {
+  name: string; look: PublicLook;
+  /** 讀到過這場活動的主視覺了（這次或上次開啟時） */
+  loaded: boolean;
+  /**
+   * 這次開啟已經問過伺服器了（問到了，或確定問不到）。在這之前畫面用的是上次記下來的主視覺，主題可能已經換了：
+   * 先不用主題的字型檔，免得為了一個過時的主題多抓 1 MB。
+   */
+  settled: boolean;
+}
+
+const storeKey = (eventId: string) => `fafa.look.${eventId}`;
+function remembered(eventId: string): { name: string; look: PublicLook } | null {
+  try { return readRememberedLook(eventId, localStorage.getItem(storeKey(eventId))); } catch { return null; }
+}
+/** 上次記下來的主視覺（JSON 文字）重新整理成可以用的樣子；壞掉的回 null。 */
+export function readRememberedLook(eventId: string, raw: string | null): { name: string; look: PublicLook } | null {
+  try {
+    const v = JSON.parse(raw ?? 'null') as { name?: unknown; look?: Record<string, unknown> } | null;
+    if (!v || typeof v.name !== 'string' || !v.look) return null;
+    // 存下來的東西不直接信任：顏色與圖片網址重新檢查一次
+    const hash = (url: unknown) => (typeof url === 'string' ? /-([0-9a-f]{16})$/.exec(url)?.[1] : undefined);
+    const look = publicLook(buildLook(eventId, {
+      theme: v.look.theme, primary: v.look.primary, trial: v.look.trial, rehearsal: v.look.rehearsal, winner: v.look.winner, rules: v.look.rules,
+      assets: { logo: hash(v.look.logo), bg: hash(v.look.bg), bg_small: hash(v.look.bgSmall), seatmap: hash(v.look.seatmap ?? null) },
+    }));
+    return { name: v.name.slice(0, 100), look };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 舞台用活動編號讀名稱與主視覺。每分鐘重讀一次，後台改了主視覺不必重開舞台。
+ * 讀到的結果記在這台電腦上：現場網路斷了重開舞台，還是原本的樣子（已開通的活動不會跳回「試用」）。
+ */
+/** 0～1 的亂數，只用來錯開各台重試的時間（用密碼學亂數，跟其他正式程式一樣）。 */
+const jitter = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+
+export function useEventLook(eventId: string): EventLook {
+  const [value, setValue] = useState<EventLook>(() => {
+    const saved = remembered(eventId);
+    return saved ? { ...saved, loaded: true, settled: false } : { name: '', look: publicLook(buildLook(eventId, null)), loaded: false, settled: false };
+  });
+  useEffect(() => {
+    let stop = false;
+    let latest = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // 伺服器忙的時候越等越久（照它說的秒數，沒說就 5 秒起跳、每次加倍、最多一分鐘），不會全場的舞台每幾秒一起問
+    let busy = 0;
+    const load = () => {
+      const mine = ++latest;
+      clearTimeout(retry);
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 20_000);
+      return fetch(`/api/look/${eventId}`, { signal: abort.signal })
+        .then((r): Promise<{ name: string; look: PublicLook } | { status: number; wait: number }> => (r.ok ? r.json() : Promise.resolve({ status: r.status, wait: Number(r.headers.get('retry-after')) || 0 })))
+        .then((got) => {
+          // 比較晚發出的請求已經回來的話，這個舊的結果就不用了
+          if (stop || mine !== latest) return;
+          if ('status' in got) {
+            // 找不到這場活動（404）是確定的答案。伺服器忙（429、5xx）不是：主題還沒確認，
+            // 先不抓字型（記下來的主題可能已經換了），過幾秒再問一次
+            if (got.status === 404) { setValue((now) => (now.settled ? now : { ...now, settled: true })); return; }
+            retry = setTimeout(() => void load(), lookRetryMs(busy++, got.wait, jitter()));
+            return;
+          }
+          busy = 0;
+          const v = got;
+          setValue({ ...v, loaded: true, settled: true });
+          try { localStorage.setItem(storeKey(eventId), JSON.stringify(v)); } catch { /* 存不了就算了 */ }
+        })
+        .catch(() => { if (!stop) setValue((now) => (now.settled ? now : { ...now, settled: true })); })
+        .finally(() => clearTimeout(timer));
+    };
+    // 這台沒有記過主視覺（另外存的那一份被清掉、或從沒連上過）：先用控台存的離線資料包，
+    // 沒有網路時舞台才不會只剩預設的樣子、少了「彩排」「試用」的標示。連上後伺服器的會蓋過去
+    void getLocal(eventId).then((have) => {
+      if (!have || stop) return;
+      setValue((now) => (now.loaded ? now : { ...now, name: have.pack.event.name, look: { ...have.pack.look, theme: normalizeTheme(have.pack.look.theme) }, loaded: true }));
+    }, () => undefined);
+    void load();
+    // 每台舞台錯開幾秒，不會整點一起問
+    const timer = setInterval(() => void load(), 60_000 + Math.floor(jitter() * 5_000));
+    return () => { stop = true; clearInterval(timer); clearTimeout(retry); };
+  }, [eventId]);
+  return value;
+}
+
+/** 舞台畫框的顏色：主題加主辦主色算出來的整組變數（對比都檢查過），以及背景圖。 */
+export function lookStyle(look: PublicLook, withBackground: boolean): CSSProperties {
+  return {
+    ...showVars(look.theme, look.primary),
+    '--primary': look.primary,
+    '--primary-text': look.onPrimary,
+    ...(withBackground && look.bg ? { backgroundImage: `url("${look.bg}")` } : {}),
+  } as CSSProperties;
+}
+
+/**
+ * 畫框上標示用哪個主題、字型用主題自己的還是系統的。
+ * 舞台一次只有一個主題，瀏覽器只會抓用到的那個字型檔；還沒向伺服器確認主題之前先用系統字型。
+ */
+export function themeAttrs(look: PublicLook, settled: boolean): { 'data-theme': string; 'data-fonts': 'web' | 'system' } {
+  return { 'data-theme': normalizeTheme(look.theme), 'data-fonts': settled ? 'web' : 'system' };
+}

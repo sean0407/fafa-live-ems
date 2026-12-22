@@ -1,0 +1,60 @@
+# 相依與建置產物
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Cloudflare
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# 金鑰與環境檔
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Supabase 本機
+supabase/.temp/
+supabase/.branches/
+
+# 測試產物
+playwright-report/
+test-results/
+blob-report/
+tools/loadgen/out/
+
+# 真實名單與匯出檔一律不進版控（測試用假資料放 fixtures/，給客戶下載的範本放 templates/）
+*.xlsx
+*.xls
+*.csv
+!**/fixtures/**
+!**/templates/**
+
+# 系統與編輯器
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Claude Code 的本機設定
+.claude/settings.local.json
+
+# 前端建置後放進 Worker 的靜態檔（字型是放進版控的素材，登記在 design/ASSETS.md）
+apps/api/public/*
+!apps/api/public/fonts/
+
+# 只在維護者電腦上的東西：測試環境設定、內部筆記的位置、壓測報告
+wrangler.staging.jsonc
+staging.json
+CLAUDE.local.md
+tools/loadgen/reports/
+.scratch/
+*.p12
+*.pfx
+secrets*.json

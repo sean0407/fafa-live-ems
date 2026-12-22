@@ -1,0 +1,131 @@
+/* 參加者手機頁的樣子（T02c）。手機頁（apps/attendee）與後台「主視覺」的手機預覽共用這一份。
+   三種主題（號外、轉播、摸彩券），照 design/directions-v2.html 的手機畫面。只用系統字型（--f-head、--f-num 在 base.css 依主題指到系統字型）。
+   顏色都來自主題算出來的變數（core 的 showVars，寫在 .att 那個元素上），這裡不寫死主題色。
+   有背景圖時字都在不透明的色塊上（--card、--brand），不直接排在底上。 */
+.att {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px;
+  --surface: var(--card); --text: var(--on-card); --muted: var(--mute-card); --border: var(--card-line);
+  color: var(--on-card);
+}
+main.att { max-width: 480px; padding: 12px; }
+.att[data-theme="ticket"] { --radius: 10px; }
+.att[data-theme="newspaper"] { --radius: 2px; }
+.att[data-theme="broadcast"] { --radius: 0px; --danger: #ff9a8f; }
+.att .card { margin: 0; color: var(--on-card); border-color: var(--card-line); }
+.att button, .att input { border-color: var(--mute-card); }
+.att button.primary { background: var(--brand); color: var(--on-brand); border-color: transparent; box-shadow: inset 0 0 0 2px var(--brand-edge); font-weight: 700; }
+/* 提醒用的淺色底是固定的，字也固定用深色（轉播主題的字是淺色，不能跟著主題走） */
+.att .warn { margin: 0; color: #1b1a17; }
+.att .big { font-size: 32px; font-weight: 800; margin: 4px 0 0; }
+
+/* 最上面一條：logo 與活動名稱 */
+.att .look-band { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 14px; border-radius: var(--radius); background: var(--brand); color: var(--on-brand); box-shadow: inset 0 0 0 2px var(--brand-edge); }
+.att .look-band .logo-chip { flex: none; height: 36px; max-width: 96px; }
+.att .look-band p { flex: 1 1 0; min-width: 0; margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.att .look-band h1 { flex: 1 0 100%; margin: 0; font-size: 26px; font-family: var(--f-head); }
+.att[data-theme="newspaper"] .look-band { padding-top: 16px; background: var(--card); color: var(--on-card); box-shadow: none; border-bottom: 4px solid var(--card-line); font-family: var(--f-ming); }
+.att[data-theme="newspaper"] .look-band::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--brand); box-shadow: inset 0 0 0 1px var(--brand-edge); }
+
+/* 報到與桌次：一張卡。姓名小、桌次最大 */
+.att .pass { position: relative; overflow: hidden; container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); background: var(--card); color: var(--on-card); border-radius: var(--radius); box-shadow: 0 0 0 2px var(--card-edge); }
+.att .pass-a { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 16px; }
+.att .pass-status { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.att .pass-status p { margin: 0; }
+.att .checked { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 800; }
+.att .checked span { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--brand); color: var(--on-brand); box-shadow: inset 0 0 0 2px var(--brand-edge); font-size: 18px; line-height: 1; }
+.att .pass-name { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; }
+.att .pass-b { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 16px 16px; border-top: 2px dashed var(--card-line); }
+.att .pass-label { flex: none; margin: 0 0 8px; font-size: 18px; font-weight: 700; color: var(--mute-card); }
+/* 桌次：字數少（12、A1）放到最大，字多就照寬度縮小、再長就折行。--u 是字寬的個數（main.tsx 算的） */
+.att .pass-table { min-width: 0; margin: 0; text-align: right; font-family: var(--f-num); font-weight: 800; line-height: 1.05; color: var(--num); font-size: clamp(28px, calc((min(100vw, 480px) - 130px) / var(--u, 2)), 132px); }
+/* 桌次裡有中文字（「第 12 桌靠舞台」）：摸彩券的數字字體沒有中文，中文會掉成明體，整段改用內文的字 */
+.att[data-theme="ticket"] .pass-table[data-words] { font-family: var(--f-head); }
+@supports (width: 1cqw) { .att .pass-table { font-size: clamp(28px, calc((100cqw - 106px) / var(--u, 2)), 132px); } }
+.att .seatmap { display: block; padding: 0 16px 16px; }
+.att .seatmap img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--card-line); }
+.att .pass-scene { margin: 0; padding: 10px 16px; border-top: 1px solid var(--card-line); font-size: 15px; color: var(--mute-card); }
+/* 摸彩券：桌次是撕線下面那一截，兩邊各一個缺口 */
+.att[data-theme="ticket"] .pass-b::before, .att[data-theme="ticket"] .pass-b::after { content: ""; position: absolute; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--ground); box-shadow: 0 0 0 2px var(--card-edge); }
+.att[data-theme="ticket"] .pass-b::before { left: -10px; }
+.att[data-theme="ticket"] .pass-b::after { right: -10px; }
+/* 轉播：報到完成那一塊是主色的斜切色塊，桌次是窄體大字 */
+.att[data-theme="broadcast"] .pass[data-checked="true"] .pass-a { padding-bottom: 38px; background: var(--brand); color: var(--on-brand); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), 0 100%); }
+.att[data-theme="broadcast"] .pass[data-checked="true"] .checked span { background: var(--on-brand); color: var(--brand); box-shadow: none; }
+.att[data-theme="broadcast"] .pass[data-checked="true"] .pass-name { font-family: var(--f-head); font-weight: 900; font-size: 26px; }
+.att[data-theme="broadcast"] .pass { box-shadow: 0 0 0 1px var(--card-line); }
+.att[data-theme="broadcast"] .pass-b { border-top: 0; }
+.att[data-theme="broadcast"] .pass-table { font-weight: 700; }
+/* 號外：粗線分欄，桌次是細的襯線大字 */
+.att[data-theme="newspaper"] .pass { border-top: 4px solid var(--card-line); box-shadow: 0 0 0 1px var(--card-line); }
+.att[data-theme="newspaper"] .checked span { border-radius: 0; }
+.att[data-theme="newspaper"] .pass-name { font-family: var(--f-ming); font-size: 24px; }
+.att[data-theme="newspaper"] .pass-b { border-top: 4px solid var(--card-line); }
+.att[data-theme="newspaper"] .pass-table { font-weight: 400; letter-spacing: -.03em; }
+
+/* 中獎：整張卡用主色框起來，獎項名稱最大；QR 夠大（工作人員的手機一掃就到），四周留白 */
+.att .prize-won { text-align: center; border: 3px solid var(--accent); }
+.att .prize-hello { margin: -16px -16px 0; padding: 8px; font-size: 18px; font-weight: 800; background: var(--brand); color: var(--on-brand); box-shadow: inset 0 0 0 2px var(--brand-edge); }
+.att .prize-name { overflow-wrap: anywhere; }
+.att .prize-won .prize-name { font-family: var(--f-head); font-weight: 900; line-height: 1.25; }
+.att .redeem-qr { display: block; width: min(100%, 260px); height: auto; margin: 0 auto; border-radius: 8px; }
+.att .prize-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; }
+.att .checked-small { font-weight: 700; }
+/* 作答的時候中獎卡收成最上面一條，點了才展開 */
+.att .prize-strip { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; text-align: left; background: var(--brand); color: var(--on-brand); border: 0; border-radius: var(--radius); box-shadow: inset 0 0 0 2px var(--brand-edge); }
+.att .prize-fold { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+/* 摸彩券整頁的底就是主色：這一條改用票的顏色，才看得出是一顆按鈕 */
+.att[data-theme="ticket"] .prize-strip { background: var(--card); color: var(--on-card); box-shadow: 0 0 0 2px var(--card-edge); }
+.att .prize-strip strong { flex: none; }
+.att .prize-strip .prize-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att .prize-strip .prize-more { flex: none; font-size: 14px; text-decoration: underline; }
+
+/* 問答：公布答案時自己這題的結果。淺色底是固定的，字也固定用深色 */
+.att .quiz-result { display: grid; gap: 4px; padding: 12px; border-radius: var(--radius); border: 2px solid var(--card-line); }
+.att .quiz-result p { margin: 0; }
+.att .quiz-result[data-ok="true"] { border-color: #1f8a3b; background: #e3f6e8; color: #1b1a17; }
+.att .quiz-result[data-ok="false"] { border-color: #b3261e; background: #fde8e6; color: #1b1a17; }
+.att .quiz-verdict { font-size: 24px; font-weight: 800; }
+
+/* 作答：整頁只留題號、倒數與四顆大按鈕（2×2 填滿畫面），題目看大螢幕 */
+main.att[data-view="answer"] { display: flex; flex-direction: column; min-height: var(--seen-h, 100vh); }
+/* 新的瀏覽器用 svh（扣掉網址列與工具列）；舊的用頁面量出來的 --seen-h，下排按鈕才不會被工具列蓋住 */
+@supports (height: 100svh) { main.att[data-view="answer"] { min-height: 100svh; } }
+.att .quiz-card[data-pad] { flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; padding: 0; background: none; border: 0; border-radius: 0; }
+.att .pad-top { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; background: var(--card); color: var(--on-card); border-radius: var(--radius); box-shadow: 0 0 0 2px var(--card-edge); }
+.att .pad-q { min-width: 0; display: grid; font-size: 18px; font-weight: 700; line-height: 1.3; }
+.att .pad-q b { font-family: var(--f-num); font-size: 1.5em; line-height: 1; }
+.att .pad-q small { font-size: 13px; font-weight: 400; color: var(--mute-card); }
+.att .pad-sec { flex: none; display: flex; align-items: baseline; gap: 2px; font-family: var(--f-num); color: var(--num); }
+.att .pad-sec b { font-size: 48px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.att .pad-sec i { font: 700 14px/1 var(--f-hei); font-style: normal; color: var(--mute-card); }
+.att .pad-bar { display: none; height: 8px; background: var(--card-line); }
+.att .pad-bar span { display: block; height: 100%; background: var(--brand); transition: width .2s linear; }
+.att .quiz-buttons { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: 1fr; gap: 10px; }
+.att .quiz-buttons[data-n="3"] > :last-child { grid-column: 1 / -1; }
+/* 每顆按鈕：字母（左上）、形狀（右上）、顏色、選項文字（底下）四樣都在 */
+.att .quiz-button { width: 100%; min-height: 112px; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; padding: 12px 14px; border: 0; border-radius: var(--radius); cursor: pointer; text-align: left; background: var(--opt-bg); color: var(--opt-fg); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .25); }
+.att .quiz-button:active { transform: scale(.98); }
+/* 有哪一顆的顏色跟整頁的底太接近（fit.ts 的 blendsIn 算的）：四顆都加一圈邊線，才看得出是按鈕 */
+.att .quiz-buttons[data-edge] .quiz-button { box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .25), 0 0 0 3px var(--on-ground); }
+.att .quiz-button .qopt-letter { min-width: 0; text-align: left; font-family: var(--f-num); font-size: 64px; line-height: .9; font-weight: 800; }
+.att .quiz-button .qshape { width: 36px; height: 36px; margin-top: 4px; }
+.att .quiz-button .qopt-text { grid-column: 1 / -1; align-self: end; font-size: 20px; line-height: 1.3; font-weight: 700; }
+.att .quiz-button[data-long] .qopt-text { font-size: 16px; }
+/* 選項字多的時候字母與形狀讓出位置（四樣都還在） */
+.att .quiz-button[data-long] .qopt-letter { font-size: 44px; }
+.att .quiz-button[data-long] .qshape { width: 28px; height: 28px; margin-top: 2px; }
+.att[data-theme="ticket"] .quiz-button .qopt-text { padding-top: 8px; border-top: 2px dashed currentColor; }
+.att[data-theme="broadcast"] .pad-bar { display: block; }
+.att[data-theme="broadcast"] .pad-sec b { font-size: 56px; font-weight: 700; color: var(--on-card); }
+.att[data-theme="broadcast"] .quiz-button:not([data-long]) .qopt-letter { font-size: 76px; }
+.att[data-theme="broadcast"] .quiz-button .qopt-letter { font-weight: 700; }
+.att[data-theme="newspaper"] .pad-top { border-bottom: 4px solid var(--card-line); }
+.att[data-theme="newspaper"] .pad-sec b { font-size: 52px; font-weight: 400; }
+.att[data-theme="newspaper"] .quiz-button:not([data-long]) .qopt-letter { font-size: 72px; }
+.att[data-theme="newspaper"] .quiz-button .qopt-letter { font-weight: 400; }
+/* 只給報讀軟體的字 */
+.att .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 直接放在頁面底色上的（不在卡片裡），字色跟著底色 */
+main.att > .sr { color: var(--on-ground); }
+/* 後台「主視覺」的手機預覽：同一份樣式畫在一個小框裡 */
+.look-phone.att { background-color: var(--ground); padding: 10px; }

@@ -1,0 +1,152 @@
+import { app } from '../src/app.js';
+import type { Env } from '../src/env.js';
+import { queryOnce } from '../src/db.js';
+import { decideStart, type DbGame, type StartRequest } from '../src/quiz-room.js';
+import { local, type TestUser, asAdmin } from './local-db';
+
+// 測試用：直接載入 Worker 的 API 程式，接本機的 Supabase Auth 與資料庫；房間物件與次數限制器用假的。
+
+/** 房間物件的假替身收到的「切斷這個人」通知。 */
+export const revoked: { eventId: string; userId: string }[] = [];
+/** 房間物件的假替身收到的「報到人數變了」通知。 */
+export const notified: { eventId: string; who?: string }[] = [];
+/** 房間物件的假替身收到的「舞台上的抽獎換成這一份」；fails 設成 true 可以模擬房間沒有回應。 */
+export const staged: { eventId: string; view: unknown; base?: number; only?: string }[] = [];
+/** 房間物件的假替身收到的「這幾位的得獎狀態變了」。 */
+export const prized: { eventId: string; who: string[] }[] = [];
+export const stage = { fails: false, refuses: false };
+/** 房間物件的假替身收到的問答：開始的場次、控台的指令。quizRoom 可以設定房間的回應。 */
+export const quizzes: {
+  started: { eventId: string; request: string; game: { id: string; name: string; questions: unknown[]; mode: string; teams: string[] | null; top: number } }[];
+  commands: { eventId: string; game: string; cmd: string; step: number }[];
+  teamCommands: { eventId: string; game: string; command: unknown; step: number }[];
+} = { started: [], commands: [], teamCommands: [] };
+/** active：假房間裡有一場別的問答在跑。 */
+export const quizRoom = { active: false, down: false, reply: { ok: true, view: { step: 2 } } as unknown };
+/** 次數限制器的假替身：測試可以切換放行與否，並看它收到哪些 key。 */
+export const limiter = { allows: true, keys: [] as string[] };
+/** 測試用的控台裝置編號：憑證帶著它，活動用 holdControl 設成由它主控。 */
+export const TEST_DEVICE = 'test-device-0000000001';
+/**
+ * 讓這場活動由測試裝置主控，世代編號不動（既有的測試都帶 epoch 0）。
+ * 真正的開場與接手流程（世代編號加一）在 control.test.ts 測。
+ */
+export const holdControl = (eventId: string, device = TEST_DEVICE) =>
+  asAdmin((c) => c.query("update events set control_device_hash = encode(extensions.digest($2, 'sha256'), 'hex') where id = $1", [eventId, device]));
+/** 房間物件的假替身收到的主控通知。room.down 設成 true 時房間沒有回應。 */
+export const controls: { eventId: string; epoch: number; key: string }[] = [];
+/** wipeOk：房間清除時是不是每個分片都清到了 */
+export const room = { down: false, wipeOk: true, hang: false };
+/** 房間收到的「整場清掉」通知（結束彩排） */
+export const wiped: { eventId: string; shards: number }[] = [];
+/** 房間收到的「切換離線／回到線上」通知 */
+export const offlineSets: { eventId: string; offline: unknown }[] = [];
+/** 房間收到的「解除舞台配對」通知 */
+export const unpaired: { eventId: string; pairing: string }[] = [];
+
+export function env(): Env {
+  const db = new URL(local.dbUrl);
+  db.username = 'fafa_app';
+  db.password = 'fafa_app_local_only';
+  return {
+    ASSETS: { fetch: async () => new Response('not found', { status: 404 }) } as unknown as Fetcher,
+    EVENT_ROOM: {
+      idFromName: (name: string) => name,
+      get: (id: string) => ({
+        revokeUser: async (userId: string) => { revoked.push({ eventId: id, userId }); return 0; },
+        stats: async () => {
+          if (room.down) throw new Error('房間沒有回應');
+          if (room.hang) return new Promise(() => {});
+          return { hosts: 1, attendees: 3, missing: 0 };
+        },
+        wipe: async (eventId: string, shards: number) => {
+          if (room.down) throw new Error('房間沒有回應');
+          wiped.push({ eventId, shards });
+          return room.wipeOk;
+        },
+        unpairStage: async (pairing: string) => {
+          if (room.down) throw new Error('房間沒有回應');
+          unpaired.push({ eventId: id, pairing });
+          return 1;
+        },
+        offlineSet: async (eventId: string, offline: unknown) => {
+          if (room.down) throw new Error('房間沒有回應');
+          offlineSets.push({ eventId, offline });
+        },
+        controlSet: async (eventId: string, epoch: number, key: string) => {
+          if (room.down) throw new Error('房間沒有回應');
+          controls.push({ eventId, epoch, key });
+        },
+        checkinChanged: async (eventId: string, who?: string) => { notified.push({ eventId, ...(who ? { who } : {}) }); },
+        checkinChangedMany: async (eventId: string, who: string[]) => { for (const w of who) notified.push({ eventId, who: w }); },
+        prizeChanged: async (eventId: string, who: string[]) => { prized.push({ eventId, who: [...who] }); },
+        // 和真的房間用同一個 decideStart：有一場在跑就不動資料庫；同一個請求重送回同一場
+        quizStart: async (eventId: string, req: StartRequest) => {
+          if (quizRoom.down) throw new Error('房間沒有回應');
+          const mine = [...quizzes.started].reverse().find((s) => s.eventId === eventId && s.request === req.request);
+          const current = quizRoom.active
+            ? { game: 'other', request: 'other', ended: false }
+            : mine ? { game: mine.game.id, request: req.request, ended: false } : null;
+          const out = await decideStart(current, req, async () => {
+            const [row] = await queryOnce<{ v: DbGame }>(env(), 'select app.quiz_game_start($1, $2, $3, $4, $5, $6, $7::jsonb, $8) as v',
+              [eventId, req.user, req.quiz, req.epoch, req.request, req.mode, req.teams ? JSON.stringify(req.teams) : null, req.top]);
+            return row!.v;
+          });
+          if (out.ok && out.begin) {
+            const b = out.begin;
+            quizzes.started.push({ eventId, request: req.request, game: { id: b.game, name: b.name, questions: structuredClone(b.questions), mode: b.mode, teams: b.teams, top: b.top } });
+          }
+          return out.ok ? { ok: true, game: out.game } : out;
+        },
+        quizCommand: async (eventId: string, game: string, cmd: string, step: number) => {
+          if (quizRoom.down) throw new Error('房間沒有回應');
+          quizzes.commands.push({ eventId, game, cmd, step });
+          return quizRoom.reply;
+        },
+        teamCommand: async (eventId: string, game: string, command: unknown, step: number) => {
+          if (quizRoom.down) throw new Error('房間沒有回應');
+          quizzes.teamCommands.push({ eventId, game, command: structuredClone(command), step });
+          return quizRoom.reply;
+        },
+        drawSet: async (eventId: string, view: unknown, base?: number, only?: string) => {
+          if (stage.fails) throw new Error('房間沒有回應');
+          if (stage.refuses) return false;
+          staged.push({ eventId, view: structuredClone(view), base, ...(only === undefined ? {} : { only }) });
+          return true;
+        },
+      }),
+    } as unknown as Env['EVENT_ROOM'],
+    ROOM_SHARD: {} as Env['ROOM_SHARD'],
+    HYPERDRIVE: { connectionString: db.toString() } as Hyperdrive,
+    SESSION_LIMITER: { limit: async ({ key }: { key: string }) => { limiter.keys.push(key); return { success: limiter.allows }; } } as RateLimit,
+    ROOM_SECRET: 'test-room-secret-test-room-secret',
+    SUPABASE_URL: local.apiUrl,
+    SUPABASE_PUBLISHABLE_KEY: local.publishableKey,
+  };
+}
+
+export interface CallOpts { user?: TestUser; org?: string; body?: unknown; /** 直接送這些位元組（上傳圖片），不包成 JSON */ raw?: Uint8Array; /** 表單（背景圖一次送兩張） */ form?: FormData; headers?: Record<string, string> }
+export async function call(method: string, path: string, opts: CallOpts = {}) {
+  const headers: Record<string, string> = {};
+  if (opts.user) headers.authorization = `Bearer ${opts.user.token}`;
+  if (opts.org) headers['x-org-id'] = opts.org;
+  const init: RequestInit = { method, headers };
+  if (opts.form) {
+    init.body = opts.form;
+  } else if (opts.raw) {
+    headers['content-type'] = 'application/octet-stream';
+    headers['content-length'] = String(opts.raw.byteLength);
+    init.body = opts.raw as BodyInit;
+  } else if (method !== 'GET' && method !== 'HEAD') {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(opts.body ?? {});
+  }
+  Object.assign(headers, opts.headers);
+  const res = await app.request(path, init, env());
+  // 不用 res.text()：它會把開頭的 BOM 吃掉，就驗不到 CSV 開頭了
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  let json: Record<string, unknown> = {};
+  try { json = JSON.parse(text) as Record<string, unknown>; } catch { /* CSV 等 */ }
+  return { status: res.status, text, json, headers: res.headers, bytes };
+}

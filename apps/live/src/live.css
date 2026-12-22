@@ -1,0 +1,166 @@
+.status { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 14px; border: 1px solid var(--border); }
+.status[data-s="online"] { background: #e3f6e8; border-color: #8fd19e; }
+.status[data-s="reconnecting"], .status[data-s="connecting"] { background: #fff4d6; border-color: #f0c96a; }
+.status[data-holder="me"] { background: #e3f6e8; border-color: #8fd19e; }
+.status[data-holder="other"], .status[data-holder="none"] { background: #fff4d6; border-color: #f0c96a; }
+fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.control-bar { border-color: var(--field); }
+.scenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.scenes button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+
+/* 舞台：固定 16:9，裡面的尺寸用畫框寬度換算（樣式在 packages/ui 的 stage.css，後台預覽用同一套） */
+.stage { position: fixed; inset: 0; display: grid; place-items: center; background: #111; }
+.stage > .stage-frame { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
+/* 音效控制：平常藏著，滑鼠一動才出現（投影畫面上不留東西） */
+.stage-sound { position: fixed; right: 12px; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, .8); color: #fff; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.stage-sound[data-shown], .stage-sound:focus-within { opacity: 1; pointer-events: auto; }
+.stage-sound button { min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #fff; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+.stage-sound button[aria-pressed="true"] { background: #fff; color: #111; }
+.stage-sound label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.stage-sound input[type="range"] { width: 120px; }
+.stage-sound-unlock { position: fixed; left: 12px; bottom: 12px; z-index: 20; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid #fff; background: rgba(0, 0, 0, .8); color: #fff; font-size: 14px; cursor: pointer; }
+
+/* 報到站（design.md 9.5）：單手拿手機操作，按鈕大、結果用整張大卡片 */
+.station { max-width: 560px; }
+.station .look-band h1 { line-height: 1.25; }
+.pin-input { font-size: 28px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+.scanner { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; aspect-ratio: 4 / 3; max-height: 46vh; width: 100%; }
+.scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanner-note { position: absolute; inset: 0; margin: 0; padding: 16px; display: grid; place-content: center; text-align: center; color: #fff; background: rgba(0, 0, 0, .78); }
+/* 相機打不開：不疊在影片上，照內容長高，字再多按鈕也看得到 */
+.scanner[data-state="blocked"] { aspect-ratio: auto; max-height: none; }
+.scanner[data-state="blocked"] video { display: none; }
+.scanner[data-state="blocked"] .scanner-note { position: static; }
+.scanner-hint { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 8px 12px; text-align: center; color: #fff; background: rgba(0, 0, 0, .78); }
+.result[data-kind="pending"] { background: var(--surface); border-color: var(--border); color: var(--muted); }
+.result-mark { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; margin-right: .35em; border-radius: 50%; border: 2px solid currentColor; font-size: .8em; }
+.station-foot { margin-top: 24px; }
+.result { display: grid; gap: 6px; padding: 16px; border-radius: var(--radius); border: 3px solid; font-size: 17px; }
+.result[data-kind="ok"], .result[data-kind="cancelled"] { background: #e3f6e8; border-color: #1f8a3b; color: #0b3d19; }
+.result[data-kind="duplicate"], .result[data-kind="not_open"] { background: #fff4d6; border-color: #b7791f; color: #4a2f00; }
+.result[data-kind="not_found"], .result[data-kind="error"] { background: #fde8e6; border-color: #b3261e; color: #5c0f0a; }
+.result-title { font-size: 26px; line-height: 1.2; }
+.result-name { font-size: 30px; font-weight: 700; line-height: 1.2; }
+.result-seat { font-size: 22px; }
+.result-seat strong { font-size: 28px; }
+.result-note { font-weight: 600; }
+.qr-big { width: min(260px, 100%); height: auto; aspect-ratio: 1; }
+
+/* 控台的報到看板 */
+.board-total { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+.board-total strong { font-size: 36px; }
+.board-depts, .board-missing { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.board-depts li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 1fr) auto; gap: 8px; align-items: center; }
+.board-dept-name { overflow-wrap: anywhere; }
+.board-dept-num { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; }
+.board-bar { height: 10px; border-radius: 5px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.board-bar > span { display: block; height: 100%; background: var(--primary); box-shadow: inset 0 0 0 1px var(--primary-edge, transparent); }
+.board-missing { max-height: 320px; overflow-y: auto; }
+.board-missing li { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+@media (max-width: 480px) { .board-depts li { grid-template-columns: minmax(0, 1fr) auto; } .board-bar { grid-column: 1 / -1; order: 3; } }
+
+/* 控台：舞台小預覽與抽獎面板 */
+.stage-mini { display: grid; gap: 2px; justify-items: center; align-content: center; text-align: center; width: min(240px, 100%); aspect-ratio: 16 / 9; padding: 8px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--ground, var(--bg)); color: var(--on-ground, var(--text)); overflow: hidden; overflow-wrap: anywhere; }
+/* 獎項名稱再長也只佔兩行，「抽獎中／已揭曉」永遠看得到 */
+.stage-mini-draw { display: grid; gap: 2px; justify-items: center; min-width: 0; max-width: 100%; }
+.stage-mini-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.stage-mini[data-scene="blackout"] { background: #000; color: #fff; }
+.stage-mini[data-scene="blackout"] .muted { color: #bbb; }
+.draw-prizes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.draw-prizes button { width: 100%; display: grid; gap: 2px; text-align: left; min-height: 56px; overflow-wrap: anywhere; }
+.draw-prizes button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 -3px 0 var(--text); }
+[data-mode] .draw-prizes button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); box-shadow: none; }
+[data-mode] .draw-prizes button[aria-pressed="true"] .muted { color: inherit; }
+.draw-winners { margin: 0; padding-left: 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 4px 24px; max-height: 360px; overflow-y: auto; }
+.draw-winners li { overflow-wrap: anywhere; }
+.draw-winners li .muted { margin-left: 8px; }
+.draw-winners li[data-voided="true"] > strong, .draw-winners li[data-voided="true"] > .muted { text-decoration: line-through; opacity: .6; }
+.draw-tag { display: inline-block; margin: 0 6px 0 0; padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; font-size: 13px; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+.draw-winners li .draw-tag { margin-left: 8px; }
+button.draw-small { min-height: 32px; padding: 2px 10px; font-size: 14px; margin-left: 8px; }
+.draw-prize-more { margin-top: 4px; gap: 6px; }
+.draw-prize-more button.draw-small, .draw-prizes .draw-prize-more button { width: auto; min-height: 32px; display: inline-block; margin-left: 0; }
+.draw-form { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.draw-fields { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+.draw-fields input, .draw-search input, .draw-void select { width: 100%; box-sizing: border-box; min-width: 0; }
+.draw-search { align-items: flex-end; }
+.draw-check { align-items: flex-start; flex-wrap: nowrap; gap: 8px; }
+.draw-check input { flex: 0 0 auto; margin-top: 4px; }
+.draw-check span { min-width: 0; overflow-wrap: anywhere; }
+.draw-void { margin-top: 6px; }
+.draw-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); max-height: 260px; overflow-y: auto; }
+.draw-people button { width: 100%; display: grid; gap: 2px; text-align: left; overflow-wrap: anywhere; }
+.draw-people button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 -3px 0 var(--text); }
+
+/* 控台的問答面板 */
+.quiz-opts { display: grid; gap: 6px; }
+.quiz-opts .qopt { flex: 1 1 auto; }
+.quiz-board { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 4px; }
+.quiz-board li { display: flex; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.quiz-board li strong { margin-left: auto; }
+/* 舞台模式：控台的隊伍清單（勾選答對、加減分）。隊伍很多時清單自己捲，按鈕不擠出畫面 */
+.team-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow-y: auto; }
+.team-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.team-pick { display: flex; align-items: center; gap: 8px; flex: 1 1 140px; min-width: 0; min-height: 44px; cursor: pointer; }
+.team-pick input { width: 22px; height: 22px; flex: none; }
+.team-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.team-total { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.team-adjust { display: flex; gap: 4px; margin-left: auto; }
+.team-adjust button { min-width: 44px; min-height: 44px; }
+
+/* 舞台的抽獎與問答畫面在舞台樣式檔（packages/ui 的 stage.css） */
+.stage-pairing { display: grid; place-items: center; background: #111; color: #fff; }
+.pair-box { display: grid; gap: 2cqw; justify-items: center; text-align: center; padding: 4cqw; max-width: 90cqw; }
+.pair-title { margin: 0; font-size: 3.2cqw; }
+.pair-code { margin: 0; font-size: 14cqw; font-weight: 700; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+.pair-hint { margin: 0; font-size: 1.8cqw; opacity: 0.75; }
+.pair-note { margin: 0; font-size: 2.2cqw; color: #ffd27a; }
+.pair-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.pair-form input { width: 9em; font-size: 20px; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; }
+.pair-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.pair-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.rehearsal-tag { background: #b00020; color: #fff; border-color: #b00020; }
+.offline-tag { background: #333; color: #fff; border-color: #333; }
+.offline-card fieldset legend { padding: 0; font-weight: 600; }
+.offline-card label.row { flex-wrap: nowrap; align-items: flex-start; }
+.update-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 12px; background: #fff6e5; border-bottom: 1px solid #e6c98a; color: #111; }
+.update-bar span { min-width: 0; }
+
+/* 報到站離線與同步（T15） */
+.station-offline textarea, .station-sync textarea { width: 100%; min-width: 0; font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
+.station-offline input[type="file"], .station-sync input[type="file"] { max-width: 100%; min-width: 0; }
+.sync-code { justify-items: center; text-align: center; }
+.sync-code label { width: 100%; text-align: start; }
+.qr-sync { width: min(420px, 100%); height: auto; aspect-ratio: 1; background: #fff; }
+.station-sync { border-top: 1px solid var(--border); padding-top: 12px; }
+.station-sync-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.station-sync-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.station-sync-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+
+/* 離線進行時控台的操作區（T16） */
+[data-testid="offline-area"] h2 .tag { margin-left: 8px; font-size: 12px; vertical-align: middle; }
+.claim-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.claim-rows li { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.claim-rows li[data-state="void"] { opacity: .6; }
+.claim-who { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.claim-prize { min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.claim-rows .row { flex-wrap: wrap; }
+[data-testid="offline-team"] textarea, [data-testid="offline-team"] select, [data-testid="offline-claims"] input { width: 100%; min-width: 0; }
+
+/* 主題（T02d）：舞台小預覽的次要字跟著小預覽的底；全黑維持黑白 */
+.stage-mini .muted { color: var(--mute-ground, var(--muted)); }
+.stage-mini[data-scene="blackout"] { background: #000; color: #fff; }
+
+/* 報到站頂列：右上角是離線備援的狀態鈕（盤點 #14） */
+.station-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.station-head-text { display: grid; gap: 6px; min-width: 0; flex: 1 1 180px; }
+.station-head-text h1, .station-head-text p { margin: 0; }
+.station-net-toggle { display: grid; gap: 0; justify-items: end; text-align: right; font-size: 14px; line-height: 1.3; padding: 4px 10px; flex: none;
+  background: #fbf8f0; color: #1b1a17; border: 1.5px solid #1b1a17; }
+.station-net-toggle[data-net="offline"] { background: #fff4d6; }
+.net-alert { color: #a3241c; font-weight: 800; }
+/* 掃描結果蓋在相機上：兩個放同一格，卡片比相機高時那一格跟著長高，不會蓋到下面的輸入框 */
+.scan-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.scan-stack > .scanner { align-self: start; }
+.scan-stack[data-over] > .scanner, .scan-stack[data-over] > .result { grid-area: 1 / 1; }
+.scan-stack[data-over] > .result { position: relative; z-index: 1; align-self: start; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }

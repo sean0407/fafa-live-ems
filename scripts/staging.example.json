@@ -1,0 +1,13 @@
+{
+  "environment": "staging",
+  "url": "https://<worker 名稱>.<子網域>.workers.dev",
+  "accountId": "<Cloudflare 帳號代號>",
+  "hyperdriveId": "<Hyperdrive 設定代號>",
+  "supabaseRef": "<Supabase 專案代號>",
+  "secretFiles": {
+    "cloudflareToken": "~/.config/fafa-live/cloudflare-token.txt",
+    "supabaseToken": "~/.config/fafa-live/supabase-token.txt",
+    "roomSecret": "~/.config/fafa-live/room-secret.txt",
+    "dbPassword": "~/.config/fafa-live/db-password.txt"
+  }
+}

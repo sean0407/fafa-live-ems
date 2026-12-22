@@ -1,0 +1,181 @@
+// 舞台樣張（只給測試用，不會打包進正式的檔案）：不用後端，直接把舞台每一種畫面用假資料畫出來。
+// e2e/t02-stage-gallery.spec.ts 會開這一頁，量每個畫面有沒有超出畫框、字有沒有被切到，並存截圖。
+// 網址參數：theme（newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
+// bg=1（有背景圖）、logo=1、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）。
+import '@fafa/ui/base.css';
+import '@fafa/ui/fonts.css';
+import '@fafa/ui/stage.css';
+import '../src/live.css';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { WinnerDisplay } from '@fafa/core/winner';
+import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
+import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/protocol';
+import { StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
+import { StageDraw } from '../src/StageDraw';
+import { StageRules, StageWinners } from '../src/StageBoard';
+import { autoDrawRules } from '@fafa/core/rules';
+import { StageQuiz } from '../src/StageQuiz';
+import { StageTeam } from '../src/StageTeam';
+
+const EVENT = '2027 春酒晚會';
+const LONG_EVENT = '長'.repeat(100);
+const SURNAMES = '王林陳張李黃吳劉蔡楊許鄭謝郭洪曾邱廖賴周';
+const GIVEN = ['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑', '怡君', '建宏', '佩珊', '柏翰', '詩涵', '宗翰', '欣怡', '冠宇', '雅筑', '承恩', '子晴', '宥廷', '品妍'];
+const DEPTS = ['業務部', '研發一處', '財務部', '人資暨行政管理處', '客服中心'];
+const person = (i: number): DrawWinner => ({ id: `w${i}`, n: `${SURNAMES[i % SURNAMES.length]}${GIVEN[(i * 7) % GIVEN.length]}`, d: DEPTS[i % DEPTS.length]! });
+const people = (n: number) => Array.from({ length: n }, (_, i) => person(i));
+const X_PRIZE = '普獎：超商禮券伍佰元（每位同仁限領一份，請於活動結束前至服務台兌換）';
+const X_DEPT = '亞太區企業客戶暨策略夥伴發展事業群';
+const X_PRIZE_60 = '董事長臨時加碼：超長獎項名稱－雙人來回機票與五星級飯店住宿券（含稅），另加贈全家福攝影禮券一張與年節禮盒一組，數量有限送完為止'.slice(0, 60);
+const X_PROVIDER = '亞太區企業客戶暨策略夥伴發展事業群總經理室暨全球營運總部永續發展與企業社會責任推動委員會主任委員辦公室全體同仁敬贈謹此致意'.slice(0, 60);
+const xPeople = (n: number): DrawWinner[] => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, n: `歐陽菲菲菲菲・Alexandria Montgomery-Wellington ${i + 1}`, d: X_DEPT }));
+const svg = (body: string, w = 320, h = 120) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}`;
+const LOGO = svg('<rect width="320" height="120" fill="#fff"/><circle cx="60" cy="60" r="36" fill="#1c2f7a"/><rect x="116" y="38" width="170" height="18" fill="#1c2f7a"/><rect x="116" y="66" width="110" height="14" fill="#c4381f"/>');
+const PHOTO = svg('<rect width="400" height="300" fill="#dfe6ee"/><circle cx="200" cy="150" r="90" fill="#f4c534"/><rect x="60" y="230" width="280" height="30" fill="#35b98a"/>', 400, 300);
+const BG = svg('<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3b6b"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#2bd4c5"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><g fill="#fff" opacity=".5"><circle cx="300" cy="260" r="180"/><circle cx="1500" cy="800" r="260"/></g>', 1920, 1080);
+
+const prize = (over: Partial<DrawPrize> = {}): DrawPrize => ({ id: 'p1', name: '頭獎 旅遊券', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null, ...over });
+const revealed = (winners: DrawWinner[], over: Partial<DrawPrize> = {}, more: Partial<{ round: number; redraw: boolean }> = {}): Extract<DrawView, { phase: 'revealed' }> =>
+  ({ phase: 'revealed', prize: prize(over), count: winners.length, id: 'd1', seq: 1, round: 1, winners, ...more });
+const OPTS = ['十年', '十五年', '二十年', '五年'];
+const OPTS_40 = ['甲', '乙', '丙', '丁'].map((k) => `${k}：大約十年，從第一間辦公室開始算起的年資，創辦人常常提到那段日子，至今仍然難忘`.slice(0, 40));
+const LONG_OPTS = ['大約 10 年，從第一間辦公室開始算起的年資，創辦人常常提到那段日子', '整整 15 年，今年剛好是十五週年的慶祝活動', '已經 20 年了，比大部分員工的年資都還要長', '還不到 5 年'];
+const quiz = (over: Partial<QuizView>): QuizView => ({
+  game: 'g1', name: '公司小學堂', total: 10, step: 3, phase: 'open', idx: 2, round: 1,
+  q: { kind: 'single', text: '公司成立至今幾年？', options: OPTS, limit: 20, points: 'standard', image: null }, ...over,
+});
+const board = (n: number) => Array.from({ length: n }, (_, i) => ({ r: Math.min(i + 1, 10), n: person(i).n, s: 9800 - i * 420 }));
+const TEAMS = ['紅隊', '藍隊', '綠隊', '黃隊', '第 5 桌 研發一處與財務部聯隊', '第 6 桌', '第 7 桌', '第 8 桌', '第 9 桌', '第 10 桌', '第 11 桌', '第 12 桌', '第 13 桌', '第 14 桌'];
+const team = (over: Partial<TeamView>, teams = 4): TeamView => ({
+  game: 't1', name: '舉牌搶答', total: 8, step: 2, phase: 'question', idx: 1, teams: TEAMS.slice(0, teams), totals: TEAMS.slice(0, teams).map((_, i) => 300 - i * 20),
+  q: { kind: 'single', text: '尾牙最大獎是什麼？', options: ['機車', '現金', '旅遊券', '神秘禮物'], limit: 0, points: 'double', image: null }, ...over,
+});
+const FAR = Date.now() + 14_000;
+
+interface Shot { view: StageViewName; name?: string; node: (look: PublicLook) => ReactNode }
+const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', node: () => <StageDraw draw={d} display={display} /> });
+const withNo = (ws: DrawWinner[]) => ws.map((w, i) => ({ ...w, e: String(100 + i * 37).slice(-3) }));
+const q = (v: QuizView): Shot => ({ view: 'quiz', node: (look) => <StageQuiz view={v} skew={0} theme={look.theme} /> });
+const t = (v: TeamView): Shot => ({ view: 'quiz', node: (look) => <StageTeam view={v} theme={look.theme} /> });
+/** 先轉動再揭曉（量動畫順不順用）：轉 1.5 秒後換成揭曉。 */
+function Play({ spin, reveal }: { spin: DrawView; reveal: DrawView }) {
+  const [d, setD] = useState(spin);
+  useEffect(() => { const t = setTimeout(() => setD(reveal), 1500); return () => clearTimeout(t); }, [reveal]);
+  return <StageDraw draw={d} />;
+}
+const anim = (a: DrawPrize['animation'], n: number): { spin: DrawView; reveal: DrawView } => ({
+  spin: { phase: 'spinning', prize: prize({ name: '普獎 精美保溫瓶', animation: a }), count: n, id: `p-${a}`, seq: 1, round: 1, sample: people(60).map((p) => p.n) },
+  reveal: { ...revealed(people(n), { name: '普獎 精美保溫瓶', animation: a }), id: `p-${a}` },
+});
+const play = (a: DrawPrize['animation'], n: number): Shot => ({ view: 'draw', node: () => <Play {...anim(a, n)} /> });
+const FEED = { n: 128, total: 300, recent: people(9).map((p) => p.n.replace(/^(.).(.*)$/, '$1○$2')) };
+
+export const STATES: Record<string, Shot> = {
+  'standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} cut={false} /> },
+  'standby-long': { view: 'standby', name: LONG_EVENT, node: (look) => <StageStandby name={LONG_EVENT} logo={look.logo} cut /> },
+  'welcome-qr': { view: 'welcome', node: () => <StageWelcome qr={{ mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30000, checkin: 'open' }} feed={FEED} online /> },
+  'welcome-noqr': { view: 'welcome', node: () => <StageWelcome qr={{ mode: 'off', url: null, refreshMs: 30000, checkin: 'open' }} feed={{ n: 0, total: 300, recent: [] }} online /> },
+  'draw-ready': draw({ phase: 'ready', prize: prize(), count: 1, eligible: 286 }),
+  'draw-ready-bonus': draw({ phase: 'ready', prize: prize({ kind: 'bonus', name: '董事長加碼紅包 現金三萬六千元整（含稅）與特休一天', provider: '董事長暨全體經營團隊', image: PHOTO }), count: 12, eligible: 240 }),
+  'draw-spin-1': draw({ phase: 'spinning', prize: prize(), count: 1, id: 'd1', seq: 1, round: 1, sample: people(12).map((p) => p.n) }),
+  'draw-spin-10': draw({ phase: 'spinning', prize: prize({ name: '三獎 氣炸鍋' }), count: 10, id: 'd1', seq: 1, round: 2, sample: people(12).map((p) => p.n) }),
+  'draw-one': draw(revealed([{ id: 'w', n: '林志強', d: '業務部' }])),
+  'draw-one-four': draw(revealed([{ id: 'w', n: '歐陽志強', d: '人資暨行政管理處' }], { kind: 'bonus', provider: '董事長', image: PHOTO, name: '董事長加碼紅包' })),
+  'draw-one-long': draw(revealed([{ id: 'w', n: 'Alexander Wang-Chen', d: '海外事業群' }], { name: '年度特別貢獻獎暨最佳團隊合作精神獎', kind: 'assigned', provider: '總經理' })),
+  'draw-one-void': draw(revealed([{ id: 'w', n: '林志強', d: '業務部', v: true }])),
+  'draw-3': draw(revealed(people(3), { name: '二獎 雙人來回機票', image: PHOTO })),
+  'draw-5': draw(revealed(people(5).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: '三獎 氣炸鍋' }, { redraw: true })),
+  'draw-10': draw(revealed(people(10), { name: '四獎 禮券兩千元' }, { round: 2 })),
+  'draw-20': draw(revealed(people(20).map((p, i) => (i === 3 ? { ...p, v: true } : p)), { name: '五獎 超商禮券', image: PHOTO })),
+  'draw-50': draw(revealed(people(120).map((p, i) => (i === 7 ? { ...p, n: '歐陽志強', v: true } : p)), { name: '普獎 精美保溫瓶與環保餐具組', kind: 'bonus' })),
+  // 塞到上限：姓名、部門、獎項都很長（和 e2e/t08 的大量抽獎用同一種資料）
+  'x-ready': draw({ phase: 'ready', prize: prize({ name: X_PRIZE, kind: 'bonus', provider: X_DEPT, image: PHOTO }), count: 120, eligible: 12345 }),
+  // 獎項名稱 50 個字（l 字級的上限）、60 個字（xl 的上限），提供者 60 個字：整句都要放得完
+  'x-ready-50': draw({ phase: 'ready', prize: prize({ name: '獎'.repeat(50), kind: 'bonus', provider: X_PROVIDER, image: PHOTO }), count: 120, eligible: 12345 }),
+  'x-ready-60': draw({ phase: 'ready', prize: prize({ name: X_PRIZE_60, kind: 'bonus', provider: X_PROVIDER, image: PHOTO }), count: 2, eligible: 300 }),
+  'x-ready-60-plain': draw({ phase: 'ready', prize: prize({ name: X_PRIZE_60, kind: 'bonus', provider: X_PROVIDER }), count: 2, eligible: 300 }),
+  'x-spin-10': draw({ phase: 'spinning', prize: prize({ name: X_PRIZE, image: PHOTO }), count: 120, id: 'd1', seq: 1, round: 12, sample: xPeople(12).map((p) => p.n) }),
+  'x-one': draw(revealed(xPeople(1), { name: X_PRIZE, kind: 'assigned', provider: X_DEPT, image: PHOTO })),
+  'x-5': draw(revealed(xPeople(5).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: X_PRIZE, image: PHOTO }, { redraw: true })),
+  'x-10': draw(revealed(xPeople(10).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: X_PRIZE, kind: 'bonus' }, { round: 12 })),
+  'x-20': draw(revealed(xPeople(20).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: X_PRIZE, image: PHOTO, kind: 'bonus' }, { round: 12, redraw: true })),
+  'x-50': draw(revealed(xPeople(120).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: X_PRIZE, image: PHOTO, kind: 'bonus' }, { round: 12, redraw: true })),
+  // 得獎者顯示格式（T11b）：末三碼、遮名、只有姓名；最長的名字加上部門與末三碼
+  'show-no-10': draw(revealed(withNo(people(10)), { name: '四獎 禮券兩千元' }), { show: 'name_dept_no', mask: false }),
+  'show-mask-10': draw(revealed(withNo(people(10)), { name: '四獎 禮券兩千元' }), { show: 'name_no', mask: true }),
+  'show-name-3': draw(revealed(people(3), { name: '二獎 雙人來回機票' }), { show: 'name', mask: false }),
+  'show-mask-one': draw(revealed(withNo([{ id: 'w', n: 'Alexander Wang-Chen', d: '海外事業群' }]), { name: '頭獎' }), { show: 'name_dept_no', mask: true }),
+  'show-x-20': draw(revealed(withNo(xPeople(20)), { name: X_PRIZE, image: PHOTO }), { show: 'name_dept_no', mask: false }),
+  'show-x-one': draw(revealed(withNo(xPeople(1)), { name: X_PRIZE, image: PHOTO }), { show: 'name_dept_no', mask: false }),
+  // 抽獎規則與得獎者總覽（T11c）
+  'rules-auto': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎', here: true, once: true }, { name: '二獎', here: true, once: true }])} /> },
+  'rules-mixed': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎 雙人來回機票', here: true, once: true }, { name: '二獎', here: false, once: false }, { name: X_PRIZE, here: true, once: false }, { name: '四獎', here: true, once: true }, { name: '五獎', here: true, once: true }])} /> },
+  'rules-x': { view: 'rules', node: () => <StageRules lines={Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 條：${'得獎者請於活動結束前到服務台出示手機上的領獎 QR 並簽名'.repeat(2)}`.slice(0, 37))} /> },
+  'winners-200': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '頭獎 雙人來回機票', list: withNo(people(1)) }, { prize: X_PRIZE, list: withNo(people(120)) }, { prize: '三獎', list: withNo(xPeople(79)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
+  'winners-3': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '二獎 雙人來回機票', list: people(3) }] }} display={{ show: 'name_dept', mask: true }} /> },
+  'winners-x-20': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, list: withNo(xPeople(20)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
+  'winners-empty': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [] }} display={{ show: 'name_dept', mask: false }} /> },
+  'cards-spin-50': draw(anim('cards', 50).spin),
+  'cards-spin-3': draw(anim('cards', 3).spin),
+  'balls-spin-10': draw(anim('balls', 10).spin),
+  'cards-50': draw(anim('cards', 50).reveal),
+  'balls-10': draw(anim('balls', 10).reveal),
+  'play-slot-10': play('slot', 10),
+  'play-cards-50': play('cards', 50),
+  'play-balls-50': play('balls', 50),
+  'quiz-lobby': q(quiz({ phase: 'lobby', q: undefined })),
+  'quiz-ready': q(quiz({ phase: 'ready', readyUntil: FAR, at: FAR })),
+  'quiz-open': q(quiz({ phase: 'open', end: FAR, count: 86 })),
+  'quiz-open-long': q(quiz({ phase: 'open', end: FAR, count: 286, idx: 9, q: { kind: 'single', text: '請問'.repeat(60), options: LONG_OPTS, limit: 20, points: 'double', image: PHOTO } })),
+  'quiz-open-mid': q(quiz({ phase: 'open', end: FAR, count: 12, q: { kind: 'truefalse', text: '我們公司的第一間辦公室，是在台北市大安區的一棟老公寓四樓，對嗎？', options: ['對', '不對'], limit: 20, points: 'none', image: null } })),
+  'quiz-closed': q(quiz({ phase: 'closed', count: 240 })),
+  'quiz-reveal': q(quiz({ phase: 'reveal', answer: 1, dist: [12, 180, 30, 18] })),
+  // 選項 40 個字（上限）、正解是第一個：公布答案時整句都要看得到（有圖、沒圖各一張）
+  'x-reveal-40': q(quiz({ phase: 'reveal', answer: 0, dist: [123, 45, 6, 0], q: { kind: 'single', text: '創辦人常提到的那段日子，公司在哪一年搬進現在的總部大樓？', options: OPTS_40, limit: 20, points: 'standard' } })),
+  'x-reveal-40-image': q(quiz({ phase: 'reveal', answer: 0, dist: [123, 45, 6, 0], q: { kind: 'single', text: '創辦人常提到的那段日子，公司在哪一年搬進現在的總部大樓？', options: OPTS_40, limit: 20, points: 'standard', image: PHOTO } })),
+  'quiz-reveal-long': q(quiz({ phase: 'reveal', answer: 0, voided: true, dist: [3, 1, 0, 0], q: { kind: 'single', text: '創辦人常提到的那段日子，公司在哪一年搬進現在的總部大樓？', options: LONG_OPTS, limit: 20, points: 'standard', image: PHOTO } })),
+  'quiz-board': q(quiz({ phase: 'board', board: board(5) })),
+  'quiz-board-15': q(quiz({ phase: 'board', board: board(15).map((r, i) => (i === 2 ? { ...r, n: 'Alexander Wang-Chen 業務部資深協理' } : r)) })),
+  'quiz-board-empty': q(quiz({ phase: 'board', board: [] })),
+  'quiz-podium-wait': q(quiz({ phase: 'podium', board: board(3), podium: { tiers: [3, 2, 1], shown: 0 } })),
+  'quiz-podium': q(quiz({ phase: 'podium', board: board(3), podium: { tiers: [3, 2, 1], shown: 3 } })),
+  'quiz-podium-12': q(quiz({ phase: 'podium', board: board(12).map((r, i) => ({ ...r, r: i < 2 ? 1 : i < 6 ? 2 : 3 })), podium: { tiers: [3, 2, 1], shown: 3 }, podiumMore: 8 })),
+  'quiz-ended': q(quiz({ phase: 'ended', q: undefined })),
+  'team-lobby': t(team({ phase: 'lobby', q: undefined })),
+  'team-question': t(team({})),
+  'team-answer': t(team({ phase: 'answer', answer: 2 })),
+  'team-scores': t(team({ phase: 'scores', gained: TEAMS.map((_, i) => (i % 3 === 0 ? 20 : 0)) }, 14)),
+  'team-final': t(team({ phase: 'final' }, 6)),
+  'blackout': { view: 'blackout', node: () => null },
+};
+
+function Frame({ state, params }: { state: string; params: URLSearchParams }) {
+  const shot = STATES[state];
+  if (!shot) return <p>沒有這個畫面：{state}</p>;
+  const marks = params.get('marks') === '1';
+  const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
+  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : null, bg: params.get('bg') === '1' ? BG : null };
+  return (
+    <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks}>
+      {shot.node(look)}
+    </StageView>
+  );
+}
+
+const params = new URLSearchParams(location.search);
+const sheet = params.get('sheet');
+createRoot(document.getElementById('root')!).render(
+  sheet
+    ? (
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${params.get('cols') ?? 3}, minmax(0, 1fr))`, gap: 8, padding: 8, background: '#222' }}>
+        {(sheet === 'all' ? Object.keys(STATES) : sheet.split(',')).map((s) => (
+          <figure key={s} style={{ margin: 0 }} data-state={s}>
+            <div className="gallery-cell" style={{ aspectRatio: '16 / 9', display: 'grid' }}><Frame state={s} params={params} /></div>
+            <figcaption style={{ color: '#ddd', font: '12px/1.6 ui-monospace, monospace' }}>{s}</figcaption>
+          </figure>
+        ))}
+      </div>
+    )
+    : <div className="stage"><Frame state={params.get('state') ?? 'standby'} params={params} /></div>,
+);

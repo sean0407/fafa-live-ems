@@ -1,0 +1,144 @@
+import { useEffect, useState } from 'react';
+import { titleSize, type Theme } from '@fafa/core/color';
+import { optionLook } from '@fafa/core/quiz-look';
+import type { QuizView } from '@fafa/protocol';
+import { optionLong } from './stage-fit';
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+const POINT_TEXT = { standard: '', double: '雙倍分數', none: '不計分' } as const;
+
+/**
+ * 舞台的問答（AC-QUZ-02）：題目與選項在大螢幕，手機只有選項按鈕。
+ * 倒數用伺服器時間（skew 是伺服器減這台電腦），和手機同時歸零。
+ * 正解、各選項人數、排行榜都要等控台按下一步才會送到舞台。
+ */
+/** 題庫名稱那一張（開始前、結束後）：和待機畫面同一個樣子。 */
+export function QuizTitle({ testid, phase, name, total, note }: { testid: string; phase: 'lobby' | 'ended'; name: string; total: number; note: string }) {
+  return (
+    <div className="stage-panel quiz standby" data-testid={testid} data-phase={phase}>
+      <div className="stage-card" data-band="問答">
+        <div className="card-stub" data-backdrop="--stub-bg">
+          {phase === 'lobby' ? <p className="stub-num">共 <strong>{total}</strong> 題</p> : <p className="stub-word">問答結束</p>}
+        </div>
+        <div className="card-body">
+          <p className="stage-title" data-size={titleSize(name)}>{name}</p>
+          <p className="stage-sub">{note}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 題目那一排：左邊題號與題目，右邊倒數（或「時間到」「答案」「舉牌」）。 */
+export function QuizQuestion({ idx, total, note, text, image, textTestid, clock }: {
+  idx: number; total: number; note: string; text?: string; image?: string | null; textTestid: string; clock: React.ReactNode;
+}) {
+  return (
+    <div className="quiz-qrow">
+      <div className="stage-card quiz-q">
+        <div className="card-stub" data-backdrop="--stub-bg">
+          <span className="quiz-step">第 <em>{idx + 1}</em>／{total} 題{note && <small>{note}</small>}</span>
+        </div>
+        <div className="card-body">
+          {image && <img className="quiz-image" src={image} alt="" />}
+          {text && <p className="quiz-text" data-testid={textTestid} data-size={titleSize(text)}>{text}</p>}
+        </div>
+      </div>
+      <div className="quiz-clock">{clock}</div>
+    </div>
+  );
+}
+
+export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number; theme: Theme }) {
+  const ticking = view.phase === 'ready' || view.phase === 'open';
+  const now = useNow(ticking) + skew;
+  const left = (until?: number) => (until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0);
+  const q = view.q;
+  const total = view.dist?.reduce((a, b) => a + b, 0) ?? 0;
+
+  if (view.phase === 'lobby' || view.phase === 'ended') {
+    return <QuizTitle testid="stage-quiz" phase={view.phase} name={view.name} total={view.total} note={view.phase === 'lobby' ? '拿出手機，打開報到後的頁面作答' : '謝謝大家參與！'} />;
+  }
+  // 預備倒數，或已經進入作答但還沒到出題的那一刻：繼續倒數
+  if (view.phase === 'ready' || (view.phase === 'open' && view.at !== undefined && now < view.at)) {
+    return (
+      <div className="stage-panel quiz" data-testid="stage-quiz" data-phase="ready" data-real={view.phase}>
+        <p className="stage-sub">第 {view.idx + 1}／{view.total} 題{q && POINT_TEXT[q.points] ? `・${POINT_TEXT[q.points]}` : ''}</p>
+        <p className="quiz-countdown" data-testid="stage-quiz-ready">{left(view.at ?? view.readyUntil)}</p>
+        <p className="stage-sub">準備好手機</p>
+      </div>
+    );
+  }
+  if (view.phase === 'board' || view.phase === 'podium') {
+    const rows = view.board ?? [];
+    // 頒獎台：控台每按一次揭曉一個名次（第 3、2、1 名），揭曉了的才出現，名次好的在上面
+    const shown = new Set(view.podium ? view.podium.tiers.slice(0, view.podium.shown) : [1, 2, 3]);
+    const podium = rows.filter((r) => r.r <= 3 && shown.has(r.r)).sort((a, b) => a.r - b.r);
+    return (
+      <div className="stage-panel quiz list" data-testid="stage-quiz" data-phase={view.phase}>
+        <p className="quiz-heading">{view.phase === 'podium' ? '頒獎台' : `排行榜・第 ${view.idx + 1}／${view.total} 題後`}</p>
+        {rows.length === 0 && <p className="stage-sub">還沒有人得分</p>}
+        {view.phase === 'podium' && rows.length > 0 && podium.length === 0 && <p className="stage-sub" data-testid="stage-quiz-podium-wait">即將揭曉</p>}
+        {view.phase === 'podium' && podium.length > 0 && (
+          // 前三名並列的人很多時分兩欄、字縮小，一個都不截掉
+          <ol className="quiz-podium" data-testid="stage-quiz-podium" data-cols={podium.length > 6 ? 2 : 1} style={{ '--rows': Math.ceil(podium.length / (podium.length > 6 ? 2 : 1)) } as React.CSSProperties}>
+            {podium.map((r, i) => (
+              <li key={i} data-rank={r.r}><span className="quiz-rank">第 {r.r} 名</span><span className="quiz-name">{r.n}</span><span className="quiz-score">{r.s} 分</span></li>
+            ))}
+          </ol>
+        )}
+        {view.phase === 'podium' && podium.length > 0 && !!view.podiumMore && shown.has(1) && (
+          <p className="stage-sub" data-testid="stage-quiz-podium-more">另有 {view.podiumMore} 位並列，完整名次見成績匯出</p>
+        )}
+        {view.phase === 'board' && rows.length > 0 && (
+          // 超過 6 位分兩欄（最多 15 位：前 10 名加並列）
+          <ol className="quiz-rows" data-testid="stage-quiz-board" data-cols={rows.length > 6 ? 2 : 1} style={{ '--rows': Math.ceil(rows.length / (rows.length > 6 ? 2 : 1)) } as React.CSSProperties}>
+            {rows.map((r, i) => <li key={i}><span className="quiz-rank">{r.r}</span><span className="quiz-name">{r.n}</span><span className="quiz-score">{r.s}</span></li>)}
+          </ol>
+        )}
+      </div>
+    );
+  }
+  // 作答中、時間到、截止、公布答案
+  const revealed = view.phase === 'reveal' && view.answer !== undefined;
+  const note = [q ? POINT_TEXT[q.points] : '', view.voided ? '已作廢' : ''].filter(Boolean).join('・');
+  return (
+    <div className="stage-panel quiz question" data-testid="stage-quiz" data-phase={view.phase} data-image={q?.image ? '' : undefined} data-foot="">
+      <QuizQuestion idx={view.idx} total={view.total} note={note} text={q?.text} image={q?.image} textTestid="stage-quiz-text"
+        clock={view.phase === 'open'
+          ? <span className="quiz-timer" data-testid="stage-quiz-left">{left(view.end)}</span>
+          : <span className="quiz-timer" data-done="">{view.phase === 'reveal' ? '答案' : '時間到'}</span>} />
+      {q && (
+        <div className="quiz-grid" data-n={q.options.length}>
+          {q.options.map((o, i) => {
+            const look = optionLook(i, theme);
+            const state = revealed ? (i === view.answer ? 'right' : 'wrong') : undefined;
+            const n = view.dist?.[i] ?? 0;
+            return (
+              <div key={i} className="quiz-opt" data-state={state} data-long={optionLong(o)} data-testid={state === 'right' ? 'stage-quiz-right' : undefined}
+                style={{ '--opt-bg': look.bg, '--opt-fg': look.fg } as React.CSSProperties}>
+                <span className="quiz-key"><span className="qopt-letter">{look.letter}</span><span className="qshape" data-shape={look.shape} aria-hidden="true" /></span>
+                <span className="qopt-text">{o}</span>
+                {revealed && view.dist && <span className="quiz-dist"><span>{n} 人</span>{total > 0 && <small>{Math.round((n / total) * 100)}%</small>}</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="stage-foot" data-tab="問答">
+        <p className="stage-sub">{view.phase === 'open' ? '用手機作答' : view.phase === 'reveal' ? (view.voided ? '這一題已作廢，不計分' : '公布答案') : '作答時間結束'}</p>
+        {view.count !== undefined && view.phase !== 'reveal' && <p className="stage-sub quiz-count" data-testid="stage-quiz-count">已作答 <strong>{view.count}</strong> 人</p>}
+      </div>
+    </div>
+  );
+}

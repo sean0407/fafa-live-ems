@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react';
+import { autoDrawRules, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, winnerLine, type Look, type PrizeRules, type RulePrize, type Theme, type WinnerShow } from '@fafa/core';
+import { checkChars, type FontCheck } from './font-check';
+import { api } from './supabase';
+import { useAsync } from './hooks';
+import { Help } from './Help';
+
+const SAMPLE = { n: '歐陽志強', d: '業務部', e: '123' };
+/** 顯示不出來的字畫面上是空白或方框，附上字碼才知道是哪個字（可以拿去查、或請對方確認）。 */
+const withCode = (ch: string) => `${ch}（U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}）`;
+
+/** 舞台上得獎者怎麼顯示（AC-DRW-12）：姓名、部門、員工編號末三碼，要不要遮名。控台一律看全名。 */
+export function WinnerDisplayEditor({ eventId, look, readOnly, onChanged }: {
+  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+}) {
+  const [show, setShow] = useState<WinnerShow>(look.winner.show);
+  const [mask, setMask] = useState(look.winner.mask);
+  const { error, busy, run } = useAsync();
+  useEffect(() => { setShow(look.winner.show); setMask(look.winner.mask); }, [look.winner.show, look.winner.mask]);
+  const dirty = show !== look.winner.show || mask !== look.winner.mask;
+  const line = winnerLine(SAMPLE, { show, mask });
+
+  const save = () => run(async () => {
+    onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ winner: { show, mask } }) })).look);
+  });
+
+  return (
+    <section className="card stack" data-testid="winner-display">
+      <h2 style={{ margin: 0 }}>舞台上的得獎者 <Help label="得獎者顯示說明">只影響舞台。控台與匯出的清冊一律是全名。名單沒有員工編號的人，就不顯示末三碼。</Help></h2>
+      <div className="row">
+        <label style={{ flex: '1 1 260px' }}>顯示
+          <select value={show} disabled={busy || readOnly} onChange={(e) => setShow(e.target.value as WinnerShow)} data-testid="winner-show">
+            {WINNER_SHOWS.map((s) => <option key={s} value={s}>{WINNER_SHOW_LABELS[s]}</option>)}
+          </select>
+        </label>
+        <label className="check" style={{ alignSelf: 'end' }}>
+          <input type="checkbox" checked={mask} disabled={busy || readOnly} onChange={(e) => setMask(e.target.checked)} data-testid="winner-mask" />
+          遮名
+        </label>
+      </div>
+      <p className="winner-sample" data-testid="winner-sample" aria-label="舞台上看起來像這樣">
+        <strong>{line.name}</strong>{line.sub && <span className="muted"> {line.sub}</span>}
+      </p>
+      {!readOnly && (
+        <div className="row">
+          <button className="primary" disabled={busy || !dirty} onClick={() => void save()}>儲存</button>
+          {dirty && <span className="muted" role="status">還沒儲存。</span>}
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+/** 名單字型檢查（AC-DRW-12）：列出這台電腦顯示不出來、或舞台字型沒有的字。要在接舞台的那台電腦上按。 */
+export function FontCheckCard({ eventId, theme }: { eventId: string; theme: Theme }) {
+  const [result, setResult] = useState<(FontCheck & { total: number }) | null>(null);
+  const { error, busy, run } = useAsync();
+  useEffect(() => { setResult(null); }, [theme]);
+  const check = () => run(async () => {
+    const { chars } = await api<{ chars: string }>(`/events/${eventId}/roster/chars`);
+    const list = [...chars];
+    setResult({ ...(await checkChars(list, theme)), total: list.length });
+  });
+  return (
+    <section className="card stack" data-testid="font-check">
+      <h2 style={{ margin: 0 }}>名單字型檢查 <Help label="名單字型檢查說明">在接舞台的那台電腦上按。會把名單裡姓名、部門用到的字都畫一次，列出這台電腦顯示不出來的字。</Help></h2>
+      <div className="row">
+        <button disabled={busy} onClick={() => void check()} data-testid="font-check-run">{result ? '再檢查一次' : '開始檢查'}</button>
+        {busy && <span className="muted" role="status">檢查中…</span>}
+      </div>
+      {result && (
+        <div className="stack" role="status" data-testid="font-check-result">
+          {result.missing.length === 0
+            ? <p style={{ margin: 0 }} data-testid="font-check-ok">名單用到的 {result.total} 個字，這台電腦都顯示得出來。</p>
+            : <p className="error" style={{ margin: 0 }}>這台電腦顯示不出來（{result.missing.length} 個）：<span className="font-check-chars" data-testid="font-check-missing">{result.missing.map(withCode).join('、')}</span>。請改用常見字，或在名單備註寫出正確的字。</p>}
+          {result.stageFont && result.fallback.length > 0 && (
+            <p className="muted" style={{ margin: 0 }}>舞台字型裡沒有、會改用電腦內建字型（看起來和其他字不太一樣）：<span className="font-check-chars" data-testid="font-check-fallback">{result.fallback.join(' ')}</span></p>
+          )}
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+/**
+ * 舞台「抽獎規則」畫面的文字（AC-DRW-13）：預設依獎項設定自動產生（要不要在場、能不能重複中獎、怎麼領獎），也可以自己寫。
+ * 自動產生的文字跟著獎項變；自己寫的就固定用寫的。
+ */
+export function DrawRulesEditor({ eventId, look, readOnly, onChanged }: {
+  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+}) {
+  const [prizes, setPrizes] = useState<RulePrize[] | null>(null);
+  const [own, setOwn] = useState(look.rules !== null);
+  const [text, setText] = useState(look.rules ?? '');
+  const { error, busy, run } = useAsync();
+  const load = useAsync();
+  const reload = () => load.run(async () => {
+    const v = await api<{ prizes: { name: string; kind: string; rules: PrizeRules }[] }>(`/events/${eventId}/prizes`);
+    setPrizes(v.prizes.filter((p) => p.kind === 'normal').map((p) => ({ name: p.name, here: p.rules.requireCheckedIn, once: p.rules.excludeWinners })));
+  });
+  useEffect(() => { void reload(); }, [eventId]);
+  useEffect(() => { setOwn(look.rules !== null); setText(look.rules ?? ''); }, [look.rules]);
+  const auto = prizes ? autoDrawRules(prizes) : null;
+  const cleaned = normalizeDrawRules(text);
+  const lines = text.split(/\r?\n/).filter((l) => l.trim()).length;
+  const chars = [...text.replace(/\s/g, '')].length;
+  const bad = own && (cleaned === undefined || cleaned === null);
+  const dirty = own ? (cleaned ?? null) !== look.rules : look.rules !== null;
+
+  const pick = (custom: boolean) => {
+    setOwn(custom);
+    // 改成自己寫：從自動產生的那幾句開始改
+    if (custom && !text.trim() && auto) setText(auto.join('\n'));
+  };
+  const save = () => run(async () => {
+    onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ rules: own ? cleaned : null }) })).look);
+  });
+
+  return (
+    <section className="card stack" data-testid="rules-editor">
+      <h2 style={{ margin: 0 }}>舞台的抽獎規則 <Help label="抽獎規則說明">控台按「抽獎規則」時舞台顯示這幾句。自動產生的會跟著獎項設定變；自己寫的就固定用寫的。</Help></h2>
+      <div className="row" role="radiogroup" aria-label="規則文字">
+        <label className="check"><input type="radio" name={`rules-${eventId}`} checked={!own} disabled={busy || readOnly} onChange={() => pick(false)} data-testid="rules-mode-auto" />依獎項設定自動產生</label>
+        <label className="check"><input type="radio" name={`rules-${eventId}`} checked={own} disabled={busy || readOnly} onChange={() => pick(true)} data-testid="rules-mode-custom" />自己寫</label>
+      </div>
+      {own ? (
+        <label className="stack" style={{ gap: 4 }}>一行一則
+          <textarea rows={6} value={text} disabled={busy || readOnly} onChange={(e) => setText(e.target.value)} data-testid="rules-text" />
+          <span className={bad ? 'error' : 'muted'} data-testid="rules-count">{lines}／{DRAW_RULES_MAX_LINES} 行・{chars}／{DRAW_RULES_MAX_CHARS} 字{bad && cleaned === null ? '・請至少寫一則' : ''}</span>
+        </label>
+      ) : (
+        <ol className="rules-preview" data-testid="rules-preview">
+          {auto ? auto.map((l, i) => <li key={i}>{l}</li>) : <li className="muted">讀取中…</li>}
+        </ol>
+      )}
+      {!readOnly && (
+        <div className="row">
+          <button className="primary" disabled={busy || !dirty || bad} onClick={() => void save()} data-testid="rules-save">儲存</button>
+          {!own && <button disabled={load.busy} onClick={() => void reload()}>依目前的獎項更新</button>}
+          {dirty && <span className="muted" role="status">還沒儲存。</span>}
+        </div>
+      )}
+      {(error || load.error) && <p className="error" role="alert">{error || load.error}</p>}
+    </section>
+  );
+}

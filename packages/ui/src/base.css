@@ -1,0 +1,210 @@
+/* 共用樣式。顏色都用 CSS 變數：三種主題（號外、轉播、摸彩券）的值由 packages/core 的 themeVars 算出來再寫進來，
+   這裡的預設值是還沒套用主題之前的樣子（摸彩券）。 */
+:root {
+  --bg: #f3ecd9;
+  --surface: #fbf8f0;
+  --primary: #0c5a47;
+  --primary-text: #f6efdd;
+  --text: #1b1a17;
+  --muted: #5f584a;
+  --border: #1b1a1733;
+  --danger: #b02a12;
+  --radius: 10px;
+  --space: 16px;
+  /* 系統字型（Mac、Windows、Android、iPhone 都有對應）。參加者手機頁只用這些；其他畫面另外帶字型檔（見 packages/ui 的字型樣式）。 */
+  --f-hei: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --f-heix: "Hiragino Sans", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
+  --f-ming: "Songti TC", "Noto Serif TC", "Noto Serif CJK TC", "PMingLiU", serif;
+  --f-didot: "Didot", "Bodoni 72", "Bodoni MT", "Playfair Display", Georgia, serif;
+  --f-din: "DIN Condensed", "Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --f-slab: "Superclarendon", "Rockwell", "Roboto Slab", Georgia, serif;
+  --f-head: var(--f-heix);
+  --f-num: var(--f-slab);
+  color-scheme: light;
+}
+/* 每個主題的大標與數字字型（標在哪個元素上，那一塊就用哪個主題的） */
+[data-theme="newspaper"] { --f-head: var(--f-ming); --f-num: var(--f-didot); }
+[data-theme="broadcast"] { --f-head: var(--f-heix); --f-num: var(--f-din); }
+[data-theme="ticket"] { --f-head: var(--f-heix); --f-num: var(--f-slab); }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--f-hei);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+button, input, select { font: inherit; }
+button {
+  min-height: 44px; padding: 0 16px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+button:disabled { opacity: .5; cursor: default; }
+input {
+  min-height: 44px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  width: 100%; max-width: 100%; background: var(--surface); color: var(--text);
+}
+label { display: grid; gap: 4px; }
+.page { max-width: 960px; margin: 0 auto; padding: var(--space); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space); margin-bottom: var(--space); }
+.stack { display: grid; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muted { color: var(--muted); }
+.warn-text { color: var(--warn-text, #7a4f00); }
+.error { color: var(--danger-text, var(--danger)); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table-wrap { overflow-x: auto; }
+.link { word-break: break-all; font-size: 14px; }
+h1, h2 { line-height: 1.25; }
+button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+select {
+  min-height: 44px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  max-width: 100%; background: var(--surface); color: var(--text);
+}
+.notice { background: #eef6ee; border: 1px solid #b9d8b9; border-radius: var(--radius); padding: 8px 12px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tabs button[aria-current="page"] { border-color: var(--text); box-shadow: inset 0 -3px 0 var(--text); font-weight: 600; }
+.org-switch { min-width: 0; max-width: 100%; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; }
+.list > li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.list > li:last-child { border-bottom: 0; }
+.list-main { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.tag { margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; }
+textarea { font: inherit; }
+input[type="file"] { padding: 8px 12px; height: auto; }
+input[type="checkbox"], input[type="radio"] { width: 22px; min-height: 22px; height: 22px; padding: 0; flex: none; }
+label.check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0; }
+.stats > div { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
+.stats dt { color: var(--muted); font-size: 14px; }
+.stats dd { margin: 0; font-size: 22px; font-weight: 600; }
+.warn { background: #fff6e5; border: 1px solid #e6c98a; border-radius: var(--radius); padding: 8px 12px; }
+.problems { margin: 0; padding-left: 20px; max-height: 260px; overflow-y: auto; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.fields select { width: 100%; }
+progress { width: 100%; height: 12px; }
+/* 很長的下拉選項或文字不能把版面撐寬 */
+label, .stack, .fields { grid-template-columns: minmax(0, 1fr); }
+.fields { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+label > select { width: 100%; min-width: 0; }
+fieldset { min-width: 0; padding: 8px 12px; }
+
+/* 主視覺：參加者頁的色帶與 logo、後台的預覽。舞台畫框的樣式在舞台樣式檔（只給舞台與後台載入）。 */
+.logo-chip { background: #fff; border-radius: 8px; padding: 6px; object-fit: contain; max-width: 100%; }
+.look-band { display: grid; gap: 6px; justify-items: start; padding: var(--space); border-radius: var(--radius); background: var(--brand, var(--primary)); color: var(--on-brand, var(--primary-text)); box-shadow: inset 0 0 0 2px var(--brand-edge, transparent); }
+.look-band .logo-chip { height: 48px; }
+.look-band h1, .look-band p { margin: 0; }
+.look-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; align-items: start; }
+.look-preview .stage-frame { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); }
+.look-phone { border: 1px solid var(--border); border-radius: 18px; padding: 10px; background: var(--bg) center top / cover no-repeat; display: grid; gap: 8px; }
+/* 主題三選一：每個選項是一張縮小的舞台（用同一套樣式畫的），選中的有粗框與打勾 */
+.theme-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
+.theme-picker legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
+.theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.theme-option { position: relative; display: grid; gap: 4px; cursor: pointer; min-width: 0; }
+.theme-option input { position: absolute; opacity: 0; width: 100%; height: 100%; min-height: 0; margin: 0; cursor: pointer; }
+.theme-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; outline: 1px solid var(--border); outline-offset: 0; pointer-events: none; }
+.theme-option input:checked + .theme-thumb { outline: 3px solid var(--text); outline-offset: 2px; }
+.theme-option input:focus-visible + .theme-thumb { outline: 3px solid var(--text); outline-offset: 5px; }
+.theme-name { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; font-weight: 600; }
+.theme-option input:checked ~ .theme-name::before { content: "✓"; font-weight: 800; }
+.theme-option input:disabled ~ * { opacity: .6; }
+.look-phone .card { margin: 0; }
+input[type="color"] { width: 64px; padding: 4px; flex: none; }
+.thumb { height: 56px; max-width: 120px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+
+/* 報到（T06） */
+.pin { font-size: 28px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.qr-small { width: 132px; height: 132px; flex: none; }
+.card-batches { margin: 0; padding-left: 20px; display: grid; gap: 4px; max-height: 320px; overflow-y: auto; }
+.card-batches a { display: inline-flex; align-items: center; min-height: 44px; }
+input[type="datetime-local"] { min-width: 0; }
+
+/* 獎項設定（後台） */
+.prize-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.prize-list > li { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.prize-head { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.prize-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.prize-options { max-height: 180px; overflow-y: auto; }
+.prize-options label.check, .prize-form legend { overflow-wrap: anywhere; }
+/* 問答題庫（後台） */
+.quiz-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.quiz-list > li { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.question-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: q; }
+.question-list > li { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; background: var(--bg); }
+.question-options { display: grid; gap: 8px; }
+.question-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.question-option .letter { font-weight: 700; min-width: 1.5em; text-align: center; }
+.question-option label.check { min-height: 44px; white-space: nowrap; }
+.problems { margin: 0; padding-left: 1.25em; max-height: 240px; overflow-y: auto; }
+/* 問答選項：字母、形狀、顏色、文字四樣都有（控台、舞台、手機共用） */
+.qopt { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 14px; border-radius: var(--radius); background: var(--opt-bg); color: var(--opt-fg); border: 2px solid rgba(0, 0, 0, 0.25); font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.qopt-letter { flex: none; font-size: 1.1em; min-width: 1.2em; text-align: center; }
+.qshape { flex: none; display: inline-block; width: 1.1em; height: 1.1em; background: currentColor; }
+.qshape[data-shape='circle'] { border-radius: 50%; }
+.qshape[data-shape='square'] { border-radius: 2px; }
+.qshape[data-shape='triangle'] { clip-path: polygon(50% 4%, 98% 94%, 2% 94%); }
+.qshape[data-shape='star'] { clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.qopt-text { min-width: 0; flex: 1 1 auto; }
+.qopt[data-state='wrong'] { background: none; color: var(--muted); border-style: dashed; border-color: currentColor; }
+.qopt[data-state='right'] { outline: 4px solid currentColor; outline-offset: -6px; }
+.rehearsal-banner { border: 2px solid #b00020; background: #fff5f6; }
+
+/* ===== 整頁主題（T02d 控台、報到站；T02e 後台）：只在 applyTheme 標了 data-mode 的頁面生效 =====
+   顏色都來自 core 的 themeVars（--bg --surface --text --muted --border --field --primary --primary-text --primary-edge
+   --danger --danger-text --warn-text --side --on-side --side-now --on-side-now），這裡不寫色碼；規格見 design/theme-spec.md。 */
+[data-mode][data-theme="newspaper"] { --radius: 2px; --field-w: 1px; --rule: 1px solid var(--text); }
+[data-mode][data-theme="broadcast"] { --radius: 0px; --field-w: 1.5px; --rule: 1px solid var(--border); }
+[data-mode][data-theme="ticket"] { --radius: 10px; --field-w: 1.5px; --rule: 2px dashed var(--border); }
+[data-mode][data-theme="broadcast"][data-mode="tool"] { color-scheme: dark; }
+[data-mode] h1, [data-mode] h2 { font-family: var(--f-head); }
+[data-mode] .stats dd, [data-mode] .board-total strong, [data-mode] .station-counts strong { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+[data-mode] button, [data-mode] input, [data-mode] select, [data-mode] textarea { border: var(--field-w) solid var(--field); }
+/* 活動的預覽（舞台畫框、手機預覽）不吃後台外觀的規則 */
+[data-mode][data-theme="ticket"] button:not(:where(.att *, .stage-frame *)) { border-radius: 6px; }
+[data-mode] button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
+[data-mode] button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+[data-mode] .error { color: var(--danger-text); }
+[data-mode] .warn-text { color: var(--warn-text); }
+[data-mode] .card { border-color: var(--border); }
+/* 內容區裡「目前選中」的項目（分頁、場景、獎項）用主要按鈕的顏色；--side-now 只給頂列與側欄（摸彩券的 --side-now 是米色，放在淺底上會像停用） */
+[data-mode] .tabs button[aria-current="page"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); box-shadow: none; }
+/* 頂列：號外＝紙色底＋粗墨線；轉播＝面板底＋細線；摸彩券＝主色底 */
+[data-mode] .top-bar { background: var(--side); color: var(--on-side); border-radius: var(--radius); padding: 8px 12px; }
+[data-mode][data-theme="newspaper"] .top-bar { border-radius: 0; border-bottom: 3px solid var(--text); padding-inline: 0; }
+[data-mode][data-theme="broadcast"] .top-bar { border-bottom: 1px solid var(--border); }
+[data-mode] .top-bar .muted { color: inherit; }
+/* 區塊分隔：摸彩券是撕線，號外實線，轉播細線 */
+[data-mode] .rule { border: 0; border-top: var(--rule); margin: 4px 0; }
+
+/* 固定淺色底的區塊（提醒、狀態、報到結果卡、更新列、彩排橫幅）：三個主題都一樣，
+   在這些區塊裡把工具變數設回淺色那一組，裡面的按鈕、次要字、錯誤字才讀得到（轉播的控台是暗底）。 */
+.warn, .notice, .status, .result, .update-bar, .rehearsal-banner {
+  --bg: #f3ecd9; --surface: #fbf8f0; --text: #1b1a17; --muted: #5f584a; --border: #1b1a1733; --field: #1b1a17;
+  --danger-text: #a3241c; --warn-text: #7a4f00; color: #1b1a17;
+}
+.status { background: #fbf8f0; }
+
+/* 「?」說明（後台）：觸控範圍 44px；說明框不超出畫面（320 寬也一樣） */
+.help { position: relative; display: inline-flex; vertical-align: middle; }
+.help-btn { min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; display: inline-grid; place-items: center; font-weight: 700; color: var(--text); }
+.help-btn::before { content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; }
+[data-mode] .help-btn { border: 0; }
+.help-tip[hidden] { display: none; }
+.help-tip { position: absolute; z-index: 20; top: calc(100% - 4px); left: 0; width: max-content; max-width: min(280px, calc(100vw - 24px));
+  padding: 8px 12px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; }
+/* 後台外觀選單（頂列） */
+.admin-look { display: inline-flex; align-items: center; gap: 4px; }
+/* 後台表頭與標籤跟著外觀（T02e）；表格的行高、欄寬不動 */
+[data-mode][data-theme="newspaper"] th { border-top: 3px solid var(--text); border-bottom: 1px solid var(--text); color: var(--muted); }
+[data-mode][data-theme="broadcast"] th { background: var(--side); color: var(--on-side); }
+[data-mode][data-theme="ticket"] th { border-bottom: 2px dashed var(--muted); }
+[data-mode][data-theme="newspaper"] .tag { border-radius: 0; border-color: var(--text); }
+[data-mode][data-theme="broadcast"] .tag { border-radius: 0; }
+[data-mode][data-theme="ticket"] .tag { border-radius: 999px; }
+.top-bar .help-btn { color: inherit; }
+.tag { display: inline-block; white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

@@ -1,0 +1,208 @@
+/**
+ * 房間物件裡問答的計算（不依賴 Cloudflare，方便測試；room.ts 是外殼）：
+ * 每個角色看得到什麼、截止時怎麼把收到的答案算成分數、排行榜與每個人的結果。
+ */
+import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizFlow, type TeamFlow } from '@fafa/core';
+import type { QuizBoardRow, QuizResult, QuizView, TeamView } from '@fafa/protocol';
+import type { AnswerRow, QuizWindow } from './shard-core.js';
+
+/** 開始時抄下來的一題（含正解）。 */
+export interface GameQuestion {
+  id?: string;
+  kind: 'single' | 'truefalse';
+  text: string;
+  options: string[];
+  answer: number;
+  limit: number;
+  points: PointMode;
+  image?: string | null;
+}
+
+export interface RoomQuiz {
+  game: string;
+  /** 開始這一場的控台請求編號（控台重送同一個請求時回同一場） */
+  request?: string;
+  name: string;
+  questions: GameQuestion[];
+  flow: QuizFlow;
+  /** 這一題各選項幾人選（截止後才有） */
+  dist?: number[];
+  /** 排行榜前幾名（截止後才有） */
+  board?: QuizBoardRow[];
+  /** 頒獎台：完整排名裡第 1 到 3 名的人（不受排行榜人數限制），最多 PODIUM_MAX 位 */
+  podium?: QuizBoardRow[];
+  podiumMore?: number;
+  /** 結束的消息已經寫進資料庫 */
+  endSynced?: boolean;
+  /** 截止時有幾片沒收到答案（那幾片的人這題沒有分數，控台要看得到） */
+  missing?: number;
+  /** 排行榜列前幾名（5 或 10，開始時控台選的） */
+  top?: number;
+}
+
+/** 進行中（或剛結束）的舞台模式問答。 */
+export interface RoomTeam {
+  game: string;
+  request?: string;
+  name: string;
+  questions: GameQuestion[];
+  flow: TeamFlow;
+}
+
+/** 控台按「開始」帶來的內容。teams：舞台模式自訂的隊名；沒有就是依桌次分隊。 */
+export interface StartRequest { user: string; quiz: string; epoch: number; request: string; mode: 'solo' | 'stage'; top: number; teams?: string[] }
+/** 資料庫 app.quiz_game_start 回來的場次。 */
+export interface DbGame { game: string; name: string; questions: GameQuestion[]; repeat: boolean; status: 'running' | 'ended'; mode: 'solo' | 'stage'; teams: string[] | null; top: number }
+export type StartOutcome = { ok: true; game: string; begin?: DbGame } | { ok: false; code: string };
+/** 房間裡最近的一場（個人或舞台模式）：開始新的一場之前看它結束了沒。 */
+export interface CurrentGame { game: string; request?: string; ended: boolean }
+
+/** 房間裡最近的一場：沒結束的那一場優先，不然是剛結束的那一場。 */
+export function currentGame(quiz: RoomQuiz | null | undefined, team: RoomTeam | null | undefined): CurrentGame | null {
+  const list: CurrentGame[] = [];
+  if (quiz) list.push({ game: quiz.game, request: quiz.request, ended: quiz.flow.phase === 'ended' });
+  if (team) list.push({ game: team.game, request: team.request, ended: team.flow.phase === 'ended' });
+  return list.find((g) => !g.ended) ?? list[0] ?? null;
+}
+
+/**
+ * 開始一場問答怎麼決定（房間物件在問答佇列裡呼叫，一次只處理一個）：
+ * 還有一場沒結束（個人或舞台模式都算）：同一個請求重送就回那一場，不然拒絕，資料庫完全不動。
+ * 沒有在跑：才請資料庫建場次；資料庫說這個請求的場次已經結束（舊請求晚到）或房間剛跑完的就是它，不重開。
+ */
+export async function decideStart(current: CurrentGame | null, req: StartRequest, dbStart: () => Promise<DbGame>): Promise<StartOutcome> {
+  if (current && !current.ended) {
+    return current.request === req.request ? { ok: true, game: current.game } : { ok: false, code: 'quiz_running' };
+  }
+  let g: DbGame;
+  try {
+    g = await dbStart();
+  } catch (e) {
+    const m = /fafa:([a-z_]+)/.exec(String((e as Error)?.message ?? e));
+    if (m) return { ok: false, code: m[1]! };
+    throw e;
+  }
+  if (g.status !== 'running' || current?.game === g.game) return { ok: false, code: 'quiz_state' };
+  return { ok: true, game: g.game, begin: g };
+}
+
+/** 排行榜預設列幾位（控台開始時可以改成 10）。 */
+export const BOARD_SIZE = 5;
+
+const SHOW_ANSWER: QuizView['phase'][] = ['reveal', 'board'];
+const SHOW_BOARD: QuizView['phase'][] = ['board', 'podium', 'ended'];
+const ATTENDEE_QUESTION: QuizView['phase'][] = ['open', 'closing', 'closed', 'reveal', 'board'];
+
+export type QuizAudience = 'console' | 'stage' | 'attendee';
+
+/** 每個角色看到的問答。正解：控台一直看得到，其他人要到公布答案；已作答人數、各選項人數、排行榜不給手機。 */
+export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count = 0): QuizView {
+  const f = rq.flow;
+  const v: QuizView = { game: rq.game, name: rq.name, total: f.total, step: f.step, phase: f.phase, idx: f.idx, round: f.round };
+  if (f.readyUntil !== undefined) v.readyUntil = f.readyUntil;
+  if (f.at !== undefined) v.at = f.at;
+  // 預備倒數時先告訴大家題目幾點出現：舞台與手機都倒數到這一刻才顯示題目與選項，作答時間從這裡起算
+  else if (f.phase === 'ready' && f.readyUntil !== undefined) v.at = f.readyUntil + OPEN_DELAY_MS;
+  if (f.end !== undefined) v.end = f.end;
+  if (f.podium) v.podium = f.podium;
+  if (who === 'console' && rq.missing && f.phase !== 'ended') v.missing = rq.missing;
+  const q = f.idx >= 0 ? rq.questions[f.idx] : undefined;
+  if (q && f.phase !== 'podium' && f.phase !== 'ended') {
+    if (who === 'attendee') {
+      if (ATTENDEE_QUESTION.includes(f.phase)) v.q = { kind: q.kind, options: q.options, limit: q.limit, points: q.points };
+    } else {
+      v.q = { kind: q.kind, text: q.text, options: q.options, limit: q.limit, points: q.points,
+        image: q.image && q.id ? `/api/look/${eventId}/question-${q.id}-${q.image}` : null };
+    }
+    if (who === 'console' || SHOW_ANSWER.includes(f.phase)) v.answer = q.answer;
+    if (f.voided.includes(f.idx)) v.voided = true;
+    if (who !== 'attendee') {
+      if (f.phase !== 'ready') v.count = count;
+      if (rq.dist && SHOW_ANSWER.includes(f.phase)) v.dist = rq.dist;
+    }
+  }
+  if (who !== 'attendee' && f.phase === 'podium' && rq.podium) {
+    v.board = rq.podium;
+    if (rq.podiumMore) v.podiumMore = rq.podiumMore;
+  } else if (who !== 'attendee' && rq.board && SHOW_BOARD.includes(f.phase)) v.board = rq.board;
+  return v;
+}
+
+/** 分片用來檢查答案的作答時段（只有作答中與時間到、還在收答案的時候）。 */
+export function quizWindow(rq: RoomQuiz | null | undefined): QuizWindow | null {
+  const f = rq?.flow;
+  if (!rq || !f || (f.phase !== 'open' && f.phase !== 'closing') || f.at === undefined || f.end === undefined) return null;
+  return { round: f.round, at: f.at, end: f.end, n: rq.questions[f.idx]!.options.length };
+}
+
+export interface ScoredAnswer { a: string; c: number; t: number; r: number | null; o: number; ok: boolean; p: number }
+
+/**
+ * 截止時把收到的答案算分（AC-QUZ-03、04）。同一人只算第一個（分片已經擋過，這裡再保險一次）。
+ * end 是房間最後的截止時間：提前結束時，沒收到消息的分片可能照原本的時限多收了，這裡再擋一次。
+ */
+export function scoreAnswers(rows: AnswerRow[], q: GameQuestion, at: number, end: number): ScoredAnswer[] {
+  const limitMs = q.limit * 1000;
+  const seen = new Set<string>();
+  const out: ScoredAnswer[] = [];
+  for (const row of [...rows].sort((x, y) => x.at - y.at)) {
+    if (seen.has(row.a) || row.c < 0 || row.c >= q.options.length || !acceptsAnswer(row.at, end)) continue;
+    seen.add(row.a);
+    const observed = Math.max(0, Math.round(row.at - at));
+    const t = answerTime(row.ms ?? observed, observed, limitMs);
+    const ok = row.c === q.answer;
+    out.push({ a: row.a, c: row.c, t, r: row.ms === undefined ? null : Math.round(row.ms), o: observed, ok, p: scorePoints(ok, t, limitMs, q.points) });
+  }
+  return out;
+}
+
+/** 資料庫回來的累計（app.quiz_standings）。 */
+export interface StandingsRow { a: string; s: number; c: number; t: number; ok: boolean | null; p: number | null; n: string }
+export interface Standings { mode: 'off' | 'masked' | 'full'; voided: number[]; rows: StandingsRow[] }
+
+const displayName = (mode: Standings['mode'], n: string) => (mode === 'full' ? n : maskName(n));
+
+/** 排行榜：前 top 名（並列的人一起列，最多再多列 5 位）。名字照主辦的設定，沒有選顯示全名就遮名。 */
+/** 頒獎台最多列幾位（兩欄各 10 位，1920 舞台放得下）。 */
+export const PODIUM_MAX = 20;
+
+/** 頒獎台：完整排名裡第 1 到 3 名的人（並列的全部算，超過 PODIUM_MAX 的只報人數）。 */
+export function podiumOf(st: Standings): { rows: QuizBoardRow[]; more: number } {
+  const top3 = rankStandings(st.rows.filter((r) => r.s > 0 || r.c > 0)).filter((r) => r.r <= 3);
+  return { rows: top3.slice(0, PODIUM_MAX).map((r) => ({ r: r.r, n: displayName(st.mode, r.n), s: r.s })), more: Math.max(0, top3.length - PODIUM_MAX) };
+}
+
+export function boardOf(st: Standings, top = BOARD_SIZE): QuizBoardRow[] {
+  const ranked = rankStandings(st.rows.filter((r) => r.s > 0 || r.c > 0));
+  const cut = ranked[top - 1]?.r ?? Infinity;
+  return ranked.filter((r, i) => i < top || (r.r === cut && i < top + 5)).map((r) => ({ r: r.r, n: displayName(st.mode, r.n), s: r.s }));
+}
+
+/** 每個人這一題的結果與目前名次（只給本人的手機）。 */
+export function resultsOf(st: Standings, game: string, idx: number): (QuizResult & { a: string })[] {
+  const voided = st.voided.includes(idx);
+  return rankStandings(st.rows).map((r) => ({ a: r.a, game, idx, ok: r.ok, p: voided ? 0 : r.p ?? 0, s: r.s, r: r.s > 0 || r.c > 0 ? r.r : null, voided }));
+}
+
+/** 資料庫存的舞台模式進度看起來是完整的一份，而且是這一場的（房間接上資料庫的進度時用）。 */
+export function isTeamFlow(v: unknown, teams: number, total: number): v is TeamFlow {
+  const f = v as TeamFlow | null;
+  return !!f && typeof f === 'object' && typeof f.phase === 'string' && Number.isInteger(f.step) && Number.isInteger(f.idx) && f.total === total &&
+    Array.isArray(f.teams) && f.teams.length === teams && Array.isArray(f.points) && f.points.length === total &&
+    Array.isArray(f.correct) && f.correct.length === total && Array.isArray(f.adjust) && f.adjust.length === teams;
+}
+
+/** 舞台模式問答給控台或舞台看的樣子。正解：控台一直看得到，舞台要到公布答案之後。 */
+export function teamView(rt: RoomTeam, eventId: string, who: 'console' | 'stage'): TeamView {
+  const f = rt.flow;
+  const v: TeamView = { game: rt.game, name: rt.name, total: f.total, step: f.step, phase: f.phase, idx: f.idx, teams: f.teams, totals: teamTotals(f) };
+  const q = f.idx >= 0 ? rt.questions[f.idx] : undefined;
+  if (q && (f.phase === 'question' || f.phase === 'answer' || f.phase === 'scores')) {
+    v.q = { kind: q.kind, text: q.text, options: q.options, limit: q.limit, points: q.points,
+      image: q.image && q.id ? `/api/look/${eventId}/question-${q.id}-${q.image}` : null };
+    if (who === 'console' || f.phase !== 'question') v.answer = q.answer;
+    const gained = f.points[f.idx];
+    if (gained) { v.gained = gained; v.correct = f.correct[f.idx] ?? []; }
+  }
+  return v;
+}

@@ -1,0 +1,46 @@
+# 發發互動 FaFa Live
+
+尾牙、春酒等企業活動用的報到＋抽獎＋現場問答網頁系統。參加者掃 QR 就能用，不必裝 App、不必加 LINE 官方帳號；單場 3,000 人；現場網路不好時可以切到離線模式辦完整場。
+
+## 目前狀態
+
+開發中，還沒有正式版。收款帳戶、價格頁等內容是範例，不能拿來收款。
+
+## 文件
+
+| 想知道 | 看哪裡 |
+|---|---|
+| 用語 | `GLOSSARY.md` |
+| 重大技術決定 | `docs/adr/` |
+| 現場操作與出狀況時 | `docs/runbook/` |
+| 視覺規格與素材授權 | `design/` |
+
+程式註解裡的 `AC-`、`T`、`U`、`P` 編號對應維護者內部的規格與待決定表，不影響閱讀程式。
+
+## 開發
+
+需要：Node 22 以上、npm、Docker、Supabase CLI、Google Chrome（測試用，不另外下載瀏覽器）。
+
+```bash
+npm install
+npm run db:start      # 本機 Supabase（資料庫、登入、假信箱），連接埠 556xx
+npm run dev           # 建置前端並啟動，打開 http://localhost:8787/app/
+```
+
+| 指令 | 做什麼 |
+|---|---|
+| `npm test` | 單元測試＋320 與 375 寬度的版面檢查 |
+| `npm run test:e2e` | 流程測試（會自己啟動本機伺服器） |
+| `npm run typecheck` | 型別檢查 |
+| `npm run db:reset` | 清空本機資料庫並重跑全部 migration |
+
+本機登入的驗證信在假信箱：`supabase status` 列出的 Mailpit 網址。
+
+## 授權
+
+本專案採 Business Source License 1.1（`LICENSE`），原始碼公開，但在轉換日之前不是 OSI 定義的開放原始碼授權。每個版本公開滿 4 年後改為 Apache License 2.0。
+
+- 可以：閱讀、修改、散布、在非正式環境測試。
+- 要付費取得授權：正式使用，包括拿來辦自己公司的活動。請開 issue 聯絡。
+
+`apps/api/public/fonts/` 的字型是第三方素材，各自依資料夾內的授權（SIL OFL 1.1、Apache 2.0），來源見 `design/ASSETS.md`。

@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * 舞台的音效（AC-LIV-05）：抽獎滾動、揭曉、倒數、時間到、公布答案。
+ * 聲音全部由程式當場合成（Web Audio），沒有音檔：不用另外下載、離線也播得出來，也沒有素材授權的問題。
+ * 開關與音量記在這台電腦上（舞台通常就是接喇叭的那一台）。
+ */
+export type SoundKind = 'tick' | 'reveal' | 'count' | 'go' | 'end' | 'answer';
+
+/** 一個音：頻率（Hz）、從第幾秒開始、長度（秒）、波形、相對音量。 */
+export interface Note { f: number; at: number; len: number; wave: OscillatorType; gain: number }
+const n = (f: number, at: number, len: number, wave: OscillatorType = 'triangle', gain = 1): Note => ({ f, at, len, wave, gain });
+
+export const SOUND_NOTES: Record<SoundKind, Note[]> = {
+  // 滾動時的「喀」：短而輕，連續播不吵
+  tick: [n(1400, 0, 0.03, 'square', 0.25)],
+  // 揭曉：上行琶音收在長音
+  reveal: [n(523, 0, 0.12), n(659, 0.09, 0.12), n(784, 0.18, 0.12), n(1047, 0.27, 0.7, 'triangle', 1.1), n(1319, 0.27, 0.7, 'sine', 0.5)],
+  // 倒數的每一秒
+  count: [n(880, 0, 0.12, 'sine')],
+  // 開始作答
+  go: [n(1320, 0, 0.28, 'sine', 1.1)],
+  // 時間到
+  end: [n(330, 0, 0.18, 'sawtooth', 0.45), n(247, 0.2, 0.45, 'sawtooth', 0.45)],
+  // 公布答案
+  answer: [n(784, 0, 0.16, 'sine'), n(1175, 0.14, 0.5, 'sine', 1.1)],
+};
+
+/** 滾動時每隔多久「喀」一聲（毫秒）。 */
+export const SPIN_TICK_MS = 120;
+
+export interface SoundPrefs { on: boolean; volume: number }
+export const DEFAULT_SOUND: SoundPrefs = { on: true, volume: 0.7 };
+const KEY = 'fafa.sound';
+
+/** 記下來的設定不直接信任：壞掉的用預設，音量限制在 0～1。 */
+export function readSoundPrefs(raw: string | null): SoundPrefs {
+  try {
+    const v = JSON.parse(raw ?? 'null') as { on?: unknown; volume?: unknown } | null;
+    if (!v || typeof v !== 'object') return DEFAULT_SOUND;
+    const volume = typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.min(1, Math.max(0, v.volume)) : DEFAULT_SOUND.volume;
+    return { on: typeof v.on === 'boolean' ? v.on : DEFAULT_SOUND.on, volume };
+  } catch {
+    return DEFAULT_SOUND;
+  }
+}
+
+let ctx: AudioContext | null = null;
+let prefs: SoundPrefs = (() => { try { return readSoundPrefs(localStorage.getItem(KEY)); } catch { return DEFAULT_SOUND; } })();
+const listeners = new Set<() => void>();
+/** 給測試與控台看的：最後播了什麼、播了幾次（沒真的播出來的不算）。 */
+const played = { last: '', count: 0 };
+const notify = () => { for (const l of listeners) l(); };
+
+function audio(): AudioContext | null {
+  try { ctx ??= new AudioContext(); } catch { return null; }
+  return ctx;
+}
+
+/** 瀏覽器要在使用者點按的當下才讓網頁出聲：舞台上任何一次點按都順便打開。 */
+export function unlockSound(): void {
+  const a = audio();
+  if (a && a.state === 'suspended') void a.resume().then(notify, () => {});
+}
+
+export function setSoundPrefs(next: SoundPrefs): void {
+  prefs = readSoundPrefs(JSON.stringify(next));
+  try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* 存不了就只這次有效 */ }
+  notify();
+}
+
+export function playSound(kind: SoundKind): void {
+  if (!prefs.on || prefs.volume <= 0) return;
+  const a = audio();
+  if (!a || a.state !== 'running') return;
+  const t0 = a.currentTime + 0.01;
+  for (const note of SOUND_NOTES[kind]) {
+    const osc = a.createOscillator();
+    const gain = a.createGain();
+    osc.type = note.wave;
+    osc.frequency.value = note.f;
+    // 起音、收尾都帶一點斜度，免得「啪」一聲
+    const peak = 0.3 * prefs.volume * note.gain;
+    gain.gain.setValueAtTime(0, t0 + note.at);
+    gain.gain.linearRampToValueAtTime(peak, t0 + note.at + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + note.at + note.len);
+    osc.connect(gain).connect(a.destination);
+    osc.start(t0 + note.at);
+    osc.stop(t0 + note.at + note.len + 0.02);
+  }
+  played.last = kind;
+  played.count += 1;
+  notify();
+}
+
+export interface SoundState extends SoundPrefs { ready: boolean; last: string; count: number }
+const snapshot = (): SoundState => ({ ...prefs, ready: ctx?.state === 'running', last: played.last, count: played.count });
+
+/** 目前的設定與狀態（改了會重畫）。 */
+export function useSound(): SoundState {
+  const [s, set] = useState(snapshot);
+  useEffect(() => {
+    const l = () => set(snapshot());
+    listeners.add(l);
+    // 舞台上任何點按都順便打開聲音
+    const unlock = () => unlockSound();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    // 建好就試一次：有些瀏覽器（之前在這個網站點過）不必再點
+    if (prefs.on) unlockSound();
+    l();
+    return () => { listeners.delete(l); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
+  }, []);
+  return s;
+}
+
+/**
+ * key 換成新的值時播一次。剛打開畫面時已經是這個狀態的不播（舞台重新整理不會把上一次的揭曉再響一次）。
+ */
+export function useCue(key: string | null, kind: SoundKind): void {
+  const seen = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const first = seen.current === undefined;
+    if (key !== seen.current) {
+      seen.current = key;
+      if (!first && key !== null) playSound(kind);
+    }
+  }, [key, kind]);
+}
+
+/** active 期間一直「喀喀喀」（抽獎滾動）。 */
+export function useLoop(active: boolean, kind: SoundKind = 'tick', every = SPIN_TICK_MS): void {
+  useEffect(() => {
+    if (!active) return;
+    playSound(kind);
+    const id = setInterval(() => playSound(kind), every);
+    return () => clearInterval(id);
+  }, [active, kind, every]);
+}

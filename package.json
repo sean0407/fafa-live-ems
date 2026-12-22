@@ -1,0 +1,33 @@
+{
+  "name": "fafa-live",
+  "private": true,
+  "license": "BUSL-1.1",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:start": "supabase start -x postgrest",
+    "db:reset": "supabase db reset",
+    "build": "npm run build -w apps/web -w apps/live -w apps/attendee",
+    "dev": "npm run build && node scripts/dev.mjs",
+    "typecheck": "tsc -p packages/core && tsc -p packages/protocol && tsc -p apps/api && tsc -p apps/web && tsc -p apps/live && tsc -p apps/attendee",
+    "test": "node scripts/secret-scan.mjs && npm run audit:deps && vitest run && npm run test:layout",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test --grep-invert @layout",
+    "test:layout": "playwright test --grep @layout",
+    "scan:secrets": "node scripts/secret-scan.mjs",
+    "audit:deps": "npm audit --omit=dev --audit-level=high",
+    "seed:demo": "node scripts/seed-demo.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.66.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

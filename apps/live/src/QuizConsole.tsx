@@ -1,0 +1,291 @@
+import { useContext, createContext, useCallback, useEffect, useRef, useState } from 'react';
+import { primaryAction, type QuizCommand } from '@fafa/core';
+import { optionLook } from '@fafa/core/quiz-look';
+import type { QuizPhase, QuizView, TeamView } from '@fafa/protocol';
+import { FatalConnectError } from '@fafa/protocol/client';
+import { livePost } from './token';
+import { TeamPanel, type TeamSend } from './TeamConsole';
+
+interface Board { epoch: number; status: string; tables: number; quizzes: { id: string; name: string; count: number }[] }
+type Failure = Error & { status?: number; code?: string };
+
+export const QUIZ_PHASE_LABELS: Record<QuizPhase, string> = {
+  lobby: '大廳（還沒出題）', ready: '預備倒數', open: '作答中', closing: '時間到，收答案中', closed: '已截止',
+  reveal: '公布答案', board: '排行榜', podium: '頒獎台', ended: '已結束',
+};
+
+/** 每秒重畫幾次倒數（只在有倒數的階段）。 */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    // 一進入倒數就先對時，不要先閃一下上一次留下的時間
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+/** 控台這場活動的主題（Console 提供）：選項色跟舞台同一組。 */
+export const ConsoleTheme = createContext<string | undefined>(undefined);
+
+export function OptionChip({ i, text, state }: { i: number; text: string; state?: 'right' | 'wrong' }) {
+  const look = optionLook(i, useContext(ConsoleTheme));
+  return (
+    <span className="qopt" data-state={state} style={{ '--opt-bg': look.bg, '--opt-fg': look.fg } as React.CSSProperties}>
+      <span className="qopt-letter">{look.letter}</span>
+      <span className="qshape" data-shape={look.shape} aria-hidden="true" />
+      <span className="qopt-text">{text}</span>
+    </span>
+  );
+}
+
+/**
+ * 控台的問答面板（AC-QUZ-06）：選題庫開始、下一步、取消預備倒數、提前結束本題、作廢本題、結束。
+ * 每個指令都帶著這台看到的步驟編號：連點兩下、或兩台控台同時按，只有第一下會做。
+ * 正解只有控台看得到（舞台與手機要到公布答案）。
+ */
+export function QuizConsole({ eventId, online, view, team: live, skew, getToken }: {
+  eventId: string; online: boolean; view: QuizView | null; team: TeamView | null; skew: number; getToken: () => Promise<string>;
+}) {
+  const [board, setBoard] = useState<Board | null>(null);
+  const [pick, setPick] = useState('');
+  // 開始前的選項：模式（個人／舞台）、排行榜列幾名、舞台模式的隊伍（依桌次或自訂）
+  const [mode, setMode] = useState<'solo' | 'stage'>('solo');
+  const [top, setTop] = useState<5 | 10>(5);
+  const [teamSource, setTeamSource] = useState<'tables' | 'custom'>('tables');
+  const [teamText, setTeamText] = useState('');
+  const [teamAhead, setTeamAhead] = useState<TeamView | null>(null);
+  // 舞台模式的畫面：即時訊息與自己指令的回應，誰的步驟比較新用誰的
+  const team = teamAhead && live && teamAhead.game === live.game && teamAhead.step > live.step ? teamAhead : live;
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState(false);
+  const [confirm, setConfirm] = useState<null | 'void' | 'end'>(null);
+  /** 這一次「開始」的編號：沒收到回應再按，用同一個編號，不會開第二場。換了題庫或選項就換編號。 */
+  const request = useRef<{ id: string; key: string } | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const post = useCallback(async <T,>(path: string, body: unknown = {}) => livePost<T>(eventId, path.includes('/') ? path : `quiz/${path}`, body, await getToken()), [eventId, getToken]);
+  const fail = useCallback((e: Failure) => {
+    if (!alive.current) return;
+    setError(e.message);
+    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) setGone(true);
+  }, []);
+  const load = useCallback(async () => {
+    try {
+      const b = await post<Board>('board');
+      if (!alive.current) return;
+      setBoard(b);
+      setPick((p) => (p && b.quizzes.some((z) => z.id === p) ? p : b.quizzes.find((z) => z.count > 0)?.id ?? ''));
+    } catch (e) { fail(e as Failure); }
+  }, [post, fail]);
+  const soloRunning = !!view && view.phase !== 'ended';
+  const teamRunning = !!team && team.phase !== 'ended';
+  const running = soloRunning || teamRunning;
+  // 一連上就讀（進行中重新整理控台也要有主控權編號，不然按鈕都沒作用）；之後每 15 秒、回到分頁時再讀
+  useEffect(() => {
+    if (!online || gone) return;
+    void load();
+    const t = setInterval(() => void load(), 15_000);
+    const onShow = () => { if (document.visibilityState === 'visible') void load(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow); };
+  }, [online, gone, load]);
+  // 換了階段：收掉確認框
+  const step = (view?.step ?? 0) + (team?.step ?? 0);
+  useEffect(() => setConfirm(null), [step]);
+
+  const teamNames = teamText.split('\n').map((t) => t.trim()).filter((t) => t !== '');
+  async function start() {
+    if (!board || !pick) return;
+    // 名單上不到 2 桌時只能自訂隊名
+    const custom = teamSource === 'custom' || board.tables < 2;
+    const options = mode === 'solo' ? { mode, top } : { mode, ...(custom ? { teams: teamNames } : {}) };
+    const key = JSON.stringify({ pick, ...options });
+    if (request.current?.key !== key) request.current = { id: crypto.randomUUID(), key };
+    setBusy(true);
+    setError('');
+    try {
+      await post('start', { quiz: pick, epoch: board.epoch, request: request.current.id, ...options });
+      request.current = null;
+    } catch (e) {
+      const f = e as Failure;
+      // 明確被拒絕（不是連不上）：這個編號用掉了，下次按開始換新的
+      if (f.status && f.status >= 400 && f.status < 500 && f.status !== 429) request.current = null;
+      if (f.code === 'control_lost') void load();
+      fail(f);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  async function command(cmd: QuizCommand) {
+    if (!view || !board) return;
+    setBusy(true);
+    setError('');
+    setConfirm(null);
+    try {
+      await post('command', { game: view.game, cmd, step: view.step, epoch: board.epoch });
+    } catch (e) {
+      const f = e as Failure;
+      // 步驟編號舊了：畫面會跟著房間的即時訊息更新，請操作者看過再按
+      if (f.code === 'control_lost') void load();
+      fail(f);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  const sendTeam: TeamSend = async (body) => {
+    if (!team || !board) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await post<{ view: TeamView }>('team/command', { game: team.game, step: team.step, epoch: board.epoch, ...body });
+      // 回應比即時訊息先到時先用回應的（連按加減分才不會用到舊的步驟編號）
+      if (alive.current && r?.view) setTeamAhead(r.view);
+    } catch (e) {
+      const f = e as Failure;
+      if (f.code === 'control_lost') void load();
+      fail(f);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
+  const now = useNow(view?.phase === 'ready' || view?.phase === 'open');
+  const serverNow = now + skew;
+  if (gone) return <section className="card"><p className="error" role="alert" style={{ margin: 0 }}>{error}</p></section>;
+
+  const main = view && soloRunning ? primaryAction(view) : null;
+  // 還沒讀到主控權編號：按了也送不出去，先不給按
+  const ready = online && !busy && !!board;
+  const canVoid = view && (view.phase === 'reveal' || view.phase === 'board') && !view.voided && view.q?.points !== 'none';
+  const canEnd = view && soloRunning && !['open', 'closing', 'podium'].includes(view.phase);
+  const secondsLeft = (until?: number) => (until ? Math.max(0, Math.ceil((until - serverNow) / 1000)) : 0);
+  const q = view?.q;
+
+  return (
+    <section className="card stack" data-testid="quiz-console">
+      <h2 style={{ margin: 0 }}>問答</h2>
+      {!running && (
+        <>
+          {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{view.name}」已經結束。</p>}
+          {team?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{team.name}」已經結束。</p>}
+          {board && board.quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>這場活動還沒有題庫。請先到後台的「問答題庫」新增。</p>}
+          {board && board.quizzes.length > 0 && (
+            <div className="stack">
+              <label>題庫
+                <select value={pick} onChange={(e) => setPick(e.target.value)} data-testid="quiz-pick">
+                  {board.quizzes.map((z) => <option key={z.id} value={z.id} disabled={z.count === 0}>{z.name}（{z.count} 題）</option>)}
+                </select>
+              </label>
+              <fieldset className="stack" style={{ gap: 6 }}>
+                <legend>玩法</legend>
+                <label className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                  <input type="radio" name="quiz-mode" checked={mode === 'solo'} onChange={() => setMode('solo')} data-testid="quiz-mode-solo" />
+                  <span>個人：每人用手機作答，系統計分</span>
+                </label>
+                <label className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                  <input type="radio" name="quiz-mode" checked={mode === 'stage'} onChange={() => setMode('stage')} data-testid="quiz-mode-stage" />
+                  <span>舞台：題目出在大螢幕，各桌舉牌，這裡計分（不需要手機）</span>
+                </label>
+              </fieldset>
+              {mode === 'solo' && (
+                <label>每題後的排行榜
+                  <select value={top} onChange={(e) => setTop(Number(e.target.value) === 10 ? 10 : 5)} data-testid="quiz-top">
+                    <option value={5}>前 5 名</option>
+                    <option value={10}>前 10 名</option>
+                  </select>
+                </label>
+              )}
+              {mode === 'stage' && (
+                <fieldset className="stack" style={{ gap: 6 }}>
+                  <legend>隊伍</legend>
+                  <label className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <input type="radio" name="quiz-teams" checked={teamSource === 'tables'} disabled={board.tables < 2} onChange={() => setTeamSource('tables')} data-testid="quiz-teams-tables" />
+                    <span>依桌次（名單上有 {board.tables} 桌）</span>
+                  </label>
+                  <label className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <input type="radio" name="quiz-teams" checked={teamSource === 'custom' || board.tables < 2} onChange={() => setTeamSource('custom')} data-testid="quiz-teams-custom" />
+                    <span>自訂隊名</span>
+                  </label>
+                  {(teamSource === 'custom' || board.tables < 2) && (
+                    <label>隊名（一行一隊，2 到 60 隊）
+                      <textarea rows={4} value={teamText} onChange={(e) => { setTeamText(e.target.value); setTeamSource('custom'); }} data-testid="quiz-team-names" />
+                    </label>
+                  )}
+                </fieldset>
+              )}
+              <button className="primary" disabled={!online || busy || !pick || board.status === 'draft'} onClick={() => void start()} data-testid="quiz-start">開始問答</button>
+            </div>
+          )}
+          {board?.status === 'draft' && <p className="muted" style={{ margin: 0 }}>開放報到之後才能開始問答。</p>}
+        </>
+      )}
+      {team && teamRunning && <TeamPanel view={team} ready={online && !busy && !!board} busy={busy} send={sendTeam} />}
+      {team && teamRunning && !board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}
+      {view && soloRunning && (
+        <div className="stack" data-testid="quiz-now" data-phase={view.phase}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>{view.name}{view.idx >= 0 ? `・第 ${view.idx + 1}／${view.total} 題` : `・共 ${view.total} 題`}</strong>
+            <span className="tag" data-testid="quiz-phase">{QUIZ_PHASE_LABELS[view.phase]}</span>
+          </div>
+          {view.phase === 'ready' && <p className="big" style={{ margin: 0 }} data-testid="quiz-ready">{secondsLeft(view.at ?? view.readyUntil)} 秒後出題</p>}
+          {view.phase === 'open' && <p className="big" style={{ margin: 0 }} data-testid="quiz-left">剩 {secondsLeft(view.end)} 秒</p>}
+          {view.voided && <p className="warn" style={{ margin: 0 }}>這一題已作廢，不計分。</p>}
+          {q && (
+            <div className="stack" style={{ gap: 8 }}>
+              <p style={{ margin: 0, fontWeight: 700 }} data-testid="quiz-question">{q.text}</p>
+              <div className="quiz-opts">
+                {q.options.map((o, i) => (
+                  <div key={i} className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <OptionChip i={i} text={o} />
+                    {view.answer === i && <span className="tag" data-testid="quiz-answer">正解</span>}
+                    {view.dist && <span data-testid="quiz-dist">{view.dist[i] ?? 0} 人</span>}
+                  </div>
+                ))}
+              </div>
+              <span className="muted">{q.limit} 秒・{q.points === 'double' ? '雙倍分數' : q.points === 'none' ? '不計分' : '標準分數'}</span>
+            </div>
+          )}
+          {view.count !== undefined && (view.phase === 'open' || view.phase === 'closing' || view.phase === 'closed') && <p style={{ margin: 0 }} data-testid="quiz-count">已作答 <strong>{view.count}</strong> 人</p>}
+          {view.missing !== undefined && view.missing > 0 && <p className="warn" style={{ margin: 0 }} data-testid="quiz-missing">有 {view.missing} 群手機的答案沒收到（連線出了問題），這些人這一題沒有分數。需要的話可以作廢本題。</p>}
+          {view.board && view.board.length > 0 && (view.phase === 'board' || view.phase === 'podium') && (
+            <ol className="quiz-board" data-testid="quiz-board">
+              {view.board.map((r, i) => <li key={i}><span>{r.r}.</span> <span>{r.n}</span> <strong>{r.s}</strong></li>)}
+            </ol>
+          )}
+          <div className="row">
+            {main && <button className="primary" disabled={!ready} onClick={() => void command(main.cmd)} data-testid="quiz-main">{main.label}</button>}
+            {canVoid && confirm !== 'void' && <button disabled={!ready} onClick={() => setConfirm('void')}>作廢本題</button>}
+            {canEnd && confirm !== 'end' && <button disabled={!ready} onClick={() => setConfirm('end')}>結束問答</button>}
+          </div>
+          {!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}
+          {confirm === 'void' && (
+            <div className="warn stack">
+              <span>作廢第 {view.idx + 1} 題？這一題大家都不計分，排行榜重算。</span>
+              <div className="row">
+                <button className="danger" disabled={busy} onClick={() => void command('void')}>確定作廢</button>
+                <button disabled={busy} onClick={() => setConfirm(null)}>先不要</button>
+              </div>
+            </div>
+          )}
+          {confirm === 'end' && (
+            <div className="warn stack">
+              <span>現在結束「{view.name}」？還沒出的題目不會出。{view.idx >= 0 ? '會先顯示頒獎台。' : ''}</span>
+              <div className="row">
+                <button className="danger" disabled={busy} onClick={() => void command('end')}>確定結束</button>
+                <button disabled={busy} onClick={() => setConfirm(null)}>先不要</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+    </section>
+  );
+}

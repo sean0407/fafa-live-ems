@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { buildLook, contrast, DEFAULT_THEME, lookColors, normalizeHex, normalizeTheme, publicLook, THEME_PRIMARY, THEMES } from '../src/color';
+import { MIN_TEXT_CONTRAST, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
+import { applyTheme, claimWebFont, resetWebFontClaim, THEME_FONTS, themeFontUrls } from '../src/theme-apply';
+import { OPTION_PALETTES, optionLook } from '../src/quiz-look';
+
+const MODES: ThemeMode[] = ['tool', 'admin'];
+/** 掃過 4,096 種主色（#000 到 #fff 每個頻道 16 階）。 */
+const sweep = () => Array.from({ length: 4096 }, (_, n) => normalizeHex(`#${n.toString(16).padStart(3, '0')}`)!);
+const EXTREME = ['#ffffff', '#000000', '#ffff00', '#00ff00', '#ff0000', '#0000ff', '#ff00ff', '#00ffff', '#777777', '#fefefe', '#010101', '#808000', '#e4572e', '#757575', '#767676', '#f6efdd', '#f2ede1', '#0d0f13'];
+
+describe('主題名稱', () => {
+  it('三種主題，預設摸彩券；不認得的值（舊資料、亂填）一律當摸彩券', () => {
+    expect([...THEMES]).toEqual(['newspaper', 'broadcast', 'ticket']);
+    expect(DEFAULT_THEME).toBe('ticket');
+    for (const t of THEMES) expect(normalizeTheme(t)).toBe(t);
+    for (const bad of [undefined, null, '', 'Ticket', 'festive', 'newspaper ', 3, {}, ['ticket'], 'constructor', '__proto__']) expect(normalizeTheme(bad), String(bad)).toBe('ticket');
+  });
+
+  it('主視覺資料帶主題；舊資料沒有主題時是摸彩券；公開給舞台與手機的也有', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    expect(buildLook(id, { theme: 'broadcast' }).theme).toBe('broadcast');
+    expect(buildLook(id, { primary: '#000080' }).theme).toBe('ticket');
+    expect(buildLook(id, null).theme).toBe('ticket');
+    expect(buildLook(id, { theme: 'javascript:alert(1)' }).theme).toBe('ticket');
+    expect(publicLook(buildLook(id, { theme: 'newspaper' })).theme).toBe('newspaper');
+  });
+
+  it('主辦沒選主色時用這個主題的預設主色；選了就用選的', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    for (const t of THEMES) {
+      expect(buildLook(id, { theme: t })).toMatchObject({ primary: THEME_PRIMARY[t], custom: false });
+      expect(buildLook(id, { theme: t, primary: '#123456' })).toMatchObject({ primary: '#123456', custom: true });
+      expect(lookColors(null, t).primary).toBe(THEME_PRIMARY[t]);
+      expect(normalizeHex(THEME_PRIMARY[t])).toBe(THEME_PRIMARY[t]);
+    }
+  });
+});
+
+describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
+  for (const theme of THEMES) {
+    for (const mode of MODES) {
+      it(`${theme}／${mode}：掃過 4,096 種主色，每一組「字與底」的對比都在 4.5 以上`, () => {
+        let worst = { ratio: 21, pair: '', color: '' };
+        for (const color of [...sweep(), ...EXTREME]) {
+          const v = themeVars(theme, color, mode);
+          for (const [text, bg] of themeTextPairs(theme)) {
+            const ratio = contrast(v[text]!, v[bg]!);
+            if (ratio < worst.ratio) worst = { ratio, pair: `${text} on ${bg}`, color };
+          }
+        }
+        expect(worst.ratio, `${worst.pair}（主色 ${worst.color}）`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      });
+    }
+
+    it(`${theme}：沒選主色（預設）也過；每個顏色都是 #rrggbb 或透明（邊線）`, () => {
+      for (const mode of MODES) {
+        const v = themeVars(theme, null, mode);
+        for (const [text, bg] of themeTextPairs(theme)) expect(contrast(v[text]!, v[bg]!), `${mode} ${text} on ${bg}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        for (const [name, value] of Object.entries(v)) expect(value, name).toMatch(/^(#[0-9a-f]{6}([0-9a-f]{2})?|transparent)$/);
+      }
+    });
+
+    it(`${theme}：主色色塊跟底色太接近時加邊線，分得開時不加`, () => {
+      // 色塊放在哪個底上：號外是紙、轉播是黑底、摸彩券是米色票
+      const near = { newspaper: '#f2ede1', broadcast: '#0d0f13', ticket: '#f6efdd' }[theme];
+      const far = { newspaper: '#123e9c', broadcast: '#ffd60a', ticket: '#0c5a47' }[theme];
+      expect(themeVars(theme, near)['--brand-edge']).not.toBe('transparent');
+      expect(themeVars(theme, far)['--brand-edge']).toBe('transparent');
+    });
+
+    it(`${theme}：問答四個選項的字色對比在 4.5 以上，而且不跟主辦主色走`, () => {
+      for (let i = 0; i < 4; i++) {
+        const o = optionLook(i, theme);
+        expect(o.bg).toBe(OPTION_PALETTES[theme][i]);
+        expect(contrast(o.bg, o.fg), `${theme} ${o.letter}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+      expect(optionLook(5, theme).letter).toBe('B');
+    });
+  }
+
+  it('摸彩券：主色就是整片的底；主色很淺時票券加邊線，底上的字自動換深色', () => {
+    const light = themeVars('ticket', '#f2c94c');
+    expect(light['--ground']).toBe('#f2c94c');
+    expect(contrast(light['--on-ground']!, '#f2c94c')).toBeGreaterThanOrEqual(4.5);
+    expect(themeVars('ticket', '#f6efdd')['--card-edge']).not.toBe('transparent');
+    expect(themeVars('ticket', '#0c5a47')['--card-edge']).toBe('transparent');
+  });
+
+  it('主色當字色：對比夠才用主色，不夠就改用墨色', () => {
+    expect(themeVars('ticket', '#0c5a47')['--accent']).toBe('#0c5a47');
+    expect(themeVars('ticket', '#f2c94c')['--accent']).toBe('#1b1a17');
+    expect(themeVars('broadcast', '#ffd60a')['--accent']).toBe('#ffd60a');
+    expect(themeVars('broadcast', '#101010')['--accent']).toBe('#f4f5f7');
+    expect(themeVars('newspaper', '#c4301b')['--accent']).toBe('#c4301b');
+    expect(themeVars('newspaper', '#b8e04a')['--accent']).toBe('#17140f');
+  });
+
+  it('後台的外觀不跟活動主色走（用主題自己的預設主色）；轉播的後台是亮的、控台是暗的', () => {
+    for (const theme of THEMES) expect(themeVars(theme, '#ff00ff', 'admin')['--brand']).toBe(THEME_PRIMARY[theme]);
+    expect(themeVars('broadcast', null, 'admin')['--bg']).toBe('#f4f5f7');
+    expect(themeVars('broadcast', null, 'tool')['--bg']).toBe('#0d0f13');
+  });
+
+  it('不是顏色的主色（亂填、想夾帶樣式）不會進到 CSS 變數', () => {
+    for (const theme of THEMES) {
+      const v = themeVars(theme, 'red;background:url(x)');
+      expect(v['--brand']).toBe(THEME_PRIMARY[theme]);
+      expect(JSON.stringify(v)).not.toContain('url(');
+    }
+    expect(themeVars('nope', null)).toEqual(themeVars('ticket', null));
+  });
+
+  it('展示用的顏色是全部顏色的一部分（值一樣），不含按鈕、表單那些工具用的', () => {
+    for (const theme of THEMES) {
+      const all = themeVars(theme, '#123e9c');
+      const show = showVars(theme, '#123e9c');
+      for (const [k, v] of Object.entries(show)) expect(v, k).toBe(all[k]);
+      expect(Object.keys(show)).toContain('--brand');
+      for (const k of ['--bg', '--surface', '--text', '--primary', '--primary-text']) expect(show).not.toHaveProperty(k);
+    }
+  });
+
+  it('套用到頁面：寫上主題名稱、用途與每一個顏色變數', () => {
+    const set: Record<string, string> = {};
+    const root = { dataset: {} as Record<string, string | undefined>, style: { setProperty: (n: string, v: string) => { set[n] = v; } } };
+    resetWebFontClaim();
+    applyTheme(root, 'broadcast', '#e5182a', 'tool');
+    expect(root.dataset).toEqual({ theme: 'broadcast', mode: 'tool', fonts: 'web' });
+    expect(set).toEqual(themeVars('broadcast', '#e5182a', 'tool'));
+    applyTheme(root, 'whatever', null, 'admin');
+    expect(root.dataset).toEqual({ theme: 'ticket', mode: 'admin', fonts: 'web' });
+    // 整頁的主題一定用自己的字型；頁面裡另外畫的別種主題區塊（後台的預覽）讓給它，改用系統字型
+    expect(claimWebFont('broadcast')).toBe(true);
+    expect(claimWebFont('newspaper')).toBe(false);
+    applyTheme(root, 'newspaper', null, 'tool');
+    expect(root.dataset).toEqual({ theme: 'newspaper', mode: 'tool', fonts: 'web' });
+    expect(claimWebFont('newspaper')).toBe(true);
+    expect(claimWebFont('broadcast')).toBe(false);
+    // 整頁是摸彩券（沒有中文字型檔）時不搶：預覽先用到哪個就是哪個
+    applyTheme(root, 'ticket', null, 'admin');
+    expect(claimWebFont('broadcast')).toBe(false);
+    resetWebFontClaim();
+  });
+});
+
+describe('字型檔（U129 選 a）', () => {
+  it('一個頁面只會用到一個中文大字型：先用到的主題佔住，另一個回 false；摸彩券沒有中文字型檔，永遠可以', () => {
+    resetWebFontClaim();
+    expect(claimWebFont('ticket')).toBe(true);
+    expect(claimWebFont('newspaper')).toBe(true);
+    expect(claimWebFont('newspaper')).toBe(true);
+    expect(claimWebFont('broadcast')).toBe(false);
+    expect(claimWebFont('ticket')).toBe(true);
+    expect(claimWebFont('nope')).toBe(true);
+    resetWebFontClaim();
+    expect(claimWebFont('broadcast')).toBe(true);
+    expect(claimWebFont('newspaper')).toBe(false);
+    resetWebFontClaim();
+  });
+
+  it('沒有哪個主題同時用兩個中文字型；摸彩券不用中文字型檔', () => {
+    for (const theme of THEMES) expect(themeFontUrls(theme).filter((u) => /serif-900|sans-900/.test(u)).length, theme).toBeLessThanOrEqual(1);
+    expect(THEME_FONTS.ticket.cjk).toBeNull();
+    expect(themeFontUrls('nope')).toEqual(themeFontUrls('ticket'));
+  });
+});

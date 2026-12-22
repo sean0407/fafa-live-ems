@@ -1,0 +1,402 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CANCEL_REASONS, CANCEL_REASON_LABELS, type CancelReason } from '@fafa/core';
+import { keepVoids, type DrawPrize, type DrawView } from '@fafa/protocol';
+import { FatalConnectError } from '@fafa/protocol/client';
+import { livePost } from './token';
+import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
+
+interface BoardPrize extends DrawPrize { perDraw: number; rounds: number; next: number; version: number; vacant: number }
+type Revealed = Extract<DrawView, { phase: 'revealed' }>;
+interface Board { epoch: number; status: string; pending: string | null; prizes: BoardPrize[] }
+/** stale：伺服器認得這是晚到的重送，什麼都沒動（畫面也不該動） */
+type Reply = { view: DrawView | null; stage: boolean; revealed?: boolean; base?: number; version?: number; stale?: boolean };
+type Failure = Error & { status?: number; code?: string };
+/** 操作者在確認框裡看到、按下「確定開始」時要一模一樣的那一份。 */
+interface Confirming { prize: string; name: string; count: number; version: number; redraw: boolean }
+
+/** 獎項的剩餘數量多久自己重讀一次（別台控台、後台的修改都會反映進來）。 */
+const BOARD_REFRESH_MS = 15_000;
+
+/**
+ * 控台的抽獎面板（AC-DRW-02、04；AC-LIV-04 的再確認）。
+ * 流程：選獎項（舞台顯示獎項與符合人數）→ 開始（要再確認；結果在這一步就定了）→ 揭曉。
+ * 揭曉之前這台電腦也拿不到得獎者：伺服器還沒交出來。所以還沒揭曉時只能整輪取消，不能挑人作廢。
+ * 揭曉之後才能作廢某一位、重抽補缺額（AC-DRW-05）。另有現場加碼（AC-DRW-06）與指定頒獎（AC-DRW-07）。
+ */
+export function DrawPanel({ eventId, online, draw, onDraw, getToken, local }: {
+  eventId: string; online: boolean; draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void; getToken: () => Promise<string>;
+  /** 離線進行：請求不送伺服器，改由這台電腦處理（回應的形狀一樣）。這時抽出的結果標示「離線產生」，沒有指定頒獎。 */
+  local?: <T>(path: string, body?: unknown) => Promise<T>;
+}) {
+  const [board, setBoard] = useState<Board | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<Confirming | null>(null);
+  /** 舞台沒收到畫面時，記著剛剛那個動作，讓操作者重送 */
+  const [resend, setResend] = useState<null | (() => Promise<void>)>(null);
+  /** 最近一次動作，舞台有沒有換上去 */
+  const [unsynced, setUnsynced] = useState(false);
+  const [gone, setGone] = useState(false);
+  /** 正在確認要不要整輪取消的那一輪（記住是哪一輪：畫面換成別輪就收掉） */
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  /** 整輪取消的原因（留在稽核紀錄）。預設「操作錯誤」：現場最常見，也不會多拖一步。 */
+  const [cancelReason, setCancelReason] = useState<CancelReason>('mistake');
+  const [tool, setTool] = useState<null | 'bonus' | 'assign'>(null);
+  /** 正在看哪個獎項已經揭曉的得獎者（找以前幾輪的人作廢） */
+  const [history, setHistory] = useState<{ prize: string; name: string; rounds: Revealed[] } | null>(null);
+  /** 加碼、指定頒獎上一次送出的編號與內容：一模一樣的內容再送用同一個編號（伺服器不會多建一個），內容改了就換新的 */
+  const toolRequest = useRef<{ id: string; body: string } | null>(null);
+  const requestFor = (body: unknown): string => {
+    const text = JSON.stringify(body);
+    if (toolRequest.current?.body !== text) toolRequest.current = { id: crypto.randomUUID(), body: text };
+    return toolRequest.current.id;
+  };
+  /** 這一次「開始」的編號：送出失敗後再按，用同一個編號，伺服器不會抽第二次。換了獎項就換編號。 */
+  const request = useRef<{ id: string; prize: string } | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  const send = useCallback(async <T,>(path: string, body: unknown = {}) => (local ? local<T>(path, body) : livePost<T>(eventId, path, body, await getToken())), [eventId, getToken, local]);
+  const post = useCallback(<T,>(path: string, body: unknown = {}) => send<T>(`draw/${path}`, body), [send]);
+  const fail = useCallback((e: Failure) => {
+    if (!alive.current) return;
+    setError(e.message);
+    // 換不到憑證（登出了、被移出這家公司）和伺服器拒絕一樣：把面板收起來
+    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) setGone(true);
+  }, []);
+  /** 只用最後送出的那一次的回應：先送的比較晚回來時不會蓋掉新的 */
+  const boardCall = useRef(0);
+  const loadBoard = useCallback(async (quiet = false): Promise<Board | null> => {
+    const mine = ++boardCall.current;
+    try {
+      const b = await post<Board>('board');
+      if (!alive.current || mine !== boardCall.current) return b;
+      setBoard(b);
+      return b;
+    } catch (e) {
+      // 背景的定時重讀失敗不吵人（下一次會再試）；沒有權限了例外
+      const f = e as Failure;
+      if (!quiet || f.status === 401 || f.status === 403 || f instanceof FatalConnectError) fail(f);
+      return null;
+    }
+  }, [post, fail]);
+
+  // 抽獎的狀態一變（別台控台操作的也算；有人被作廢也算）就重讀獎項的剩餘數量與缺額
+  const voidedNow = draw?.phase === 'revealed' ? draw.winners.filter((w) => w.v).length : 0;
+  const drawKey = draw ? `${draw.phase}:${'id' in draw ? draw.id : draw.prize.id}:${voidedNow}` : '';
+  const historyPrize = history?.prize ?? null;
+  /** 重讀開著的「得獎者／作廢」面板（別台控台作廢的也要看得到）；已經標成作廢的不會被舊的回應改回來 */
+  const historyCall = useRef(0);
+  const loadHistory = useCallback(async (prize: string) => {
+    const mine = ++historyCall.current;
+    try {
+      const r = await post<{ rounds: Revealed[] }>('winners', { prize });
+      if (!alive.current || mine !== historyCall.current) return;
+      setHistory((h) => (h && h.prize === prize
+        ? { ...h, rounds: r.rounds.map((x) => { const old = h.rounds.find((o) => o.id === x.id); return old ? keepVoids(old, x) : x; }) }
+        : h));
+    } catch { /* 背景重讀失敗不吵人，下一次再試 */ }
+  }, [post]);
+  useEffect(() => {
+    if (!online || gone) return;
+    void loadBoard();
+    if (historyPrize) void loadHistory(historyPrize);
+  }, [online, gone, drawKey, historyPrize, loadBoard, loadHistory]);
+  // 開放報到、後台新增獎項都不會通知控台：定時重讀，回到這個分頁時也重讀
+  useEffect(() => {
+    if (!online || gone) return;
+    const again = () => { if (document.visibilityState === 'visible') void loadBoard(true); };
+    const t = setInterval(again, BOARD_REFRESH_MS);
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => { clearInterval(t); window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); };
+  }, [online, gone, loadBoard]);
+  // 這一輪已經開始了（不管是這台送成功，還是回應沒收到但舞台已經在轉）：那個編號用完了，下一輪要用新的
+  const phase = draw?.phase ?? 'none';
+  useEffect(() => { if (phase !== 'ready') request.current = null; }, [phase, drawKey]);
+  // 確認框開著的時候，獎項被換掉（別台控台）或這一輪的人數變了：收掉確認框，請操作者看過新的內容再確認
+  const readyPrize = draw?.phase === 'ready' ? draw.prize.id : null;
+  const readyCount = draw?.phase === 'ready' ? draw.count : null;
+  const readyRedraw = draw?.phase === 'ready' ? draw.redraw === true : null;
+  useEffect(() => {
+    if (!confirming) return;
+    if (readyPrize === confirming.prize && readyCount === confirming.count && readyRedraw === confirming.redraw) return;
+    setConfirming(null);
+    setError('獎項或抽出的人數剛剛變了，請看過新的內容再確認一次。');
+  }, [confirming, readyPrize, readyCount, readyRedraw]);
+
+  /** unsure：連不上或等太久時多說的一句話（那個動作可能其實成功了，要操作者先看一下再決定要不要重送） */
+  const act = useCallback(async (fn: () => Promise<Reply>, retry?: () => Promise<void>, after?: (r: Reply) => void, unsure?: string) => {
+    if (busy) return; // 連點兩下只算一次
+    setBusy(true);
+    setError('');
+    setResend(null);
+    try {
+      const r = await fn();
+      if (!alive.current) return;
+      // 晚到的舊回應由 onDraw 那邊擋掉（和房間用同一套規則），不會把已揭曉退回轉動中
+      if (!r.revealed && !r.stale) onDraw(r.view, r.base);
+      after?.(r);
+      setUnsynced(!r.stage);
+      if (!r.stage && retry) { setError('已經完成，但舞台沒有收到畫面。請按「重送到舞台」。'); setResend(() => retry); }
+      void loadBoard();
+    } catch (e) {
+      const f = e as Failure;
+      fail(unsure && f.code === 'network' ? Object.assign(f, { message: `${f.message}${unsure}` }) : f);
+      void loadBoard();
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }, [busy, onDraw, loadBoard, fail]);
+
+  /** redraw：這一輪是重抽，補作廢空出來的缺額 */
+  const select = (prize: string | null, redraw = false): void => {
+    setConfirming(null);
+    setTool(null);
+    const run = async (): Promise<void> => act(() => post<Reply>('select', { prize, redraw }), run);
+    void run();
+  };
+  /** 按「開始抽獎」：先向伺服器重讀一次這個獎項（最新的人數與設定），確認框顯示的就是這一份。 */
+  const ask = () => {
+    if (!draw || draw.phase !== 'ready') return;
+    const { id: prize, name } = draw.prize;
+    const redraw = draw.redraw === true;
+    const run = async (): Promise<void> => act(() => post<Reply>('select', { prize, redraw }), run, (r) => {
+      if (r.view?.phase !== 'ready' || r.view.prize.id !== prize || typeof r.version !== 'number') return;
+      if (r.view.count < 1) return;
+      setConfirming({ prize, name: r.view.prize.name || name, count: r.view.count, version: r.version, redraw });
+    });
+    void run();
+  };
+  const start = async () => {
+    const sure = confirming;
+    if (!sure || draw?.phase !== 'ready' || draw.prize.id !== sure.prize || draw.count !== sure.count || (draw.redraw === true) !== sure.redraw) return;
+    if (busy) return;
+    const b = board ?? await loadBoard();
+    if (!b) return;
+    if (request.current?.prize !== sure.prize) request.current = { id: crypto.randomUUID(), prize: sure.prize };
+    const id = request.current.id;
+    // version、count：伺服器會核對現在的設定與人數是不是操作者確認的那一份，不是就不抽
+    const go = () => post<Reply>('start', { prize: sure.prize, epoch: b.epoch, request: id, version: sure.version, count: sure.count, redraw: sure.redraw });
+    const run = async (): Promise<void> => act(async () => {
+      const r = await go();
+      // 伺服器收到了（不管舞台有沒有收到）：下一次「開始」要用新的編號
+      request.current = null;
+      return r;
+    }, async () => act(go, run));
+    setConfirming(null);
+    void run();
+  };
+  const reveal = async (id: string) => {
+    if (busy) return;
+    // 獎項清單還沒讀到（一開就遇到網路不穩）也要能揭曉：先讀一次
+    const b = board ?? await loadBoard();
+    if (!b) return;
+    const go = () => post<Reply>('reveal', { draw: id, epoch: b.epoch });
+    const run = async (): Promise<void> => act(go, run);
+    void run();
+  };
+  /** 整輪取消：只有還沒揭曉時能用。這時沒有人看過名單，取消的回應也不含名單。 */
+  const cancelRound = async (id: string) => {
+    if (busy) return;
+    const b = board ?? await loadBoard();
+    if (!b) return;
+    const run = async (): Promise<void> => act(() => post<Reply>('cancel', { draw: id, epoch: b.epoch, reason: cancelReason }), run, () => setCancelling(null));
+    void run();
+  };
+  /** 作廢一位已經揭曉的得獎者。 */
+  const voidWinner = async (winner: string, reason: string, returnToPool: boolean) => {
+    if (busy) return;
+    const b = board ?? await loadBoard();
+    if (!b) return;
+    const run = async (): Promise<void> => act(() => post<Reply>('void', { winner, epoch: b.epoch, reason, returnToPool }), run, (r) => {
+      const v = r.view;
+      if (v?.phase === 'revealed') setHistory((h) => (h ? { ...h, rounds: h.rounds.map((x) => (x.id === v.id ? keepVoids(x, v) : x)) } : h));
+    });
+    void run();
+  };
+  const showWinners = async (p: BoardPrize) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await post<{ rounds: Revealed[] }>('winners', { prize: p.id });
+      if (alive.current) setHistory({ prize: p.id, name: p.name, rounds: r.rounds });
+    } catch (e) {
+      fail(e as Failure);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const openTool = (t: 'bonus' | 'assign') => { setConfirming(null); setError(''); setTool(t); };
+  const addBonus = async (v: BonusInput) => {
+    if (busy) return;
+    const b = board ?? await loadBoard();
+    if (!b) return;
+    const body = { name: v.name, quantity: v.quantity, provider: v.provider || null, repeat: v.repeat };
+    const request = requestFor({ t: 'bonus', ...body });
+    const run = async (): Promise<void> => act(
+      () => post<Reply>('bonus', { epoch: b.epoch, request, ...body }),
+      run, () => { toolRequest.current = null; setTool(null); },
+      '這一次加碼可能已經建立了：請先看上面的獎項清單有沒有出現（有的話直接點它），沒有再送一次。');
+    void run();
+  };
+  const assign = async (v: AssignInput) => {
+    if (busy) return;
+    const b = board ?? await loadBoard();
+    if (!b) return;
+    const body = { name: v.name, provider: v.provider || null, attendee: v.attendee };
+    const request = requestFor({ t: 'assign', ...body });
+    const run = async (): Promise<void> => act(
+      () => send<Reply>('award/assign', { epoch: b.epoch, request, ...body }),
+      run, () => { toolRequest.current = null; setTool(null); },
+      '這一次頒獎可能已經送出了：請先看舞台是不是已經顯示這個獎，沒有的話不要改內容，直接再按一次（不會頒兩次）。');
+    void run();
+  };
+  const searchPeople = useCallback((q: string) => send<{ rows: Person[]; more: boolean }>('award/search', { q }), [send]);
+
+  const pendingId = draw?.phase === 'spinning' ? draw.id : board?.pending ?? null;
+  const spinning = pendingId !== null;
+  // 確認框是為某一輪開的：那一輪不在了（揭曉、被取消、換成下一輪）就收掉
+  useEffect(() => { if (cancelling !== null && cancelling !== pendingId) setCancelling(null); }, [cancelling, pendingId]);
+  const disabled = busy || !online || gone;
+  const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
+  const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
+  const assigned = draw?.prize.kind === 'assigned';
+  return (
+    <section className="card stack" data-testid="draw-panel" data-phase={spinning ? 'spinning' : draw?.phase ?? 'none'}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>抽獎{local && <span className="tag offline-tag" data-testid="draw-offline-tag">離線產生</span>}</h2>
+        {!gone && <button disabled={disabled} onClick={() => { void loadBoard(); if (historyPrize) void loadHistory(historyPrize); }} data-testid="draw-reload">重新讀取</button>}
+      </div>
+      {/* 沒有權限了：只留下說明，不再顯示獎項與名單 */}
+      {gone ? <p className="error" role="alert" style={{ margin: 0 }}>{error || '沒有權限操作這場活動的抽獎。'}</p> : <>
+      {local && <p className="muted" style={{ margin: 0 }} data-testid="draw-offline-note">離線進行：用這台電腦上的名單與同一套規則抽獎，結果記在這台並標示「離線產生」，回到線上後補傳。</p>}
+      {!board && !error && <p className="muted" style={{ margin: 0 }}>讀取獎項中⋯</p>}
+      {board?.status === 'draft' && <p className="muted" style={{ margin: 0 }}>開放報到之後才能抽獎。</p>}
+      {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項，請先到後台的活動頁新增。</p>}
+
+      {spinning ? (
+        <div className="warn stack" data-testid="draw-spinning">
+          <span>{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪，抽 {draw.count} 位：</> : '有一輪抽獎'}<strong>結果已經決定，還沒公布。</strong>這台電腦現在也看不到是誰。</span>
+          {cancelling === pendingId ? (
+            <div className="stack" data-testid="draw-cancel-confirm">
+              <span>要取消{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪</> : '這一輪'}嗎？這一輪的結果會作廢（沒有人看過名單），名額與人都回到獎池，之後可以重新抽。取消會留在紀錄裡。</span>
+              <label>取消的原因（會留在稽核紀錄）
+                <select value={cancelReason} disabled={busy} onChange={(e) => setCancelReason(e.target.value as CancelReason)}>
+                  {CANCEL_REASONS.map((r) => <option key={r} value={r}>{CANCEL_REASON_LABELS[r]}</option>)}
+                </select>
+              </label>
+              <div className="row">
+                <button className="primary" disabled={disabled} onClick={() => void cancelRound(cancelling)}>確定取消這一輪</button>
+                <button disabled={busy} onClick={() => setCancelling(null)}>不取消</button>
+              </div>
+            </div>
+          ) : (
+            <div className="row">
+              <button className="primary" disabled={disabled} onClick={() => void reveal(pendingId)}>揭曉</button>
+              <button disabled={disabled} onClick={() => { setCancelReason('mistake'); setCancelling(pendingId); }} data-testid="draw-cancel">整輪取消</button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {board && board.prizes.length > 0 && (
+            <ul className="draw-prizes" data-testid="draw-prizes">
+              {board.prizes.map((p) => {
+                const current = draw !== null && draw.prize.id === p.id;
+                // 剩下的名額都是作廢空出來的：這一輪只能是重抽
+                const onlyRedraw = p.vacant > 0 && p.left - p.vacant <= 0;
+                return (
+                  <li key={p.id}>
+                    <button aria-pressed={current} disabled={disabled || p.left <= 0 || closed} onClick={() => select(p.id, onlyRedraw)}>
+                      <strong>{p.kind === 'bonus' && <span className="draw-tag">加碼</span>}{p.name}</strong>
+                      <span>{p.left <= 0 ? '已抽完' : onlyRedraw ? `缺額 ${Math.min(p.vacant, p.left)} 位，待重抽` : `剩 ${p.left - p.vacant}／${p.quantity} 個，每次抽 ${p.perDraw} 位`}</span>
+                    </button>
+                    {(p.rounds > 0 || (p.vacant > 0 && !onlyRedraw)) && (
+                      <div className="row draw-prize-more">
+                        {p.vacant > 0 && !onlyRedraw && p.left > 0 && <button className="draw-small" disabled={disabled || closed} onClick={() => select(p.id, true)}>重抽缺額 {Math.min(p.vacant, p.left)} 位</button>}
+                        {p.rounds > 0 && <button className="draw-small" disabled={disabled} onClick={() => void showWinners(p)}>得獎者／作廢</button>}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {board && !closed && (
+            tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => void addBonus(v)} onCancel={() => setTool(null)} />
+              : tool === 'assign' ? <AssignForm disabled={disabled} error={error} search={searchPeople} onSubmit={(v) => void assign(v)} onCancel={() => setTool(null)} />
+                : (
+                  <div className="row">
+                    <button disabled={disabled} onClick={() => openTool('bonus')} data-testid="draw-bonus-open">現場加碼</button>
+                    {!local && <button disabled={disabled} onClick={() => openTool('assign')} data-testid="draw-assign-open">指定頒獎</button>}
+                  </div>
+                )
+          )}
+          {history && (
+            <div className="draw-form stack" data-testid="draw-history">
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong>「{history.name}」已揭曉的得獎者</strong>
+                <button className="draw-small" onClick={() => setHistory(null)}>關閉</button>
+              </div>
+              {history.rounds.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有揭曉過。</p>}
+              {history.rounds.map((r) => (
+                <div className="stack" key={r.id}>
+                  <span className="muted">第 {r.round} 輪{r.redraw ? '（重抽）' : ''}</span>
+                  <WinnerList winners={r.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+                </div>
+              ))}
+            </div>
+          )}
+          {draw?.phase === 'ready' && (
+            confirming ? (
+              <div className="warn stack" data-testid="draw-confirm">
+                <span>要開始{confirming.redraw ? '重抽' : '抽'}「{confirming.name}」，這一輪{confirming.redraw ? '補' : '抽'} <strong>{confirming.count}</strong> 位。<strong>按下去結果就決定了。</strong>要更正只能整輪取消，或揭曉後作廢。</span>
+                <div className="row">
+                  <button className="primary" disabled={disabled} onClick={() => void start()}>確定開始</button>
+                  <button disabled={busy} onClick={() => setConfirming(null)}>先不要</button>
+                </div>
+              </div>
+            ) : (
+              <div className="stack" data-testid="draw-ready">
+                <p style={{ margin: 0 }}>{draw.redraw && <span className="draw-tag">重抽</span>}{draw.prize.kind === 'bonus' && <span className="draw-tag">加碼</span>}「{draw.prize.name}」：現在符合資格 <strong>{draw.eligible}</strong> 人，這一輪{draw.redraw ? '補' : '抽'} <strong>{draw.count}</strong> 位。<span data-testid="draw-synced">{unsynced ? '舞台還沒有顯示這個獎項。' : '舞台已經顯示這個獎項。'}</span></p>
+                <div className="row">
+                  <button className="primary" disabled={disabled || draw.count < 1} onClick={ask}>{draw.redraw ? '開始重抽' : '開始抽獎'}</button>
+                  <button disabled={disabled} onClick={() => select(null)}>收起抽獎畫面</button>
+                </div>
+                {draw.count < 1 && (!draw.redraw && boardPrize && boardPrize.vacant > 0 && boardPrize.left > 0 ? (
+                  <div className="stack">
+                    <p className="error" style={{ margin: 0 }}>這個獎項剩下的名額是作廢空出來的，要用重抽來補。</p>
+                    <div className="row"><button className="primary" disabled={disabled} onClick={() => select(draw.prize.id, true)}>重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button></div>
+                  </div>
+                ) : <p className="error" style={{ margin: 0 }}>現在沒有符合資格的人可以抽。請確認報到人數與這個獎項的資格設定。</p>)}
+              </div>
+            )
+          )}
+          {draw?.phase === 'revealed' && (
+            <div className="stack" data-testid="draw-result">
+              <p style={{ margin: 0 }}>
+                {assigned ? <><span className="draw-tag">指定頒獎</span>「{draw.prize.name}」頒給：</>
+                  : <>{draw.redraw && <span className="draw-tag">重抽</span>}「{draw.prize.name}」第 {draw.round} 輪的得獎者（{draw.winners.length - voidedNow} 位{voidedNow > 0 ? `，另有 ${voidedNow} 位已作廢` : ''}）：</>}
+              </p>
+              <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+              <div className="row">
+                {!assigned && boardPrize && boardPrize.vacant > 0 && boardPrize.left > 0 && (
+                  <button className="primary" disabled={disabled} onClick={() => select(draw.prize.id, true)} data-testid="draw-redraw">重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button>
+                )}
+                {!assigned && boardPrize && boardPrize.left - boardPrize.vacant > 0 && (
+                  <button className={boardPrize.vacant > 0 ? undefined : 'primary'} disabled={disabled} onClick={() => select(draw.prize.id)}>這個獎項再抽一輪（剩 {boardPrize.left - boardPrize.vacant} 個）</button>
+                )}
+                <button disabled={disabled} onClick={() => select(null)}>收起抽獎畫面</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {error && tool === null && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      {resend && <div className="row"><button disabled={disabled} onClick={() => void resend()}>重送到舞台</button></div>}
+      </>}
+    </section>
+  );
+}

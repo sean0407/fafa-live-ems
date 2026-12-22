@@ -1,0 +1,204 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import react from '@vitejs/plugin-react';
+import { createServer, type ViteDevServer } from 'vite';
+import { worstTextContrast } from './helpers';
+
+// T02b：舞台每一種畫面 × 三種主題，在 1920×1080 與 1280×720 量版面（不用後端，開 apps/live/gallery 的樣張頁）。
+// 修的是設計盤點的 #5（姓名下緣被切）、#6（只抽一位時姓名太小）、#7（主色整片底的對比、淡掉的選項）、#9（標示太搶眼）。
+// SHOTS=<資料夾> 時存截圖：每個主題的總覽（一頁排很多個畫面）與重點畫面的原尺寸。
+
+const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
+const STATES = [
+  'standby', 'standby-long', 'welcome-qr', 'welcome-noqr',
+  'draw-ready', 'draw-ready-bonus', 'draw-spin-1', 'draw-spin-10', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void',
+  'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50',
+  'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'x-reveal-40', 'x-reveal-40-image', 'x-spin-10', 'x-one', 'x-5', 'x-10', 'x-20', 'x-50',
+  'quiz-lobby', 'quiz-ready', 'quiz-open', 'quiz-open-long', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-reveal-long',
+  'quiz-board', 'quiz-board-15', 'quiz-board-empty', 'quiz-podium-wait', 'quiz-podium', 'quiz-podium-12', 'quiz-ended',
+  'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'blackout',
+];
+/** 這些畫面的字數是一般情況：名字、獎項、題目、選項一個字都不能被截掉（其他是故意塞到上限的，可以用刪節號） */
+const NO_ELLIPSIS = ['x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'team-question', 'team-answer', 'team-final'];
+/** 存原尺寸截圖的重點畫面 */
+const KEY_SHOTS = ['standby', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15'];
+const SHOTS = process.env.SHOTS;
+
+let server: ViteDevServer;
+let base = '';
+test.beforeAll(async () => {
+  server = await createServer({
+    configFile: false, root: resolve('apps/live'), publicDir: resolve('apps/api/public'), plugins: [react()], logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+  });
+  await server.listen();
+  const address = server.httpServer!.address();
+  if (!address || typeof address === 'string') throw new Error('樣張頁的伺服器沒有開起來');
+  base = `http://127.0.0.1:${address.port}/gallery/index.html`;
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+});
+test.afterAll(async () => { await server?.close(); });
+
+async function open(page: Page, query: Record<string, string>, still = true): Promise<void> {
+  await page.goto(`${base}?${new URLSearchParams(query)}`);
+  await expect(page.locator('.stage-frame').first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  // 量版面時把動畫停在最後的樣子（轉動中的名字會上下移動、章是蓋下去的）
+  if (still) await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; }' });
+}
+
+interface Measure { out: string[]; clipped: string[]; squeezed: string[]; ellipsis: string[]; outside: string[]; cutNames: string[]; nameSize: number | null; scroll: boolean }
+/** 量一個畫面：有沒有東西跑出畫框、字有沒有被框切到、有沒有被擠成直排、有沒有被刪節號截掉。 */
+const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
+  const frameEl = document.querySelector('.stage-frame')!;
+  const frame = frameEl.getBoundingClientRect();
+  const label = (el: Element) => `${el.className || el.tagName}「${(el.textContent ?? '').trim().slice(0, 12)}」`;
+  const all = Array.from(frameEl.querySelectorAll('.stage-sheet *, .stage-marks *')).filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !el.closest('svg'); });
+  const out = all.filter((el) => { const b = el.getBoundingClientRect(); return b.left < frame.left - 1 || b.right > frame.right + 1 || b.top < frame.top - 1 || b.bottom > frame.bottom + 1; });
+  const clipped: Element[] = [];
+  const ellipsis: Element[] = [];
+  const squeezed: Element[] = [];
+  for (const el of all) {
+    const s = getComputedStyle(el);
+    const clamps = s.webkitLineClamp !== 'none' && s.webkitLineClamp !== '';
+    const html = el as HTMLElement;
+    if (clamps) {
+      // 多行截斷：把行數上限拿掉再量一次，變高了就是有字被截掉
+      const before = html.clientHeight;
+      html.style.setProperty('-webkit-line-clamp', 'unset');
+      const full = html.scrollHeight;
+      html.style.removeProperty('-webkit-line-clamp');
+      if (full > before + parseFloat(s.fontSize) * 0.5) ellipsis.push(el);
+      // 截斷後的框至少要有「行數 × 字高 × 1.15」那麼高，最後一行的下緣才不會被切到
+      if (before + 1 < Math.round(before / parseFloat(s.lineHeight)) * parseFloat(s.fontSize) * 1.15) clipped.push(el);
+    } else {
+      // 上下會裁切的框，內容比框高：下緣被切到（「剛報到的人」整排收起來是故意的）
+      if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !el.classList.contains('welcome-recent') && el.scrollHeight > el.clientHeight + 1) clipped.push(el);
+      // 名字旁邊的部門是次要資訊，位置不夠時可以截掉；名字本身不行
+      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1 && !el.matches('.reel small')) ellipsis.push(el);
+    }
+    // 一行只剩一兩個字、排成好幾行：被擠成直排
+    const own = Array.from(el.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? '').join('').trim();
+    const box = el.getBoundingClientRect();
+    if (own.length >= 4 && s.writingMode === 'horizontal-tb' && box.width < parseFloat(s.fontSize) * 2.2 && box.height > parseFloat(s.fontSize) * 3) squeezed.push(el);
+  }
+  // 票根、內容、底下那一行裡面的東西，不能超出自己那一塊的上下緣（超出去就會疊到別的東西）
+  const outside: Element[] = [];
+  for (const box of Array.from(frameEl.querySelectorAll('.stage-panel, .card-stub, .card-body, .stage-foot, .quiz-opt'))) {
+    const b = box.getBoundingClientRect();
+    for (const el of Array.from(box.querySelectorAll('*'))) {
+      // 行內的字（數字放大那種）量到的是字型的行高範圍，不是字本身：看它所在的那一塊就好
+      const cs = getComputedStyle(el);
+      if (cs.display === 'inline') continue;
+      const e = el.getBoundingClientRect();
+      if (e.width > 0 && e.height > 0 && (e.top < b.top - 1 || e.bottom > b.bottom + 1)) outside.push(el);
+    }
+  }
+  // 試用、彩排、離線的標示不能蓋到刊頭的活動名稱或 logo
+  for (const mark of Array.from(frameEl.querySelectorAll('.stage-marks > *'))) {
+    const m = mark.getBoundingClientRect();
+    for (const top of Array.from(frameEl.querySelectorAll('.stage-top-left, .stage-meta'))) {
+      const t = top.getBoundingClientRect();
+      if (t.width > 0 && m.left < t.right - 1 && m.right > t.left + 1 && m.top < t.bottom - 1 && m.bottom > t.top + 1) outside.push(mark);
+    }
+  }
+  const name = frameEl.querySelector('.reel span');
+  return {
+    out: out.map(label).slice(0, 5), clipped: clipped.map(label).slice(0, 5), squeezed: squeezed.map(label).slice(0, 5), ellipsis: ellipsis.map(label).slice(0, 5),
+    outside: [...new Set(outside.map(label))].slice(0, 5),
+    cutNames: Array.from(frameEl.querySelectorAll('.reel span')).filter((el) => el.scrollWidth > el.clientWidth + 1).map(label).slice(0, 5),
+    nameSize: name ? parseFloat(getComputedStyle(name).fontSize) / frame.height : null,
+    scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  };
+});
+
+test('舞台樣張・摸彩券：章蓋下去的整個過程都在票面裡（動畫第一格也不超出抽獎面板）', async ({ page }) => {
+  for (const { width, height } of SIZES) {
+    await page.setViewportSize({ width, height });
+    await open(page, { theme: 'ticket', state: 'draw-one' }, false);
+    const gap = await page.evaluate(() => {
+      const stamp = document.querySelector('.draw-stamp')!;
+      // 把章的動畫停在第一格（最大的時候）再量
+      const running = stamp.getAnimations();
+      for (const a of running) { a.pause(); a.currentTime = 0; }
+      const s = stamp.getBoundingClientRect();
+      const p = document.querySelector('.stage-panel.draw')!.getBoundingClientRect();
+      return { animated: running.length, top: s.top - p.top, right: p.right - s.right, size: s.width };
+    });
+    expect(gap.animated, `${width}：章有動畫`).toBeGreaterThan(0);
+    expect(gap.size, `${width}：章有畫出來`).toBeGreaterThan(width * 0.08);
+    expect(gap.top, `${width}：章的上緣在面板裡`).toBeGreaterThanOrEqual(0);
+    expect(gap.right, `${width}：章的右緣在面板裡`).toBeGreaterThanOrEqual(0);
+  }
+});
+
+for (const theme of THEMES) {
+  test(`舞台樣張・${theme}：每個畫面在 1920×1080 與 1280×720 都放得進畫框，字沒被切到、沒被擠成直排`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const report: (Measure & { state: string; width: number })[] = [];
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      for (const state of STATES) {
+        const where = `${theme} ${state} ${size.width}`;
+        await open(page, { theme, state, logo: state.includes('long') || state === 'standby' ? '1' : '0', marks: state === 'draw-one' || state === 'blackout' || state.includes('long') ? '1' : '0' });
+        const m = await measure(page);
+        report.push({ state, width: size.width, ...m });
+        expect.soft(m.scroll, `${where}：可以橫向捲動`).toBe(false);
+        expect.soft(m.out, `${where}：跑出畫框`).toEqual([]);
+        expect.soft(m.clipped, `${where}：字的下緣被切到`).toEqual([]);
+        expect.soft(m.squeezed, `${where}：被擠成直排`).toEqual([]);
+        expect.soft(m.outside, `${where}：超出自己那一塊`).toEqual([]);
+        if (NO_ELLIPSIS.includes(state)) expect.soft(m.ellipsis, `${where}：字被截掉`).toEqual([]);
+        // 得獎者的名字在任何人數下都不能被截掉（旁邊的部門可以）
+        if (!state.startsWith('x-')) expect.soft(m.cutNames, `${where}：名字被截掉`).toEqual([]);
+        // 名字的字高至少是畫面高度的 4%；只抽一位（三、四個字的姓名）至少 20%（盤點 #6）
+        if (m.nameSize !== null) expect.soft(m.nameSize, `${where}：名字太小`).toBeGreaterThanOrEqual(state === 'draw-one' || state === 'draw-one-four' || state === 'draw-one-void' ? 0.2 : 0.04);
+        if (state === 'blackout') {
+          await expect(page.locator('.stage-sheet')).toHaveCount(0);
+          await expect(page.getByTestId('trial-mark')).toBeVisible();
+        }
+        if (SHOTS && KEY_SHOTS.includes(state)) await page.screenshot({ path: `${SHOTS}/b-${theme}-${state}-${size.width}.png` });
+      }
+    }
+    if (SHOTS) writeFileSync(`${SHOTS}/b-measure-${theme}.json`, JSON.stringify(report, null, 1));
+  });
+
+  test(`舞台樣張・${theme}：主辦主色換成各種顏色、加背景圖，每個畫面的字對比都在 4.5 以上`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    for (const primary of ['', '#123e9c', '#ffff00', '#ffffff', '#000000']) {
+      for (const state of STATES) {
+        await open(page, { theme, state, primary, logo: '1', bg: primary === '#123e9c' ? '1' : '0', marks: '1' });
+        const worst = await worstTextContrast(page.getByTestId('stage-scene'));
+        expect.soft(worst.ratio, `${theme} ${state} 主色「${primary || '預設'}」：${worst.text}（${worst.color} 在 ${worst.background} 上）`).toBeGreaterThanOrEqual(4.5);
+        if (primary === '#123e9c') {
+          const m = await measure(page);
+          expect.soft([...m.out, ...m.clipped, ...m.squeezed, ...m.outside], `${theme} ${state} 有背景圖`).toEqual([]);
+        }
+      }
+    }
+    // 公布答案：錯的選項不用透明度淡掉（字還是看得清楚），正解有「正解」兩個字
+    await open(page, { theme, state: 'quiz-reveal' });
+    const wrong = page.locator('.quiz-opt[data-state="wrong"]').first();
+    expect(await wrong.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+    expect(await page.getByTestId('stage-quiz-right').evaluate((el) => getComputedStyle(el, '::after').content)).toContain('正解');
+    // 四個選項：字母、形狀、顏色三樣都在
+    await open(page, { theme, state: 'quiz-open' });
+    await expect(page.locator('.quiz-opt .qopt-letter')).toHaveText(['A', 'B', 'C', 'D']);
+    expect(await page.locator('.quiz-opt .qshape').evaluateAll((els) => els.map((e) => e.getAttribute('data-shape')))).toEqual(['circle', 'square', 'triangle', 'star']);
+    expect(new Set(await page.locator('.quiz-key').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))).size).toBe(4);
+
+    if (SHOTS) {
+      // 總覽：一頁排 12 個畫面（每個是原畫面等比例縮小），逐張打開看
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      for (let i = 0; i < STATES.length; i += 12) {
+        await open(page, { theme, sheet: STATES.slice(i, i + 12).join(','), cols: '3', logo: '1', marks: i === 0 ? '1' : '0' });
+        await page.screenshot({ path: `${SHOTS}/b-sheet-${theme}-${i / 12 + 1}.png`, fullPage: true });
+      }
+      await open(page, { theme, sheet: ['standby', 'welcome-qr', 'draw-one', 'draw-50', 'quiz-open', 'quiz-reveal'].join(','), cols: '3', logo: '1', bg: '1', primary: '#123e9c' });
+      await page.screenshot({ path: `${SHOTS}/b-sheet-${theme}-bg.png`, fullPage: true });
+    }
+  });
+}

@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>發發互動｜視覺方向 v2</title>
+<link rel="icon" href="data:,">
+<style>
+/* ==========================================================================
+   發發互動 FaFa Live：視覺方向 v2（D 號外／E 轉播／F 摸彩券）
+   單一檔案，不連任何外部服務：沒有網路字型、圖片、CDN。
+   舞台畫面用 cqw 畫，跟著框寬等比例縮放；網址加 ?stage=D（或 E、F、D-quiz…）可全螢幕看。
+   手機、後台、控台用實際像素畫（手機 375 寬）。
+   ========================================================================== */
+:root{
+  --f-hei:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  --f-heix:"Hiragino Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+  --f-ming:"Songti TC","Noto Serif TC","PMingLiU",serif;
+  --f-didot:"Didot","Bodoni 72","Playfair Display",Georgia,serif;
+  --f-din:"DIN Condensed","Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif;
+  --f-slab:"Superclarendon","Rockwell","Roboto Slab",Georgia,serif;
+  --f-mono:"Menlo","SF Mono",Consolas,monospace;
+  /* 問答四色：明度由深到淺，灰階也排得出順序 */
+  --qa:#1C2F7A; --qa-on:#fff;
+  --qb:#C4381F; --qb-on:#fff;
+  --qc:#35B98A; --qc-on:#111;
+  --qd:#F4C534; --qd-on:#111;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;font-family:var(--f-hei);font-size:15px;line-height:1.6;background:#EDECE8;color:#17140F;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,p,ul,ol,figure,table{margin:0;padding:0}
+ul,ol{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{display:block}
+.num{font-variant-numeric:tabular-nums}
+.ph{display:inline-block}
+
+/* ---------- 板子外框 ---------- */
+.top{max-width:1184px;margin:0 auto;padding:40px 48px 28px;display:flex;flex-wrap:wrap;align-items:end;gap:12px 32px}
+.top h1{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.01em}
+.top p{color:#4E4A43;max-width:34em}
+.top nav{margin-left:auto;display:flex;gap:8px}
+.top nav a{display:block;padding:8px 14px;border:1px solid #17140F;color:#17140F;text-decoration:none;font-weight:600;line-height:1.3}
+.top nav a:hover{background:#17140F;color:#fff}
+.dir{padding:64px 48px 72px}
+.dir-in{max-width:1184px;margin:0 auto;display:grid;gap:56px}
+.dir-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px 48px;align-items:end}
+.dir-title{display:flex;align-items:baseline;gap:20px;font-size:64px;line-height:1;font-weight:700}
+.dir-title b{font-weight:inherit}
+.dir-lead{margin-top:16px;font-size:18px;line-height:1.6;max-width:30em}
+.lab{font-size:13px;font-weight:600;letter-spacing:.04em;margin-bottom:10px;opacity:.72}
+.row{display:grid;gap:40px 32px}
+.row-phones{grid-template-columns:375px 375px minmax(0,1fr);align-items:start}
+.row-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}
+.specs h4{font-size:13px;font-weight:600;letter-spacing:.04em;opacity:.72;margin-bottom:8px}
+.specs p,.specs li{font-size:15px;line-height:1.7}
+.sw{display:flex;gap:6px}
+.sw i{display:block;width:56px;height:56px;border-radius:2px}
+.sw-names{display:flex;gap:6px;margin-top:6px;font:11px/1.3 var(--f-mono)}
+.sw-names span{width:56px}
+.proof{display:grid;gap:14px}
+.proof-row{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:12px;font-size:13px}
+.proof-row .qs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.proof-row .qs span{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;font:700 22px/1 var(--f-hei);border-radius:2px}
+.proof-row .qs svg{width:22px;height:22px}
+.gray{filter:grayscale(1)}
+.deut{filter:url(#deut)}
+.type-spec{display:grid;gap:10px;margin-top:22px}
+.type-spec div{display:grid;grid-template-columns:72px 1fr;gap:12px;align-items:baseline;font-size:13px}
+.type-spec b{font-size:34px;line-height:1.15;font-weight:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- 共用：舞台框、手機框、形狀 ---------- */
+.stage{position:relative;width:100%;aspect-ratio:16/9;container-type:inline-size;overflow:hidden;isolation:isolate}
+.stage *{line-height:1}
+.phone{width:min(375px,100%);height:720px;position:relative;overflow:hidden;border-radius:28px;container-type:inline-size;isolation:isolate}
+.shape{width:1em;height:1em;fill:currentColor;flex:none}
+.qa{background:var(--qa);color:var(--qa-on)} .qb{background:var(--qb);color:var(--qb-on)}
+.qc{background:var(--qc);color:var(--qc-on)} .qd{background:var(--qd);color:var(--qd-on)}
+
+/* ---------- 「?」說明：滑鼠移過去、鍵盤聚焦、或點一下都會顯示 ---------- */
+.with-q{position:relative;display:inline-flex;align-items:center;gap:6px}
+.q{width:20px;height:20px;border-radius:50%;border:1.5px solid currentColor;font:700 12px/1 var(--f-hei);display:inline-grid;place-items:center;position:relative}
+.q::after{content:"";position:absolute;inset:-13px}          /* 觸控範圍 44px */
+.q:hover,.q:focus-visible,.q[aria-expanded="true"]{opacity:1}
+.q:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.tip{position:absolute;z-index:5;top:calc(100% + 10px);right:-8px;width:max-content;max-width:min(260px,70vw);padding:10px 12px;font-size:13px;line-height:1.55;font-weight:400;text-align:left;white-space:normal;visibility:hidden;opacity:0;transition:opacity .12s;pointer-events:none;transform:translateX(var(--dx,0px))}
+.tip::before{content:"";position:absolute;bottom:100%;right:calc(12px + var(--dx,0px));border:6px solid transparent;border-bottom-color:var(--tip-bg)}
+.q:hover + .tip,.q:focus-visible + .tip,.q[aria-expanded="true"] + .tip{visibility:visible;opacity:1}
+th .tip{left:-8px;right:auto} th .tip::before{left:12px;right:auto}
+
+/* ---------- 後台與控台（三個方向同一個結構，換皮） ---------- */
+.win{overflow:hidden;font-size:14px;line-height:1.5}
+.adm{display:grid;grid-template-columns:184px minmax(0,1fr);min-height:420px}
+.adm-side{padding:20px 12px;display:flex;flex-direction:column;gap:2px}
+.adm-brand{padding:0 10px 4px;font-weight:700;font-size:15px}
+.adm-ev{padding:0 10px 14px;font-size:13px;opacity:.75}
+.adm-side a{display:block;padding:8px 10px;color:inherit;text-decoration:none;font-weight:500}
+.adm-main{padding:22px 28px 28px;min-width:0}
+.adm-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin-bottom:18px}
+.adm-head h4{font-size:24px;line-height:1.2;font-weight:700}
+.adm-stat{font-size:14px} .adm-stat b{font-size:20px;font-weight:700;margin-right:3px}
+.adm-actions{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;height:44px;padding:0 16px;font-weight:600;font-size:14px;white-space:nowrap;transition:transform .08s,background .12s}
+.btn:active{transform:translateY(1px)}
+.tbl-wrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;min-width:560px}
+.tbl th{font-size:12.5px;font-weight:600;text-align:left;padding:8px 12px;white-space:nowrap}
+.tbl td{padding:12px;white-space:nowrap}
+.tbl td:first-child{font-weight:600}
+.tag{display:inline-flex;align-items:center;height:24px;padding:0 9px;font-size:12.5px;font-weight:600}
+
+.con{display:grid;grid-template-rows:auto 1fr}
+.con-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;padding:10px 20px;font-size:13px}
+.con-top strong{font-size:15px;margin-right:6px}
+.con-top .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2BB673;margin-right:6px}
+.con-top .btn{margin-left:auto;height:36px;padding:0 12px;font-size:13px}
+.con-top b{font-weight:700}
+.con-body{display:grid;grid-template-columns:232px minmax(0,1fr) 340px}
+.con-flow{padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+.con-flow li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;font-weight:500}
+.con-flow li span:last-child{font-size:12.5px;white-space:nowrap}
+.con-flow li.done{color:var(--mute);font-weight:400}
+.con-main{padding:28px 32px 28px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.con-now{font-size:28px;line-height:1.25;font-weight:700}
+.con-state{display:flex;align-items:center;gap:8px;font-size:15px;margin-bottom:auto;padding-bottom:22px}
+.con-go{height:92px;font-size:34px;font-weight:800;letter-spacing:.3em;text-indent:.3em;transition:transform .08s,filter .12s}
+.con-go:hover{filter:brightness(1.06)} .con-go:active{transform:translateY(2px)}
+.con-sub{display:flex;gap:8px;margin-top:10px}
+.con-sub .btn{flex:1;justify-content:center}
+.con-prev{padding:16px 16px 20px}
+.con-prev .lab{margin-bottom:8px}
+.spin .is-name{filter:blur(.9cqw);opacity:.6}
+.spin .is-hide{visibility:hidden}
+
+/* ==========================================================================
+   D 號外
+   ========================================================================== */
+.d-D{background:#E3DED2;color:#17140F;--paper:#F2EDE1;--ink:#17140F;--mute:#5B5448;--brand:#C4301B;--on:#fff;--tip-bg:#17140F;
+  --tex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .16 0 0 0 0 .1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)' opacity='.3'/%3E%3C/svg%3E")}
+.d-D .dir-title{font-family:var(--f-ming);font-weight:700}
+.d-D .dir-title b{font-family:var(--f-didot);font-weight:700}
+.d-D .tip{background:var(--ink);color:var(--paper)}
+.d-D .frame{box-shadow:0 1px 0 #0000001a,0 18px 40px -22px #17140f66}
+
+.d-stage{background:var(--tex),var(--paper);color:var(--ink);font-family:var(--f-ming)}
+.d-mast{position:absolute;left:5cqw;right:5cqw;top:2.8cqw;height:4.9cqw;display:flex;align-items:center;gap:2.2cqw;border-bottom:.42cqw solid var(--ink)}
+.d-mast::after{content:"";position:absolute;left:0;right:0;bottom:-.95cqw;border-bottom:.09cqw solid var(--ink)}
+.d-tab{align-self:stretch;display:grid;place-items:center;padding:0 1.5cqw;background:var(--brand);color:var(--on);font-weight:700;font-size:2.5cqw;letter-spacing:.3em;text-indent:.3em}
+.d-mast-ev{font-size:2.7cqw;font-weight:700;letter-spacing:.04em}
+.d-mast-org{margin-left:auto;font-size:1.9cqw;font-weight:700;letter-spacing:.1em}
+.d-mast-meta{font:400 1.9cqw/1 var(--f-didot);padding-left:2.2cqw;border-left:.09cqw solid var(--ink);align-self:center;height:2.2cqw;display:flex;align-items:center;gap:.5cqw}
+.d-mast-meta i{font:700 1.6cqw/1 var(--f-ming);font-style:normal}
+
+/* 揭曉 */
+.d-band{position:absolute;right:5cqw;top:10.2cqw;bottom:2.8cqw;width:10.5cqw;background:var(--brand);color:var(--on);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:2.2cqw 0 1.8cqw}
+.d-band b{writing-mode:vertical-rl;text-orientation:upright;font-size:8.2cqw;font-weight:700;letter-spacing:.12em;-webkit-text-stroke:.1cqw currentColor}
+.d-band span{font:400 2.3cqw/1 var(--f-didot);display:flex;align-items:center;gap:.5cqw}
+.d-band span i{font:700 1.5cqw/1 var(--f-ming);font-style:normal}
+.d-kick{position:absolute;left:5cqw;top:11.4cqw;display:flex;align-items:baseline;gap:1.8cqw}
+.d-kick b{font-size:5cqw;font-weight:700;letter-spacing:.08em;-webkit-text-stroke:.06cqw currentColor}
+.d-kick span{font-size:2.6cqw;font-weight:700;padding-left:1.8cqw;border-left:.09cqw solid var(--ink)}
+.d-kick em{font:400 5.4cqw/1 var(--f-didot);font-style:normal;letter-spacing:-.01em;margin:0 .5cqw}
+.d-name{position:absolute;left:4.3cqw;top:18.6cqw;font-size:21.5cqw;font-weight:700;letter-spacing:.03em;white-space:nowrap;-webkit-text-stroke:.26cqw currentColor;paint-order:stroke fill}
+.d-deck{position:absolute;left:5cqw;right:18.5cqw;bottom:2.8cqw;height:8.2cqw;border-top:.09cqw solid var(--ink);display:flex;align-items:center;gap:2.4cqw}
+.d-deck b{font-size:3.8cqw;font-weight:700;letter-spacing:.06em}
+.d-deck span{font:400 4cqw/1 var(--f-didot);padding-left:2.4cqw;border-left:.09cqw solid var(--ink)}
+
+/* 問答 */
+.d-q{position:absolute;left:5cqw;top:11.6cqw;width:61cqw;font-size:6.1cqw;line-height:1.22 !important;font-weight:700;letter-spacing:.02em;-webkit-text-stroke:.08cqw currentColor;text-wrap:balance}
+.d-clock{position:absolute;right:5cqw;top:10.2cqw;width:24cqw;height:20.4cqw;border-left:.09cqw solid var(--ink);display:flex;align-items:flex-start;justify-content:flex-end;gap:.6cqw}
+.d-clock b{font:400 21.5cqw/.84 var(--f-didot);letter-spacing:-.04em}
+.d-clock i{font:700 2.4cqw/1 var(--f-ming);font-style:normal;margin-top:14.6cqw}
+.d-opts{position:absolute;left:5cqw;right:5cqw;top:30.6cqw;display:grid;grid-template-columns:1fr 1fr;gap:1.3cqw 2.2cqw}
+.d-opt{display:flex;align-items:center;gap:1.8cqw;height:8.3cqw;border-top:.42cqw solid var(--ink);border-bottom:.09cqw solid var(--ink)}
+.d-opt i{display:grid;place-items:center;width:6.2cqw;height:6.2cqw;font-size:3.3cqw}
+.d-opt em{font:400 5cqw/1 var(--f-didot);font-style:normal;width:3.4cqw}
+.d-opt b{font-size:4.5cqw;font-weight:700;letter-spacing:.05em}
+.d-foot{position:absolute;left:5cqw;right:5cqw;bottom:2.8cqw;display:flex;align-items:center;gap:1.6cqw;font-size:1.9cqw;font-weight:700}
+.d-foot em{font:400 2.6cqw/1 var(--f-didot);font-style:normal}
+.d-bar{flex:1;height:.42cqw;background:#17140f26;position:relative}
+.d-bar::after{content:"";position:absolute;inset:0;right:42.5%;background:var(--ink)}
+
+/* 手機 */
+.d-ph{background:var(--tex),var(--paper);color:var(--ink);display:flex;flex-direction:column;padding:20px 16px 16px}
+.d-ph-top{display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:10px;border-bottom:4px solid var(--ink);position:relative;margin-bottom:18px}
+.d-ph-top::after{content:"";position:absolute;left:0;right:0;bottom:-9px;border-bottom:1px solid var(--ink)}
+.d-ph-top span{font-size:17px;font-weight:600;line-height:1.3}
+.d-ph-top b{font:400 56px/.8 var(--f-didot);letter-spacing:-.03em}
+.d-ph-top b i{font:600 15px/1 var(--f-hei);font-style:normal;letter-spacing:0;margin-left:4px}
+.d-pad{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px}
+.d-pad button{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:14px;text-align:left;border-radius:2px;transition:transform .08s}
+.d-pad button:active{transform:scale(.98)}
+.d-pad svg{position:absolute;top:16px;right:16px;font-size:44px}
+.d-pad em{font:400 92px/.9 var(--f-didot);font-style:normal}
+.d-pad span{font-size:21px;font-weight:600;line-height:1.3;margin-top:6px;overflow-wrap:anywhere}
+.d-ok{display:flex;align-items:center;gap:12px;margin:6px 0 22px}
+.d-ok i{width:44px;height:44px;display:grid;place-items:center;background:var(--brand);color:var(--on)}
+.d-ok i svg{width:24px;height:24px}
+.d-ok b{font-size:26px;font-weight:600;line-height:1.2}
+.d-who{font-size:44px;line-height:1.15;font-weight:600;letter-spacing:.02em;overflow-wrap:anywhere}
+.d-who-sub{font-size:16px;color:var(--mute);margin-top:6px}
+.d-seat{margin-top:auto;border-top:4px solid var(--ink);padding-top:14px;display:flex;align-items:flex-end;justify-content:space-between}
+.d-seat span{font-size:20px;font-weight:600;line-height:1.3;padding-bottom:22px}
+.d-seat b{font:400 220px/.78 var(--f-didot);letter-spacing:-.05em}
+
+/* 後台、控台 */
+.d-D .win{background:#FBF9F4;color:var(--ink);border:1px solid #17140f2e}
+.d-D .adm-side{border-right:1px solid #17140f2e;background:var(--paper)}
+.d-D .adm-brand{font-family:var(--f-ming);font-size:18px}
+.d-D .adm-side a[aria-current]{background:var(--ink);color:var(--paper)}
+.d-D .adm-side a:hover:not([aria-current]){background:#17140f12}
+.d-D .adm-head h4{font-family:var(--f-ming);font-size:28px}
+.d-D .adm-stat b,.d-D .tbl .n{font-family:var(--f-didot);font-weight:400}
+.d-D .adm-stat b{font-size:24px}
+.d-D .tbl .n{font-size:16px}
+.d-D .btn{border:1px solid var(--ink);border-radius:2px}
+.d-D .btn:hover{background:#17140f12}
+.d-D .btn.primary{background:var(--ink);color:var(--paper)}
+.d-D .btn.primary:hover{background:#3a342b}
+.d-D .tbl th{border-top:3px solid var(--ink);border-bottom:1px solid var(--ink);color:var(--mute)}
+.d-D .tbl td{border-bottom:1px solid #17140f24}
+.d-D .tag{border:1px solid currentColor;border-radius:2px}
+.d-D .tag.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.d-D .tag.off{color:var(--mute)}
+.d-D .con-top{border-bottom:3px solid var(--ink)}
+.d-D .con-flow{border-right:1px solid #17140f2e;background:var(--paper)}
+.d-D .con-flow li.now{background:var(--ink);color:var(--paper)}
+.d-D .con-now{font-family:var(--f-ming);font-size:32px}
+.d-D .con-go{background:var(--brand);color:var(--on);border-radius:2px;font-family:var(--f-ming)}
+.d-D .con-prev{border-left:1px solid #17140f2e;background:var(--paper)}
+
+/* ==========================================================================
+   E 轉播
+   ========================================================================== */
+.d-E{background:#050607;color:#F4F5F7;--ground:#0D0F13;--panel:#191C23;--line:#2C313C;--text:#F4F5F7;--mute:#A0A7B4;--brand:#FFD60A;--on:#0D0F13;--tip-bg:#F4F5F7;
+  --qa:#2F55F5;--qa-on:#fff;--qb:#FF5A36;--qb-on:#0D0F13;--qc:#19C37D;--qc-on:#0D0F13;--qd:#FFE45C;--qd-on:#0D0F13}
+.d-E .dir-title{font-family:var(--f-heix);font-weight:800}
+.d-E .dir-title b{font-family:var(--f-din);font-weight:700;font-size:1.25em;line-height:.8;color:#FFD60A}
+.d-E .tip{background:#F4F5F7;color:#0D0F13}
+.d-E .frame{outline:1px solid var(--line)}
+.d-E .sw i{outline:1px solid #ffffff24;outline-offset:-1px}
+
+.e-stage{background:var(--ground);color:var(--text);font-family:var(--f-heix)}
+.e-stage::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle,#ffffff12 .09cqw,transparent .1cqw) 0 0/1.6cqw 1.6cqw}
+.e-top{position:absolute;left:5cqw;right:5cqw;top:2.8cqw;display:flex;justify-content:space-between;font-size:1.9cqw;font-weight:700;letter-spacing:.06em;z-index:2}
+.e-top span:first-child{color:var(--on)}
+.e-top.plain span:first-child{color:inherit}
+
+/* 揭曉 */
+.e-slab{position:absolute;left:0;top:0;bottom:5.4cqw;width:46cqw;background:var(--brand);color:var(--on);clip-path:polygon(0 0,100% 0,80% 100%,0 100%);padding:9cqw 0 0 5cqw}
+.e-slab b{display:block;font-size:7.4cqw;font-weight:900;letter-spacing:.04em}
+.e-slab i{display:block;font-size:2.8cqw;font-weight:800;font-style:normal;letter-spacing:.2em;margin-top:5.2cqw}
+.e-slab em{display:flex;align-items:baseline;gap:.9cqw;font:700 14.4cqw/.86 var(--f-din);font-style:normal;margin:1.6cqw 0 0 -.3cqw;letter-spacing:-.01em}
+.e-slab em small{font:800 2.8cqw/1 var(--f-heix)}
+.e-name{position:absolute;left:44cqw;right:5cqw;top:15.2cqw;font-size:15.2cqw;font-weight:900;letter-spacing:.02em;white-space:nowrap;text-align:right}
+.e-l3{position:absolute;right:5cqw;top:35.2cqw;display:flex;align-items:center;gap:1.8cqw;height:6.4cqw;padding:0 2.4cqw 0 2.8cqw;background:var(--panel);border-left:.7cqw solid var(--brand)}
+.e-l3 b{font-size:3.6cqw;font-weight:800;letter-spacing:.06em}
+.e-l3 span{font:700 4.6cqw/1 var(--f-din);color:var(--mute);padding-top:.5cqw}
+.e-tick{position:absolute;left:0;right:0;bottom:0;height:5.4cqw;background:var(--panel);border-top:.09cqw solid var(--line);display:flex;align-items:center;font-size:1.9cqw;font-weight:700;white-space:nowrap}
+.e-tick > b{align-self:stretch;display:grid;place-items:center;padding:0 2.2cqw 0 5cqw;background:var(--text);color:var(--ground);font-weight:900;letter-spacing:.2em}
+.e-tick span{display:flex;align-items:center;gap:1cqw;padding:0 2.2cqw;border-right:.09cqw solid var(--line);align-self:stretch;color:var(--mute)}
+.e-tick span em{font:700 2.6cqw/1 var(--f-din);font-style:normal;padding-top:.3cqw;color:var(--text)}
+.e-tick span.now{color:var(--text);box-shadow:inset 0 -.5cqw 0 var(--brand)}
+
+/* 問答 */
+.e-qn{position:absolute;left:5cqw;top:7.6cqw;font:700 3.4cqw/1 var(--f-din);color:var(--mute)}
+.e-qn b{color:var(--text);font-size:1.5em}
+.e-q{position:absolute;left:5cqw;top:13cqw;width:66cqw;font-size:6cqw;line-height:1.2 !important;font-weight:900;letter-spacing:.01em;text-wrap:balance}
+.e-clock{position:absolute;right:5cqw;top:7.6cqw;width:19cqw;height:19cqw;background:var(--brand);color:var(--on);display:grid;place-items:center}
+.e-clock b{font:700 17.5cqw/1 var(--f-din);padding-top:4.4cqw;letter-spacing:-.01em}
+.e-opts{position:absolute;left:5cqw;right:5cqw;top:29.4cqw;display:grid;grid-template-columns:1fr 1fr;gap:1.2cqw 1.6cqw}
+.e-opt{display:flex;align-items:stretch;height:8.6cqw;background:var(--panel)}
+.e-opt i{display:flex;align-items:center;gap:1.1cqw;padding:0 1.6cqw 0 1.7cqw;width:13.4cqw;font-size:3.1cqw}
+.e-opt i em{font:700 6.2cqw/1 var(--f-din);font-style:normal;padding-top:.8cqw}
+.e-opt b{display:flex;align-items:center;padding:0 2.2cqw;font-size:4.4cqw;font-weight:800;letter-spacing:.04em}
+.e-foot{position:absolute;left:0;right:0;bottom:0;height:5.4cqw;background:var(--panel);border-top:.09cqw solid var(--line);display:flex;align-items:center;gap:1.8cqw;padding:0 5cqw;font-size:1.9cqw;font-weight:700}
+.e-foot em{font:700 3cqw/1 var(--f-din);font-style:normal;padding-top:.4cqw}
+.e-foot em i{color:var(--mute);font-style:normal}
+.e-seg{flex:1;height:1.3cqw;background:repeating-linear-gradient(90deg,var(--line) 0 .9cqw,transparent .9cqw 1.2cqw);position:relative}
+.e-seg::after{content:"";position:absolute;inset:0;right:42.5%;background:repeating-linear-gradient(90deg,var(--brand) 0 .9cqw,transparent .9cqw 1.2cqw)}
+
+/* 手機 */
+.e-ph{background:var(--ground);color:var(--text);display:flex;flex-direction:column}
+.e-ph-top{display:flex;align-items:flex-end;justify-content:space-between;padding:18px 16px 8px}
+.e-ph-top span{font:700 30px/1 var(--f-din);color:var(--mute);padding-bottom:2px}
+.e-ph-top span b{color:var(--text);font-size:1.3em}
+.e-ph-top > b{font:700 72px/.74 var(--f-din)}
+.e-ph-bar{height:8px;margin:0 16px 14px;background:var(--line);position:relative}
+.e-ph-bar::after{content:"";position:absolute;inset:0;right:40%;background:var(--brand)}
+.e-pad{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:8px;padding:0 16px 16px}
+.e-pad button{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:14px;text-align:left;transition:transform .08s}
+.e-pad button:active{transform:scale(.98)}
+.e-pad svg{position:absolute;top:16px;right:16px;font-size:42px}
+.e-pad em{position:absolute;top:14px;left:14px;font:700 104px/.8 var(--f-din);font-style:normal}
+.e-pad span{font-size:22px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.e-ok{background:var(--brand);color:var(--on);padding:26px 20px 30px;clip-path:polygon(0 0,100% 0,100% 84%,0 100%)}
+.e-ok p{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;line-height:1.3}
+.e-ok p svg{width:24px;height:24px}
+.e-ok b{display:block;font:900 54px/1.15 var(--f-heix);margin-top:14px;letter-spacing:.02em;overflow-wrap:anywhere}
+.e-ok span{display:block;font-size:17px;font-weight:600;margin-top:6px;padding-bottom:26px}
+.e-seat{margin-top:auto;padding:0 20px 20px;display:flex;align-items:flex-end;justify-content:space-between}
+.e-seat span{font-size:20px;font-weight:700;color:var(--mute);padding-bottom:34px}
+.e-seat b{font:700 290px/.72 var(--f-din);letter-spacing:-.02em}
+
+/* 後台（亮）、控台（暗） */
+.d-E .win.adm-win{background:#fff;color:#0D0F13;--tip-bg:#0D0F13}
+.d-E .adm-win .tip{background:#0D0F13;color:#fff}
+.d-E .adm-side{background:#0D0F13;color:#F4F5F7}
+.d-E .adm-side a[aria-current]{background:var(--brand);color:var(--on);font-weight:700}
+.d-E .adm-side a:hover:not([aria-current]){background:#ffffff14}
+.d-E .adm-head h4{font-family:var(--f-heix);font-weight:800}
+.d-E .adm-stat b,.d-E .tbl .n{font-family:var(--f-din);font-weight:700}
+.d-E .adm-stat b{font-size:30px;line-height:1;vertical-align:-5px}
+.d-E .tbl .n{font-size:19px;line-height:1;position:relative;top:2px}
+.d-E .btn{border:1.5px solid #0D0F13}
+.d-E .btn:hover{background:#0d0f1312}
+.d-E .btn.primary{background:#0D0F13;color:#fff}
+.d-E .btn.primary:hover{background:#2c313c}
+.d-E .tbl th{background:#0D0F13;color:#F4F5F7}
+.d-E .tbl td{border-bottom:1px solid #0d0f131f}
+.d-E .tag.on{background:var(--brand);color:var(--on)}
+.d-E .tag.off{color:#5a606b;box-shadow:inset 0 0 0 1px #0d0f1340}
+.d-E .tag{font-family:var(--f-hei)}
+.d-E .win.con-win{background:var(--ground);color:var(--text);outline:1px solid var(--line)}
+.d-E .con-top{background:var(--panel);border-bottom:1px solid var(--line)}
+.d-E .con-top b{font:700 19px/1 var(--f-din);position:relative;top:2px}
+.d-E .con-top .btn{border:1px solid var(--mute)}
+.d-E .con-flow{border-right:1px solid var(--line)}
+.d-E .con-flow li.now{background:var(--text);color:var(--ground);font-weight:700}
+.d-E .con-now{font-family:var(--f-heix);font-weight:800}
+.d-E .con-state{color:var(--mute)}
+.d-E .con-go{background:var(--brand);color:var(--on);font-family:var(--f-heix);font-weight:900}
+.d-E .con-sub .btn{border:1px solid var(--mute)}
+.d-E .con-sub .btn:hover{background:#ffffff14}
+.d-E .con-prev{border-left:1px solid var(--line)}
+
+/* ==========================================================================
+   F 摸彩券
+   ========================================================================== */
+.d-F{background:#0A4A3A;color:#F6EFDD;--cream:#F6EFDD;--ink:#1B1A17;--red:#B02A12;--mute:#5F584A;--brand:#0C5A47;--on:#F6EFDD;--tip-bg:#1B1A17;
+  --tex:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .24 0 0 0 0 .12 0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)' opacity='.28'/%3E%3C/svg%3E")}
+.d-F .dir-title{font-family:var(--f-heix);font-weight:800}
+.d-F .dir-title b{font-family:var(--f-slab);font-weight:700;color:#F6EFDD}
+.d-F .tip{background:var(--ink);color:var(--cream)}
+.d-F .frame{box-shadow:0 0 0 1px #f6efdd33,0 24px 50px -26px #000a}
+.d-F .sw i{outline:1px solid #f6efdd33;outline-offset:-1px}
+
+.f-stage{background:var(--brand);color:var(--on);font-family:var(--f-heix)}
+.f-stage::before{content:"";position:absolute;inset:-20%;z-index:-1;
+  background:
+   repeating-radial-gradient(circle at 18% 110%,color-mix(in srgb,var(--on) 9%,transparent) 0 .07cqw,transparent .07cqw 1.1cqw),
+   repeating-radial-gradient(circle at 84% -12%,color-mix(in srgb,var(--on) 7%,transparent) 0 .07cqw,transparent .07cqw 1.4cqw)}
+.f-top{position:absolute;left:5cqw;right:5cqw;top:2.8cqw;display:flex;justify-content:space-between;font-size:1.9cqw;font-weight:700;letter-spacing:.06em}
+.f-shadow{position:absolute;filter:drop-shadow(0 .25cqw .3cqw #0005) drop-shadow(0 1.6cqw 2.4cqw #0006)}
+.f-tk{width:100%;height:100%;background:var(--tex),var(--cream);color:var(--ink);display:flex;
+  --px:24cqw;--r:1.5cqw;
+  -webkit-mask:radial-gradient(circle var(--r) at var(--px) 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle var(--r) at var(--px) 100%,#0000 97%,#000) bottom/100% 51% no-repeat;
+  mask:radial-gradient(circle var(--r) at var(--px) 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle var(--r) at var(--px) 100%,#0000 97%,#000) bottom/100% 51% no-repeat}
+.f-stub{flex:none;width:var(--px);border-right:.22cqw dashed #1b1a1766;display:flex;flex-direction:column}
+
+/* 揭曉 */
+.f-back{position:absolute;background:#E2D8BE;border-radius:.3cqw;box-shadow:0 .8cqw 1.6cqw #0005}
+.f-back.b1{left:11cqw;top:9cqw;width:80cqw;height:37cqw;transform:rotate(-3.2deg)}
+.f-back.b2{left:8cqw;top:10.5cqw;width:82cqw;height:37cqw;transform:rotate(2.1deg);background:#EBE2CA}
+.f-win{left:8cqw;right:8cqw;top:8.6cqw;height:39cqw}
+.f-win .f-stub{padding:3cqw 0 2.6cqw 3cqw;justify-content:space-between}
+.f-win .f-stub b{font-size:7.6cqw;font-weight:900;letter-spacing:.04em}
+.f-amt{display:flex;flex-direction:column;gap:.9cqw;font-size:2.3cqw;font-weight:800}
+.f-amt em{font:700 5.1cqw/1 var(--f-slab);font-style:normal;color:var(--red);letter-spacing:-.03em;margin-left:-.2cqw}
+.f-body{flex:1;position:relative;padding:3cqw 3.4cqw 2.6cqw 3.6cqw;display:flex;flex-direction:column;min-width:0}
+.f-no{font:700 2.5cqw/1 var(--f-slab);color:var(--red);letter-spacing:.04em;margin-left:auto}
+.f-name{font-size:15.4cqw;font-weight:900;letter-spacing:.03em;white-space:nowrap;margin:auto 0 0 -.5cqw}
+.f-dept{display:flex;align-items:baseline;font-size:3.7cqw;font-weight:800;letter-spacing:.08em;margin-top:2.2cqw;padding-top:2cqw;border-top:.12cqw solid var(--ink)}
+.f-stamp{position:absolute;right:3cqw;top:1.5cqw;width:10.4cqw;height:10.4cqw;border-radius:50%;border:.42cqw solid var(--red);color:var(--red);display:grid;place-items:center;transform:rotate(-11deg);filter:url(#rough);mix-blend-mode:multiply}
+.f-stamp::before{content:"";position:absolute;inset:.55cqw;border-radius:50%;border:.12cqw solid var(--red)}
+.f-stamp b{font-size:3.2cqw;font-weight:900;letter-spacing:.1em;text-indent:.1em}
+.f-stamp i{position:absolute;bottom:1.5cqw;font:700 1.15cqw/1 var(--f-slab);font-style:normal;letter-spacing:.06em}
+.f-count{position:absolute;right:5cqw;bottom:2.8cqw;font:700 2.4cqw/1 var(--f-slab)}
+.f-ev{position:absolute;left:5cqw;bottom:2.8cqw;font-size:1.9cqw;font-weight:700;letter-spacing:.06em}
+
+/* 問答 */
+.f-qt{left:5cqw;top:7.4cqw;width:68cqw;height:19.6cqw}
+.f-qt .f-tk{--px:14cqw;--r:1.2cqw}
+.f-qt .f-stub{align-items:center;justify-content:center;gap:1.4cqw;font-size:1.9cqw;font-weight:800}
+.f-qt .f-stub p{display:flex;align-items:baseline;gap:.7cqw;font-size:2.4cqw}
+.f-qt .f-stub em{font:700 8.4cqw/.9 var(--f-slab);font-style:normal;color:var(--red)}
+.f-qtext{flex:1;display:block;align-self:center;padding:0 3cqw;font-size:5.4cqw;line-height:1.22 !important;font-weight:900;letter-spacing:.01em;text-wrap:balance}
+.f-clock{left:75.4cqw;top:7.4cqw;width:19.6cqw;height:19.6cqw}
+.f-clock div{width:100%;height:100%;border-radius:50%;background:var(--tex),var(--cream);color:var(--red);display:grid;place-items:center;position:relative}
+.f-clock div::before{content:"";position:absolute;inset:1cqw;border-radius:50%;border:.16cqw solid var(--ink);opacity:.5}
+.f-clock b{font:700 10.6cqw/1 var(--f-slab);letter-spacing:-.04em}
+.f-opts{position:absolute;left:5cqw;right:5cqw;top:29.6cqw;display:grid;grid-template-columns:1fr 1fr;gap:1.3cqw 1.6cqw}
+.f-opt{position:relative;height:8.6cqw;filter:drop-shadow(0 .5cqw .8cqw #0005)}
+.f-opt .f-tk{--px:12.6cqw;--r:.9cqw;align-items:stretch}
+.f-opt .f-stub{flex-direction:row;align-items:center;justify-content:center;gap:1.1cqw;font-size:3.1cqw;border-right-color:#1b1a1755}
+.f-opt .f-stub em{font:700 4.8cqw/1 var(--f-slab);font-style:normal}
+.f-opt b{display:flex;align-items:center;padding:0 2.4cqw;font-size:4.4cqw;font-weight:900;letter-spacing:.04em}
+.f-foot{position:absolute;left:5cqw;right:5cqw;bottom:2.8cqw;display:flex;align-items:center;gap:1.6cqw;font-size:1.9cqw;font-weight:700}
+.f-foot em{font:700 2.4cqw/1 var(--f-slab);font-style:normal}
+.f-holes{flex:1;height:1cqw;background:radial-gradient(circle,color-mix(in srgb,var(--on) 30%,transparent) .34cqw,transparent .37cqw) 0 50%/1.5cqw 1cqw repeat-x;position:relative}
+.f-holes::after{content:"";position:absolute;inset:0;right:42.5%;background:radial-gradient(circle,var(--on) .34cqw,transparent .37cqw) 0 50%/1.5cqw 1cqw repeat-x}
+
+/* 手機 */
+.f-ph{background:var(--brand);color:var(--on);display:flex;flex-direction:column;padding:18px 16px 16px}
+.f-ph::before{content:"";position:absolute;inset:-10%;z-index:-1;background:repeating-radial-gradient(circle at 10% 108%,color-mix(in srgb,var(--on) 9%,transparent) 0 1px,transparent 1px 9px)}
+.f-ph-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.f-ph-top span{font-size:18px;font-weight:700;line-height:1.3}
+.f-ph-top b{width:68px;height:68px;border-radius:50%;background:var(--cream);color:var(--red);display:grid;place-items:center;font:700 34px/1 var(--f-slab);letter-spacing:-.03em;box-shadow:0 4px 10px #0004}
+.f-pad{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px}
+.f-pad button{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:14px;text-align:left;border-radius:6px;transition:transform .08s;
+  -webkit-mask:radial-gradient(circle 9px at 0 62%,#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle 9px at 100% 62%,#0000 97%,#000) right/51% 100% no-repeat;
+  mask:radial-gradient(circle 9px at 0 62%,#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle 9px at 100% 62%,#0000 97%,#000) right/51% 100% no-repeat}
+.f-pad button::after{content:"";position:absolute;left:14px;right:14px;top:62%;border-top:2px dashed currentColor;opacity:.45}
+.f-pad button:active{transform:scale(.98)}
+.f-pad svg{position:absolute;top:18px;right:18px;font-size:42px}
+.f-pad em{position:absolute;top:14px;left:16px;font:700 84px/1 var(--f-slab);font-style:normal}
+.f-pad span{font-size:21px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.f-pass{flex:1;display:flex;flex-direction:column;background:var(--tex),var(--cream);color:var(--ink);border-radius:10px;margin-top:2px;
+  -webkit-mask:radial-gradient(circle 13px at 0 56%,#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle 13px at 100% 56%,#0000 97%,#000) right/51% 100% no-repeat;
+  mask:radial-gradient(circle 13px at 0 56%,#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle 13px at 100% 56%,#0000 97%,#000) right/51% 100% no-repeat}
+.f-pass-a{height:56%;padding:22px 24px;display:flex;flex-direction:column;border-bottom:2px dashed #1b1a1766}
+.f-pass-a p{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;line-height:1.3;color:var(--brand)}
+.f-pass-a p svg{width:26px;height:26px}
+.f-pass-a b{font:900 52px/1.15 var(--f-heix);letter-spacing:.02em;margin-top:auto;overflow-wrap:anywhere}
+.f-pass-a span{font-size:17px;font-weight:600;color:var(--mute);margin-top:6px}
+.f-pass-a i{font:700 15px/1 var(--f-slab);font-style:normal;color:var(--red);letter-spacing:.04em;margin-top:14px}
+.f-pass-b{flex:1;padding:14px 24px 18px;display:flex;align-items:flex-end;justify-content:space-between}
+.f-pass-b span{font-size:20px;font-weight:700;padding-bottom:26px}
+.f-pass-b b{font:700 176px/.82 var(--f-slab);color:var(--red);letter-spacing:-.06em}
+
+/* 後台、控台 */
+.d-F .win{background:#FBF8F0;color:var(--ink);border-radius:10px}
+.d-F .adm-side{background:var(--brand);color:var(--cream)}
+.d-F .adm-side a{border-radius:6px}
+.d-F .adm-side a[aria-current]{background:var(--cream);color:var(--ink);font-weight:700}
+.d-F .adm-side a:hover:not([aria-current]){background:#f6efdd1f}
+.d-F .adm-head h4{font-family:var(--f-heix);font-weight:800}
+.d-F .adm-stat b,.d-F .tbl .n{font-family:var(--f-slab);font-weight:700}
+.d-F .adm-stat b{color:var(--red)}
+.d-F .tbl .n{font-size:14px}
+.d-F .btn{border:1.5px solid var(--ink);border-radius:6px}
+.d-F .btn:hover{background:#1b1a1710}
+.d-F .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--cream)}
+.d-F .btn.primary:hover{background:#0a4a3a}
+.d-F .tbl th{border-bottom:2px dashed #1b1a1766;color:var(--mute)}
+.d-F .tbl td{border-bottom:1px solid #1b1a171f}
+.d-F .tag{border-radius:999px}
+.d-F .tag.on{background:var(--brand);color:var(--cream)}
+.d-F .tag.off{color:var(--mute);box-shadow:inset 0 0 0 1px #1b1a1740}
+.d-F .con-top{background:var(--brand);color:var(--cream)}
+.d-F .con-top .btn{border:1px solid var(--cream);border-radius:6px}
+.d-F .con-top b{font-family:var(--f-slab)}
+.d-F .con-flow{border-right:2px dashed #1b1a1744}
+.d-F .con-flow li{border-radius:6px}
+.d-F .con-flow li.now{background:var(--ink);color:var(--cream)}
+.d-F .con-now{font-family:var(--f-heix);font-weight:800}
+.d-F .con-state{color:var(--mute)}
+.d-F .con-go{background:var(--red);color:#fff;border-radius:8px;font-family:var(--f-heix);font-weight:900}
+.d-F .con-sub .btn{border-radius:6px}
+.d-F .con-prev{border-left:2px dashed #1b1a1744}
+
+/* ---------- 全螢幕看舞台：?stage=D ---------- */
+html.solo,html.solo body{height:100%;overflow:hidden;background:#000}
+html.solo body > *{display:none}
+html.solo body > .solo-host{display:grid;place-items:center;height:100%}
+html.solo .solo-host .stage{width:min(100vw,177.78vh)}
+
+/* ---------- 窄螢幕 ---------- */
+@media (max-width:1100px){
+  .row-phones{grid-template-columns:repeat(2,minmax(0,375px))}
+  .row-phones > :last-child{grid-column:1/-1}
+  .con-body{grid-template-columns:200px minmax(0,1fr)}
+  .con-prev{grid-column:1/-1;border-left:0 !important}
+}
+@media (max-width:820px){
+  .top,.dir{padding-left:16px;padding-right:16px}
+  .dir{padding-top:40px;padding-bottom:48px}
+  .dir-in{gap:40px}
+  .dir-head,.row-3,.specs,.row-phones{grid-template-columns:minmax(0,1fr)}
+  .dir-title{font-size:44px}
+  .adm,.con-body{grid-template-columns:minmax(0,1fr)}
+  .adm-side{flex-direction:row;flex-wrap:wrap;padding:12px}
+  .adm-brand,.adm-ev{width:100%;padding-bottom:4px}
+  .adm-main{padding:16px}
+  .adm-actions{margin-left:0}
+  .con-flow{border-right:0 !important}
+  .con-main{padding:20px 16px}
+  .con-top .btn{height:44px}
+  .adm-side a,.top nav a{min-height:44px;display:inline-flex;align-items:center}
+  .sw i,.sw-names span{width:44px}
+  .sw i{height:44px}
+  .proof-row{grid-template-columns:minmax(0,1fr)}
+  .type-spec b{font-size:26px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none !important}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="s-a" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5"/></symbol>
+    <symbol id="s-b" viewBox="0 0 24 24"><rect x="2.5" y="2.5" width="19" height="19"/></symbol>
+    <symbol id="s-c" viewBox="0 0 24 24"><path d="M12 2 23 21.5H1z"/></symbol>
+    <symbol id="s-d" viewBox="0 0 24 24"><path d="m12 1 3.2 7.2 7.8.8-5.8 5.3 1.6 7.7L12 18.1 5.2 22l1.6-7.7L1 9l7.8-.8z"/></symbol>
+    <symbol id="s-ok" viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square"/></symbol>
+    <!-- 紅綠色盲（綠色弱）模擬 -->
+    <filter id="deut"><feColorMatrix values=".625 .375 0 0 0  .7 .3 0 0 0  0 .3 .7 0 0  0 0 0 1 0"/></filter>
+    <!-- 印章的毛邊 -->
+    <filter id="rough" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/></filter>
+  </defs>
+</svg>
+
+<header class="top">
+  <div>
+    <h1>發發互動 視覺方向 v2</h1>
+    <p>三個方向畫同一組畫面。主辦主色在三個方向都只當底色用，上面的字自動換黑或白。</p>
+  </div>
+  <nav aria-label="方向"><a href="#D">D 號外</a><a href="#E">E 轉播</a><a href="#F">F 摸彩券</a></nav>
+</header>
+
+<!-- ====================================================================== D -->
+<section class="dir d-D" id="D">
+<div class="dir-in">
+  <div class="dir-head">
+    <div>
+      <h2 class="dir-title"><b>D</b>號外</h2>
+      <p class="dir-lead">把得獎者當頭版新聞來排。紙色底、墨色字、明體大標，主辦主色是唯一的套色。</p>
+    </div>
+    <div>
+      <div class="sw"><i style="background:#F2EDE1"></i><i style="background:#17140F"></i><i style="background:#5B5448"></i><i style="background:#C4301B"></i></div>
+      <div class="sw-names"><span>紙 F2EDE1</span><span>墨 17140F</span><span>灰 5B5448</span><span>主色 C4301B</span></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">舞台 抽獎揭曉</p>
+    <div class="stage d-stage frame" id="D-reveal">
+      <div class="d-mast"><span class="d-mast-ev">2027 春酒晚會</span><span class="d-mast-org">鯨嶼科技</span><span class="d-mast-meta">1<i>月</i>22<i>日</i></span></div>
+      <div class="d-kick"><b>頭獎</b><span>現金<em>50,000</em>元</span></div>
+      <h3 class="d-name is-name">林志強</h3>
+      <div class="d-deck is-hide"><b>業務部</b><span>A1024</span></div>
+      <div class="d-band"><b>號外</b><span>1<i>／</i>1</span></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">舞台 問答出題</p>
+    <div class="stage d-stage frame" id="D-quiz">
+      <div class="d-mast"><span class="d-tab">問答</span><span class="d-mast-ev">2027 春酒晚會</span><span class="d-mast-org">鯨嶼科技</span><span class="d-mast-meta"><i>第</i>3<i>題／共</i>10<i>題</i></span></div>
+      <h3 class="d-q"><span class="ph">今年員工旅遊</span><span class="ph">去了哪裡？</span></h3>
+      <div class="d-clock"><b>12</b><i>秒</i></div>
+      <div class="d-opts">
+        <div class="d-opt"><i class="qa"><svg class="shape"><use href="#s-a"/></svg></i><em>A</em><b>花蓮</b></div>
+        <div class="d-opt"><i class="qb"><svg class="shape"><use href="#s-b"/></svg></i><em>B</em><b>墾丁</b></div>
+        <div class="d-opt"><i class="qc"><svg class="shape"><use href="#s-c"/></svg></i><em>C</em><b>日月潭</b></div>
+        <div class="d-opt"><i class="qd"><svg class="shape"><use href="#s-d"/></svg></i><em>D</em><b>澎湖</b></div>
+      </div>
+      <div class="d-foot"><span>已作答</span><em>184</em><span class="d-bar"></span><em>320</em></div>
+    </div>
+  </div>
+
+  <div class="row row-phones">
+    <div>
+      <p class="lab">手機 答題</p>
+      <div class="phone d-ph frame">
+        <div class="d-ph-top"><span>第 3 題</span><b class="num">12<i>秒</i></b></div>
+        <div class="d-pad">
+          <button class="qa"><svg class="shape"><use href="#s-a"/></svg><em>A</em><span>花蓮</span></button>
+          <button class="qb"><svg class="shape"><use href="#s-b"/></svg><em>B</em><span>墾丁</span></button>
+          <button class="qc"><svg class="shape"><use href="#s-c"/></svg><em>C</em><span>日月潭</span></button>
+          <button class="qd"><svg class="shape"><use href="#s-d"/></svg><em>D</em><span>澎湖</span></button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="lab">手機 報到完成</p>
+      <div class="phone d-ph frame">
+        <div class="d-ph-top"><span>2027 春酒晚會</span><span>鯨嶼科技</span></div>
+        <div class="d-ok"><i><svg><use href="#s-ok"/></svg></i><b>報到完成</b></div>
+        <p class="d-who">林志強</p>
+        <p class="d-who-sub">業務部　A1024</p>
+        <div class="d-seat"><span>桌次</span><b class="num">12</b></div>
+      </div>
+    </div>
+    <div>
+      <p class="lab">問答四色</p>
+      <div class="proof">
+        <div class="proof-row"><span>原色</span><div class="qs"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+        <div class="proof-row"><span>紅綠色盲</span><div class="qs deut"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+        <div class="proof-row"><span>灰階</span><div class="qs gray"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+      </div>
+      <div class="type-spec">
+        <div><span>大標</span><b style="font-family:var(--f-ming);font-weight:700">恭喜中獎 林志強</b></div>
+        <div><span>數字</span><b style="font-family:var(--f-didot)">50,000　A1024</b></div>
+        <div><span>內文</span><b style="font-size:17px;font-weight:500">掃 QR 就能報到，入座後看大螢幕。</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div data-tpl="adm"></div>
+  <div data-tpl="con" data-src="D-reveal"></div>
+
+  <div>
+    <p class="lab">換成主辦主色</p>
+    <div class="row row-3">
+      <div class="frame" data-clone="D-reveal" data-brand="#C4301B"></div>
+      <div class="frame" data-clone="D-reveal" data-brand="#123E9C"></div>
+      <div class="frame" data-clone="D-reveal" data-brand="#B8E04A"></div>
+    </div>
+  </div>
+
+  <div class="specs">
+    <div><h4>適合</h4><p>表揚、頒獎、週年慶、媒體與金融業。拍照上傳最好看，印成座位卡與海報也是同一套。</p></div>
+    <div><h4>缺點</h4><p>整片淺底在很暗的宴會廳會偏亮，需要一個深色的「夜版」。氣氛偏穩重，不夠吵。</p></div>
+    <div><h4>字型</h4><p>舞台與後台的大標要明體粗字。Mac 用內建宋體；Windows 沒有夠粗的明體，要帶 Noto Serif TC Black（Google Fonts，整套約 5 到 8 MB，估計值），收進控台的離線包。手機頁中文用系統黑體，只有數字用襯線，不載入字型。</p></div>
+  </div>
+</div>
+</section>
+
+<!-- ====================================================================== E -->
+<section class="dir d-E" id="E">
+<div class="dir-in">
+  <div class="dir-head">
+    <div>
+      <h2 class="dir-title"><b>E</b>轉播</h2>
+      <p class="dir-lead">照體育轉播的字卡來排。黑底、窄體大數字、超粗黑體，主辦主色是隊色。</p>
+    </div>
+    <div>
+      <div class="sw"><i style="background:#0D0F13"></i><i style="background:#191C23"></i><i style="background:#F4F5F7"></i><i style="background:#A0A7B4"></i><i style="background:#FFD60A"></i></div>
+      <div class="sw-names"><span>底 0D0F13</span><span>板 191C23</span><span>字 F4F5F7</span><span>灰 A0A7B4</span><span>主色 FFD60A</span></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">舞台 抽獎揭曉</p>
+    <div class="stage e-stage frame" id="E-reveal">
+      <div class="e-slab"><b>頭獎</b><i>現金</i><em>50,000<small>元</small></em></div>
+      <div class="e-top"><span>2027 春酒晚會</span><span>鯨嶼科技</span></div>
+      <h3 class="e-name is-name">林志強</h3>
+      <div class="e-l3 is-hide"><b>業務部</b><span>A1024</span></div>
+      <div class="e-tick"><b>獎項</b><span class="now">頭獎 現金 50,000 元<em>1/1</em></span><span>二獎 雙人來回機票<em>0/3</em></span><span>三獎 氣炸鍋<em>5/5</em></span></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">舞台 問答出題</p>
+    <div class="stage e-stage frame" id="E-quiz">
+      <div class="e-top plain"><span>2027 春酒晚會</span><span>鯨嶼科技</span></div>
+      <div class="e-qn"><b>3</b> / 10</div>
+      <h3 class="e-q"><span class="ph">今年員工旅遊</span><span class="ph">去了哪裡？</span></h3>
+      <div class="e-clock"><b>12</b></div>
+      <div class="e-opts">
+        <div class="e-opt"><i class="qa"><em>A</em><svg class="shape"><use href="#s-a"/></svg></i><b>花蓮</b></div>
+        <div class="e-opt"><i class="qb"><em>B</em><svg class="shape"><use href="#s-b"/></svg></i><b>墾丁</b></div>
+        <div class="e-opt"><i class="qc"><em>C</em><svg class="shape"><use href="#s-c"/></svg></i><b>日月潭</b></div>
+        <div class="e-opt"><i class="qd"><em>D</em><svg class="shape"><use href="#s-d"/></svg></i><b>澎湖</b></div>
+      </div>
+      <div class="e-foot"><span>已作答</span><em>184<i> / 320</i></em><span class="e-seg"></span></div>
+    </div>
+  </div>
+
+  <div class="row row-phones">
+    <div>
+      <p class="lab">手機 答題</p>
+      <div class="phone e-ph frame">
+        <div class="e-ph-top"><span><b>3</b> / 10</span><b class="num">12</b></div>
+        <div class="e-ph-bar"></div>
+        <div class="e-pad">
+          <button class="qa"><em>A</em><svg class="shape"><use href="#s-a"/></svg><span>花蓮</span></button>
+          <button class="qb"><em>B</em><svg class="shape"><use href="#s-b"/></svg><span>墾丁</span></button>
+          <button class="qc"><em>C</em><svg class="shape"><use href="#s-c"/></svg><span>日月潭</span></button>
+          <button class="qd"><em>D</em><svg class="shape"><use href="#s-d"/></svg><span>澎湖</span></button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="lab">手機 報到完成</p>
+      <div class="phone e-ph frame">
+        <div class="e-ok"><p><svg><use href="#s-ok"/></svg>報到完成</p><b>林志強</b><span>業務部　A1024</span></div>
+        <div class="e-seat"><span>桌次</span><b class="num">12</b></div>
+      </div>
+    </div>
+    <div>
+      <p class="lab">問答四色</p>
+      <div class="proof">
+        <div class="proof-row"><span>原色</span><div class="qs"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+        <div class="proof-row"><span>紅綠色盲</span><div class="qs deut"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+        <div class="proof-row"><span>灰階</span><div class="qs gray"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+      </div>
+      <div class="type-spec">
+        <div><span>大標</span><b style="font-family:var(--f-heix);font-weight:900">恭喜中獎 林志強</b></div>
+        <div><span>數字</span><b style="font-family:var(--f-din);font-weight:700;font-size:44px;line-height:.9">50,000　A1024</b></div>
+        <div><span>內文</span><b style="font-size:17px;font-weight:500">掃 QR 就能報到，入座後看大螢幕。</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div data-tpl="adm"></div>
+  <div data-tpl="con" data-src="E-reveal"></div>
+
+  <div>
+    <p class="lab">換成主辦主色</p>
+    <div class="row row-3">
+      <div class="frame" data-clone="E-reveal" data-brand="#FFD60A"></div>
+      <div class="frame" data-clone="E-reveal" data-brand="#E5182A"></div>
+      <div class="frame" data-clone="E-reveal" data-brand="#1746D1"></div>
+    </div>
+  </div>
+
+  <div class="specs">
+    <div><h4>適合</h4><p>尾牙、競賽型問答、科技與業務團隊。暗場最清楚，氣氛最熱，排行榜與倒數最有戲。</p></div>
+    <div><h4>缺點</h4><p>不夠溫馨，家庭日或長官多的場合偏衝。主辦主色很暗時色塊跟黑底分不開，系統要自動加一條白邊。</p></div>
+    <div><h4>字型</h4><p>中文全用系統黑體，不載入中文字型；Windows 上最粗只到微軟正黑體粗體，氣勢會弱一階。數字要一套窄體（例如 Google Fonts 的 Barlow Condensed 700，只取數字與英文約 15 到 20 KB，估計值）。手機用系統內建的窄體，不載入字型。</p></div>
+  </div>
+</div>
+</section>
+
+<!-- ====================================================================== F -->
+<section class="dir d-F" id="F">
+<div class="dir-in">
+  <div class="dir-head">
+    <div>
+      <h2 class="dir-title"><b>F</b>摸彩券</h2>
+      <p class="dir-lead">每個畫面都是一張票。主辦主色鋪滿底，內容印在米色票券上，所以主色怎麼換字都清楚。</p>
+    </div>
+    <div>
+      <div class="sw"><i style="background:#0C5A47"></i><i style="background:#F6EFDD"></i><i style="background:#1B1A17"></i><i style="background:#B02A12"></i><i style="background:#5F584A"></i></div>
+      <div class="sw-names"><span>主色 0C5A47</span><span>票 F6EFDD</span><span>墨 1B1A17</span><span>號碼 B02A12</span><span>灰 5F584A</span></div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">舞台 抽獎揭曉</p>
+    <div class="stage f-stage frame" id="F-reveal">
+      <div class="f-top"><span>2027 春酒晚會</span><span>鯨嶼科技</span></div>
+      <div class="f-back b1"></div><div class="f-back b2"></div>
+      <div class="f-shadow f-win"><div class="f-tk">
+        <div class="f-stub"><b>頭獎</b><div class="f-amt"><span>現金</span><em>50,000</em><span>元</span></div></div>
+        <div class="f-body">
+          <h3 class="f-name is-name">林志強</h3>
+          <p class="f-dept is-hide">業務部<span class="f-no">No. A1024</span></p>
+          <div class="f-stamp is-hide"><b>得獎</b><i>2027.01.22</i></div>
+        </div>
+      </div></div>
+      <div class="f-count">1 / 1</div>
+    </div>
+  </div>
+
+  <div>
+    <p class="lab">舞台 問答出題</p>
+    <div class="stage f-stage frame" id="F-quiz">
+      <div class="f-top"><span>2027 春酒晚會</span><span>鯨嶼科技</span></div>
+      <div class="f-shadow f-qt"><div class="f-tk"><div class="f-stub"><p>第<em>3</em>題</p><span>共 10 題</span></div><h3 class="f-qtext"><span class="ph">今年員工旅遊</span><span class="ph">去了哪裡？</span></h3></div></div>
+      <div class="f-shadow f-clock"><div><b>12</b></div></div>
+      <div class="f-opts">
+        <div class="f-opt"><div class="f-tk"><div class="f-stub qa"><svg class="shape"><use href="#s-a"/></svg><em>A</em></div><b>花蓮</b></div></div>
+        <div class="f-opt"><div class="f-tk"><div class="f-stub qb"><svg class="shape"><use href="#s-b"/></svg><em>B</em></div><b>墾丁</b></div></div>
+        <div class="f-opt"><div class="f-tk"><div class="f-stub qc"><svg class="shape"><use href="#s-c"/></svg><em>C</em></div><b>日月潭</b></div></div>
+        <div class="f-opt"><div class="f-tk"><div class="f-stub qd"><svg class="shape"><use href="#s-d"/></svg><em>D</em></div><b>澎湖</b></div></div>
+      </div>
+      <div class="f-foot"><span>已作答</span><em>184 / 320</em><span class="f-holes"></span></div>
+    </div>
+  </div>
+
+  <div class="row row-phones">
+    <div>
+      <p class="lab">手機 答題</p>
+      <div class="phone f-ph frame">
+        <div class="f-ph-top"><span>第 3 題</span><b class="num">12</b></div>
+        <div class="f-pad">
+          <button class="qa"><em>A</em><svg class="shape"><use href="#s-a"/></svg><span>花蓮</span></button>
+          <button class="qb"><em>B</em><svg class="shape"><use href="#s-b"/></svg><span>墾丁</span></button>
+          <button class="qc"><em>C</em><svg class="shape"><use href="#s-c"/></svg><span>日月潭</span></button>
+          <button class="qd"><em>D</em><svg class="shape"><use href="#s-d"/></svg><span>澎湖</span></button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="lab">手機 報到完成</p>
+      <div class="phone f-ph frame">
+        <div class="f-ph-top" style="margin-bottom:12px"><span>2027 春酒晚會</span><span>鯨嶼科技</span></div>
+        <div class="f-pass">
+          <div class="f-pass-a"><p><svg><use href="#s-ok"/></svg>報到完成</p><b>林志強</b><span>業務部</span><i>No. A1024</i></div>
+          <div class="f-pass-b"><span>桌次</span><b class="num">12</b></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="lab">問答四色</p>
+      <div class="proof">
+        <div class="proof-row"><span>原色</span><div class="qs"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+        <div class="proof-row"><span>紅綠色盲</span><div class="qs deut"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+        <div class="proof-row"><span>灰階</span><div class="qs gray"><span class="qa"><svg class="shape"><use href="#s-a"/></svg>A</span><span class="qb"><svg class="shape"><use href="#s-b"/></svg>B</span><span class="qc"><svg class="shape"><use href="#s-c"/></svg>C</span><span class="qd"><svg class="shape"><use href="#s-d"/></svg>D</span></div></div>
+      </div>
+      <div class="type-spec">
+        <div><span>大標</span><b style="font-family:var(--f-heix);font-weight:800">恭喜中獎 林志強</b></div>
+        <div><span>數字</span><b style="font-family:var(--f-slab);font-weight:700">50,000　A1024</b></div>
+        <div><span>內文</span><b style="font-size:17px;font-weight:500">掃 QR 就能報到，入座後看大螢幕。</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div data-tpl="adm"></div>
+  <div data-tpl="con" data-src="F-reveal"></div>
+
+  <div>
+    <p class="lab">換成主辦主色</p>
+    <div class="row row-3">
+      <div class="frame" data-clone="F-reveal" data-brand="#0C5A47"></div>
+      <div class="frame" data-clone="F-reveal" data-brand="#B3261E"></div>
+      <div class="frame" data-clone="F-reveal" data-brand="#F2C94C"></div>
+    </div>
+  </div>
+
+  <div class="specs">
+    <div><h4>適合</h4><p>尾牙、春酒、家庭日都行。主色鋪得最滿，主辦的品牌感最強；票券也能直接印成實體摸彩券與座位卡。</p></div>
+    <div><h4>缺點</h4><p>一次揭曉很多人時，每人一張票會擠，10 位以上要改成一張大票列名單。紙感做過頭會顯得復古。</p></div>
+    <div><h4>字型</h4><p>中文全用系統黑體，不載入中文字型。數字要一套粗襯線（例如 Google Fonts 的 Roboto Slab 700，只取數字與英文約 15 到 20 KB，估計值）。手機用系統襯線字，不載入字型。</p></div>
+  </div>
+</div>
+</section>
+
+<!-- 後台與控台的樣板：三個方向共用結構 -->
+<template id="tpl-adm">
+  <p class="lab">後台 名單</p>
+  <div class="win adm-win frame">
+    <div class="adm">
+      <nav class="adm-side" aria-label="活動">
+        <span class="adm-brand">發發互動</span><span class="adm-ev">2027 春酒晚會</span>
+        <a href="#">總覽</a><a href="#" aria-current="page">名單</a><a href="#">報到</a><a href="#">獎項</a><a href="#">問答</a><a href="#">主視覺</a><a href="#">當天</a>
+      </nav>
+      <div class="adm-main">
+        <div class="adm-head">
+          <h4>名單</h4>
+          <span class="adm-stat"><b class="num">320</b>人</span><span class="adm-stat"><b class="num">184</b>已報到</span>
+          <div class="adm-actions">
+            <button class="btn">新增</button>
+            <span class="with-q"><button class="btn">發個人 QR</button><button class="q" aria-label="個人 QR 是什麼" aria-expanded="true">?</button><span class="tip" role="tooltip">每人一張，掃了就報到。可以印座位卡，或把連結寄給本人。</span></span>
+            <button class="btn primary">匯入名單</button>
+          </div>
+        </div>
+        <div class="tbl-wrap"><table class="tbl">
+          <thead><tr><th>姓名</th><th>員工編號</th><th>部門</th><th><span class="with-q">抽獎<button class="q" aria-label="抽獎資格是什麼" aria-expanded="false">?</button><span class="tip" role="tooltip">廠商、來賓可以設成不抽。</span></span></th><th>桌次</th><th>報到</th></tr></thead>
+          <tbody>
+            <tr><td>林志強</td><td class="n num">A1024</td><td>業務部</td><td>可抽</td><td class="n num">12</td><td><span class="tag on num">18:42</span></td></tr>
+            <tr><td>陳美玲</td><td class="n num">A1031</td><td>人資部</td><td>可抽</td><td class="n num">3</td><td><span class="tag off">未到</span></td></tr>
+            <tr><td>王小明</td><td class="n num">B2007</td><td>研發部</td><td>可抽</td><td class="n num">7</td><td><span class="tag on num">18:39</span></td></tr>
+            <tr><td>黃雅婷</td><td class="n num">B2011</td><td>來賓</td><td>不抽</td><td class="n num">5</td><td><span class="tag on num">18:51</span></td></tr>
+            <tr><td>張家豪</td><td class="n num">C3002</td><td>財務部</td><td>可抽</td><td class="n num">8</td><td><span class="tag off">未到</span></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+</template>
+<template id="tpl-con">
+  <p class="lab">控台 抽獎</p>
+  <div class="win con-win frame">
+    <div class="con">
+      <div class="con-top"><strong>2027 春酒晚會</strong><span><i class="dot"></i>已連線</span><span>主控在這台</span><span>報到 <b class="num">184</b> / 320</span><span>手機 <b class="num">172</b></span><button class="btn">開舞台視窗</button></div>
+      <div class="con-body">
+        <ol class="con-flow">
+          <li class="done"><span>歡迎牆</span><span>完成</span></li>
+          <li class="done"><span>三獎 氣炸鍋</span><span>5 / 5</span></li>
+          <li><span>二獎 雙人來回機票</span><span>0 / 3</span></li>
+          <li class="now"><span>頭獎 現金 50,000 元</span><span>抽獎中</span></li>
+          <li><span>問答 暖身題</span><span>10 題</span></li>
+        </ol>
+        <div class="con-main">
+          <p class="con-now">頭獎 現金 50,000 元</p>
+          <p class="con-state">抽 1 位，結果已定<span class="with-q"><button class="q" aria-label="結果已定是什麼意思" aria-expanded="false">?</button><span class="tip" role="tooltip">按下開始時就抽好了。揭曉前這台電腦也看不到是誰。</span></span></p>
+          <button class="con-go">揭曉</button>
+          <div class="con-sub"><button class="btn">整輪取消</button><button class="btn">舞台全黑</button></div>
+        </div>
+        <div class="con-prev"><p class="lab">舞台現在</p><div data-clone-spin></div></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+// 主色上的字：黑白哪個對比高用哪個（正式版的規則一樣）
+function lum(hex){const n=parseInt(hex.slice(1),16),c=[n>>16&255,n>>8&255,n&255].map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+function onColor(hex,dark,light){const l=lum(hex),a=(l+.05)/(lum(dark)+.05),b=(lum(light)+.05)/(l+.05);return a>=b?dark:light}
+function cloneStage(id){const n=document.getElementById(id).cloneNode(true);n.removeAttribute('id');n.classList.remove('frame');return n}
+const INK={D:['#17140F','#FFFFFF'],E:['#0D0F13','#FFFFFF'],F:['#1B1A17','#F6EFDD']};
+
+// 後台、控台樣板
+document.querySelectorAll('[data-tpl]').forEach(slot=>{
+  slot.append(document.getElementById('tpl-'+slot.dataset.tpl).content.cloneNode(true));
+  const spin=slot.querySelector('[data-clone-spin]');
+  if(spin){const s=cloneStage(slot.dataset.src);s.classList.add('spin');s.querySelector('.is-name').textContent='陳美玲';spin.replaceWith(s)}
+});
+// 換主色
+document.querySelectorAll('[data-clone]').forEach(slot=>{
+  const s=cloneStage(slot.dataset.clone),b=slot.dataset.brand,[dark,light]=INK[slot.dataset.clone[0]];
+  s.style.setProperty('--brand',b);s.style.setProperty('--on',onColor(b,dark,light));
+  const cap=document.createElement('p');cap.className='lab';cap.style.margin='8px 0 0';cap.textContent=b.toUpperCase();
+  slot.classList.remove('frame');s.classList.add('frame');slot.append(s,cap);
+});
+// 「?」：點一下開關；點別處或按 Esc 關掉
+document.addEventListener('click',e=>{
+  const q=e.target.closest('.q');
+  document.querySelectorAll('.q[aria-expanded="true"]').forEach(x=>{if(x!==q)x.setAttribute('aria-expanded','false')});
+  if(q)q.setAttribute('aria-expanded',q.getAttribute('aria-expanded')==='true'?'false':'true');
+});
+// 說明框不超出所在視窗（手機寬度時往右推回來）
+function placeTip(q){const t=q.nextElementSibling;if(!t||!t.classList.contains('tip'))return;t.style.setProperty('--dx','0px');const r=t.getBoundingClientRect(),c=(q.closest('.win')||document.documentElement).getBoundingClientRect();const left=Math.max(c.left,0)+8;if(r.left<left)t.style.setProperty('--dx',(left-r.left)+'px')}
+const placeAll=()=>document.querySelectorAll('.q').forEach(placeTip);
+document.querySelectorAll('.q').forEach(q=>['pointerenter','focus','click'].forEach(ev=>q.addEventListener(ev,()=>placeTip(q))));
+addEventListener('resize',placeAll);placeAll();
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.q[aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'))});
+document.querySelectorAll('.adm-side a,.dir .btn,.con-go').forEach(el=>el.addEventListener('click',e=>e.preventDefault()));
+// 全螢幕看舞台：?stage=D、?stage=E-quiz
+const want=new URLSearchParams(location.search).get('stage');
+if(want){const el=document.getElementById(want.includes('-')?want:want+'-reveal');if(el){const host=document.createElement('div');host.className='solo-host '+el.closest('.dir').className.replace('dir ','');host.style.background='#000';host.append(el);document.body.append(host);document.documentElement.classList.add('solo')}}
+</script>
+</body>
+</html>

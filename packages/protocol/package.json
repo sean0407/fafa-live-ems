@@ -1,0 +1,9 @@
+{
+  "name": "@fafa/protocol",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  }
+}

@@ -1,0 +1,174 @@
+import { describe, expect, it } from 'vitest';
+import { strToU8, zipSync } from 'fflate';
+import { decodeText, MAX_FILE_BYTES, parseCsv, TableFileError, tableFileMessage } from '../src/tablefile';
+import { excelSerialToDate, readXlsx, writeXlsx } from '../src/xlsx';
+
+const utf8 = (s: string) => new TextEncoder().encode(s);
+
+describe('CSV', () => {
+  it('UTF-8 有沒有 BOM 都讀得到中文', () => {
+    const body = utf8('員工編號,姓名\n00123,王小明\n');
+    expect(parseCsv(decodeText(body).text)).toEqual([['員工編號', '姓名'], ['00123', '王小明']]);
+    const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...body]);
+    expect(decodeText(withBom).encoding).toBe('utf-8');
+    expect(parseCsv(decodeText(withBom).text)[0]![0]).toBe('員工編號');
+  });
+  it('Big5（舊版 Excel 存的 CSV）自動辨識', () => {
+    // 「姓名,王小明」的 Big5 編碼
+    const big5 = new Uint8Array([0xa9, 0x6d, 0xa6, 0x57, 0x2c, 0xa4, 0xfd, 0xa4, 0x70, 0xa9, 0xfa]);
+    const d = decodeText(big5);
+    expect(d.encoding).toBe('big5');
+    expect(parseCsv(d.text)).toEqual([['姓名', '王小明']]);
+  });
+  it('UTF-16（Excel 的 Unicode 文字，用 Tab 分隔）', () => {
+    const s = '姓名\t桌次\r\n王小明\t第 1 桌\r\n';
+    const bytes = new Uint8Array(2 + s.length * 2);
+    bytes[0] = 0xff; bytes[1] = 0xfe;
+    for (let i = 0; i < s.length; i++) { bytes[2 + i * 2] = s.charCodeAt(i) & 0xff; bytes[3 + i * 2] = s.charCodeAt(i) >> 8; }
+    expect(parseCsv(decodeText(bytes).text)).toEqual([['姓名', '桌次'], ['王小明', '第 1 桌']]);
+  });
+  it('引號裡的逗號、換行、兩個引號；三種換行；最後一列沒有換行', () => {
+    expect(parseCsv('a,"b,1","c\nd","e""f"\r\n1,2,3,4\r5,6,7,8')).toEqual([['a', 'b,1', 'c\nd', 'e"f'], ['1', '2', '3', '4'], ['5', '6', '7', '8']]);
+  });
+  it('開頭的 0 不會消失', () => {
+    expect(parseCsv('員工編號\n007\n')[1]).toEqual(['007']);
+  });
+  it('超過列數上限就停', () => {
+    expect(() => parseCsv('x\n'.repeat(50), 10)).toThrow(TableFileError);
+  });
+});
+
+/** 自己組一個 .xlsx：共用字串、數字格式、日期都由測試指定。 */
+function fakeXlsx(sheet: string, opts: { shared?: string; styles?: string; workbook?: string } = {}): Uint8Array {
+  const files: Record<string, Uint8Array> = {
+    'xl/workbook.xml': strToU8(opts.workbook ?? '<workbook xmlns:r="x"><sheets><sheet name="名單" sheetId="1" r:id="rId7"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId7" Type="t" Target="worksheets/data.xml"/></Relationships>'),
+    'xl/worksheets/data.xml': strToU8(`<worksheet><sheetData>${sheet}</sheetData></worksheet>`),
+  };
+  if (opts.shared) files['xl/sharedStrings.xml'] = strToU8(`<sst>${opts.shared}</sst>`);
+  if (opts.styles) files['xl/styles.xml'] = strToU8(opts.styles);
+  return zipSync(files);
+}
+
+describe('Excel（.xlsx）', () => {
+  it('寫出去再讀回來內容一樣；文字欄的 00123 不會變成 123', () => {
+    const bytes = writeXlsx([{ name: '名單', rows: [['員工編號', '姓名', '桌次'], ['00123', '王小明 & <測試>', '01'], [null, '=1+1', 5]], textColumns: [0, 2] }]);
+    expect(readXlsx(bytes)).toEqual([['員工編號', '姓名', '桌次'], ['00123', '王小明 & <測試>', '01'], ['', '=1+1', '5']]);
+  });
+  it('共用字串、分段文字接起來、注音標示不算進去', () => {
+    const shared = '<si><t>姓名</t></si><si><r><t>王</t></r><r><t xml:space="preserve">小明</t></r><rPh sb="0" eb="1"><t>ㄨㄤˊ</t></rPh></si>';
+    const sheet = '<row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c></row>';
+    expect(readXlsx(fakeXlsx(sheet, { shared }))).toEqual([['姓名'], ['王小明']]);
+  });
+  it('數字儲存格用「00000」格式時照格式補零；很長的數字不會變成科學記號', () => {
+    const styles = '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="00000"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>';
+    const sheet = '<row r="1"><c r="A1" s="1"><v>123</v></c><c r="B1"><v>1.23456789012E11</v></c><c r="C1"><v>42</v></c></row>';
+    expect(readXlsx(fakeXlsx(sheet, { styles }))).toEqual([['00123', '123456789012', '42']]);
+  });
+  it('日期儲存格轉成 YYYY-MM-DD（內建格式與自訂格式）', () => {
+    const styles = '<styleSheet><numFmts><numFmt numFmtId="165" formatCode="yyyy&quot;年&quot;m&quot;月&quot;d&quot;日&quot;"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="165"/></cellXfs></styleSheet>';
+    const sheet = '<row r="1"><c r="A1" s="1"><v>43835</v></c><c r="B1" s="2"><v>43835.5</v></c><c r="C1"><v>43835</v></c></row>';
+    expect(readXlsx(fakeXlsx(sheet, { styles }))).toEqual([['2020-01-05', '2020-01-05', '43835']]);
+    expect(excelSerialToDate(1, false)).toBe('1899-12-31');
+    expect(excelSerialToDate(-5)).toBeNull();
+  });
+  it('中間空的儲存格與空的列位置不會跑掉；公式取算好的值', () => {
+    const sheet = '<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c><c r="C1" t="str"><f>A1&amp;"x"</f><v>ax</v></c></row><row r="3"><c r="B3" t="b"><v>1</v></c></row>';
+    expect(readXlsx(fakeXlsx(sheet))).toEqual([['a', '', 'ax'], [], ['', 'TRUE']]);
+  });
+  it('不是 .xlsx、舊版 .xls 或加密檔、列數太多都給明確的原因', () => {
+    const problem = (fn: () => unknown) => { try { fn(); } catch (e) { return (e as TableFileError).problem; } return 'none'; };
+    expect(problem(() => readXlsx(utf8('姓名,桌次')))).toBe('not_xlsx');
+    expect(problem(() => readXlsx(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0])))).toBe('old_or_locked');
+    expect(problem(() => readXlsx(zipSync({ 'hello.txt': strToU8('x') })))).toBe('not_xlsx');
+    const many = Array.from({ length: 30 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>1</v></c></row>`).join('');
+    expect(problem(() => readXlsx(fakeXlsx(many), 10))).toBe('too_many_rows');
+  });
+  it('解開後太大的檔案不會被解開（防止小檔案解出超大內容）', () => {
+    const huge = zipSync({
+      'xl/workbook.xml': strToU8('<workbook/>'),
+      'xl/worksheets/sheet1.xml': new Uint8Array(41 * 1024 * 1024),
+    }, { level: 9 });
+    expect(huge.length).toBeLessThan(1024 * 1024);
+    let problem = '';
+    try { readXlsx(huge); } catch (e) { problem = (e as TableFileError).problem; }
+    expect(problem).toBe('too_large');
+  });
+});
+
+const problemOf = (fn: () => unknown): string => { try { fn(); } catch (e) { return e instanceof TableFileError ? e.problem : `其他錯誤：${String(e)}`; } return 'none'; };
+
+describe('CSV 的上限與壞檔', () => {
+  it('雙引號沒有成對：整份拒絕，不會把後面全部吞成一格', () => {
+    expect(problemOf(() => parseCsv('姓名,備註\n王小明,"沒關的引號\n李小華,正常\n'))).toBe('bad_csv');
+    expect(parseCsv('姓名,備註\n王小明,"有關的引號"\n')).toEqual([['姓名', '備註'], ['王小明', '有關的引號']]);
+  });
+  it('最後一列沒有換行時也算進列數上限', () => {
+    expect(problemOf(() => parseCsv('a\nb\nc', 2))).toBe('too_many_rows');
+    expect(parseCsv('a\nb', 2)).toEqual([['a'], ['b']]);
+  });
+  it('欄數超過 60 欄而且有內容就拒絕；只是尾巴多了空的逗號不算', () => {
+    expect(problemOf(() => parseCsv(`${Array.from({ length: 61 }, (_, i) => `c${i}`).join(',')}\n`))).toBe('too_wide');
+    expect(parseCsv(`a,b${','.repeat(80)}\n`)[0]!.slice(0, 2)).toEqual(['a', 'b']);
+  });
+  it('單一儲存格太長、整份太大都拒絕', () => {
+    expect(problemOf(() => parseCsv(`姓名\n${'x'.repeat(2001)}\n`))).toBe('too_large');
+    expect(problemOf(() => parseCsv(`姓名\n"${'x'.repeat(2001)}"\n`))).toBe('too_large');
+    expect(problemOf(() => parseCsv('x'.repeat(MAX_FILE_BYTES + 1)))).toBe('too_large');
+  });
+});
+
+describe('Excel 的上限與壞檔', () => {
+  const row = (n: number, cells: string) => `<row r="${n}">${cells}</row>`;
+  it('公式的結果是錯誤、或沒有存算好的值：指出是哪一格，不當成空白', () => {
+    const err = (sheet: string) => { try { readXlsx(fakeXlsx(sheet)); } catch (e) { return e as TableFileError; } return null; };
+    const a = err(row(1, '<c r="A1" t="inlineStr"><is><t>員工編號</t></is></c>') + row(2, '<c r="A2" t="e"><f>VLOOKUP(1,2,3)</f><v>#N/A</v></c>'));
+    expect(a?.problem).toBe('formula');
+    expect(a?.detail).toBe('A2');
+    expect(tableFileMessage(a!)).toContain('A2');
+    expect(err(row(1, '<c r="C1"><f>A1+B1</f></c>'))?.detail).toBe('C1');
+    expect(err(row(1, '<c r="C1" t="str"><f>A1</f><v></v></c>'))?.problem).toBe('formula');
+    // 有算好的值的公式照常讀
+    expect(readXlsx(fakeXlsx(row(1, '<c r="A1"><f>1+1</f><v>2</v></c>')))).toEqual([['2']]);
+  });
+  it('第 61 欄以後有內容就拒絕（不會默默略過）；只有格式沒有內容的不管', () => {
+    expect(problemOf(() => readXlsx(fakeXlsx(row(1, '<c r="A1"><v>1</v></c><c r="BI1"><v>9</v></c>'))))).toBe('too_wide');
+    expect(problemOf(() => readXlsx(fakeXlsx(row(1, '<c r="A1"><v>1</v></c><c r="BI1" t="inlineStr"><is><t>x</t></is></c>'))))).toBe('too_wide');
+    expect(readXlsx(fakeXlsx(row(1, '<c r="A1"><v>1</v></c><c r="BH1"><v>7</v></c><c r="BI1" s="3"/>')))[0]![59]).toBe('7');
+  });
+  it('只有格式、沒有資料的空列不算列數（Excel 常在很後面留下這種列）', () => {
+    const sheet = row(1, '<c r="A1"><v>1</v></c>') + row(2, '<c r="A2"><v>2</v></c>') + row(7000, '<c r="A7000" s="1"/>') + '<row r="9000" ht="20"/>';
+    expect(readXlsx(fakeXlsx(sheet), 10)).toEqual([['1'], ['2']]);
+    expect(problemOf(() => readXlsx(fakeXlsx(row(1, '<c r="A1"><v>1</v></c>') + row(11, '<c r="A11"><v>2</v></c>')), 10))).toBe('too_many_rows');
+  });
+  it('只解開第一張工作表：其他工作表再大也不影響', () => {
+    const big = zipSync({
+      'xl/workbook.xml': strToU8('<workbook xmlns:r="x"><sheets><sheet name="名單" sheetId="1" r:id="rId1"/><sheet name="舊資料" sheetId="2" r:id="rId2"/></sheets></workbook>'),
+      'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>'),
+      'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData><row r="1"><c r="A1"><v>5</v></c></row></sheetData></worksheet>'),
+      'xl/worksheets/sheet2.xml': new Uint8Array(41 * 1024 * 1024),
+      'xl/worksheets/sheet3.xml': new Uint8Array(41 * 1024 * 1024),
+    }, { level: 9 });
+    expect(readXlsx(big)).toEqual([['5']]);
+  });
+  it('檔案本身超過 5 MB、裡面的檔案數量多得不合理、工作表路徑指到別的地方：都拒絕', () => {
+    const tooBig = new Uint8Array(MAX_FILE_BYTES + 1);
+    tooBig.set([0x50, 0x4b, 3, 4]);
+    expect(problemOf(() => readXlsx(tooBig))).toBe('too_large');
+    const many: Record<string, Uint8Array> = { 'xl/workbook.xml': strToU8('<workbook/>') };
+    for (let i = 0; i < 2100; i++) many[`junk/${i}.txt`] = new Uint8Array(0);
+    expect(problemOf(() => readXlsx(zipSync(many, { level: 0 })))).toBe('too_large');
+    const elsewhere = zipSync({
+      'xl/workbook.xml': strToU8('<workbook xmlns:r="x"><sheets><sheet name="x" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+      'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="../docProps/core.xml"/></Relationships>'),
+      'docProps/core.xml': strToU8('<x/>'),
+    });
+    expect(problemOf(() => readXlsx(elsewhere))).toBe('no_sheet');
+  });
+  it('沒有結尾的 <row> 重複幾千次：很快就處理完，不會卡住', () => {
+    const started = performance.now();
+    const sheet = '<row r="1"><c r="A1"><v>1</v></c>'.repeat(20000);
+    try { readXlsx(fakeXlsx(sheet)); } catch { /* 拒絕或讀出部分內容都可以，重點是不卡住 */ }
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+});

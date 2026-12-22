@@ -1,0 +1,165 @@
+import { normalizeDrawRules } from './rules.js';
+import { normalizeWinnerDisplay, type WinnerDisplay } from './winner.js';
+// 主視覺的顏色：不管主辦選什麼主色，上面的文字自動用黑或白，並保證看得清楚（AC-PLT-09）。
+
+/**
+ * 主題：一場活動的舞台、參加者頁、控台、報到站長什麼樣子（T02）。
+ * newspaper 號外、broadcast 轉播、ticket 摸彩券。舊資料沒有主題時一律當 ticket。
+ */
+export const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+export type Theme = (typeof THEMES)[number];
+export const DEFAULT_THEME: Theme = 'ticket';
+export const THEME_LABELS: Record<Theme, string> = { newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+/** 不認得的值（舊資料、被改過的本機資料）一律當預設主題。 */
+export function normalizeTheme(input: unknown): Theme {
+  return THEMES.find((t) => t === input) ?? DEFAULT_THEME;
+}
+/** 主辦沒有自己選主色時，每個主題用自己的預設主色。 */
+export const THEME_PRIMARY: Record<Theme, string> = { newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+export const DEFAULT_PRIMARY = THEME_PRIMARY[DEFAULT_THEME];
+const HEX = /^#[0-9a-f]{6}$/;
+
+/** 整理成 #rrggbb（小寫）；不是顏色就回 null。接受 #RGB、#RRGGBB，前後空白與大小寫不拘。 */
+export function normalizeHex(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const s = input.trim().toLowerCase();
+  if (HEX.test(s)) return s;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(s);
+  return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : null;
+}
+
+/** 相對亮度（WCAG 2 的定義），0 是全黑、1 是全白。 */
+export function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+}
+
+/** 兩個顏色的對比（1 到 21）。一般文字要 4.5 以上才算看得清楚。 */
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** 放在這個底色上的文字用黑還是白：選對比高的那個。任何底色都至少有 4.58。 */
+export function readableOn(background: string): '#000000' | '#ffffff' {
+  return contrast(background, '#000000') >= contrast(background, '#ffffff') ? '#000000' : '#ffffff';
+}
+
+export interface LookColors { primary: string; onPrimary: '#000000' | '#ffffff' }
+
+/** 主辦選的主色（沒選就用這個主題的預設）與它上面的文字顏色。 */
+export function lookColors(primary: string | null | undefined, theme: Theme = DEFAULT_THEME): LookColors {
+  const p = normalizeHex(primary) ?? THEME_PRIMARY[theme];
+  return { primary: p, onPrimary: readableOn(p) };
+}
+
+/** API 給畫面的主視覺。圖片網址帶內容的雜湊，換圖就換網址，所以可以永久快取。 */
+export interface Look {
+  /** 主題（號外、轉播、摸彩券） */
+  theme: Theme;
+  primary: string;
+  onPrimary: '#000000' | '#ffffff';
+  /** 主辦有沒有自己選主色 */
+  custom: boolean;
+  trial: boolean;
+  /** 這是彩排用的分身活動：舞台、控台要標示「彩排」 */
+  rehearsal: boolean;
+  logo: string | null;
+  bg: string | null;
+  bgSmall: string | null;
+  /** 座位圖（參加者頁在桌次下面顯示） */
+  seatmap: string | null;
+  /** 舞台「抽獎規則」畫面的自訂文字（一行一則）；null 表示依獎項設定自動產生 */
+  rules: string | null;
+  /** 舞台上得獎者怎麼顯示（AC-DRW-12） */
+  winner: WinnerDisplay;
+}
+
+export const ASSET_KINDS = ['logo', 'bg', 'bg_small', 'seatmap'] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+/** 每種圖片的大小上限（位元組）。瀏覽器上傳前會先縮到這個大小以內。 */
+export const ASSET_MAX_BYTES: Record<AssetKind, number> = { logo: 100 * 1024, bg: 600 * 1024, bg_small: 60 * 1024, seatmap: 600 * 1024 };
+/** 每種圖片最長邊的上限（像素）。 */
+export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 2560, bg_small: 1024, seatmap: 2560 };
+
+/** 不必登入就讀得到的主視覺：不含「主辦有沒有自己選主色」這種只有後台用得到的資訊。 */
+export type PublicLook = Omit<Look, 'custom'>;
+export function publicLook(look: Look): PublicLook {
+  const { custom: _custom, ...rest } = look;
+  return rest;
+}
+
+export function buildLook(eventId: string, raw: { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; winner?: unknown; rules?: unknown } | null | undefined): Look {
+  const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
+  const url = (kind: AssetKind) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
+  const theme = normalizeTheme(raw?.theme);
+  const colors = lookColors(typeof raw?.primary === 'string' ? raw.primary : null, theme);
+  return { theme, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null };
+}
+
+/** 看檔案開頭判斷是哪一種圖片；不是 PNG、JPEG、WebP 就回 null（SVG 可以夾帶程式，不收）。 */
+export function sniffImage(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+  const at = (i: number) => bytes[i] ?? -1;
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => at(i) === v)) return 'image/png';
+  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return 'image/jpeg';
+  if ([0x52, 0x49, 0x46, 0x46].every((v, i) => at(i) === v) && [0x57, 0x45, 0x42, 0x50].every((v, i) => at(8 + i) === v)) return 'image/webp';
+  return null;
+}
+
+/**
+ * 從檔頭讀圖片的寬高，不必把整張圖解開。讀不出來回 null（檔案壞掉，或不是真的圖片）。
+ * 用途：瀏覽器在解圖之前先擋掉尺寸大到會把記憶體用光的圖；伺服器確認收到的真的是圖、尺寸合理。
+ */
+export function imageSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const type = sniffImage(bytes);
+  const u8 = (i: number) => bytes[i] ?? 0;
+  const be16 = (i: number) => (u8(i) << 8) | u8(i + 1);
+  const be32 = (i: number) => u8(i) * 0x1000000 + ((u8(i + 1) << 16) | (u8(i + 2) << 8) | u8(i + 3));
+  const le24 = (i: number) => u8(i) | (u8(i + 1) << 8) | (u8(i + 2) << 16);
+  const ok = (width: number, height: number) => (width > 0 && height > 0 && bytes.length > 0 ? { width, height } : null);
+  const tag = (i: number) => String.fromCharCode(u8(i), u8(i + 1), u8(i + 2), u8(i + 3));
+  if (type === 'image/png') {
+    if (bytes.length < 24 || tag(12) !== 'IHDR') return null;
+    return ok(be32(16), be32(20));
+  }
+  if (type === 'image/jpeg') {
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (u8(i) !== 0xff) return null;
+      const marker = u8(i + 1);
+      if (marker === 0xff) { i += 1; continue; } // 填充
+      if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) { i += 2; continue; }
+      if (marker === 0xd9 || marker === 0xda) return null; // 到影像資料了還沒看到尺寸
+      const length = be16(i + 2);
+      if (length < 2) return null;
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return ok(be16(i + 7), be16(i + 5));
+      i += 2 + length;
+    }
+    return null;
+  }
+  if (type === 'image/webp') {
+    if (bytes.length < 30) return null;
+    const chunk = tag(12);
+    if (chunk === 'VP8 ') return ok(be16LE(bytes, 26) & 0x3fff, be16LE(bytes, 28) & 0x3fff);
+    if (chunk === 'VP8L') {
+      if (u8(20) !== 0x2f) return null;
+      return ok(1 + (u8(21) | ((u8(22) & 0x3f) << 8)), 1 + ((u8(22) >> 6) | (u8(23) << 2) | ((u8(24) & 0x0f) << 10)));
+    }
+    if (chunk === 'VP8X') return ok(1 + le24(24), 1 + le24(27));
+    return null;
+  }
+  return null;
+}
+function be16LE(bytes: Uint8Array, i: number): number {
+  return (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
+}
+
+/** 舞台上的活動名稱依字數選字級，100 個字也放得進畫面（樣式在 packages/ui 的 .stage-title）。 */
+export function titleSize(name: string): 's' | 'm' | 'l' | 'xl' {
+  const n = [...name].length;
+  return n <= 12 ? 's' : n <= 24 ? 'm' : n <= 50 ? 'l' : 'xl';
+}

@@ -1,0 +1,19 @@
+/* 字型檔（U129 選 a）：只給舞台、控台、報到站、後台載入；參加者手機頁不引用這個檔，一律用系統字型。
+   檔案在 apps/api/public/fonts/（來源與授權見 design/ASSETS.md）。
+   瀏覽器只在畫面上真的有字用到那個字型時才下載，所以每個畫面只會抓「目前主題」用到的檔：
+   號外 → fafa-serif-900（1.15 MB）；轉播 → fafa-sans-900（0.87 MB）＋ fafa-condensed-600（8 KB）；摸彩券 → fafa-slab-800（14 KB）。
+   font-display: swap：字型還沒到之前先用系統字型，不會空白；字表以外的字（少見的姓名用字）也由後面的系統字型補上。
+   檔名沒有帶指紋：換字型檔時要換檔名（/live/ 的離線外殼會把拿過的字型存起來）。 */
+@font-face { font-family: "FaFa Serif"; src: url("/fonts/fafa-serif-900.woff2") format("woff2"); font-weight: 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Sans"; src: url("/fonts/fafa-sans-900.woff2") format("woff2"); font-weight: 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Condensed"; src: url("/fonts/fafa-condensed-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; unicode-range: U+0020-007E; }
+@font-face { font-family: "FaFa Slab"; src: url("/fonts/fafa-slab-800.woff2") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; unicode-range: U+0020-007E; }
+
+/* 每個主題的大標（--f-head）與數字（--f-num）先用帶進來的字型，沒有或還沒到就用系統字型。
+   兩個中文大檔不會同時載入：一個畫面已經用了其中一個之後，另一個主題的區塊會標 data-fonts="system"（見 core 的 claimWebFont）。 */
+[data-theme="newspaper"] { --f-head: "FaFa Serif", var(--f-ming); }
+[data-theme="broadcast"] { --f-head: "FaFa Sans", var(--f-heix); --f-num: "FaFa Condensed", var(--f-din); }
+[data-theme="ticket"] { --f-num: "FaFa Slab", var(--f-slab); }
+[data-theme="newspaper"][data-fonts="system"] { --f-head: var(--f-ming); }
+[data-theme="broadcast"][data-fonts="system"] { --f-head: var(--f-heix); --f-num: var(--f-din); }
+[data-theme="ticket"][data-fonts="system"] { --f-num: var(--f-slab); }

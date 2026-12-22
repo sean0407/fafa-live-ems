@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from 'react';
+import type { DrawView, QuizView, TeamView } from '@fafa/protocol';
+import { cueSound, drawCue, quizCue, teamCue, type Cue } from './stage-cues';
+import { playSound, setSoundPrefs, useLoop, useSound } from './sound';
+
+/** 狀態字變了就照 cueSound 的規則響一聲。 */
+function useCueSound(cue: Cue | null): void {
+  const prev = useRef<Cue | null>(null);
+  const key = cue ? `${cue.id}|${cue.token}` : null;
+  useEffect(() => {
+    const kind = cueSound(prev.current, cue);
+    prev.current = cue;
+    if (kind) playSound(kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key 已涵蓋 cue 的內容
+  }, [key]);
+}
+
+/** 問答倒數要逐秒判斷：作答前與作答中每 100 毫秒看一次時間。 */
+function useServerNow(active: boolean, skew: number): number {
+  const [now, setNow] = useState(() => Date.now() + skew);
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now() + skew);
+    const t = setInterval(() => setNow(Date.now() + skew), 100);
+    return () => clearInterval(t);
+  }, [active, skew]);
+  return now;
+}
+
+/**
+ * 舞台的音效與音量（AC-LIV-05）：抽獎滾動與揭曉、問答倒數、時間到、公布答案。手機不出聲。
+ * 控制鈕平常藏著，滑鼠一動才出現在右下角；瀏覽器還不讓出聲時，左下角提示點一下。
+ */
+export function StageSound({ draw, quiz, team, skew }: { draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number }) {
+  const s = useSound();
+  const live = quiz !== null && (quiz.phase === 'ready' || quiz.phase === 'open');
+  const now = useServerNow(live, skew);
+  useLoop(draw?.phase === 'spinning');
+  useCueSound(drawCue(draw));
+  useCueSound(quizCue(quiz, now));
+  useCueSound(teamCue(team));
+
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const on = () => { setShown(true); clearTimeout(t); t = setTimeout(() => setShown(false), 3000); };
+    window.addEventListener('pointermove', on);
+    return () => { window.removeEventListener('pointermove', on); clearTimeout(t); };
+  }, []);
+
+  return (
+    <>
+      <span hidden data-testid="stage-sound" data-on={s.on} data-ready={s.ready} data-last={s.last} data-count={s.count} />
+      {s.on && !s.ready && <button type="button" className="stage-sound-unlock" data-testid="stage-sound-unlock">點一下啟用聲音</button>}
+      <div className="stage-sound" data-shown={shown || undefined} data-testid="stage-sound-panel">
+        <button type="button" aria-pressed={s.on} data-testid="stage-sound-toggle" onClick={() => setSoundPrefs({ ...s, on: !s.on })}>
+          {s.on ? '音效：開' : '音效：關'}
+        </button>
+        <label>
+          音量
+          <input type="range" min={0} max={100} step={5} value={Math.round(s.volume * 100)} disabled={!s.on} data-testid="stage-sound-volume"
+            onChange={(e) => setSoundPrefs({ on: s.on, volume: Number(e.target.value) / 100 })} />
+        </label>
+      </div>
+    </>
+  );
+}

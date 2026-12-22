@@ -1,0 +1,18 @@
+{
+  "name": "@fafa/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./base.css": "./src/base.css",
+    "./fonts.css": "./src/fonts.css",
+    "./stage.css": "./src/stage.css",
+    "./phone.css": "./src/phone.css",
+    "./qr": "./src/qr.ts"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0"
+  }
+}

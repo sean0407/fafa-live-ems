@@ -1,0 +1,74 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { THEMES, themeFontUrls } from '@fafa/core';
+
+// 字型檔（U129 選 a）：檔案都在、都登記、樣式表宣告正確；參加者手機頁不引用。不需要資料庫。
+
+const root = new URL('../../../', import.meta.url);
+const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
+
+describe('字型檔', () => {
+  it('每個主題列的字型檔都在、都登記在素材表、樣式表都有宣告，而且是 swap', () => {
+    const assets = read('design/ASSETS.md');
+    const css = read('packages/ui/src/fonts.css');
+    const all = new Set<string>();
+    for (const theme of THEMES) {
+      for (const url of themeFontUrls(theme)) {
+        all.add(url);
+        expect(existsSync(new URL(`apps/api/public${url}`, root)), url).toBe(true);
+        expect(assets, url).toContain(url.replace('/fonts/', ''));
+        expect(css, url).toContain(`url("${url}")`);
+      }
+    }
+    // 樣式表裡宣告的字型檔就是這幾個，每一個都是 swap（字型沒到之前先用系統字型）
+    const faces = css.match(/@font-face\s*{[^}]*}/g) ?? [];
+    expect(faces).toHaveLength(all.size);
+    for (const face of faces) expect(face).toContain('font-display: swap');
+    // 資料夾裡的字型檔都有登記、也都有主題在用（沒有多放的）；授權檔跟字型放在一起
+    const dir = new URL('apps/api/public/fonts/', root);
+    const files = readdirSync(dir);
+    expect(files.filter((f) => f.endsWith('.woff2')).map((f) => `/fonts/${f}`).sort()).toEqual([...all].sort());
+    expect(files.filter((f) => /^(OFL|LICENSE)/.test(f)).length).toBeGreaterThanOrEqual(3);
+    // 兩個中文大檔各 1 MB 上下，兩個英數小檔 20 KB 以內（變大了要回頭看是不是收錯字表）
+    const size = (f: string) => statSync(new URL(f, dir)).size;
+    expect(size('fafa-serif-900.woff2')).toBeLessThan(1.3 * 1024 * 1024);
+    expect(size('fafa-sans-900.woff2')).toBeLessThan(1.0 * 1024 * 1024);
+    expect(size('fafa-condensed-600.woff2')).toBeLessThan(20 * 1024);
+    expect(size('fafa-slab-800.woff2')).toBeLessThan(20 * 1024);
+  });
+
+  it('字型檔的內容沒有被同名換掉：控台與舞台存過的字型不會更新，要換內容就換檔名（並更新這裡的指紋）', () => {
+    const KNOWN: Record<string, string> = {
+      'fafa-condensed-600.woff2': 'bc51df5a56e9e222',
+      'fafa-sans-900.woff2': '3abda3c6c772c3a1',
+      'fafa-serif-900.woff2': '5ba51ea73f37c32a',
+      'fafa-slab-800.woff2': '6f1707b0feb45180',
+    };
+    const dir = new URL('apps/api/public/fonts/', root);
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.woff2'))) {
+      expect(createHash('sha256').update(readFileSync(new URL(file, dir))).digest('hex').slice(0, 16), file).toBe(KNOWN[file]);
+    }
+  });
+
+  it('參加者手機頁不引用字型檔：樣式與程式裡都沒有 /fonts/，也不載入 fonts.css', () => {
+    const files = ['apps/attendee/index.html', 'packages/ui/src/base.css', 'packages/core/src/color.ts', 'packages/core/src/quiz-look.ts', 'packages/core/src/theme.ts',
+      ...readdirSync(new URL('apps/attendee/src/', root)).map((f) => `apps/attendee/src/${f}`)];
+    for (const file of files) {
+      const text = read(file);
+      expect(text, file).not.toContain('/fonts/');
+      expect(text, file).not.toContain('fonts.css');
+      // 舞台的整套樣式只給大螢幕與後台的預覽用，手機頁不載入（體積）
+      expect(text, file).not.toContain('stage.css');
+      expect(text, file).not.toContain('@font-face');
+      expect(text, file).not.toContain('theme-apply');
+      expect(text, file).not.toMatch(/from '@fafa\/core'/);
+    }
+  });
+
+  it('控台、舞台、報到站與後台才載入字型樣式', () => {
+    for (const file of ['apps/live/src/main.tsx', 'apps/web/src/main.tsx']) expect(read(file), file).toContain("import '@fafa/ui/fonts.css'");
+    for (const file of ['apps/live/src/main.tsx', 'apps/web/src/main.tsx']) expect(read(file), file).toContain("import '@fafa/ui/stage.css'");
+    expect(read('packages/ui/src/stage.css')).not.toContain('@font-face');
+  });
+});

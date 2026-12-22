@@ -1,0 +1,3 @@
+/* 手機頁的樣子在 packages/ui 的 phone.css（後台的手機預覽共用同一份）。這裡只有整頁的底。 */
+/* 背景圖在主要內容出現後才載入（見 main.tsx）；內容都在不透明的卡片上 */
+body { background-position: center top; background-size: cover; background-repeat: no-repeat; min-height: 100vh; min-height: 100svh; }

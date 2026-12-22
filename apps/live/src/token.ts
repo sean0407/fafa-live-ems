@@ -1,0 +1,83 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { FatalConnectError } from '@fafa/protocol/client';
+import { deviceId } from './device';
+
+let sb: Promise<SupabaseClient> | null = null;
+function supabase() {
+  sb ??= fetch('/api/config')
+    .then((r) => r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>)
+    .then((c) => createClient(c.supabaseUrl, c.supabasePublishableKey));
+  // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
+  sb.catch(() => { sb = null; });
+  return sb;
+}
+
+/** 伺服器明白說「你不能開這場活動」（不是成員了、活動不見了）：這台電腦上這場活動的離線資料要清掉。 */
+export class AccessDeniedError extends FatalConnectError {
+  readonly denied = true;
+}
+
+/** 用主辦的登入換房間連線憑證（每次連線或重連都重新換，憑證 10 分鐘到期）。 */
+export async function fetchRoomToken(eventId: string, role: 'console' | 'stage'): Promise<string> {
+  const { data, error } = await (await supabase()).auth.getSession();
+  // 沒有網路時登入狀態可能更新不了：那不是「沒登入」，等一下再試
+  if (!data.session && (error || !navigator.onLine)) throw new Error('無法連線，請稍後再試。');
+  if (!data.session) throw new FatalConnectError('請先在後台登入，再從後台開啟控台。');
+  const res = await fetch(`/api/events/${eventId}/room-token`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },
+    // 控台帶上這台裝置的編號：主控權綁定裝置
+    body: JSON.stringify(role === 'console' ? { role, device: deviceId() } : { role }),
+  });
+  const body = (await res.json()) as { token?: string; error?: string };
+  if (res.status === 401) throw new FatalConnectError(body.error ?? '請先在後台登入，再從後台開啟控台。');
+  if (res.status === 403 || res.status === 404) throw new AccessDeniedError(body.error ?? '沒有權限開啟這場活動的控台。');
+  if (!res.ok || !body.token) throw new Error(body.error ?? '無法連線，請稍後再試。');
+  return body.token;
+}
+
+/** 用主辦的登入呼叫後台 API（控台的報到看板）。 */
+export async function hostPost<T>(path: string, body: unknown): Promise<T> {
+  const { data } = await (await supabase()).auth.getSession();
+  if (!data.session) throw new Error('請先在後台登入。');
+  const res = await fetch(`/api${path}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok || !json) throw Object.assign(new Error(json?.error ?? '讀取失敗，請稍後再試。'), { status: res.status });
+  return json;
+}
+
+/** 用控台的連線憑證呼叫抽獎 API。 */
+/** 抽獎的請求最多等多久。現場網路卡住時不能讓按鈕一直鎖著（那樣連揭曉都按不了）。 */
+export const LIVE_TIMEOUT_MS = 12_000;
+
+export async function livePost<T>(eventId: string, path: string, body: unknown, token: string): Promise<T> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), LIVE_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`/api/live/${eventId}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Room ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: stop.signal,
+    });
+  } catch {
+    throw Object.assign(new Error(stop.signal.aborted ? '等太久沒有回應。請確認網路後再按一次（重按不會多抽一次）。' : '連不上伺服器。請確認網路後再按一次。'), { code: 'network' });
+  } finally {
+    clearTimeout(timer);
+  }
+  const json = (await res.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;
+  if (!res.ok || !json) {
+    // 伺服器說這台不是主控、世代對不上、現場是離線：控台手上的主控狀態過時了，請它重讀（不管是哪個面板送的請求）
+    if (json?.code && CONTROL_CODES.includes(json.code)) window.dispatchEvent(new CustomEvent(CONTROL_STALE, { detail: eventId }));
+    throw Object.assign(new Error(json?.error ?? '沒有成功，請再試一次。'), { status: res.status, code: json?.code });
+  }
+  return json;
+}
+const CONTROL_CODES = ['not_holder', 'control_lost', 'event_offline'];
+/** 控台聽這個事件重讀主控狀態 */
+export const CONTROL_STALE = 'fafa-control-stale';

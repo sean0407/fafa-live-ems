@@ -1,0 +1,236 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type PrizeRules } from '@fafa/core';
+import { ApiError, api, upload } from './supabase';
+import { useAsync } from './hooks';
+import { IMAGE_ACCEPT, makePrizeImage } from './image';
+
+interface Prize {
+  id: string; name: string; quantity: number; perDraw: number; provider: string | null; value: number | null;
+  /** 清冊用（選填）：獎品類型、價值依據 */
+  type: string | null; basis: string | null;
+  animation: string; rules: PrizeRules; image: string | null; drawn: number; rounds: number; eligible: number | null; version: number;
+  /** bonus：現場加碼時在控台新增的 */
+  kind: 'normal' | 'bonus';
+}
+interface PrizeList { pending: boolean; departments: string[]; tags: string[]; prizes: Prize[] }
+interface Draft { id: string | null; version: number | null; name: string; quantity: string; perDraw: string; provider: string; value: string; type: string; basis: string; animation: string; rules: PrizeRules }
+
+/** 舞台動畫（AC-DRW-08）：每個獎項各自選。 */
+export const ANIMATION_LABELS: Record<string, string> = { slot: '拉霸', cards: '翻牌牆', balls: '彩球機' };
+
+const EMPTY: Draft = { id: null, version: null, name: '', quantity: '1', perDraw: '1', provider: '', value: '', type: '', basis: '', animation: 'slot', rules: DEFAULT_RULES };
+const toggle = <T,>(list: T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+
+/** 資格設定用一句白話說出來（清單上顯示）。 */
+function rulesText(r: PrizeRules): string {
+  const parts = [
+    r.requireCheckedIn ? '要已報到' : '不必在場',
+    r.excludeWinners ? '中過獎的不再抽' : '可以重複中獎',
+    ...(r.requireEligible ? [] : ['包含名單上不參加抽獎的人']),
+    ...(r.categories.length ? [`只限${r.categories.map((c) => CATEGORY_LABELS[c as Category] ?? c).join('、')}`] : []),
+    ...(r.departments.length ? [`只限${r.departments.join('、')}`] : []),
+    ...(r.tags.length ? [`標籤：${r.tags.join('、')}`] : []),
+    ...(r.hiredOnOrBefore ? [`${r.hiredOnOrBefore}（含）以前到職`] : []),
+  ];
+  return parts.join('；');
+}
+
+/**
+ * 獎項設定（AC-DRW-03）：名稱、圖片、數量、每次抽幾位、提供者、價值、資格。
+ * 「符合人數」是照現在的名單與報到狀況算的；有一輪抽獎還沒揭曉時不顯示。
+ */
+export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; closed: boolean; refresh?: number }) {
+  const [data, setData] = useState<PrizeList | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const { error, busy, run } = useAsync();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const imageFor = useRef<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const load = useCallback(() => run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes`))), [eventId, run]);
+  useEffect(() => { void load(); }, [load]);
+  // 名單變了（匯入、復原、改資料）：安靜地重讀一次，符合人數與部門、標籤的選項才會是新的。填到一半的表單不動。
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const t = setTimeout(() => { void api<PrizeList>(`/events/${eventId}/prizes`).then(setData, () => undefined); }, 800);
+    return () => clearTimeout(t);
+  }, [refresh, eventId]);
+  useEffect(() => { if (draft) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [draft?.id, draft === null]);
+
+  const edit = (p: Prize) => { setNotice(''); setRemoving(null); setDraft({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules }); };
+  const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    if (!draft) return;
+    void run(async () => {
+      const body = JSON.stringify({
+        name: draft.name, quantity: Number(draft.quantity), perDraw: Number(draft.perDraw), provider: draft.provider,
+        value: draft.value.trim() === '' ? null : Number(draft.value), type: draft.type || null, basis: draft.basis || null, animation: draft.animation, rules: draft.rules,
+        ...(draft.id ? { version: draft.version } : {}),
+      });
+      try {
+        setData(draft.id
+          ? await api<PrizeList>(`/events/${eventId}/prizes/${draft.id}`, { method: 'PUT', body })
+          : await api<PrizeList>(`/events/${eventId}/prizes`, { method: 'POST', body }));
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== 'prize_changed' || !draft.id) throw e;
+        // 別人先改過了：不覆蓋。把清單換成最新的，表單留著；看過上面最新的內容後再按一次才會存
+        const latest = await api<PrizeList>(`/events/${eventId}/prizes`);
+        setData(latest);
+        const now = latest.prizes.find((p) => p.id === draft.id);
+        if (!now) { setDraft(null); throw new Error('這個獎項已經被別人刪除了。'); }
+        setDraft({ ...draft, version: now.version });
+        throw new Error('這個獎項剛剛被別人改過，還沒有儲存。上面的清單已經是最新的內容；確認你填的沒問題後，再按一次「儲存獎項」。');
+      }
+      setNotice(draft.id ? '已儲存。' : `已新增「${draft.name.trim()}」。`);
+      setDraft(null);
+    });
+  }
+
+  const move = (index: number, by: -1 | 1) => void run(async () => {
+    const ids = data!.prizes.map((p) => p.id);
+    const j = index + by;
+    [ids[index], ids[j]] = [ids[j]!, ids[index]!];
+    setData(await api<PrizeList>(`/events/${eventId}/prizes/order`, { method: 'PUT', body: JSON.stringify({ ids }) }));
+  });
+
+  const pickImage = (prizeId: string) => { imageFor.current = prizeId; fileInput.current?.click(); };
+  const onFile = (file: File | undefined) => {
+    const prizeId = imageFor.current;
+    if (!file || !prizeId) return;
+    void run(async () => {
+      try { setData(await upload<PrizeList>(`/events/${eventId}/prizes/${prizeId}/image`, await makePrizeImage(file))); } finally { if (fileInput.current) fileInput.current.value = ''; }
+    });
+  };
+
+  const prizes = data?.prizes ?? [];
+  return (
+    <section className="card stack" data-testid="prizes-panel">
+      <h2 style={{ margin: 0 }}>獎項（{prizes.length} 個）</h2>
+      <p className="muted" style={{ margin: 0 }}>在這裡設定要抽的獎項。活動當天從控台照順序抽；每個獎項可以分幾輪抽完。得獎者在按下「開始」的當下由系統抽出，沒有任何方式能事先指定。</p>
+      {data?.pending && <p className="notice" role="status" style={{ margin: 0 }}>有一輪抽獎還沒揭曉，這段時間不顯示符合人數。</p>}
+      <input ref={fileInput} type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} />
+      {data && prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項。</p>}
+      {prizes.length > 0 && (
+        <ul className="prize-list" data-testid="prize-list">
+          {prizes.map((p, i) => (
+            <li key={p.id} data-testid="prize-row">
+              <div className="prize-head">
+                {p.image && <img className="thumb" src={p.image} alt="" />}
+                <div className="prize-text">
+                  <strong>{p.name}{p.kind === 'bonus' && <span className="tag" data-testid="prize-bonus">加碼</span>}</strong>
+                  <span>共 {p.quantity} 個，每次抽 {p.perDraw} 位・{ANIMATION_LABELS[p.animation] ?? '拉霸'}{p.drawn > 0 ? `；已抽出 ${p.drawn} 位` : ''}</span>
+                  {(p.provider || p.value !== null) && <span className="muted">{[p.provider && `提供：${p.provider}`, p.value !== null && `價值 ${p.value.toLocaleString('zh-TW')} 元`].filter(Boolean).join('・')}</span>}
+                  {(p.type || p.basis) && <span className="muted">{[p.type && PRIZE_TYPES[p.type], p.basis && `依${VALUE_BASES[p.basis]}金額`].filter(Boolean).join('・')}</span>}
+                  <span className="muted">{rulesText(p.rules)}</span>
+                  {p.eligible !== null && <span data-testid="prize-eligible">現在符合資格：<strong>{p.eligible}</strong> 人{p.eligible < Math.min(p.perDraw, p.quantity - p.drawn) ? '（比這一輪要抽的人數少）' : ''}</span>}
+                </div>
+              </div>
+              {!closed && (removing === p.id ? (
+                <div className="warn stack">
+                  <span>確定刪除「{p.name}」？</span>
+                  <div className="row">
+                    <button className="danger" disabled={busy} onClick={() => void run(async () => { setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}`, { method: 'DELETE' })); setRemoving(null); setNotice(`已刪除「${p.name}」。`); })}>確定刪除</button>
+                    <button disabled={busy} onClick={() => setRemoving(null)}>先不要</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="row">
+                  <button disabled={busy} onClick={() => edit(p)} aria-label={`修改 ${p.name}`}>修改</button>
+                  <button disabled={busy} onClick={() => pickImage(p.id)} aria-label={`${p.image ? '換' : '上傳'} ${p.name} 的圖片`}>{p.image ? '換圖片' : '上傳圖片'}</button>
+                  {p.image && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除 ${p.name} 的圖片`}>移除圖片</button>}
+                  <button disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`${p.name} 往前移`}>↑</button>
+                  <button disabled={busy || i === prizes.length - 1} onClick={() => move(i, 1)} aria-label={`${p.name} 往後移`}>↓</button>
+                  {p.rounds === 0 && <button disabled={busy} onClick={() => { setNotice(''); setDraft(null); setRemoving(p.id); }} aria-label={`刪除 ${p.name}`}>刪除</button>}
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!closed && !draft && <div className="row"><button className="primary" disabled={busy || prizes.length >= 100} onClick={() => { setNotice(''); setRemoving(null); setDraft(EMPTY); }}>新增獎項</button></div>}
+      {!closed && draft && (
+        <form ref={formRef} className="stack prize-form" onSubmit={save} data-testid="prize-form">
+          <h3 style={{ margin: 0 }}>{draft.id ? '修改獎項' : '新增獎項'}</h3>
+          <label>獎項名稱<input value={draft.name} maxLength={60} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：頭獎 iPhone" /></label>
+          <div className="fields">
+            <label>數量<input type="number" inputMode="numeric" min={1} max={5000} required value={draft.quantity} onChange={(e) => setDraft({ ...draft, quantity: e.target.value })} /></label>
+            <label>每次抽幾位<input type="number" inputMode="numeric" min={1} max={300} required value={draft.perDraw} onChange={(e) => setDraft({ ...draft, perDraw: e.target.value })} /></label>
+            <label>舞台動畫
+              <select value={draft.animation} data-testid="prize-animation" onChange={(e) => setDraft({ ...draft, animation: e.target.value })}>
+                {Object.entries(ANIMATION_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="fields">
+            <label>提供者（選填）<input value={draft.provider} maxLength={60} onChange={(e) => setDraft({ ...draft, provider: e.target.value })} placeholder="例如：董事長" /></label>
+            <label>價值（元，選填）<input type="number" inputMode="numeric" min={0} max={100000000} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} /></label>
+          </div>
+          <div className="fields">
+            <label>獎品類型（選填）
+              <select value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value })}>
+                <option value="">沒有選</option>
+                {Object.entries(PRIZE_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <label>價值依據（選填）
+              <select value={draft.basis} onChange={(e) => setDraft({ ...draft, basis: e.target.value })}>
+                <option value="">沒有選</option>
+                {Object.entries(VALUE_BASES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>類型、價值與依據會列在中獎清冊，申報扣繳時用得到；現在不確定可以先不填。</p>
+          <fieldset className="stack">
+            <legend>誰可以抽</legend>
+            <label className="check"><input type="checkbox" checked={draft.rules.requireCheckedIn} onChange={(e) => setRules({ requireCheckedIn: e.target.checked })} />要已報到（人在現場）才能抽</label>
+            <label className="check"><input type="checkbox" checked={draft.rules.excludeWinners} onChange={(e) => setRules({ excludeWinners: e.target.checked })} />已經中過獎的人不再抽</label>
+            <label className="check"><input type="checkbox" checked={draft.rules.requireEligible} onChange={(e) => setRules({ requireEligible: e.target.checked })} />名單上「抽獎資格」是「否」的人不能抽</label>
+            <div className="stack">
+              <span>身分類別（都不勾＝不限）</span>
+              <div className="row">
+                {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
+                  <label key={c} className="check"><input type="checkbox" checked={draft.rules.categories.includes(c)} onChange={() => setRules({ categories: toggle(draft.rules.categories, c) })} />{CATEGORY_LABELS[c]}</label>
+                ))}
+              </div>
+            </div>
+            {((data?.departments.length ?? 0) > 0 || draft.rules.departments.length > 0) && (
+              <div className="stack">
+                <span>部門（都不勾＝不限）</span>
+                <div className="row prize-options">
+                  {[...new Set([...(data?.departments ?? []), ...draft.rules.departments])].map((d) => (
+                    <label key={d} className="check"><input type="checkbox" checked={draft.rules.departments.includes(d)} onChange={() => setRules({ departments: toggle(draft.rules.departments, d) })} />{d}</label>
+                  ))}
+                </div>
+              </div>
+            )}
+            {((data?.tags.length ?? 0) > 0 || draft.rules.tags.length > 0) && (
+              <div className="stack">
+                <span>標籤（有其中一個就可以；都不勾＝不限）</span>
+                <div className="row prize-options">
+                  {[...new Set([...(data?.tags ?? []), ...draft.rules.tags])].map((t) => (
+                    <label key={t} className="check"><input type="checkbox" checked={draft.rules.tags.includes(t)} onChange={() => setRules({ tags: toggle(draft.rules.tags, t) })} />{t}</label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <label>年資：這一天（含）以前到職的人才能抽（選填）
+              <input type="date" value={draft.rules.hiredOnOrBefore ?? ''} onChange={(e) => setRules({ hiredOnOrBefore: e.target.value || null })} />
+            </label>
+            {draft.rules.hiredOnOrBefore && <span className="muted">名單上沒有填到職日的人不符合這個條件。</span>}
+          </fieldset>
+          <div className="row">
+            <button className="primary" disabled={busy}>{draft.id ? '儲存獎項' : '新增這個獎項'}</button>
+            <button type="button" disabled={busy} onClick={() => setDraft(null)}>取消</button>
+          </div>
+        </form>
+      )}
+      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+      {notice && <p className="notice" role="status" style={{ margin: 0 }}>{notice}</p>}
+    </section>
+  );
+}

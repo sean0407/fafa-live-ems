@@ -1,0 +1,113 @@
+import { contrast, normalizeHex, readableOn, THEME_PRIMARY, normalizeTheme, type Theme } from './color.js';
+
+// 三種主題的顏色（T02）。這裡是唯一一份：畫面的樣式表只用這裡算出來的 CSS 變數，
+// 所以測試量到的對比就是畫面上的對比。主辦的主色不管選什麼，文字的對比都在 4.5 以上。
+
+/** 一般文字看得清楚的最低對比（WCAG AA）。 */
+export const MIN_TEXT_CONTRAST = 4.5;
+/** 色塊跟底色分得開的最低對比；低於這個就加一條邊線。 */
+const MIN_BLOCK_CONTRAST = 1.5;
+
+/** tool：控台、報到站（跟活動主題與主辦主色走）；admin：後台自己的外觀（用主題的預設主色）。 */
+export type ThemeMode = 'tool' | 'admin';
+
+/** 放在 bg 上的字：依序試候選色，第一個對比夠的就用；都不夠就用黑或白（一定夠）。 */
+function inkOn(bg: string, ...candidates: string[]): string {
+  const best = [...candidates].sort((a, b) => contrast(bg, b) - contrast(bg, a))[0];
+  return best && contrast(bg, best) >= MIN_TEXT_CONTRAST ? best : readableOn(bg);
+}
+/** 主色能不能直接當字色放在這些底色上；不行就用 fallback。 */
+function textOn(color: string, fallback: string, ...backgrounds: string[]): string {
+  return backgrounds.every((bg) => contrast(color, bg) >= MIN_TEXT_CONTRAST) ? color : fallback;
+}
+const edge = (block: string, on: string, line: string) => (contrast(block, on) < MIN_BLOCK_CONTRAST ? line : 'transparent');
+
+/**
+ * 一個主題加上主辦主色，算出畫面用的全部顏色（CSS 變數）。
+ *
+ * 展示用（舞台、參加者頁）：
+ *   --ground 整片的底、--on-ground 底上的字、--mute-ground 底上的次要字；--line 底上的線、--card-line 卡片上的線（撕線、格線）；
+ *   --card 內容卡（票券、字卡）、--on-card、--mute-card、--num 卡上的數字、--accent 卡上可以當字色的主色；
+ *   --brand 主辦主色、--on-brand 主色上的字、--brand-edge 主色色塊跟底分不開時的邊線、--card-edge 卡片跟底分不開時的邊線。
+ * 工具用（控台、報到站、後台）：--bg、--surface、--text、--muted、--border、--field（輸入框與按鈕的框）、
+ *   --primary 主要按鈕、--primary-text、--primary-edge、--danger（按鈕底）、--danger-text（錯誤訊息的字）、--warn-text、
+ *   --side 側欄與頂列、--on-side、--side-now 目前所在的項目、--on-side-now。
+ */
+export function themeVars(themeInput: unknown, primary: string | null | undefined, mode: ThemeMode = 'tool'): Record<string, string> {
+  const theme = normalizeTheme(themeInput);
+  const brand = (mode === 'admin' ? null : normalizeHex(primary)) ?? THEME_PRIMARY[theme];
+  if (theme === 'newspaper') {
+    const paper = '#f2ede1', sheet = '#fbf9f4', ink = '#17140f', mute = '#5b5448';
+    const onBrand = inkOn(brand, ink, '#ffffff');
+    return {
+      '--ground': paper, '--on-ground': ink, '--mute-ground': mute,
+      '--card': sheet, '--on-card': ink, '--mute-card': mute, '--num': ink, '--accent': textOn(brand, ink, sheet, paper),
+      '--line': ink, '--card-line': ink, '--brand': brand, '--on-brand': onBrand, '--brand-edge': edge(brand, paper, ink), '--card-edge': ink,
+      '--bg': paper, '--surface': sheet, '--text': ink, '--muted': mute, '--border': '#17140f33', '--field': '#17140f',
+      '--primary': ink, '--primary-text': paper, '--primary-edge': ink,
+      '--danger': '#a3241c', '--danger-text': '#a3241c', '--warn-text': '#7a4f00',
+      '--side': paper, '--on-side': ink, '--side-now': ink, '--on-side-now': paper,
+    };
+  }
+  if (theme === 'broadcast') {
+    const ground = '#0d0f13', panel = '#191c23', text = '#f4f5f7', mute = '#a0a7b4';
+    const onBrand = inkOn(brand, ground, '#ffffff');
+    const show = {
+      '--ground': ground, '--on-ground': text, '--mute-ground': mute,
+      '--card': panel, '--on-card': text, '--mute-card': mute, '--num': text, '--accent': textOn(brand, text, panel, ground),
+      '--line': '#2c313c', '--card-line': '#2c313c', '--brand': brand, '--on-brand': onBrand, '--brand-edge': edge(brand, ground, text), '--card-edge': 'transparent',
+    };
+    // 後台是亮的（長時間看表格），控台與報到站是暗的（跟舞台同一個場子）
+    if (mode === 'admin') {
+      return {
+        ...show,
+        '--bg': '#f4f5f7', '--surface': '#ffffff', '--text': ground, '--muted': '#5a606b', '--border': '#d5d7dc', '--field': '#0d0f13',
+        '--primary': ground, '--primary-text': '#ffffff', '--primary-edge': ground,
+        '--danger': '#b3261e', '--danger-text': '#b3261e', '--warn-text': '#7a4f00',
+        '--side': ground, '--on-side': text, '--side-now': brand, '--on-side-now': onBrand,
+      };
+    }
+    return {
+      ...show,
+      '--bg': ground, '--surface': panel, '--text': text, '--muted': mute, '--border': '#3a404d', '--field': '#7a8294',
+      '--primary': brand, '--primary-text': onBrand, '--primary-edge': contrast(brand, panel) < 3 ? text : brand,
+      '--danger': '#b3261e', '--danger-text': '#ff9a8f', '--warn-text': '#ffcf70',
+      '--side': panel, '--on-side': text, '--side-now': text, '--on-side-now': ground,
+    };
+  }
+  const cream = '#f6efdd', ink = '#1b1a17', red = '#b02a12', mute = '#5f584a', bg = '#f3ecd9', surface = '#fbf8f0';
+  const onBrand = inkOn(brand, ink, cream);
+  return {
+    '--ground': brand, '--on-ground': onBrand, '--mute-ground': onBrand,
+    '--card': cream, '--on-card': ink, '--mute-card': mute, '--num': red, '--accent': textOn(brand, ink, cream),
+    '--line': onBrand, '--card-line': '#a39b88', '--brand': brand, '--on-brand': onBrand, '--brand-edge': edge(brand, cream, ink), '--card-edge': edge(cream, brand, ink),
+    '--bg': bg, '--surface': surface, '--text': ink, '--muted': mute, '--border': '#1b1a1733', '--field': ink,
+    '--primary': brand, '--primary-text': onBrand, '--primary-edge': contrast(brand, bg) < 3 ? ink : brand,
+    '--danger': '#b02a12', '--danger-text': '#a3241c', '--warn-text': '#7a4f00',
+    '--side': brand, '--on-side': onBrand, '--side-now': cream, '--on-side-now': ink,
+  };
+}
+
+/** 每個主題裡「字放在哪個底上」的組合：測試會把每一組都量過，對比要在 4.5 以上。 */
+export function themeTextPairs(themeInput: unknown): [text: string, background: string][] {
+  const theme = normalizeTheme(themeInput);
+  return [
+    ['--on-ground', '--ground'], ['--mute-ground', '--ground'],
+    ['--on-card', '--card'], ['--mute-card', '--card'], ['--num', '--card'], ['--accent', '--card'],
+    // 號外與轉播的內容有些直接排在底上（沒有卡片），主色當字色時兩種底都要夠
+    ...(theme === 'ticket' ? [] : [['--accent', '--ground'] as [string, string]]),
+    ['--on-brand', '--brand'],
+    ['--text', '--bg'], ['--text', '--surface'], ['--muted', '--bg'], ['--muted', '--surface'],
+    ['--primary-text', '--primary'], ['--danger-text', '--bg'], ['--danger-text', '--surface'], ['--warn-text', '--surface'], ['--warn-text', '--bg'],
+    ['--on-side', '--side'], ['--on-side-now', '--side-now'],
+  ];
+}
+
+/** 展示用的那幾個變數（舞台畫框、參加者頁）。 */
+const SHOW_VARS = ['--ground', '--on-ground', '--mute-ground', '--card', '--on-card', '--mute-card', '--num', '--accent', '--line', '--card-line', '--brand', '--on-brand', '--brand-edge', '--card-edge'] as const;
+
+/** 只要展示用的顏色（舞台畫框、參加者頁的主視覺）：不動頁面上按鈕、表單那些工具用的顏色。 */
+export function showVars(theme: unknown, primary: string | null | undefined): Record<string, string> {
+  const all = themeVars(theme, primary, 'tool');
+  return Object.fromEntries(SHOW_VARS.map((k) => [k, all[k]!]));
+}

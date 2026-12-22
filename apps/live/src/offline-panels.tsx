@@ -1,0 +1,384 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { offlineStageBoard, reconcileHref } from '@fafa/core';
+import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
+import { DrawPanel } from './Draw';
+import { TeamPanel, type TeamSend } from './TeamConsole';
+import { syncControl, type SyncResult } from './control-sync';
+import { livePost } from './token';
+import { loadControl } from './control-store';
+import { deviceId } from './device';
+import { backupDue, blocked, consoleResume, PACK_BEHIND, createEngine, stageTeam, type ClaimRow, type EngineSnapshot, type Failure } from './offline-engine';
+import type { LocalEvent } from './offline-store';
+
+interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]; tables: string[]; view: TeamView | null; last: TeamView | null }
+
+/**
+ * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
+ * 這裡做的每件事都寫成這台的離線紀錄，回到線上後補傳。
+ */
+export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, resetDraw, onStage, pausedGame }: {
+  eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
+  draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void;
+  /** 剛進來（切到離線、或離線中重開瀏覽器）：把抽獎畫面換成這台紀錄算出來的 */
+  resetDraw: (view: DrawView | null) => void;
+  /** 舞台視窗要顯示的抽獎與問答畫面 */
+  onStage: (v: { draw: DrawView | null; team: TeamView | null; board: StageBoard | null }) => void;
+  /** 切到離線時線上正在進行的問答（名稱）；沒有是 null */
+  pausedGame: string | null;
+}) {
+  const now = useRef({ local, source, epoch });
+  now.current = { local, source, epoch };
+  const engine = useMemo(() => createEngine({
+    eventId, device: deviceId(), local: () => now.current.local, source: () => now.current.source, epoch: () => now.current.epoch,
+  }), [eventId]);
+  const [snap, setSnap] = useState<EngineSnapshot | null>(null);
+  const [error, setError] = useState('');
+  const resumed = useRef(false);
+  const resetRef = useRef(resetDraw);
+  resetRef.current = resetDraw;
+
+  const refresh = useCallback(async () => {
+    try {
+      const s = await engine.snapshot();
+      setSnap(s);
+      setError('');
+      if (!resumed.current) { resumed.current = true; resetRef.current(consoleResume(s)); }
+    } catch (e) { setError((e as Error).message); }
+  }, [engine]);
+  // 同一台電腦開了兩個控台視窗：另一個視窗寫了紀錄，這個視窗也要跟上（不然它的舊畫面會被送去舞台）
+  useEffect(() => {
+    void refresh();
+    const ch = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`fafa-control:${eventId}`);
+    if (ch) ch.onmessage = () => { void engine.snapshot().then((s) => { setSnap(s); resetRef.current(consoleResume(s)); }, () => undefined); };
+    const off = engine.onChange(() => { void refresh(); ch?.postMessage('changed'); });
+    return () => { off(); ch?.close(); };
+  }, [engine, refresh, eventId]);
+  // 離線資料包更新了（切離線前最後一次下載）或報到資料來源換了：重算
+  const packAt = local.pack.at;
+  useEffect(() => { void refresh(); }, [packAt, source, refresh]);
+
+  // 舞台視窗跟著這台：轉動中的補上動畫用的名字
+  const stage = useRef(onStage);
+  stage.current = onStage;
+  const team = snap ? stageTeam(snap) : null;
+  const teamKey = team ? `${team.game}:${team.step}` : '';
+  // 抽獎規則與得獎者總覽（AC-DRW-13）：這台的紀錄算的；紀錄或離線資料一變就重算
+  const rules = local.pack.look.rules ?? null;
+  const board = useMemo(() => (snap ? offlineStageBoard(snap.state, rules) : null), [snap, rules]);
+  useEffect(() => {
+    let stop = false;
+    void engine.stageDraw(draw).then((d) => { if (!stop) stage.current({ draw: d, team, board }); }, () => { if (!stop) stage.current({ draw, team, board }); });
+    return () => { stop = true; };
+  }, [engine, draw, teamKey, board]);
+
+  const local$ = useCallback(<T,>(path: string, body?: unknown) => engine.call<T>(path, body), [engine]);
+  const noToken = useCallback(async () => '', []);
+  const ready = snap !== null;
+  return (
+    <div className="stack" data-testid="offline-area" data-records={snap?.records.length ?? 0}>
+      {error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-engine-error">{error}</p>}
+      {snap?.packBehind && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-pack-behind">{PACK_BEHIND}</p>}
+      {snap && !snap.packBehind && blocked(snap) && (
+        <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-chain-broken">這台電腦上的離線紀錄不連續或接不上（可能被改過、沒存完整，或和剛更新的離線資料對不起來）。請先匯出一份，並盡快回到線上處理；在那之前不能再抽獎、領獎或計分。</p>
+      )}
+      {snap && snap.stale > 0 && (
+        <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-stale-epoch">這台電腦有 {snap.stale} 筆離線紀錄是先前當主控時留下的（之後主控換過手），還沒補傳。那些已經揭曉的結果仍然算在名額與獎池裡；當時還沒揭曉的抽獎與沒結束的問答不能接著做，請取消後重來。</p>
+      )}
+      {pausedGame && (
+        <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-paused-game">線上的「{pausedGame}」問答進行到一半：離線時不能繼續（答案與分數在伺服器上）。回到線上後可以接著進行或結束；離線時可以在下面另外開一場舞台模式問答。</p>
+      )}
+      {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
+      {ready && <OfflineTeam call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
+      {ready && <DrawPanel eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} />}
+      {ready && <OfflineClaims call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
+    </div>
+  );
+}
+
+/** 備份：匯出這台的離線紀錄。每完成一輪抽獎還沒備份就提醒（AC-OFF-10）。 */
+function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: ReturnType<typeof createEngine>; hasKey: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  /** 剛匯出、還沒確認存好的那一份 */
+  const [made, setMade] = useState<{ seq: number; name: string } | null>(null);
+  const due = backupDue(snap);
+  async function confirm() {
+    if (!made) return;
+    setBusy(true);
+    try { await engine.confirmBackup(made.seq); setMade(null); setNote(`已記下：備份到第 ${made.seq} 筆（${made.name}）。`); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      const f = await engine.backup();
+      const url = URL.createObjectURL(new Blob([f.text], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setMade(f.rescue ? null : { seq: f.seq, name: f.name });
+      setNote(f.rescue
+        ? `紀錄有問題，已經把這台存的 ${f.count} 筆原樣匯出（${f.name}）。這不是一般的備份檔，請交給負責的人處理；檔案裡有得獎者的姓名、員工編號與部門。`
+        : `已匯出 ${f.count} 筆紀錄（${f.name}）。請把檔案留在這台電腦或隨身碟，不要傳給別人，也不要打開看：裡面有得獎者的姓名、員工編號與部門，還沒揭曉的那一輪的結果也在裡面。`);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <section className="card stack" data-testid="offline-backup" data-due={due.count} data-remind={due.round}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>離線紀錄備份</h2>
+        <span className="tag offline-tag">離線產生</span>
+      </div>
+      <p className="muted" style={{ margin: 0 }} data-testid="offline-backup-count">
+        這台電腦有 {snap.records.length} 筆離線紀錄{snap.records.length > 0 && (due.count === 0 ? '，都已經備份。' : `，其中 ${due.count} 筆還沒備份。`)}
+        {snap.meta?.backedUpAt && ` 上次備份：${new Date(snap.meta.backedUpAt).toLocaleTimeString('zh-TW', { hour12: false })}。`}
+      </p>
+      {due.round && <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-backup-remind">剛完成一輪抽獎，還沒備份。建議現在匯出一份：這台電腦如果壞了，離線抽出的結果只剩備份檔可以救回來。</p>}
+      {!hasKey && <p className="error" style={{ margin: 0 }}>這台電腦上的離線資料是舊版，不能匯出備份。請連上網路按「立即更新離線資料」。</p>}
+      <div className="row"><button className={due.round ? 'primary' : undefined} disabled={busy || !hasKey} onClick={() => void save()} data-testid="offline-backup-save">匯出同步檔備份</button></div>
+      {note && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-backup-note">{note}</p>}
+      {made && (
+        <div className="warn row" role="status" data-testid="offline-backup-confirm">
+          <span>檔案存好了嗎？（瀏覽器可能擋下載）確認後才不再提醒。</span>
+          <button className="primary" disabled={busy} onClick={() => void confirm()}>已經存好</button>
+        </div>
+      )}
+      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+    </section>
+  );
+}
+
+/** 離線的舞台模式問答（AC-OFF-08）：題目出在同一台電腦的舞台視窗，計分在這台。 */
+function OfflineTeam({ call, epoch, changed }: { call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+  const [board, setBoard] = useState<TeamBoard | null>(null);
+  const [pick, setPick] = useState('');
+  const [from, setFrom] = useState<'tables' | 'custom'>('tables');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { setBoard(await call<TeamBoard>('team/board')); } catch (e) { setError((e as Error).message); }
+  }, [call]);
+  useEffect(() => { void load(); }, [load, changed]);
+  const run = async (path: string, body: Record<string, unknown>) => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await call<Pick<TeamBoard, 'view' | 'last'>>(path, body);
+      setBoard((b) => (b ? { ...b, view: r.view, last: r.last } : b));
+    } catch (e) { setError((e as Failure).message); void load(); } finally { setBusy(false); }
+  };
+  const view = board?.view ?? null;
+  const send: TeamSend = async (body) => { if (view) await run('team/command', { game: view.game, step: view.step, epoch, ...body }); };
+  const quiz = board?.quizzes.find((z) => z.id === pick) ?? board?.quizzes[0];
+  const start = () => {
+    if (!quiz) return;
+    const teams = from === 'custom' ? text.split('\n') : undefined;
+    void run('team/start', { quiz: quiz.id, epoch, ...(teams ? { teams } : {}) });
+  };
+  return (
+    <section className="card stack" data-testid="offline-team">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>問答（舞台模式）</h2>
+        <span className="tag offline-tag">離線產生</span>
+      </div>
+      {view ? <TeamPanel view={view} ready={!busy} busy={busy} send={send} /> : (
+        <>
+          <p className="muted" style={{ margin: 0 }}>離線時只能用舞台模式：題目出在大螢幕，各桌舉牌作答，在這裡勾選答對的隊伍。用手機作答的個人模式需要網路。</p>
+          {board?.last?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-team-ended">「{board.last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
+          {board && board.quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>這台電腦上沒有可以用的題庫。</p>}
+          {board && board.quizzes.length > 0 && (
+            <div className="stack">
+              <label>題庫
+                <select value={quiz?.id ?? ''} onChange={(e) => setPick(e.target.value)} disabled={busy} data-testid="offline-team-quiz">
+                  {board.quizzes.map((z) => <option key={z.id} value={z.id}>{z.name}（{z.questions} 題）</option>)}
+                </select>
+              </label>
+              <fieldset className="plain stack" style={{ gap: 6 }}>
+                <label className="check"><input type="radio" name="offline-team-from" checked={from === 'tables'} onChange={() => setFrom('tables')} /> 依桌次分隊（名單上有 {board.tables.length} 桌）</label>
+                <label className="check"><input type="radio" name="offline-team-from" checked={from === 'custom'} onChange={() => setFrom('custom')} data-testid="offline-team-custom" /> 自訂隊名</label>
+              </fieldset>
+              {from === 'custom' && (
+                <label>隊名（一行一隊，2 到 60 隊）
+                  <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} data-testid="offline-team-names" />
+                </label>
+              )}
+              <div className="row"><button className="primary" disabled={busy} onClick={start} data-testid="offline-team-start">開始舞台模式問答</button></div>
+            </div>
+          )}
+        </>
+      )}
+      {error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-team-error">{error}</p>}
+    </section>
+  );
+}
+
+const CLAIM_STATE: Record<ClaimRow['state'], string> = { won: '未領取', claimed: '已領取', void: '已作廢' };
+
+/** 離線領獎：用姓名或員工編號找得獎者，在控台標示已領取（AC-OFF-10）。 */
+function OfflineClaims({ call, epoch, changed }: { call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<{ rows: ClaimRow[]; more: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const asked = useRef('');
+  const search = useCallback(async (text: string) => {
+    asked.current = text;
+    try {
+      const r = await call<{ rows: ClaimRow[]; more: boolean }>('claim/search', { q: text });
+      if (asked.current === text) setFound(r);
+    } catch (e) { setError((e as Error).message); }
+  }, [call]);
+  useEffect(() => { void search(q.trim()); }, [q, changed, search]);
+  const act = async (path: string, body: Record<string, unknown>) => {
+    setBusy(true);
+    setError('');
+    try { await call(path, body); await search(q.trim()); } catch (e) { setError((e as Error).message); await search(q.trim()); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" data-testid="offline-claims">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0 }}>領獎核銷</h2>
+        <span className="tag offline-tag">離線產生</span>
+      </div>
+      <label>找得獎者（姓名、員工編號或部門）
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} autoComplete="off" data-testid="offline-claim-q" />
+      </label>
+      {found && found.rows.length === 0 && <p className="muted" style={{ margin: 0 }} data-testid="offline-claim-empty">{q.trim() ? '找不到已揭曉的得獎紀錄。' : '沒有還沒領取的獎。'}</p>}
+      {found && found.rows.length > 0 && (
+        <ul className="claim-rows" data-testid="offline-claim-rows">
+          {found.rows.map((r) => (
+            <li key={r.winner} data-state={r.state}>
+              <span className="claim-who"><strong>{r.name}</strong><span className="muted">{[r.employeeNo, r.department].filter(Boolean).join('・')}</span></span>
+              <span className="claim-prize">{r.prize}{r.offline && <span className="tag offline-tag">離線產生</span>}</span>
+              <span className="row">
+                <span className="tag" data-testid="offline-claim-state">{CLAIM_STATE[r.state]}</span>
+                {r.claimOffline && <span className="tag offline-tag" data-testid="offline-claim-here">{r.state === 'claimed' ? '離線核銷' : '離線取消領取'}</span>}
+                {r.state === 'won' && <button className="primary" disabled={busy} onClick={() => void act('claim/mark', { winner: r.winner, epoch })}>標示已領取</button>}
+                {r.state === 'claimed' && r.claim && <button disabled={busy} onClick={() => void act('claim/cancel', { winner: r.winner, claim: r.claim, epoch })}>取消領取</button>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {found?.more && <p className="muted" style={{ margin: 0 }}>只列出前 20 筆，請多打幾個字。</p>}
+      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+    </section>
+  );
+}
+
+/**
+ * 回到線上之後，這台還有離線紀錄沒有補傳：提醒操作者。
+ * 補傳入帳是下一步的功能；在那之前伺服器不知道離線抽出的結果，線上再抽可能抽到同一個人。
+ */
+/**
+ * 回到線上之後：把這台的離線紀錄補傳到伺服器。補傳完成之前，線上的抽獎與問答先鎖住
+ * （伺服器還不知道離線時誰中過獎）。傳完顯示結果；有要主辦決定的，請他到後台的對帳畫面。
+ */
+export function ControlSync({ eventId, online, getToken, onState, onDone, refreshPack }: {
+  eventId: string; online: boolean; getToken: () => Promise<string>;
+  /** 還有沒補傳的（或還在確認）：線上操作先鎖住 */
+  onState: (pending: boolean) => void;
+  /** 補傳完成：重讀抽獎面板 */
+  onDone: () => void;
+  /** 清掉這台紀錄之前，先重新下載離線資料 */
+  refreshPack: () => Promise<unknown>;
+}) {
+  const [count, setCount] = useState(0);
+  const [phase, setPhase] = useState<'checking' | 'idle' | 'sending' | 'failed' | 'unreadable'>('checking');
+  const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
+  const [result, setResult] = useState<SyncResult | null>(null);
+  const [error, setError] = useState('');
+  const [round, setRound] = useState(0);
+  const busy = useRef(false);
+  const cb = useRef({ onState, onDone, getToken, refreshPack });
+  cb.current = { onState, onDone, getToken, refreshPack };
+
+  // 一開始先鎖著（還不知道這台有沒有離線紀錄）；讀不到本機紀錄也鎖著，請操作者重試
+  useEffect(() => {
+    let stop = false;
+    cb.current.onState(true);
+    void loadControl(eventId).then((r) => {
+      if (stop) return;
+      const n = r.records.length + r.damaged + (r.cut ? 1 : 0);
+      setCount(n);
+      setPhase((p) => (p === 'sending' ? p : 'idle'));
+      // 上次已經送完、但伺服器拿到的不完整（kept）：不再鎖線上操作，警告留著
+      cb.current.onState(n > 0 && result?.state !== 'kept');
+    }, () => {
+      if (stop) return;
+      setPhase('unreadable');
+      cb.current.onState(true);
+    });
+    return () => { stop = true; };
+  // result 只在 kept 時影響鎖；不需要因為它重讀
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, round]);
+
+  // 另一個視窗補傳完或寫了新紀錄：這裡重讀
+  useEffect(() => {
+    let ch: BroadcastChannel | null = null;
+    try { ch = new BroadcastChannel(`fafa-control:${eventId}`); ch.onmessage = () => setRound((n) => n + 1); } catch { /* 沒有這個功能的瀏覽器 */ }
+    return () => ch?.close();
+  }, [eventId]);
+
+  useEffect(() => {
+    if (!online || count === 0 || busy.current || result?.state === 'kept' || phase === 'checking' || phase === 'unreadable') return;
+    busy.current = true;
+    let alive = true;
+    setPhase('sending');
+    setError('');
+    void (async () => {
+      try {
+        const done = await syncControl(eventId, async <T,>(path: string, body: unknown) => livePost<T>(eventId, path, body, await cb.current.getToken()),
+          (sent, total) => { if (alive) setProgress({ sent, total }); }, () => cb.current.refreshPack());
+        setResult(done);
+        setPhase('idle');
+        // done 或 kept：讀得到的紀錄伺服器都有了，線上操作解鎖（kept 的警告留著）
+        cb.current.onState(false);
+        if (done.state === 'done') setCount(0);
+        cb.current.onDone();
+        try { const ch = new BroadcastChannel(`fafa-control:${eventId}`); ch.postMessage('changed'); ch.close(); } catch { /* 沒有這個功能的瀏覽器 */ }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '補傳沒有成功。');
+        setPhase('failed');
+      } finally {
+        busy.current = false;
+        // 送的途中網路斷了又回來（這個效果被重跑過）：重讀一次，接著送
+        if (!alive) setRound((n) => n + 1);
+      }
+    })();
+    return () => { alive = false; };
+  }, [eventId, online, count, round, result?.state, phase === 'checking' || phase === 'unreadable']);
+
+  if (phase === 'unreadable') {
+    return (
+      <div className="warn" role="alert" style={{ margin: 0 }} data-testid="offline-unsynced" data-state="unreadable">
+        讀不到這台電腦上的離線紀錄，還不確定有沒有要補傳的，線上的抽獎與問答先停用。
+        <button type="button" onClick={() => { setPhase('checking'); setRound((n) => n + 1); }} data-testid="offline-sync-retry">再讀一次</button>
+      </div>
+    );
+  }
+  if (count === 0 && !result) return null;
+  const sent = result && result.state !== 'none';
+  return (
+    <div className={count > 0 ? 'warn' : 'notice'} role="status" style={{ margin: 0 }} data-testid="offline-unsynced" data-count={count} data-state={result?.state ?? phase}>
+      {count > 0 && phase === 'sending' && <span>正在補傳這台電腦的離線紀錄{progress ? `（${progress.sent}／${progress.total}）` : ''}…補傳完成之前，線上的抽獎與問答先停用。</span>}
+      {count > 0 && (phase === 'idle' || phase === 'checking') && !result && <span>這台電腦有 {count} 筆離線紀錄還沒補傳到伺服器。{online ? '' : '連上網路後會自動補傳；'}補傳完成之前，線上的抽獎與問答先停用。</span>}
+      {count > 0 && phase === 'failed' && (
+        <span>離線紀錄補傳沒有成功：{error} <button type="button" onClick={() => setRound((n) => n + 1)} data-testid="offline-sync-retry">再試一次</button></span>
+      )}
+      {result?.state === 'kept' && (
+        <span data-testid="offline-sync-kept">讀得到的離線紀錄都送出了，線上操作已經恢復；但這台的紀錄有讀不進來、缺少或和伺服器對不上的部分，伺服器拿到的不完整。請切到離線、在「備份」匯出檔案交給主辦；線上的抽獎與問答先停用。</span>
+      )}
+      {sent && result.state === 'done' && <span data-testid="offline-sync-done">離線紀錄 {result.records} 筆已經補傳到伺服器，離線期間得獎者的手機會收到通知。</span>}
+      {sent && result.open > 0 && (
+        <span data-testid="offline-sync-open"> 有 {result.open} 筆需要主辦決定（例如名額超出、重複中獎）：<a href={reconcileHref(eventId)} target="_blank" rel="noreferrer">開啟對帳畫面</a></span>
+      )}
+    </div>
+  );
+}

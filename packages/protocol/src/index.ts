@@ -1,0 +1,231 @@
+/**
+ * 即時連線的訊息格式（控台、舞台、報到站、參加者頁、伺服器共用）。
+ * 鍵名簡短、單則上限 1 KB。伺服器的廣播都帶遞增的 seq。
+ */
+
+export const PROTOCOL_VERSION = 1;
+
+export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'blackout'] as const;
+export type Scene = (typeof SCENES)[number];
+
+export function isScene(v: unknown): v is Scene {
+  return typeof v === 'string' && (SCENES as readonly string[]).includes(v);
+}
+
+/** 客戶端送給伺服器 */
+export type ClientMessage =
+  /**
+   * d：這一次開啟頁面的裝置編號（自動重連沿用同一個）；take：這是剛打開頁面的第一次連線，
+   * 同一人在別支手機的連線要讓出來。自動重連不帶 take，別支手機已在用時這一條讓出（AC-QUZ-05）。
+   */
+  | { t: 'hello'; v: number; tk: string; seq?: number; d?: string; take?: boolean }
+  | { t: 'scene'; s: Scene }
+  /** 作答：第幾次出題（QuizView.round）、選項、手機量到的作答時間（毫秒）、去重用編號 */
+  | { t: 'answer'; q: number; c: number; id: string; ms?: number }
+  /** 校時：手機送出的時間（手機的時鐘，毫秒） */
+  | { t: 'time'; c: number };
+
+/** 伺服器送給客戶端 */
+/** 歡迎牆與看板用的報到人數；recent 是剛報到的幾位（主辦關閉顯示時是空的，遮名時已經遮好）。 */
+export interface CheckinFeed { n: number; total: number; recent: string[] }
+
+/** 舞台與控台看到的獎項。image 是圖片網址（沒有圖是 null）。 */
+/** kind：一般、加碼、指定頒獎（指定頒獎不是抽獎，舞台不播抽獎動畫）。provider：提供者（加碼公告會顯示）。 */
+export type PrizeKind = 'normal' | 'bonus' | 'assigned' | 'contest';
+export interface DrawPrize { id: string; name: string; animation: 'slot' | 'cards' | 'balls'; image: string | null; quantity: number; left: number; kind: PrizeKind; provider: string | null }
+/** id：得獎紀錄的編號（控台作廢時用）。v：已經作廢。 */
+/** e：員工編號末三碼（活動設定要顯示時才有） */
+export interface DrawWinner { id: string; n: string; d: string; e?: string; v?: boolean }
+/**
+ * 舞台的「抽獎規則」與「得獎者總覽」畫面要的資料（AC-DRW-13）。
+ * rules：一行一行的規則；winners：每個獎項已揭曉、沒作廢的得獎者（獎項照後台的順序）。
+ */
+export interface StageBoard { rules: string[]; winners: { prize: string; list: DrawWinner[] }[] }
+/** 作廢的原因。 */
+export const VOID_REASONS = ['absent', 'declined', 'ineligible', 'mistake'] as const;
+export type VoidReason = (typeof VOID_REASONS)[number];
+/**
+ * 舞台上的抽獎現在的樣子（只給控台與舞台）。
+ * ready：選好獎項、還沒開始。spinning：結果已經定了、還沒揭曉，這時沒有任何畫面拿得到得獎者；
+ * sample 是動畫用的名字，從獎池另外隨機取，和結果無關。revealed：揭曉，這時才有 winners。
+ * redraw：這一輪是重抽（補作廢空出來的缺額），舞台會標明。指定頒獎直接是 revealed（prize.kind 是 assigned）。
+ * mask：只在 API 與房間之間用（這場活動選了遮名）；房間送給舞台前把名字遮好、拿掉這個欄位（drawFor）。
+ */
+export type DrawView =
+  | { phase: 'ready'; prize: DrawPrize; count: number; eligible: number; redraw?: boolean }
+  | { phase: 'spinning'; prize: DrawPrize; count: number; id: string; seq: number; round: number; sample: string[]; redraw?: boolean; mask?: boolean }
+  | { phase: 'revealed'; prize: DrawPrize; count: number; id: string; seq: number; round: number; winners: DrawWinner[]; redraw?: boolean; mask?: boolean };
+
+/** 問答的階段（流程見 packages/core 的 quiz.ts）。 */
+export type QuizPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'reveal' | 'board' | 'podium' | 'ended';
+/** 一題的內容。手機版沒有題目文字（題目看大螢幕，手機只有選項按鈕，AC-QUZ-02）。image 是圖片網址。 */
+export interface QuizQuestionView { kind: 'single' | 'truefalse'; text?: string; options: string[]; limit: number; points: 'standard' | 'double' | 'none'; image?: string | null }
+/** 排行榜的一列：名次、顯示名稱、總分。 */
+export interface QuizBoardRow { r: number; n: string; s: number }
+/**
+ * 一場問答現在的樣子。控台、舞台、手機看到的欄位不同：
+ * - 正解（answer）：控台一直看得到；舞台與手機要到公布答案之後才有（design.md 5.3）。
+ * - count（已作答人數）、dist（各選項人數）、board（排行榜）只給控台與舞台。
+ * at、end、readyUntil 是伺服器時間（毫秒），手機用校時算出自己的時間。
+ * at 是題目出現、開始計時的時間：預備倒數時就有，舞台與手機都倒數到 at 才顯示題目與選項。
+ */
+export interface QuizView {
+  game: string;
+  name: string;
+  total: number;
+  step: number;
+  phase: QuizPhase;
+  idx: number;
+  round: number;
+  readyUntil?: number;
+  at?: number;
+  end?: number;
+  q?: QuizQuestionView;
+  answer?: number;
+  voided?: boolean;
+  count?: number;
+  dist?: number[];
+  board?: QuizBoardRow[];
+  /** 只給控台：這一題截止時有幾片沒收到答案（那些人這題沒有分數） */
+  missing?: number;
+  /** 頒獎台：要揭曉的名次（由第 3 名往第 1 名）與已經揭曉了幾個 */
+  podium?: { tiers: number[]; shown: number };
+  /** 頒獎台：前 3 名並列太多、舞台放不下的人數（完整名次看匯出） */
+  podiumMore?: number;
+}
+/** 舞台模式問答的階段（流程見 packages/core 的 team-quiz.ts）。 */
+export type TeamPhase = 'lobby' | 'question' | 'answer' | 'scores' | 'final' | 'ended';
+/**
+ * 舞台模式問答（只給控台與舞台，參加者手機不參與）。
+ * 正解：控台一直看得到，舞台要到公布答案之後。totals 是每隊總分（順序同 teams）；
+ * gained 是這一題每隊得分、correct 是這一題勾了答對的隊伍（計分之後才有）。
+ */
+export interface TeamView {
+  game: string;
+  name: string;
+  total: number;
+  step: number;
+  phase: TeamPhase;
+  idx: number;
+  teams: string[];
+  totals: number[];
+  q?: QuizQuestionView;
+  answer?: number;
+  gained?: number[];
+  correct?: number[];
+}
+/** 這一題這個人的結果：ok 是 null 表示沒作答。r 是目前名次（還沒有分數是 null）。 */
+export interface QuizResult { game: string; idx: number; ok: boolean | null; p: number; s: number; r: number | null; voided: boolean }
+
+/** 離線期間抽獎用的報到資料：synced 是已同步的報到，all 是全部名單都算已到 */
+export type OfflineSource = 'synced' | 'all';
+/** 手機只知道「是離線」；控台與舞台另外知道資料來源 */
+export interface OfflineInfo { source?: OfflineSource }
+
+export type ServerMessage =
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
+  | { t: 'quiz'; seq?: number; v: QuizView | null }
+  /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
+  | ({ t: 'you.result' } & QuizResult)
+  /** 重新連上時：這支手機在目前這一題已經送出的答案（換了手機或清掉了暫存也看得到自己選了什麼） */
+  | { t: 'you.answer'; game: string; round: number; c: number }
+  /** 舞台模式問答有變（只給控台與舞台）；null 是沒有 */
+  | { t: 'team'; v: TeamView | null }
+  /** 校時的回應：c 是手機送來的時間，s 是伺服器收到時的時間 */
+  | { t: 'time'; c: number; s: number }
+  /** 這個答案不收：late 是超過截止加寬限，closed 是這一題已經不在作答中 */
+  | { t: 'answer.no'; id: string; why: 'late' | 'closed' }
+  /** 舞台上的抽獎有變（只給控台與舞台）；null 是收起來 */
+  /** last：房間到目前為止看過的最大抽獎序號（控台用來分辨晚到的舊回應） */
+  | { t: 'draw'; d: DrawView | null; last?: number }
+  /** 報到人數有變（只給控台與舞台） */
+  | ({ t: 'checkin.count' } & CheckinFeed)
+  /** 這位參加者被報到或被取消報到（只給他自己的手機） */
+  | { t: 'you.checkin'; on: boolean }
+  /** 這位參加者的得獎狀態有變（中獎、作廢、領取）：只給他自己的手機，不帶內容，手機自己來重讀 */
+  | { t: 'you.prize' }
+  | { t: 'scene'; seq: number; s: Scene }
+  /** 現場切到離線進行或回到線上。手機顯示「請看大螢幕」；控台與舞台標示離線 */
+  | { t: 'offline'; seq: number; on: boolean; source?: OfflineSource }
+  /** 主控權換了（只給控台）：控台收到後重新問自己現在是不是主控 */
+  | { t: 'control'; epoch: number }
+  | { t: 'answer.ok'; id: string }
+  /** 伺服器這次沒存成功，手機要重送同一個答案 */
+  | { t: 'answer.retry'; id: string }
+  | { t: 'error'; code: ErrorCode };
+
+/** elsewhere：同一個人在另一支手機開啟了，這支手機的連線被換掉（不自動重連） */
+export type ErrorCode = 'bad_hello' | 'unauthorized' | 'old_version' | 'forbidden' | 'bad_message' | 'expired' | 'hello_timeout' | 'rate_limited' | 'revoked' | 'elsewhere';
+
+export const MAX_MESSAGE_BYTES = 1024;
+
+export function parseClientMessage(raw: string): ClientMessage | null {
+  if (raw.length > MAX_MESSAGE_BYTES) return null;
+  let m: unknown;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!m || typeof m !== 'object') return null;
+  const o = m as Record<string, unknown>;
+  if (o.t === 'hello' && typeof o.v === 'number' && typeof o.tk === 'string') {
+    return {
+      t: 'hello', v: o.v, tk: o.tk,
+      ...(typeof o.seq === 'number' ? { seq: o.seq } : {}),
+      ...(typeof o.d === 'string' && o.d.length > 0 && o.d.length <= 40 ? { d: o.d } : {}),
+      ...(o.take === true ? { take: true } : {}),
+    };
+  }
+  if (o.t === 'scene' && isScene(o.s)) return { t: 'scene', s: o.s };
+  if (
+    o.t === 'answer' &&
+    Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 &&
+    Number.isInteger(o.c) && (o.c as number) >= 0 && (o.c as number) < 8 &&
+    typeof o.id === 'string' && o.id.length > 0 && o.id.length <= 40 &&
+    (o.ms === undefined || (typeof o.ms === 'number' && Number.isFinite(o.ms) && o.ms >= 0 && o.ms <= 600_000))
+  ) {
+    return { t: 'answer', q: o.q as number, c: o.c as number, id: o.id, ...(o.ms === undefined ? {} : { ms: Math.round(o.ms as number) }) };
+  }
+  if (o.t === 'time' && typeof o.c === 'number' && Number.isFinite(o.c)) return { t: 'time', c: o.c };
+  return null;
+}
+
+/** 這份抽獎畫面是第幾次抽獎（準備畫面與收起來沒有序號，算 0）。 */
+export const drawSeq = (v: DrawView | null | undefined): number => (v && v.phase !== 'ready' ? v.seq : 0);
+
+/**
+ * 手上的抽獎畫面要不要換成剛收到的這一份。回傳要換上的新內容；'keep' 是不換（手上的已經一樣新或更新）。
+ * 資料庫才是準的，這裡只擋「晚到的舊通知蓋掉新的」。房間與控台用同一套規則。
+ * - last：到目前為止看過的最大抽獎序號（畫面收起來之後也要記得）。
+ * - base：只有「選獎項」「收起來」會帶：資料庫處理那個動作時，這場活動最新一次抽獎的序號，而且當時沒有還沒揭曉的抽獎。
+ *   比 last 舊就是晚到的舊動作，不收；否則就算手上還在轉動（揭曉的通知漏掉了）也照換，因為資料庫確認過那一輪已經結束。
+ * - 同一次抽獎的「開始」再送一次：留著原本那批動畫用的名字；已經揭曉的不會退回轉動中。
+ * - 同一次抽獎的「揭曉」再送一次（作廢之後名單會再送）：手上已經標成作廢的，不會被晚到的舊名單改回有效。
+ * - 比 last 舊的抽獎一律不收；和 last 一樣、但手上已經不是那一輪（已經往下走了）也不收。
+ */
+/**
+ * 同一輪的名單換成新收到的那一份，但手上已經標成作廢的不會被改回有效。
+ * 作廢不能撤銷；兩筆作廢的通知（或回應）到的順序和處理的順序不一樣時，晚到的舊名單不能把人改回來。
+ */
+export function keepVoids<T extends { winners: DrawWinner[] }>(current: { winners: DrawWinner[] }, incoming: T): T {
+  const voided = new Set(current.winners.filter((w) => w.v).map((w) => w.id));
+  if (voided.size === 0) return incoming;
+  return { ...incoming, winners: incoming.winners.map((w) => (voided.has(w.id) && !w.v ? { ...w, v: true } : w)) };
+}
+
+export function nextDraw(current: DrawView | null, incoming: DrawView | null, last = 0, base?: number): DrawView | null | 'keep' {
+  const seen = Math.max(last, drawSeq(current));
+  if (!incoming || incoming.phase === 'ready') {
+    if (base === undefined) return current?.phase === 'spinning' ? 'keep' : incoming;
+    return base < seen ? 'keep' : incoming;
+  }
+  if (incoming.seq < seen) return 'keep';
+  if (current && current.phase !== 'ready' && current.id === incoming.id) {
+    if (incoming.phase === 'revealed') return current.phase === 'revealed' ? keepVoids(current, incoming) : incoming;
+    if (current.phase === 'revealed') return 'keep';
+    return incoming.sample.length === 0 ? { ...incoming, sample: current.sample } : incoming;
+  }
+  return incoming.seq > seen ? incoming : 'keep';
+}

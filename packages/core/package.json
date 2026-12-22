@@ -1,0 +1,18 @@
+{
+  "name": "@fafa/core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./xlsx": "./src/xlsx.ts",
+    "./color": "./src/color.ts",
+    "./winner": "./src/winner.ts",
+    "./rules": "./src/rules.ts",
+    "./theme": "./src/theme.ts",
+    "./theme-apply": "./src/theme-apply.ts",
+    "./quiz-look": "./src/quiz-look.ts"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
+  }
+}

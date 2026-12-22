@@ -1,0 +1,262 @@
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { secretFromString, signRoomToken } from '@fafa/core';
+import { call, room, TEST_DEVICE, wiped } from './api-client';
+import { asAdmin, asApp, createUser, type TestUser } from './local-db';
+import { solidPng } from './png';
+
+// T14：彩排（AC-LIV-03）。彩排用的是活動的分身：真名單、真獎項、真題庫，結果寫在分身上；結束彩排整個刪掉，正式活動一筆都不多。
+
+const SECRET = secretFromString('test-room-secret-test-room-secret');
+let owner: TestUser;
+let orgId: string;
+let other: TestUser;
+let otherOrg: string;
+const admin = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
+const api = (method: string, path: string, body?: unknown, raw?: Uint8Array) => call(method, path, { user: owner, org: orgId, body, raw });
+
+beforeAll(async () => {
+  owner = await createUser('rehearsal');
+  orgId = (await asApp({ userId: owner.id }, async (c) => (await c.query('select app.create_org($1) as id', ['彩排測試公司'])).rows[0] as { id: string })).id;
+  other = await createUser('rehearsal-other');
+  otherOrg = (await asApp({ userId: other.id }, async (c) => (await c.query('select app.create_org($1) as id', ['別家公司'])).rows[0] as { id: string })).id;
+}, 60_000);
+beforeEach(() => { wiped.length = 0; room.down = false; });
+
+const RULES = { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true };
+async function makeEvent(people = 6) {
+  const res = await api('POST', '/api/events', { name: '彩排測試尾牙', date: '2027-01-22' });
+  const ev = res.json.event as { id: string; code: string };
+  await admin("update events set activated_at = now(), attendee_limit = 100, primary_color = '#123456', theme = 'newspaper', welcome_names = 'full' where id = $1", [ev.id]);
+  await admin(`select app.attendee_insert($1, $2, jsonb_build_object('name', '同仁' || g, 'employee_no', 'R' || g, 'department', '業務部', 'table_label', '第 ' || g || ' 桌'), 'manual', $3, null) from generate_series(1, $4::int) g`, [orgId, ev.id, owner.id, people]);
+  const prize = await api('POST', `/api/events/${ev.id}/prizes`, { name: '頭獎', quantity: 2, perDraw: 1, animation: 'slot', provider: '董事長', rules: RULES });
+  expect(prize.status, prize.text).toBe(200);
+  const prizeId = prize.json.id as string;
+  expect((await api('PUT', `/api/events/${ev.id}/prizes/${prizeId}/image`, undefined, solidPng([9, 9, 9]))).status).toBe(200);
+  const quiz = await api('POST', `/api/events/${ev.id}/quizzes`, { name: '暖身題' });
+  const quizId = quiz.json.id as string;
+  const qs = await api('PUT', `/api/events/${ev.id}/quizzes/${quizId}/questions`, { version: 1, questions: [{ kind: 'single', text: '公司幾歲', options: ['10', '20'], answer: 1, limit: 10, points: 'standard' }] });
+  expect(qs.status, qs.text).toBe(200);
+  const questionId = (qs.json.quizzes as { id: string; questions: { id: string }[] }[]).find((z) => z.id === quizId)!.questions[0]!.id;
+  expect((await api('PUT', `/api/events/${ev.id}/questions/${questionId}/image`, undefined, solidPng([7, 7, 7]))).status).toBe(200);
+  expect((await api('PUT', `/api/events/${ev.id}/assets/logo`, undefined, solidPng([1, 2, 3]))).status).toBe(200);
+  return { ...ev, prizeId, quizId };
+}
+/** 正式活動裡所有會被現場操作寫到的表，各有幾筆。 */
+const footprint = async (eventId: string) => (await admin(`select
+  (select count(*) from checkin_events where event_id = $1)::int as checkins,
+  (select count(*) from draws where event_id = $1)::int as draws,
+  (select count(*) from draw_actions where event_id = $1)::int as draw_actions,
+  (select count(*) from winners where event_id = $1)::int as winners,
+  (select count(*) from winner_actions where event_id = $1)::int as winner_actions,
+  (select count(*) from prize_claims where event_id = $1)::int as claims,
+  (select count(*) from quiz_games where event_id = $1)::int as games,
+  (select count(*) from quiz_answers where event_id = $1)::int as answers,
+  (select count(*) from prizes where event_id = $1)::int as prizes,
+  (select count(*) from attendees where event_id = $1)::int as attendees,
+  (select status from events where id = $1) as status,
+  (select control_epoch from events where id = $1) as epoch`, [eventId]))[0];
+async function consoleTk(eventId: string) {
+  const x = Math.floor(Date.now() / 1000) + 600;
+  return signRoomToken(SECRET, { e: eventId, r: 'console', u: owner.id, i: x - 600, x, d: TEST_DEVICE });
+}
+const live = async (eventId: string, path: string, body: unknown = {}) =>
+  call('POST', `/api/live/${eventId}/${path}`, { body, headers: { authorization: `Room ${await consoleTk(eventId)}` } });
+
+describe('彩排（AC-LIV-03）', () => {
+  it('開始彩排：分身帶著真名單、獎項（含圖）、題庫（含圖）、主視覺；舞台標示彩排；個人連結和正式的不一樣；清單裡不列分身', async () => {
+    const ev = await makeEvent();
+    const before = await footprint(ev.id);
+    const started = await api('POST', `/api/events/${ev.id}/rehearsal`, { allHere: true });
+    expect(started.status, started.text).toBe(201);
+    const clone = started.json.rehearsal as string;
+    expect(clone).not.toBe(ev.id);
+    // 再按一次：同一個分身，不會多一個
+    const again = await api('POST', `/api/events/${ev.id}/rehearsal`, { allHere: false });
+    expect([again.status, again.json.rehearsal]).toEqual([200, clone]);
+    expect(await admin('select count(*)::int as n from events where rehearsal_of = $1', [ev.id])).toEqual([{ n: 1 }]);
+
+    const [c] = await admin<Record<string, unknown>>('select code, name, status, activated_at is not null as active, attendee_limit, primary_color, welcome_names, rehearsal_of, control_epoch from events where id = $1', [clone]);
+    expect(c).toMatchObject({ name: '【彩排】彩排測試尾牙', status: 'checkin_open', active: true, attendee_limit: 100, primary_color: '#123456', welcome_names: 'full', rehearsal_of: ev.id, control_epoch: 0 });
+    expect(c!.code).not.toBe(ev.code);
+    // 名單：同樣的人（編號是新的），全部已報到
+    const roster = (id: string) => admin('select short_id, name, employee_no, department, table_label, category, lottery_eligible from attendees where event_id = $1 order by short_id', [id]);
+    expect(await roster(clone)).toEqual(await roster(ev.id));
+    expect(await admin('select count(*)::int as n from attendees a join attendees b on a.id = b.id where a.event_id = $1 and b.event_id = $2', [ev.id, clone])).toEqual([{ n: 0 }]);
+    expect((await footprint(clone)).checkins).toBe(6);
+    // 獎項、題庫、圖片
+    expect(await admin('select p.name, p.quantity, p.per_draw, p.provider, p.rules, (select count(*)::int from prize_images i where i.prize_id = p.id) as images from prizes p where event_id = $1', [clone]))
+      .toEqual([{ name: '頭獎', quantity: 2, per_draw: 1, provider: '董事長', rules: RULES, images: 1 }]);
+    expect(await admin('select z.name, (select count(*)::int from questions x where x.quiz_id = z.id) as questions, (select count(*)::int from question_images i where i.event_id = z.event_id) as images from quizzes z where event_id = $1', [clone]))
+      .toEqual([{ name: '暖身題', questions: 1, images: 1 }]);
+    expect(await admin('select kind from event_assets where event_id = $1', [clone])).toEqual([{ kind: 'logo' }]);
+
+    // 舞台與控台用主視覺知道這是彩排；正式的不是
+    expect(((await call('GET', `/api/look/${clone}`)).json.look as { rehearsal: boolean }).rehearsal).toBe(true);
+    expect(((await call('GET', `/api/look/${ev.id}`)).json.look as { rehearsal: boolean }).rehearsal).toBe(false);
+    // 分身跟正式的同一個主題（T02a）
+    expect(((await call('GET', `/api/look/${clone}`)).json.look as { theme: string }).theme).toBe('newspaper');
+    // 個人連結：分身的金鑰不同，正式的個人碼在彩排用不了，彩排的也進不了正式的
+    const linkOf = async (id: string) => ((await api('GET', `/api/events/${id}`)).json.attendees as { link: string }[])[0]!.link;
+    const codeOf = (link: string) => /#t=(.+)$/.exec(link)![1]!;
+    const real = await linkOf(ev.id);
+    const fake = await linkOf(clone);
+    expect(codeOf(real)).not.toBe(codeOf(fake));
+    expect((await call('POST', `/api/a/${c!.code as string}/session`, { body: { code: codeOf(real) } })).status).not.toBe(200);
+    expect((await call('POST', `/api/a/${ev.code}/session`, { body: { code: codeOf(fake) } })).status).not.toBe(200);
+    expect((await call('POST', `/api/a/${c!.code as string}/session`, { body: { code: codeOf(fake) } })).status).toBe(200);
+
+    // 後台：清單不列分身；正式活動的頁面知道分身在哪；分身知道自己是誰的
+    const list = (await api('GET', '/api/events')).json.events as { id: string }[];
+    expect(list.map((e) => e.id)).toContain(ev.id);
+    expect(list.map((e) => e.id)).not.toContain(clone);
+    expect((await api('GET', `/api/events/${ev.id}`)).json.rehearsal).toBe(clone);
+    expect(((await api('GET', `/api/events/${clone}`)).json.event as { rehearsal_of: string }).rehearsal_of).toBe(ev.id);
+    // 正式活動一筆都沒變
+    expect(await footprint(ev.id)).toEqual(before);
+    expect(await admin("select action, detail from audit_log where event_id = $1 and action like 'rehearsal.%'", [ev.id])).toEqual([{ action: 'rehearsal.start', detail: { all_here: true } }]);
+  });
+
+  it('彩排時試報到、試抽、試玩問答：都寫在分身；結束彩排一鍵清掉，正式紀錄是空的，房間也清掉', async () => {
+    const ev = await makeEvent();
+    const before = await footprint(ev.id);
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, { allHere: false })).json.rehearsal as string;
+    // 不勾「都算已報到」：自己試報到
+    expect((await footprint(clone)).checkins).toBe(0);
+    const people = await admin<{ id: string }>('select id from attendees where event_id = $1 order by short_id', [clone]);
+    await admin("select app.checkin_record($1, a, gen_random_uuid(), 'search', null, false) from unnest($2::uuid[]) a", [clone, people.map((p) => p.id)]);
+    // 分身的控台：開場、抽獎、揭曉、作廢一位、再抽
+    expect((await live(clone, 'control/take')).json).toMatchObject({ epoch: 1, holder: 'me' });
+    const board = await live(clone, 'draw/board');
+    const prize = (board.json.prizes as { id: string }[])[0]!.id;
+    expect(prize).not.toBe(ev.prizeId);
+    const sel = await live(clone, 'draw/select', { prize });
+    const start = await live(clone, 'draw/start', { prize, epoch: 1, request: crypto.randomUUID(), version: sel.json.version, count: 1 });
+    expect(start.status, start.text).toBe(200);
+    const draw = (start.json.view as { id: string }).id;
+    expect((await live(clone, 'draw/reveal', { draw, epoch: 1 })).status).toBe(200);
+    // 問答也能試玩
+    const quizzes = await live(clone, 'quiz/board');
+    const quiz = (quizzes.json.quizzes as { id: string }[])[0]!.id;
+    expect((await live(clone, 'quiz/start', { quiz, epoch: 1, request: crypto.randomUUID() })).status).toBe(200);
+    const during = await footprint(clone);
+    expect(during).toMatchObject({ checkins: 6, draws: 1, winners: 1, games: 1 });
+    // 正式活動沒有任何變化
+    expect(await footprint(ev.id)).toEqual(before);
+    // 用正式活動的獎項在分身抽、用分身的獎項在正式活動抽：都不行
+    expect((await live(clone, 'draw/select', { prize: ev.prizeId })).status).not.toBe(200);
+
+    // 審查回歸：彩排時匯出的得獎清冊，每一列的活動名稱都帶「【彩排】」，不會被當成正式清冊
+    const csv = await call('GET', `/api/events/${clone}/winners/export`, { user: owner, org: orgId });
+    expect(csv.status).toBe(200);
+    const lines = csv.text.trim().split('\n').slice(1);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toContain('【彩排】彩排測試尾牙');
+
+    const ended = await call('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`, { user: owner, org: orgId });
+    expect(ended.json).toMatchObject({ ok: true, ended: true, cleared: true, event: ev.id, rehearsal: clone });
+    expect(wiped).toEqual([{ eventId: clone, shards: 1 }]);
+    expect(await admin('select count(*)::int as n from events where id = $1', [clone])).toEqual([{ n: 0 }]);
+    for (const t of ['attendees', 'checkin_events', 'draws', 'draw_actions', 'winners', 'prizes', 'prize_images', 'quizzes', 'questions', 'question_images', 'quiz_games', 'event_assets', 'event_secrets', 'audit_log', 'stage_pairings']) {
+      expect(await admin(`select count(*)::int as n from ${t} where event_id = $1`, [clone]), t).toEqual([{ n: 0 }]);
+    }
+    // 正式紀錄是空的（AC-LIV-03）
+    expect(await footprint(ev.id)).toEqual(before);
+    expect(before).toMatchObject({ checkins: 0, draws: 0, winners: 0, games: 0, status: 'draft', epoch: 0 });
+    expect(await admin("select action, detail from audit_log where event_id = $1 and action like 'rehearsal.%' order by id", [ev.id]))
+      .toEqual([{ action: 'rehearsal.start', detail: { all_here: false } }, { action: 'rehearsal.end', detail: { draws: 1, games: 1 } }]);
+    // 分身的憑證不能再用；彩排的主視覺也讀不到
+    expect((await live(clone, 'draw/board')).status).toBe(401);
+    expect((await call('GET', `/api/look/${clone}`)).status).toBe(404);
+    // 沒有彩排時再按結束：不出錯
+    expect((await call('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`, { user: owner, org: orgId })).json).toEqual({ ok: true, ended: false });
+    // 可以再彩排一次
+    expect((await api('POST', `/api/events/${ev.id}/rehearsal`, {})).status).toBe(201);
+  });
+
+  it('從分身自己的頁面也能結束彩排；房間沒回應時資料照樣刪掉；結束彩排絕不會刪到正式活動', async () => {
+    const ev = await makeEvent(2);
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, {})).json.rehearsal as string;
+    room.down = true;
+    const ended = await call('DELETE', `/api/events/${clone}/rehearsal?expect=${clone}`, { user: owner, org: orgId });
+    expect(ended.json).toMatchObject({ ok: true, ended: true, cleared: false, event: ev.id });
+    expect(await admin('select count(*)::int as n from events where id = any($1::uuid[])', [[ev.id, clone]])).toEqual([{ n: 1 }]);
+    // 沒有分身的正式活動按結束彩排：什麼都不刪
+    expect((await call('DELETE', `/api/events/${ev.id}/rehearsal`, { user: owner, org: orgId })).json).toEqual({ ok: true, ended: false });
+    expect(await admin('select count(*)::int as n from events where id = $1', [ev.id])).toEqual([{ n: 1 }]);
+    expect((await footprint(ev.id)).attendees).toBe(2);
+  });
+
+  it('分身不能再開彩排；別家公司的人不能開始或結束別人的彩排；試用活動的分身也是試用', async () => {
+    const ev = await makeEvent(2);
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, {})).json.rehearsal as string;
+    const nested = await api('POST', `/api/events/${clone}/rehearsal`, {});
+    expect([nested.status, nested.json.code]).toEqual([409, 'is_rehearsal']);
+    expect((await call('POST', `/api/events/${ev.id}/rehearsal`, { user: other, org: otherOrg, body: {} })).status).toBe(404);
+    expect((await call('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`, { user: other, org: otherOrg })).status).toBe(404);
+    expect((await call('DELETE', `/api/events/${clone}/rehearsal?expect=${clone}`, { user: other, org: otherOrg })).status).toBe(404);
+    expect((await call('POST', `/api/events/${ev.id}/rehearsal`, { user: other, org: orgId, body: {} })).status).toBe(403);
+    expect((await call('POST', `/api/events/${ev.id}/rehearsal`, { body: {} })).status).toBe(401);
+    expect(await admin('select count(*)::int as n from events where id = $1', [clone])).toEqual([{ n: 1 }]);
+
+    const trial = (await api('POST', '/api/events', { name: '試用的', date: '2027-01-22' })).json.event as { id: string };
+    await admin(`select app.attendee_insert($1, $2, jsonb_build_object('name', '人' || g), 'manual', $3, null) from generate_series(1, 20) g`, [orgId, trial.id, owner.id]);
+    const t = await api('POST', `/api/events/${trial.id}/rehearsal`, { allHere: true });
+    expect(t.status, t.text).toBe(201);
+    expect(((await call('GET', `/api/look/${t.json.rehearsal as string}`)).json.look as { trial: boolean; rehearsal: boolean })).toMatchObject({ trial: true, rehearsal: true });
+  });
+
+  it('刪掉正式活動的資料時，分身跟著消失（不會留下沒有主人的名單副本）', async () => {
+    const ev = await makeEvent(2);
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, { allHere: true })).json.rehearsal as string;
+    await admin('delete from events where id = $1', [ev.id]);
+    expect(await admin('select count(*)::int as n from events where id = $1', [clone])).toEqual([{ n: 0 }]);
+    expect(await admin('select count(*)::int as n from attendees where event_id = $1', [clone])).toEqual([{ n: 0 }]);
+  });
+
+  it('審查回歸：開著舊確認框的人刪不到別人剛開的新一輪彩排；沒指定是哪一輪也不刪', async () => {
+    const ev = await makeEvent(2);
+    const first = (await api('POST', `/api/events/${ev.id}/rehearsal`, {})).json.rehearsal as string;
+    expect((await call('DELETE', `/api/events/${ev.id}/rehearsal?expect=${first}`, { user: owner, org: orgId })).json).toMatchObject({ ended: true });
+    const second = (await api('POST', `/api/events/${ev.id}/rehearsal`, {})).json.rehearsal as string;
+    expect(second).not.toBe(first);
+    // 甲的畫面還停在第一輪的確認框
+    const stale = await call('DELETE', `/api/events/${ev.id}/rehearsal?expect=${first}`, { user: owner, org: orgId });
+    expect([stale.status, stale.json.code]).toEqual([409, 'rehearsal_changed']);
+    expect((await call('DELETE', `/api/events/${ev.id}/rehearsal`, { user: owner, org: orgId })).status).toBe(400);
+    expect((await call('DELETE', `/api/events/${second}/rehearsal?expect=${first}`, { user: owner, org: orgId })).status).toBe(409);
+    expect(await admin('select count(*)::int as n from events where id = $1', [second])).toEqual([{ n: 1 }]);
+    expect(wiped.filter((w) => w.eventId === second)).toEqual([]);
+  });
+
+  it('審查回歸：有分片沒清到時照實回報（cleared 是 false），不說都清掉了', async () => {
+    const ev = await makeEvent(2);
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, {})).json.rehearsal as string;
+    room.wipeOk = false;
+    try {
+      const ended = await call('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`, { user: owner, org: orgId });
+      expect(ended.json).toMatchObject({ ok: true, ended: true, cleared: false });
+    } finally { room.wipeOk = true; }
+  });
+
+  it('審查回歸：彩排的每個出口都看得出是彩排（名稱帶「【彩排】」，匯出的清冊也是）；分身不能改名、不能複製；已結束的活動不能開彩排', async () => {
+    const ev = await makeEvent(2);
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, {})).json.rehearsal as string;
+    const detail = await api('GET', `/api/events/${clone}`);
+    expect((detail.json.event as { name: string }).name).toBe('【彩排】彩排測試尾牙');
+    const renamed = await api('PATCH', `/api/events/${clone}`, { name: '正式尾牙', date: '2027-01-22' });
+    expect([renamed.status, renamed.json.code]).toEqual([409, 'is_rehearsal']);
+    const copied = await api('POST', `/api/events/${clone}/copy`, { name: '複製的', date: '2027-02-01' });
+    expect([copied.status, copied.json.code]).toEqual([409, 'is_rehearsal']);
+    expect(await admin('select name from events where id = $1', [clone])).toEqual([{ name: '【彩排】彩排測試尾牙' }]);
+    // 名稱很長時截在 100 字以內
+    const long = (await api('POST', '/api/events', { name: '長'.repeat(100), date: '2027-01-22' })).json.event as { id: string };
+    const longClone = (await api('POST', `/api/events/${long.id}/rehearsal`, {})).json.rehearsal as string;
+    expect(await admin('select char_length(name) as n, left(name, 4) as head from events where id = $1', [longClone])).toEqual([{ n: 100, head: '【彩排】' }]);
+    // 已結束的活動不能開彩排
+    const done = await makeEvent(1);
+    await admin("update events set status = 'ended' where id = $1", [done.id]);
+    const late = await api('POST', `/api/events/${done.id}/rehearsal`, {});
+    expect([late.status, late.json.code]).toEqual([409, 'event_closed']);
+    expect(await admin('select count(*)::int as n from events where rehearsal_of = $1', [done.id])).toEqual([{ n: 0 }]);
+  });
+});
