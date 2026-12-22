@@ -285,18 +285,20 @@ test('自動揭曉（審查回歸）：等資料庫鎖的時間不算進倒數�
   await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await expect(draw.getByTestId('draw-confirm')).toBeVisible();
-  const locked = dbAdmin("select pg_advisory_xact_lock(hashtextextended('fafa:draw:' || $1::text, 0)), pg_sleep(5)", [eventId]);
+  const locked = dbAdmin("select pg_advisory_xact_lock(hashtextextended('fafa:draw:' || $1::text, 0)), pg_sleep(5), clock_timestamp() as free", [eventId]);
   await page.waitForTimeout(500);
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
   const spunAt = Date.now();
-  await locked;
+  const free = (await locked)[0]!.free as Date;
   await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'revealed');
   expect(Date.now() - spunAt).toBeGreaterThan(2_500);
   const slow = await lastDraw(eventId);
   expect(slow.reveals).toBe(1);
-  // 從交易開始算：等鎖的 4 秒多加上完整的 3 秒
-  expect(slow.ms!).toBeGreaterThan(6_500);
+  // 從鎖放開（之後才抽得出結果、畫面才開始轉）到揭曉，至少是完整的 3 秒
+  const [shown] = await dbAdmin('select a.at from draw_actions a where a.draw_id = $1', [slow.id]);
+  expect((shown!.at as Date).getTime() - free.getTime()).toBeGreaterThanOrEqual(3_000);
+  expect(slow.ms! - 3_000, '真的等過鎖').toBeGreaterThan(1_000);
   expect(await marked()).toBe(true);
   await context.close();
 });
