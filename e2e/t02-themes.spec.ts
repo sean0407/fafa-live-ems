@@ -33,7 +33,7 @@ const usedFonts = (page: Page) => page.evaluate(async () => {
   await document.fonts.ready;
   return [...document.fonts].filter((f) => f.status !== 'unloaded').map((f) => f.family.replace(/"/g, '')).sort();
 });
-const FONTS_USED: Record<Theme, string[]> = { newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: [] };
+const FONTS_USED: Record<Theme, string[]> = { newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: ['FaFa Sans'] };
 
 async function saveTheme(page: Page, theme: Theme) {
   await page.getByTestId('theme-picker').getByRole('radio', { name: LABEL[theme] }).check();

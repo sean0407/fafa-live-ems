@@ -137,31 +137,34 @@ describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
     expect(root.dataset).toEqual({ theme: 'newspaper', mode: 'tool', fonts: 'web' });
     expect(claimWebFont('newspaper')).toBe(true);
     expect(claimWebFont('broadcast')).toBe(false);
-    // 整頁是摸彩券（沒有中文字型檔）時不搶：預覽先用到哪個就是哪個
+    // 整頁是摸彩券（頁面本身沒用到中文字型檔）時不搶：預覽先用到哪個就是哪個
     applyTheme(root, 'ticket', null, 'admin');
     expect(claimWebFont('broadcast')).toBe(false);
+    resetWebFontClaim();
+    applyTheme(root, 'ticket', null, 'admin');
+    expect(claimWebFont('newspaper')).toBe(true);
     resetWebFontClaim();
   });
 });
 
 describe('字型檔（U129 選 a）', () => {
-  it('一個頁面只會用到一個中文大字型：先用到的主題佔住，另一個回 false；摸彩券沒有中文字型檔，永遠可以', () => {
+  it('一個頁面只會用到一個中文大字型：先用到的佔住，要用另一個檔的回 false；轉播和摸彩券是同一個檔', () => {
     resetWebFontClaim();
-    expect(claimWebFont('ticket')).toBe(true);
     expect(claimWebFont('newspaper')).toBe(true);
     expect(claimWebFont('newspaper')).toBe(true);
     expect(claimWebFont('broadcast')).toBe(false);
+    expect(claimWebFont('ticket')).toBe(false);
+    resetWebFontClaim();
     expect(claimWebFont('ticket')).toBe(true);
     expect(claimWebFont('nope')).toBe(true);
-    resetWebFontClaim();
     expect(claimWebFont('broadcast')).toBe(true);
     expect(claimWebFont('newspaper')).toBe(false);
     resetWebFontClaim();
   });
 
-  it('沒有哪個主題同時用兩個中文字型；摸彩券不用中文字型檔', () => {
-    for (const theme of THEMES) expect(themeFontUrls(theme).filter((u) => /serif-900|sans-900/.test(u)).length, theme).toBeLessThanOrEqual(1);
-    expect(THEME_FONTS.ticket.cjk).toBeNull();
+  it('每個主題剛好一個中文字型檔（控台會存起來，離線時舞台也有）；摸彩券的只給舞台用', () => {
+    for (const theme of THEMES) expect(themeFontUrls(theme).filter((u) => /serif-900|sans-900/.test(u)), theme).toEqual([THEME_FONTS[theme].cjk]);
+    expect(THEMES.filter((t) => THEME_FONTS[t].stageOnly)).toEqual(['ticket']);
     expect(themeFontUrls('nope')).toEqual(themeFontUrls('ticket'));
   });
 });

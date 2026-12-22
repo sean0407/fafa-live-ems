@@ -1,7 +1,7 @@
 /* 字型檔（U129 選 a）：只給舞台、控台、報到站、後台載入；參加者手機頁不引用這個檔，一律用系統字型。
    檔案在 apps/api/public/fonts/（來源與授權見 design/ASSETS.md）。
    瀏覽器只在畫面上真的有字用到那個字型時才下載，所以每個畫面只會抓「目前主題」用到的檔：
-   號外 → fafa-serif-900（1.15 MB）；轉播 → fafa-sans-900（0.87 MB）＋ fafa-condensed-600（8 KB）；摸彩券 → fafa-slab-800（14 KB）。
+   號外 → fafa-serif-900（1.15 MB）；轉播 → fafa-sans-900（0.87 MB）＋ fafa-condensed-600（8 KB）；摸彩券 → fafa-slab-800（14 KB），舞台畫框另外用 fafa-sans-900（後台、控台、報到站的標題用系統字型）。
    font-display: swap：字型還沒到之前先用系統字型，不會空白；字表以外的字（少見的姓名用字）也由後面的系統字型補上。
    檔名沒有帶指紋：換字型檔時要換檔名（/live/ 的離線外殼會把拿過的字型存起來）。 */
 @font-face { font-family: "FaFa Serif"; src: url("/fonts/fafa-serif-900.woff2") format("woff2"); font-weight: 900; font-style: normal; font-display: swap; }
@@ -14,6 +14,8 @@
 [data-theme="newspaper"] { --f-head: "FaFa Serif", var(--f-ming); }
 [data-theme="broadcast"] { --f-head: "FaFa Sans", var(--f-heix); --f-num: "FaFa Condensed", var(--f-din); }
 [data-theme="ticket"] { --f-num: "FaFa Slab", var(--f-slab); }
+.stage-frame[data-theme="ticket"] { --f-head: "FaFa Sans", var(--f-heix); }
 [data-theme="newspaper"][data-fonts="system"] { --f-head: var(--f-ming); }
 [data-theme="broadcast"][data-fonts="system"] { --f-head: var(--f-heix); --f-num: var(--f-din); }
 [data-theme="ticket"][data-fonts="system"] { --f-num: var(--f-slab); }
+.stage-frame[data-theme="ticket"][data-fonts="system"] { --f-head: var(--f-heix); }
