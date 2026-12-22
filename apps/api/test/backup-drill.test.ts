@@ -45,6 +45,8 @@ let recipients: string[];
 
 const [owner, banned] = [crypto.randomUUID(), crypto.randomUUID()];
 const TRICKY = '王"小明\\ \t換行\n第二行 \\N null 🎉 ,{}';
+// 與 packages/core 的 DEFAULT_RULES 相同
+const RULES = JSON.stringify({ requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true });
 const ids: Record<string, string> = {};
 let orgId: string;
 
@@ -121,12 +123,12 @@ async function seed(q: Query): Promise<void> {
     await q(`insert into public.attendees (org_id, event_id, short_id, employee_no, name, table_label)
       select $1, $2, n, 'E' || n, case when n = 1 then $3 else '假名' || n end, case when n % 2 = 0 then 'null' end from generate_series(1, $4::int) n`, [orgId, e!.id, TRICKY, opts.trial ? 10 : 120]);
     // 抽一輪、揭曉、一位得獎者；一筆訂單
-    await q(`with p as (insert into public.prizes (org_id, event_id, name, quantity, per_draw, position, rules) values ($1, $2, '頭獎', 1, 1, 0, '{}') returning id),
+    await q(`with p as (insert into public.prizes (org_id, event_id, name, quantity, per_draw, position, rules) values ($1, $2, '頭獎', 1, 1, 0, $3::jsonb) returning id),
       d as (insert into public.draws (org_id, event_id, prize_id, round, request_id, count, pool_size, pool_hash, rules, rng, control_epoch)
         select $1, $2, id, 1, gen_random_uuid(), 1, 10, repeat('a', 64), '{}', 'test', 0 from p returning id, prize_id),
       a as (insert into public.draw_actions (draw_id, org_id, event_id, action, control_epoch) select id, $1, $2, 'reveal', 0 from d)
       insert into public.winners (draw_id, org_id, event_id, prize_id, attendee_id, position, name, employee_no, department)
-        select d.id, $1, $2, d.prize_id, (select id from public.attendees where event_id = $2 and short_id = 1), 1, '假名得獎者', 'E1', '業務部' from d`, [orgId, e!.id]);
+        select d.id, $1, $2, d.prize_id, (select id from public.attendees where event_id = $2 and short_id = 1), 1, '假名得獎者', 'E1', '業務部' from d`, [orgId, e!.id, RULES]);
   };
   await event('a', '正常的活動', 30);
   await event('b', '早就到期的活動', -200);
