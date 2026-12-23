@@ -114,22 +114,30 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
     const until = Date.now() + 3000;
     let settled = 0;
     let top = NaN;
+    let offset = NaN;
+    const stop = () => { clearInterval(timer); setGoal(null); };
     const hold = () => {
       const el = page.current?.querySelector<HTMLElement>(`[data-testid="${goal}"]`);
       if (el) {
         const head = el.querySelector<HTMLElement>('h2, h3') ?? el;
         if (document.activeElement !== head) { head.tabIndex = -1; head.focus({ preventScroll: true }); }
-        if (!(Math.abs(el.getBoundingClientRect().top - top) <= 1)) { el.scrollIntoView({ block: 'start' }); settled = Date.now(); }
+        const now = el.getBoundingClientRect().top;
+        if (!(Math.abs(now - top) <= 1)) {
+          // 那一塊在頁面裡的位置沒變、畫面卻動了：是使用者自己捲的（拖捲軸沒有滾輪事件）
+          if (Math.abs(now + window.scrollY - offset) <= 1) return stop();
+          el.scrollIntoView({ block: 'start' });
+          settled = Date.now();
+        }
         top = el.getBoundingClientRect().top;
-        if (Date.now() - settled > 800) return setGoal(null);
+        offset = top + window.scrollY;
+        if (Date.now() - settled > 800) return stop();
       }
-      if (Date.now() > until) setGoal(null);
+      if (Date.now() > until) stop();
     };
     const timer = setInterval(hold, 60);
-    const mine = () => setGoal(null);
     const kinds = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-    for (const k of kinds) window.addEventListener(k, mine, { passive: true });
-    return () => { clearInterval(timer); for (const k of kinds) window.removeEventListener(k, mine); };
+    for (const k of kinds) window.addEventListener(k, stop, { passive: true });
+    return () => { clearInterval(timer); for (const k of kinds) window.removeEventListener(k, stop); };
   }, [goal]);
   const { error, busy, run } = useAsync();
   // 搜尋打得快時，只留最後一次的結果

@@ -204,6 +204,17 @@ for (const slow of ['slowReconcile', 'slowCheckin'] as const) test(`審查回歸
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
+test('雲端回歸：捲到那一塊之後，使用者拖捲軸（沒有滾輪事件）離開，不會被拉回去', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { people: 120, prizes: 5, stations: 4, open: 6 });
+  await page.getByTestId('seat-checkin').click();
+  await expect(page.getByTestId('self-options').getByRole('heading')).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200);
+  // 還在看著那一塊的時候就捲走
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(100); expect(await page.evaluate(() => scrollY)).toBe(0); }
+});
+
 test('審查回歸：修改活動填到一半，換頁再回來還在', async ({ page }) => {
   await open(page);
   await openAdmin(page, 'settings');
