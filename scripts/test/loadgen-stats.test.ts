@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error 純 JS 模組
-import { checkinStats, crossCheck, errorCount, quizStats, restartSign, stormStats, verdict } from '../../tools/loadgen/stats.mjs';
+import { answerKind, checkinStats, crossCheck, errorCount, quizStats, restartSign, stormStats, verdict } from '../../tools/loadgen/stats.mjs';
 
 describe('壓測報告的分母（T21 審查）', () => {
   it('報到失敗、逾時、重複都不算成功，800 ms 內的比例以總人數為分母', () => {
@@ -128,6 +128,23 @@ describe('問答報告（AC-SCL-01 審查）', () => {
   it('錯誤合併成一個總數', () => {
     expect(errorCount({ '加入 session 500': 2, '舞台連不上：逾時': 1 })).toBe(3);
     expect(errorCount({})).toBe(0);
+  });
+});
+
+describe('答案的分類（斷線與重連）', () => {
+  const ans = (over: Rec = {}) => ({ tx: true, outcome: null, restored: false, last: null, ...over });
+  it('斷線到截止都沒送出去：不算送出，就算伺服器說收下了也不算', () => {
+    expect(answerKind(ans({ tx: false }))).toBeNull();
+    expect(answerKind(ans({ tx: false, restored: true }))).toBeNull();
+  });
+  it('送出後斷線、沒等到回覆，重連時伺服器說已收下：算 ok；沒說就是沒有結果', () => {
+    expect(answerKind(ans({ restored: true }))).toBe('ok');
+    expect(answerKind(ans())).toBe('none');
+    expect(answerKind(ans({ last: 'answer.retry' }))).toBe('retry');
+  });
+  it('收到明確的回覆就以回覆為準', () => {
+    expect(answerKind(ans({ outcome: 'ok' }))).toBe('ok');
+    expect(answerKind(ans({ outcome: 'no:late', restored: true }))).toBe('no:late');
   });
 });
 

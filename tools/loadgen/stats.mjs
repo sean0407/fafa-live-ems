@@ -39,6 +39,15 @@ export function stormStats({ joined, deadBefore, results, gotPhones }) {
   };
 }
 
+/**
+ * 一個答案最後算什麼。回傳 null 表示從來沒有真的送出去（斷線到截止），算沒送出。
+ * ans：{ tx: 有沒有送出過, outcome: 收到的 'ok' 或 'no:原因', restored: 重連時伺服器說這一題已經收下, last: 最後一則回覆 }
+ */
+export function answerKind(ans) {
+  if (!ans.tx) return null;
+  return ans.outcome ?? (ans.restored ? 'ok' : ans.last === 'answer.retry' ? 'retry' : 'none');
+}
+
 const add = (into, from) => { for (const [k, v] of Object.entries(from ?? {})) into[k] = (into[k] ?? 0) + v; return into; };
 
 /** AC-SCL-01 的門檻。 */

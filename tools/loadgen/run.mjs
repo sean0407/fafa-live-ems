@@ -28,11 +28,11 @@
  * AC-SCL-01（3,000 支、60 秒內加入、20 題）：
  *   FAFA_LOADGEN_ALLOW_OVER_300=1 node tools/loadgen/run.mjs --n 3000 --ramp 55 --questions 20 --target staging --yes
  * 中途斷線（report.drops）：手機加入之後、重連風暴之前斷線，照真手機的做法自動重連（等 0.5～1.5 秒、換新憑證、再連，
- * 失敗就加倍等），重連後接著作答；每 20 秒送 ping，45 秒沒收到任何東西也當作斷線。每一次都記下時間、分片、第幾題、
+ * 失敗就加倍等），重連後接著作答；每 20 秒送 ping，45 秒沒收到任何東西也當作斷線；憑證到期前 1 分鐘換新。每一次都記下時間、分片、第幾題、
  * 關閉代碼、多久連回來。斷線照樣算錯誤；連回來之前錯過的題、沒送出的答案照樣算失敗。
  * --drop K：第 2 題開始作答時故意切斷 K 支手機，用來確認自動重連正常（切斷的也算錯誤）。
  * 重連風暴（AC-SCL-05）：所有連線同時切斷，每支手機立刻重連，量 30 秒內回來的比例，再廣播一次確認回來的都收得到。
- * 風暴沿用原本的憑證、也不等待；真手機會先等 0.5～1.5 秒並換新憑證，所以這一段沒有量到全場同時換憑證的負擔與次數限制。
+ * 風暴沿用手上的憑證、也不等待；真手機會先等 0.5～1.5 秒並換新憑證，所以這一段沒有量到全場同時換憑證的負擔與次數限制。
  *   node tools/loadgen/run.mjs --cleanup [--target staging|local] --yes   （刪掉上次中斷留下的測試資料）
  *
  * --roster 是資料庫裡的名單人數（決定分片數）；--n 是實際連線的手機數（≤ roster）。
@@ -46,8 +46,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { loadStaging } from '../../scripts/staging-config.mjs';
 import { parseOutput, wrapQuery } from './local-sql.mjs';
-import { dropStats, HEARTBEAT_MS, reconnect, SILENCE_LIMIT_MS } from './phone-link.mjs';
-import { checkinStats, crossCheck, errorCount, quizStats, restartSign, stormStats, summary, verdict } from './stats.mjs';
+import { dropStats, keepAlive, reconnect } from './phone-link.mjs';
+import { answerKind, checkinStats, crossCheck, errorCount, quizStats, restartSign, stormStats, summary, verdict } from './stats.mjs';
 
 // 參數寫錯（例如 --questions -1 被當成另一個選項）一律以 2 結束，和其他參數檢查一樣
 let o;
@@ -327,12 +327,13 @@ try {
   let ackCount = 0;
   const ackKinds = {};
   const shardsUsed = new Set();
+  let renewed = 0; // 連線中換新憑證的次數
   const countErr = (k) => { join.errors[k] = (join.errors[k] ?? 0) + 1; addErr(`加入 ${k}`); };
   let qs = null; // 目前這一題：{ idx, t0: 送出出題指令的時間, got: Map(手機 → 延遲), answers: [] }
 
   /** 用個人碼換連線憑證。429 與 5xx 之外的拒絕（個人碼失效）再試也沒用，和真手機一樣標成 fatal。 */
   async function getSession(short) {
-    const res = await fetch(`${T.http}/api/a/${code}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: personal(short) }) });
+    const res = await fetch(`${T.http}/api/a/${code}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: personal(short) }), signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw Object.assign(new Error(`session ${res.status}`), { fatal: res.status !== 429 && res.status < 500 });
     return res.json();
   }
@@ -364,7 +365,7 @@ try {
 
   /** 已經連上的手機斷線了：算錯誤、記下來，照真手機的做法自動重連。 */
   function dropped(phone, codeWhy) {
-    clearInterval(phone.heartbeat);
+    phone.stopAlive?.();
     if (!live()) return;
     addErr(`手機斷線 ${codeWhy}`);
     const t = now();
@@ -398,6 +399,7 @@ try {
       const seenSeq = (seq) => { if (typeof seq === 'number' && !(phone.seq > seq)) phone.seq = seq; };
       ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, tk: phone.s.token, d: phone.device }));
       ws.onmessage = guard('手機', (e) => {
+        if (phone.ws !== ws) return; // 已經被新的連線取代
         const t = now();
         phone.lastSeen = t;
         if (e.data === 'pong') return;
@@ -407,15 +409,20 @@ try {
           if (restartSign({ seq: phone.seq }, { seq: m.seq })) addErr('重啟跡象：手機 welcome 的 seq 倒退');
           seenSeq(m.seq);
           phone.offset = m.now - Date.now();
+          if (done) return; // 同一條連線換新憑證後的 welcome
           phone.openedAt = t;
-          clearInterval(phone.heartbeat);
-          phone.heartbeat = setInterval(guard('ping', () => {
-            if (phone.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
-            if (now() - phone.lastSeen <= SILENCE_LIMIT_MS) { ws.send('ping'); return; }
-            ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
-            try { ws.close(); } catch {}
-            dropped(phone, '45 秒沒有回應');
-          }), HEARTBEAT_MS);
+          phone.stopAlive?.();
+          phone.stopAlive = keepAlive({
+            socket: ws, token: phone.s.token,
+            silentMs: () => now() - phone.lastSeen,
+            onSilent: guard('ping', () => {
+              ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+              try { ws.close(); } catch {}
+              dropped(phone, '45 秒沒有回應');
+            }),
+            renew: () => getSession(phone.short),
+            onRenewed: (s) => { phone.s = s; renewed += 1; },
+          });
           finish(true);
           // 重連回來：從目前的問答畫面接著作答
           if (m.quiz) onPhoneQuiz(phone, m.quiz, t);
@@ -440,6 +447,7 @@ try {
       });
       ws.onerror = () => finish(false, 'ws error');
       ws.onclose = guard('手機', (e) => {
+        if (phone.ws !== ws) return;
         if (done) dropped(phone, e.code); // 連上過（沒連成的已經拿掉 onclose）
         else finish(false, `close ${e.code}`);
       });
@@ -459,9 +467,9 @@ try {
     const delay = Math.max(0, target - (Date.now() + (phone.offset ?? 0)));
     const answers = qs.answers;
     setTimeout(guard('作答', () => {
-      const first = Date.now() + (phone.offset ?? 0); // 第一次送出的伺服器時間（估）
+      const first = Date.now() + (phone.offset ?? 0); // 按下答案的伺服器時間（估）
       const ans = { id: crypto.randomUUID(), q: v.round, c: Math.floor(Math.random() * v.q.options.length), ms: Math.max(0, Math.round(first - v.at)),
-        inTime: first < v.end, tx: false, restored: false, outcome: null, last: null, msgs: {}, timer: null, send: () => {} };
+        inTime: false, tx: false, restored: false, outcome: null, last: null, msgs: {}, timer: null, send: () => {} };
       phone.ans = ans;
       answers.push(ans);
       // 還沒收到確認：每 2 秒用同一個編號再送（照手機的做法），收到 ok 或 no 就停
@@ -469,7 +477,7 @@ try {
         if (ans.outcome || (phone.phase !== 'open' && phone.phase !== 'closing')) return;
         if (phone.ws.readyState !== WebSocket.OPEN) return; // 斷線中：連回來後的下一次重送補上
         phone.ws.send(JSON.stringify({ t: 'answer', q: ans.q, c: ans.c, id: ans.id, ms: ans.ms }));
-        ans.tx = true;
+        if (!ans.tx) { ans.tx = true; ans.inTime = Date.now() + (phone.offset ?? 0) < v.end; } // 第一次真的送出去的時間（斷線中按的，連回來才送）
       };
       ans.send = send;
       send();
@@ -510,10 +518,9 @@ try {
       rec.signalMs = [...qs.got.values()];
       for (const a of qs.answers) {
         clearInterval(a.timer);
-        if (!a.tx) continue; // 斷線到截止都沒送出去：算沒送出
+        const k = answerKind(a);
+        if (k === null) continue; // 沒真的送出去：不算送出，仍留在分母
         rec.sent += 1;
-        // 送出後斷線、沒等到回覆，但重連時伺服器說已經收下（真手機也會顯示已送出）
-        const k = a.outcome ?? (a.restored ? 'ok' : a.last === 'answer.retry' ? 'retry' : 'none');
         rec.outcomes[k] = (rec.outcomes[k] ?? 0) + 1;
         if (k === 'ok' && a.inTime) rec.okInTime += 1;
         for (const [kind, n] of Object.entries(a.msgs)) rec.replyMessages[kind] = (rec.replyMessages[kind] ?? 0) + n;
@@ -660,7 +667,7 @@ try {
     section = 'storm';
     // 分母是加入成功的每一支手機；風暴前就斷掉的也要重連，連不回來算失敗
     const deadBefore = sockets.filter((p) => p.ws.readyState !== WebSocket.OPEN).length;
-    for (const p of sockets) { clearInterval(p.heartbeat); p.ws.onclose = null; p.ws.onerror = null; try { p.ws.close(); } catch {} }
+    for (const p of sockets) { p.stopAlive?.(); p.ws.onclose = null; p.ws.onerror = null; try { p.ws.close(); } catch {} }
     const tStorm = now();
     const results = await Promise.all(sockets.map((p) => connect(p, 30000)));
     // 回來的都收得到下一次廣播：送一個和目前不同的場景，數收到的不同手機
@@ -673,11 +680,12 @@ try {
     report.reconnect = {
       ...stormStats({ joined: sockets.length, deadBefore, results, gotPhones }),
       durationSec: Math.round((now() - tStorm) / 100) / 10,
-      note: '沿用原本的憑證立刻重連（真手機會先等 0.5～1.5 秒並換新憑證）；重連時間含這台電腦同時建立所有連線的處理時間；風暴的失敗不算進 errorCount（另見 AC-SCL-05）',
+      note: '沿用手上的憑證立刻重連（真手機會先等 0.5～1.5 秒並換新憑證）；重連時間含這台電腦同時建立所有連線的處理時間；風暴的失敗不算進 errorCount（另見 AC-SCL-05）',
     };
     console.log('重連風暴', JSON.stringify(report.reconnect));
   }
   section = 'done';
+  report.tokensRenewed = renewed;
   // 伺服器記下的錯誤（error_events）：這場活動有任何一筆都算錯誤
   try {
     for (const r of await T.sql(`select source, path, name, sum(count)::int as n from error_events where event_id = '${ev.id}' group by 1, 2, 3`)) {
@@ -700,8 +708,8 @@ function finish() {
   return finishing;
 }
 async function finishReport() {
-  for (const s of sockets) try { clearInterval(s.heartbeat); s.ws.onclose = null; s.ws.close(); } catch {}
-  report.drops = dropStats(drops, summary);
+  for (const s of sockets) try { s.stopAlive?.(); s.ws.onclose = null; s.ws.close(); } catch {}
+  report.drops = dropStats(structuredClone(drops), summary);
   report.cleanedUp = await cleanup();
   if (!report.cleanedUp) {
     report.leftover = { orgId: org.id, eventCode: code };

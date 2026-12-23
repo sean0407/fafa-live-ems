@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectRoom } from '../../packages/protocol/src/client.js';
 // @ts-expect-error 純 JS 模組
-import { dropStats, HEARTBEAT_MS, reconnect, retryDelayMs, SILENCE_LIMIT_MS } from '../../tools/loadgen/phone-link.mjs';
+import { dropStats, keepAlive, reconnect, retryDelayMs } from '../../tools/loadgen/phone-link.mjs';
 // @ts-expect-error 純 JS 模組
 import { summary } from '../../tools/loadgen/stats.mjs';
 
@@ -21,15 +21,26 @@ class FakeSocket {
   close() { this.readyState = 3; }
 }
 
-describe('模擬手機的重連和真手機一樣', () => {
-  it('等待時間：和 connectRoom 實際排的一樣（連續失敗 7 次）', async () => {
+/** 帶到期時間的假憑證（內容之外都不重要）。 */
+const token = (name: string, expMs: number) => `${Buffer.from(JSON.stringify({ x: expMs / 1000, n: name })).toString('base64url')}.sig`;
+
+/** 開一條真手機的連線（connectRoom），回傳第一個假連線。 */
+async function realPhone(getToken: () => Promise<string>, onStatus: (s: string) => void = () => {}) {
+  vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' });
+  vi.stubGlobal('WebSocket', FakeSocket);
+  FakeSocket.all = [];
+  const client = connectRoom({ url: 'ws://x', getToken, onMessage() {}, onStatus });
+  await vi.advanceTimersByTimeAsync(0);
+  return { client, ws: FakeSocket.all[0]! };
+}
+
+describe('模擬手機的連線和真手機一樣', () => {
+  it('重連等待時間：和 connectRoom 實際排的一樣（連續失敗 7 次）', async () => {
     vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.3);
-    vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' });
-    vi.stubGlobal('WebSocket', FakeSocket);
-    FakeSocket.all = [];
-    const client = connectRoom({ url: 'ws://x', getToken: async () => 'a.b', onMessage() {}, onStatus() {} });
-    await vi.advanceTimersByTimeAsync(0);
+    const seq = [0.1, 0.9, 0.35, 0.6, 0.8, 0.2, 0.55]; // 每次不同，順序用錯會被抓到
+    const cycle = () => { let i = 0; return () => seq[i++ % seq.length]!; };
+    vi.spyOn(Math, 'random').mockImplementation(cycle());
+    const { client } = await realPhone(async () => 'a.b');
     const waits: number[] = [];
     for (let i = 0; i < 7; i++) {
       const n = FakeSocket.all.length;
@@ -39,31 +50,56 @@ describe('模擬手機的重連和真手機一樣', () => {
       waits.push(Date.now() - t0);
     }
     client.close();
-    const mine = waits.map((_, i) => retryDelayMs(i, () => 0.3));
+    const random = cycle();
+    const mine = waits.map((_, i) => retryDelayMs(i, random));
     waits.forEach((w, i) => expect(Math.abs(w - mine[i]!), `第 ${i + 1} 次`).toBeLessThanOrEqual(1));
   });
 
-  it('每 20 秒送 ping、45 秒沒收到東西就當作斷線：和 connectRoom 一樣', async () => {
+  it('送 ping、換新憑證（含換不到再試）、判定沒回應的時間點，都和 connectRoom 一樣', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' });
-    vi.stubGlobal('WebSocket', FakeSocket);
-    FakeSocket.all = [];
-    const status: string[] = [];
-    const client = connectRoom({ url: 'ws://x', getToken: async () => 'a.b', onMessage() {}, onStatus: (s) => status.push(s) });
-    await vi.advanceTimersByTimeAsync(0);
-    const ws = FakeSocket.all[0]!;
+    const t0 = Date.now();
+    // 第一張憑證 100 秒到期；第一次換新失敗、第二次成功
+    const supply = () => { let n = 0; return async () => { n += 1; if (n === 2) throw new Error('session 429'); return token(`t${n}`, n === 1 ? t0 + 100_000 : t0 + 700_000); }; };
+    const seenAt = (log: [number, string][]) => (m: string) => { log.push([Date.now() - t0, m === 'ping' ? 'ping' : (JSON.parse(m) as { tk: string }).tk]); };
+
+    const realLog: [number, string][] = [];
+    let realLost = 0;
+    const { client, ws } = await realPhone(supply(), (s) => { if (s === 'reconnecting') realLost ||= Date.now() - t0; });
+    ws.send = seenAt(realLog);
     ws.onopen!();
-    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS - 1);
-    expect(ws.sent).not.toContain('ping');
-    await vi.advanceTimersByTimeAsync(1);
-    expect(ws.sent).toContain('ping');
-    // 到期後的第一次心跳才會發現
-    const found = Math.ceil((SILENCE_LIMIT_MS + 1) / HEARTBEAT_MS) * HEARTBEAT_MS;
-    await vi.advanceTimersByTimeAsync(found - HEARTBEAT_MS - 1);
-    expect(status).not.toContain('reconnecting');
-    await vi.advanceTimersByTimeAsync(1);
-    expect(status).toContain('reconnecting');
+    ws.onmessage!({ data: JSON.stringify({ t: 'welcome', now: 0, seq: 1, scene: 'standby' }) });
+
+    const myLog: [number, string][] = [];
+    let myLost = 0;
+    let lastSeen = Date.now();
+    const renew = supply();
+    const first = await renew();
+    const stop = keepAlive({ socket: { send: seenAt(myLog) }, token: first, silentMs: () => Date.now() - lastSeen, onSilent: () => { myLost = Date.now() - t0; }, renew: async () => ({ token: await renew() }), onRenewed() {} });
+
+    // 前 95 秒都有收到東西，之後斷訊
+    for (let s = 0; s < 95; s++) { await vi.advanceTimersByTimeAsync(1000); ws.onmessage!({ data: 'pong' }); lastSeen = Date.now(); }
+    await vi.advanceTimersByTimeAsync(90_000);
     client.close();
+    stop();
+    expect(realLog.shift()![1]).toBe(first); // 真手機一連上先送的 hello，工具在別處送
+    expect(myLog).toEqual(realLog);
+    expect(myLog.filter(([, m]) => m !== 'ping')).toHaveLength(1); // 真的換了一次新憑證
+    expect(myLost).toBe(realLost);
+    expect(myLost).toBeGreaterThan(0);
+  });
+
+  it('停止之後不再送 ping、不再換憑證；正在換的那一張也不用', async () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const used: unknown[] = [];
+    let give: (s: { token: string }) => void = () => {};
+    const stop = keepAlive({ socket: { send: (m: string) => sent.push(m) }, token: token('a', Date.now() + 65_000), silentMs: () => 0, onSilent() {}, renew: () => new Promise((r) => { give = r; }), onRenewed: (s: unknown) => used.push(s) });
+    await vi.advanceTimersByTimeAsync(6000); // 開始換
+    stop();
+    give({ token: token('b', Date.now() + 600_000) });
+    await vi.advanceTimersByTimeAsync(700_000);
+    expect(sent).toEqual([]);
+    expect(used).toEqual([]);
   });
 });
 
@@ -115,6 +151,9 @@ describe('自動重連', () => {
     expect(await reconnect(b.phone, b.deps)).toEqual({ ok: false, attempts: 1, why: 'stopped' });
     expect(b.phone.s).toBe('old');
     expect(b.log).toEqual(['sleep']);
+    on = true;
+    const c = setup({ active: () => on, connect: async () => { on = false; return { ok: false, why: 'welcome timeout' }; } });
+    expect(await reconnect(c.phone, c.deps)).toEqual({ ok: false, attempts: 1, why: 'stopped' });
   });
 });
 
@@ -134,6 +173,11 @@ describe('斷線紀錄', () => {
     expect(s).toMatchObject({ count: 3, phones: 2, back: 2, notBack: 1, byCode: { 1006: 2, 1001: 1 }, bySection: { quiz: 2, broadcast: 1 }, byQuestion: { 1: 1, 2: 1 } });
     expect(s.backMs.n).toBe(2);
     expect(s.list.map((x: { sec: number }) => x.sec)).toEqual([1, 30, 60]);
+  });
+
+  it('還在重連時這一段就結束的：另外算，不當成沒連回來', () => {
+    const s = dropStats([d(1), d(2, { backMs: null, why: 'stopped' }), d(3, { backMs: null, why: 'session 404' })], summary);
+    expect(s).toMatchObject({ count: 3, back: 1, interrupted: 1, notBack: 1 });
   });
 
   it('沒有斷線', () => {

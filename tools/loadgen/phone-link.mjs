@@ -1,9 +1,52 @@
 // 模擬手機斷線後自動重連：做法和真手機（packages/protocol/src/client.ts 的 connectRoom）一樣，並記下每一次斷線。
-// 等待時間由 scripts/test/loadgen-phone.test.ts 和真手機的程式比對，那邊改了這裡沒跟上，測試會失敗。
+// 等待時間、ping、換憑證的時機由 scripts/test/loadgen-phone.test.ts 和真手機的程式比對，那邊改了這裡沒跟上，測試會失敗。
 
 /** 每隔多久送一次 ping、多久沒收到任何東西就當作斷線（和真手機一樣）。 */
 export const HEARTBEAT_MS = 20_000;
 export const SILENCE_LIMIT_MS = 45_000;
+/** 憑證到期前多久換新、換不到隔多久再試（和真手機一樣）。憑證只有 10 分鐘，不換的話一場 20 題的後段會被伺服器踢掉。 */
+export const REFRESH_BEFORE_MS = 60_000;
+export const REFRESH_RETRY_MS = 15_000;
+
+const expiryMs = (token) => {
+  try { const x = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString()).x; return typeof x === 'number' ? x * 1000 : null; } catch { return null; }
+};
+
+/**
+ * 連上之後維持連線：定時送 ping、太久沒收到東西就當作斷線、憑證到期前在同一條連線換新。
+ * - silentMs()：距離上次收到東西多久；onSilent()：判定斷線時呼叫一次（之後不再做任何事）。
+ * - renew()：換新的憑證資料 { token }；onRenewed(s)：換到了。
+ * 回傳停止的函式。
+ */
+export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed }) {
+  let stopped = false;
+  let refreshTimer;
+  const heartbeat = setInterval(() => {
+    if (silentMs() > SILENCE_LIMIT_MS) { stop(); onSilent(); } else socket.send('ping');
+  }, HEARTBEAT_MS);
+  function schedule(tk) {
+    const exp = expiryMs(tk);
+    if (exp !== null) refreshTimer = setTimeout(refresh, Math.max(5000, exp - Date.now() - REFRESH_BEFORE_MS));
+  }
+  async function refresh() {
+    try {
+      const s = await renew();
+      if (stopped) return;
+      onRenewed(s);
+      socket.send(JSON.stringify({ t: 'hello', v: 1, tk: s.token }));
+      schedule(s.token);
+    } catch (e) {
+      if (!stopped && !e?.fatal) refreshTimer = setTimeout(refresh, REFRESH_RETRY_MS);
+    }
+  }
+  function stop() {
+    stopped = true;
+    clearInterval(heartbeat);
+    clearTimeout(refreshTimer);
+  }
+  schedule(token);
+  return stop;
+}
 
 /** 第 attempt 次重連前要等多久：先 0.5～1.5 秒，之後每次加倍、上限 10 秒，都加抖動。 */
 export function retryDelayMs(attempt, random = Math.random) {
@@ -49,6 +92,7 @@ const tally = (list, key) => {
  *   { at: ISO 時間, sec: 工具開始後幾秒, phone: 名單編號, shard, section, question: 第幾題（不在問答時是 null）, phase,
  *     code: 關閉代碼, openSec: 這條連線開了多久, quietMs: 最後一次收到東西到斷線隔多久,
  *     backMs: 多久後連回來（沒回來是 null）, attempts, why: 沒回來的原因 }
+ * interrupted 是還在重連時這一段測試就結束的（why 是 'stopped'，接著由重連風暴重新連線），不算沒連回來。
  * bursts 把相隔不到 5 秒的斷線併成一批：一批很多支，比較像網路或入口出問題；零星分散，比較像單一連線的問題。
  */
 export function dropStats(drops, summary) {
@@ -60,9 +104,10 @@ export function dropStats(drops, summary) {
     else bursts.push({ at: d.at, fromSec: d.sec, toSec: d.sec, count: 1, shardSet: new Set([d.shard]) });
   }
   const back = list.filter((d) => d.backMs != null);
+  const interrupted = list.filter((d) => d.backMs == null && d.why === 'stopped').length;
   return {
     count: list.length, phones: new Set(list.map((d) => d.phone)).size,
-    back: back.length, notBack: list.length - back.length, backMs: summary(back.map((d) => d.backMs)),
+    back: back.length, interrupted, notBack: list.length - back.length - interrupted, backMs: summary(back.map((d) => d.backMs)),
     byCode: tally(list, (d) => d.code), bySection: tally(list, (d) => d.section), byShard: tally(list, (d) => d.shard),
     byQuestion: tally(list, (d) => d.question),
     bursts: bursts.map(({ shardSet, ...b }) => ({ ...b, shards: shardSet.size })),
