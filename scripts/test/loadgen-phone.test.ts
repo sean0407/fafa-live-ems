@@ -21,6 +21,9 @@ class FakeSocket {
   close() { this.readyState = 3; }
 }
 
+/** 真手機的背景換新用密碼學亂數錯開：固定成 x，才能和工具比對。 */
+const fixedCrypto = (x: number) => vi.spyOn(crypto, 'getRandomValues').mockImplementation((a) => { if (a instanceof Uint32Array) a.fill(Math.floor(x * 2 ** 32)); return a; });
+
 /** 帶到期時間的假憑證（內容之外都不重要）。 */
 const token = (name: string, expMs: number) => `${Buffer.from(JSON.stringify({ x: expMs / 1000, n: name })).toString('base64url')}.sig`;
 
@@ -57,7 +60,8 @@ describe('模擬手機的連線和真手機一樣', () => {
 
   it('送 ping、換新憑證（含換不到再試）、判定沒回應的時間點，都和 connectRoom 一樣', async () => {
     vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.4);
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    fixedCrypto(0.5);
     const t0 = Date.now();
     // 第一張憑證 100 秒到期；第一次換新失敗、第二次成功
     const supply = () => { let n = 0; return async () => { n += 1; if (n === 2) throw new Error('session 429'); return token(`t${n}`, n === 1 ? t0 + 100_000 : t0 + 700_000); }; };
@@ -91,7 +95,8 @@ describe('模擬手機的連線和真手機一樣', () => {
 
   it('沿用憑證連回來：和 connectRoom 在同一刻去換新、同一刻再試', async () => {
     vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0.4);
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    fixedCrypto(0.5);
     const t0 = Date.now();
     const asked: Record<'real' | 'mine', number[]> = { real: [], mine: [] };
     const supply = (who: 'real' | 'mine', okFrom: number) => { let n = 0; return async () => { asked[who].push(Date.now()); if (++n < okFrom) throw new Error('session 429'); return token(`${who}${n}`, t0 + 600_000); }; };

@@ -38,6 +38,9 @@ const REUSE_MARGIN_MS = 30_000;
 /** 沿用憑證連回來之後，在這段時間內隨機一刻到背景換新 */
 const CATCH_UP_MS = 2000;
 
+/** 0 到 1 的隨機小數，用來把全場手機錯開。 */
+const spread = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+
 /** 伺服器因為這個原因關掉連線時，手上的憑證還能用嗎（只有太慢、太頻繁和憑證無關）。 */
 const tokenStillGood = (code: string) => code === 'hello_timeout' || code === 'rate_limited';
 
@@ -177,7 +180,7 @@ export function connectRoom(opts: {
     } catch (e) {
       if ((e as { fatal?: boolean }).fatal) fatal(e as Error);
       // 換到一半斷線了：下一條連線會自己排
-      else if (ws === socket) refreshTimer = setTimeout(() => void refresh(), REFRESH_RETRY_MS * (opts.reuseToken ? 1 + Math.random() * 0.5 : 1));
+      else if (ws === socket) refreshTimer = setTimeout(() => void refresh(), REFRESH_RETRY_MS * (opts.reuseToken ? 1 + spread() * 0.5 : 1));
     }
   }
 
@@ -252,7 +255,7 @@ export function connectRoom(opts: {
         if (catchUp) {
           catchUp = false;
           clearTimeout(refreshTimer);
-          refreshTimer = setTimeout(() => void refresh(), Math.random() * CATCH_UP_MS);
+          refreshTimer = setTimeout(() => void refresh(), spread() * CATCH_UP_MS);
         } else if (attempt > 0 || !refreshTimer) scheduleRefresh(token);
         attempt = 0;
         opts.onStatus('online');
