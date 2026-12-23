@@ -181,8 +181,7 @@ function CreateOrg({ onCreated }: { onCreated: () => void }) {
   }
   return (
     <form className="card stack" onSubmit={submit}>
-      <h2>建立你的組織</h2>
-      <p className="muted">公司或活動公司的名稱。之後可以邀請同事一起管理活動。</p>
+      <h2>建立你的組織 <Help label="組織說明">填公司或活動公司的名稱。之後可以邀請同事一起管理活動。</Help></h2>
       <label>組織名稱<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
       <button className="primary">建立</button>
       {error && <p className="error" role="alert">{error}</p>}

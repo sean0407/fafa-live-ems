@@ -199,7 +199,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
               </label>
             )}
           </div>
-          {draft.kind === 'normal' && draft.autoReveal !== null && <p className="muted" style={{ margin: 0 }}>由主控的控台倒數，隨時可以提早按「揭曉」，也可以按「先不要自動揭曉」改成手動。</p>}
+          {draft.kind === 'normal' && draft.autoReveal !== null && <p className="muted" style={{ margin: 0 }}>控台上隨時可以提早揭曉，或改成手動。</p>}
           <div className="fields">
             <label>提供者（選填）<input value={draft.provider} maxLength={60} onChange={(e) => setDraft({ ...draft, provider: e.target.value })} placeholder="例如：董事長" /></label>
             <label>價值（元，選填）<input type="number" inputMode="numeric" min={0} max={100000000} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} /></label>

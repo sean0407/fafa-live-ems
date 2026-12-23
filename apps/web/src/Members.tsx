@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from './supabase';
 import { useAsync } from './hooks';
+import { Help } from './Help';
 
 type Role = 'owner' | 'member';
 interface Member { userId: string; email: string | null; role: Role; joinedAt: string; you: boolean }
@@ -56,8 +57,7 @@ export function Members({ onLeft }: { onLeft: () => void }) {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       <section className="card stack">
-        <h2 style={{ margin: 0 }}>成員（{data.members.length} 人）</h2>
-        <p className="muted" style={{ margin: 0 }}>擁有者可以邀請與移除成員、查看操作紀錄；成員可以管理活動。</p>
+        <h2 style={{ margin: 0 }}>成員（{data.members.length} 人） <Help label="成員權限說明">擁有者可以邀請與移除成員、查看操作紀錄；成員可以管理活動。</Help></h2>
         <ul className="list">
           {data.members.map((m) => (
             <li key={m.userId} data-testid="member-row">

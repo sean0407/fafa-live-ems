@@ -253,7 +253,7 @@ function StationLinks({ eventId, links, closed, onChanged }: { eventId: string; 
           </div>
           <div className="row" style={{ alignItems: 'start' }}>
             <Qr className="qr-small" text={made.url} label="報到站連結的 QR" />
-            <span className="muted" style={{ flex: '1 1 160px' }}>工作人員也可以直接用手機掃這個 QR 打開報到站，再輸入 PIN。忘記或外流的話，把這個連結停用再建一個。</span>
+            <span className="muted" style={{ flex: '1 1 160px' }}>用手機掃這個 QR，再輸入 PIN。 <Help label="報到站連結說明">忘記 PIN 或連結外流時，把這個連結停用再建一個。</Help></span>
           </div>
           <div className="row"><button type="button" onClick={() => setMade(null)}>我記下來了</button></div>
         </div>
@@ -343,7 +343,7 @@ function CodesAndCards({ eventId, closed, onRegenerated }: { eventId: string; cl
       </div>
       {groups && (batches.length === 0 ? <p className="muted" style={{ margin: 0 }}>名單還是空的。</p> : (
         <>
-          <p className="muted" style={{ margin: 0 }}>每一批會在新分頁開啟（A4，一頁 10 張），按「列印」就能印或存成 PDF。一批最多 {groups.batch} 張。</p>
+          <p className="muted" style={{ margin: 0 }}>點一批，再按「列印」。 <Help label="列印說明">每一批會在新分頁開啟（A4，一頁 10 張），可以印出來或存成 PDF。一批最多 {groups.batch} 張。</Help></p>
           <ul className="card-batches" data-testid="card-batches">
             {batches.map((b) => <li key={b.id}><a href={b.href} target="_blank" rel="noopener">{b.text}</a></li>)}
           </ul>

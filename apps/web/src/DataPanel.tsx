@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './supabase';
 import { useAsync } from './hooks';
 import { forgetLocalEvent } from './local-data';
+import { Help } from './Help';
 
 // 資料保存與刪除（AC-PLT-06）、支援模式（AC-PLT-07）。
 
@@ -152,7 +153,7 @@ export function DataPanel({ eventId, eventName, refreshKey, onDeleted, onPurged 
             </>
           ) : data.canSupport ? (
             <>
-              <p className="muted" style={{ margin: 0 }}>平台客服平常看不到名單。需要協助查資料時開啟 24 小時，時間到自動關閉。</p>
+              <p className="muted" style={{ margin: 0 }}>平台客服平常看不到名單。 <Help label="支援模式說明">需要協助查資料時開啟 24 小時，時間到自動關閉。</Help></p>
               <div className="row">
                 <button disabled={busy} onClick={() => void run(async () => { const r = await api<{ until: string }>(`/events/${eventId}/support`, { method: 'POST', body: JSON.stringify({ hours: 24 }) }); setData((d) => (d ? { ...d, supportUntil: r.until } : d)); setNotice('支援模式已開啟 24 小時。'); await load(); })} data-testid="support-open">開啟支援模式 24 小時</button>
               </div>

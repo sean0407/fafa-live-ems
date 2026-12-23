@@ -130,7 +130,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
           </div>
-          {fonts === 'system' && <p className="muted" style={{ margin: 0, fontSize: 15 }} data-testid="preview-font-note">預覽用電腦內建的字型；舞台會用這個主題自己的字型。</p>}
+          {fonts === 'system' && <p className="muted" style={{ margin: 0, fontSize: 15 }} data-testid="preview-font-note">舞台會換成主題自己的字型。</p>}
           {part !== 'winner' && (
             // 和參加者手機頁同一份樣式（packages/ui 的 phone.css）
             <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={phoneStyle}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './supabase';
 import { useAsync } from './hooks';
+import { Help } from './Help';
 
 type Kind = 'removed_winner' | 'double_win' | 'over_quota' | 'stale_epoch' | 'chain_gap' | 'walkin_dup';
 interface Item {
@@ -112,8 +113,8 @@ export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: b
 
   return (
     <section className="card stack" id="reconcile" ref={box} data-testid="reconcile-panel" data-open={open.length}>
-      <h2 style={{ margin: 0 }}>離線紀錄對帳</h2>
-      <p className="muted" style={{ margin: 0 }}>現場離線時的抽獎與報到，回線後照當時的結果入帳。下面這些情況系統不會自動處理，請逐筆決定：「保留」不會更動任何資料；「作廢」之前會再確認一次。</p>
+      <h2 style={{ margin: 0 }}>離線紀錄對帳 <Help label="對帳說明">現場離線時的抽獎與報到，回線後照當時的結果入帳；下面這些情況系統不會自動處理。</Help></h2>
+      <p className="muted" style={{ margin: 0 }}>請逐筆決定：「保留」不更動資料，「作廢」前會再確認。</p>
       {items && <p style={{ margin: 0 }} data-testid="reconcile-summary">{open.length > 0 ? <>還有 <strong>{open.length}</strong> 筆要決定</> : '都決定好了'}{decided.length > 0 && `，已決定 ${decided.length} 筆`}。</p>}
       <div className="row"><button disabled={busy} onClick={() => void load()}>重新整理</button></div>
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
@@ -191,7 +192,7 @@ export function ControlImport({ eventId, closed, onDone }: { eventId: string; cl
     <details className="card" data-testid="control-import">
       <summary>匯入控台的離線備份檔</summary>
       <div className="stack" style={{ marginTop: 8 }}>
-        <p className="muted" style={{ margin: 0 }}>離線時用的控台不能再連上網路時，用它在「備份」匯出的檔案補進來。重複匯入不會重複入帳。</p>
+        <p className="muted" style={{ margin: 0 }}>那台電腦連不上網路時才需要。 <Help label="匯入備份說明">用它在「備份」匯出的檔案補進來。重複匯入不會重複入帳。</Help></p>
         <label className="stack">
           <span>選擇備份檔</span>
           <input ref={input} type="file" accept=".json,application/json" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} data-testid="control-import-file" />
