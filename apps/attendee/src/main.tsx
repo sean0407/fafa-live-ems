@@ -519,6 +519,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
       if (!s.checkedIn && s.selfCheckin === 'dynamic' && dynamicCode && !validPass()) gate().then(() => { if (!cancelled) setHasPass(!!validPass()); }, () => undefined);
       client = connectRoom({
         url: shardUrl(s.eventId, s.shard),
+        reuseToken: true,
         getToken: async () => {
           if (first) { const t = first.token; first = null; return t; }
           return (await refresh.current()).token;

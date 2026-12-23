@@ -62,9 +62,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function start(getToken: () => Promise<string>, onFatal?: (e: Error) => void) {
+function start(getToken: () => Promise<string>, onFatal?: (e: Error) => void, reuseToken = false) {
   const statuses: string[] = [];
-  const c = connectRoom({ url: 'ws://x/ws', getToken, onMessage: () => {}, onStatus: (s) => statuses.push(s), onFatal });
+  const c = connectRoom({ url: 'ws://x/ws', getToken, onMessage: () => {}, onStatus: (s) => statuses.push(s), onFatal, reuseToken });
   return { c, statuses };
 }
 
@@ -150,6 +150,124 @@ describe('房間連線（客戶端）', () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(getToken).toHaveBeenCalledTimes(1);
     expect(onFatal).toHaveBeenCalledOnce();
+  });
+});
+
+describe('重連時沿用還有效的憑證（reuseToken：參加者手機）', () => {
+  const tk = (w: FakeWS, i = 0) => (w.hellos()[i] as { tk?: string } | undefined)?.tk;
+  const hi = () => ({ ...welcome, now: Date.now() });
+  /** 連上一次；之後 getToken 的行為由 later 決定。 */
+  async function online(later: () => Promise<string> = async () => tokenFor(2), opts: { reuse?: boolean; first?: string; now?: number } = {}) {
+    let n = 0;
+    const first = opts.first ?? tokenFor(1);
+    const getToken = vi.fn(async () => (++n === 1 ? first : later()));
+    const onFatal = vi.fn();
+    const { statuses, c } = start(getToken, onFatal, opts.reuse ?? true);
+    await flush();
+    const ws = FakeWS.instances[0]!;
+    ws.open();
+    ws.recv({ ...welcome, now: opts.now ?? Date.now() });
+    return { ws, first, getToken, onFatal, statuses, c };
+  }
+  const cut = async (ws: FakeWS, wait = 2000) => { ws.close(); await vi.advanceTimersByTimeAsync(wait); return FakeWS.instances.at(-1)!; };
+
+  it('換憑證一直被擋（人數較多）也連得回來，而且之後會再試著換', async () => {
+    const { ws, first, getToken, statuses } = await online(async () => { throw new Error('429'); });
+    const again = await cut(ws);
+    expect(again).not.toBe(ws);
+    expect(getToken).toHaveBeenCalledTimes(1); // 還沒去換就先連
+    again.open();
+    expect(tk(again)).toBe(first);
+    again.recv(hi());
+    expect(statuses.at(-1)).toBe('online');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getToken).toHaveBeenCalledTimes(2);
+    again.recv('pong');
+    await vi.advanceTimersByTimeAsync(23_000);
+    expect(getToken).toHaveBeenCalledTimes(3);
+    expect(statuses.at(-1)).toBe('online');
+    expect(FakeWS.instances).toHaveLength(2);
+  });
+
+  it('連回來 2 秒內在背景換新，用同一條連線送出；之後斷線沿用的是新的那一張', async () => {
+    const second = tokenFor(2);
+    const { ws, getToken } = await online(async () => second);
+    const again = await cut(ws);
+    again.open();
+    again.recv(hi());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getToken).toHaveBeenCalledTimes(2);
+    expect(tk(again, 1)).toBe(second);
+    again.recv(hi());
+    const third = await cut(again);
+    third.open();
+    expect(tk(third)).toBe(second);
+  });
+
+  it('連回來才發現個人碼已經失效：通知頁面，並關掉這條連線、不再收東西', async () => {
+    const { ws, onFatal, statuses } = await online(async () => { throw new FatalConnectError('QR 無效'); });
+    const again = await cut(ws);
+    again.open();
+    again.recv(hi());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(onFatal).toHaveBeenCalledOnce();
+    expect(again.readyState).toBe(3);
+    expect(again.onmessage).toBeNull();
+    expect(statuses.at(-1)).toBe('closed');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeWS.instances).toHaveLength(2);
+  });
+
+  it('伺服器不收這張憑證（到期、失效、活動刪除）：下一次一定先換新', async () => {
+    for (const reject of [
+      (w: FakeWS) => { w.recv({ t: 'error', code: 'expired' }); w.onclose?.({ code: 1008, reason: 'expired' }); },
+      (w: FakeWS) => w.onclose?.({ code: 1008, reason: 'expired' }), // 只有關閉、沒有訊息
+      (w: FakeWS) => { w.recv({ t: 'error', code: 'unauthorized' }); w.onclose?.({ code: 1006, reason: '' }); },
+    ]) {
+      FakeWS.instances = [];
+      const { ws, getToken, c } = await online();
+      reject(ws);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getToken).toHaveBeenCalledTimes(2);
+      expect(FakeWS.instances).toHaveLength(2);
+      c.close();
+    }
+  });
+
+  it('連線太慢被關（和憑證無關）、網路一直連不上：繼續沿用，不去擠換憑證', async () => {
+    const { ws, first, getToken } = await online();
+    ws.recv({ t: 'error', code: 'hello_timeout' });
+    ws.onclose?.({ code: 1008, reason: 'hello_timeout' });
+    await vi.advanceTimersByTimeAsync(2000);
+    for (let i = 0; i < 4; i++) { FakeWS.instances.at(-1)!.onclose?.({ code: 1006, reason: '' }); await vi.advanceTimersByTimeAsync(13_000); }
+    FakeWS.instances.at(-1)!.open();
+    expect(tk(FakeWS.instances.at(-1)!)).toBe(first);
+    expect(getToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('剩不到 30 秒就換新；用伺服器的時間算，手機時鐘快 10 分鐘也能沿用、慢 10 分鐘也不會用過期的', async () => {
+    const sec = (ms: number) => `${Buffer.from(JSON.stringify({ x: Math.floor(ms / 1000) })).toString('base64url')}.sig`;
+    const calls = async (exp: number, serverNow: number) => {
+      FakeWS.instances = [];
+      const { ws, getToken, c } = await online(undefined, { first: sec(exp), now: serverNow });
+      await cut(ws);
+      const n = getToken.mock.calls.length;
+      c.close();
+      return n;
+    };
+    const t = Date.now();
+    expect(await calls(t + 25_000, t)).toBe(2);
+    expect(await calls(t + 60_000, t)).toBe(1);
+    const T = Date.now();
+    expect(await calls(T - 600_000 + 300_000, T - 600_000)).toBe(1); // 手機快 10 分鐘：還有 5 分鐘
+    const U = Date.now();
+    expect(await calls(U + 600_000 + 10_000, U + 600_000)).toBe(2); // 手機慢 10 分鐘：只剩 10 秒
+  });
+
+  it('控台、舞台沒有打開這個選項：重連一律先換新憑證', async () => {
+    const { ws, getToken } = await online(undefined, { reuse: false });
+    await cut(ws);
+    expect(getToken).toHaveBeenCalledTimes(2);
   });
 });
 

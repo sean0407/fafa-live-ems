@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectRoom } from '../../packages/protocol/src/client.js';
 // @ts-expect-error 純 JS 模組
-import { dropStats, keepAlive, reconnect, retryDelayMs } from '../../tools/loadgen/phone-link.mjs';
+import { accept, dropStats, keepAlive, reconnect, retryDelayMs } from '../../tools/loadgen/phone-link.mjs';
 // @ts-expect-error 純 JS 模組
 import { summary } from '../../tools/loadgen/stats.mjs';
 
@@ -15,7 +15,7 @@ class FakeSocket {
   sent: string[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e: { code: number; reason: string }) => void) | null = null;
   constructor() { FakeSocket.all.push(this); }
   send(m: string) { this.sent.push(m); }
   close() { this.readyState = 3; }
@@ -29,7 +29,7 @@ async function realPhone(getToken: () => Promise<string>, onStatus: (s: string) 
   vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' });
   vi.stubGlobal('WebSocket', FakeSocket);
   FakeSocket.all = [];
-  const client = connectRoom({ url: 'ws://x', getToken, onMessage() {}, onStatus });
+  const client = connectRoom({ url: 'ws://x', getToken, onMessage() {}, onStatus, reuseToken: true });
   await vi.advanceTimersByTimeAsync(0);
   return { client, ws: FakeSocket.all[0]! };
 }
@@ -45,7 +45,7 @@ describe('模擬手機的連線和真手機一樣', () => {
     for (let i = 0; i < 7; i++) {
       const n = FakeSocket.all.length;
       const t0 = Date.now();
-      FakeSocket.all.at(-1)!.onclose!();
+      FakeSocket.all.at(-1)!.onclose!({ code: 1006, reason: '' });
       while (FakeSocket.all.length === n) await vi.advanceTimersByTimeAsync(1);
       waits.push(Date.now() - t0);
     }
@@ -57,6 +57,7 @@ describe('模擬手機的連線和真手機一樣', () => {
 
   it('送 ping、換新憑證（含換不到再試）、判定沒回應的時間點，都和 connectRoom 一樣', async () => {
     vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.4);
     const t0 = Date.now();
     // 第一張憑證 100 秒到期；第一次換新失敗、第二次成功
     const supply = () => { let n = 0; return async () => { n += 1; if (n === 2) throw new Error('session 429'); return token(`t${n}`, n === 1 ? t0 + 100_000 : t0 + 700_000); }; };
@@ -88,6 +89,35 @@ describe('模擬手機的連線和真手機一樣', () => {
     expect(myLost).toBeGreaterThan(0);
   });
 
+  it('沿用憑證連回來：和 connectRoom 在同一刻去換新、同一刻再試', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.4);
+    const t0 = Date.now();
+    const asked: Record<'real' | 'mine', number[]> = { real: [], mine: [] };
+    const supply = (who: 'real' | 'mine', okFrom: number) => { let n = 0; return async () => { asked[who].push(Date.now()); if (++n < okFrom) throw new Error('session 429'); return token(`${who}${n}`, t0 + 600_000); }; };
+    let first = true;
+    const later = supply('real', 3);
+    vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    FakeSocket.all = [];
+    const client = connectRoom({ url: 'ws://x', getToken: async () => { if (first) { first = false; return token('0', t0 + 600_000); } return later(); }, onMessage() {}, onStatus() {}, reuseToken: true });
+    await vi.advanceTimersByTimeAsync(0);
+    const hi = () => ({ data: JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, scene: 'standby' }) });
+    FakeSocket.all[0]!.onopen!();
+    FakeSocket.all[0]!.onmessage!(hi());
+    FakeSocket.all[0]!.onclose!({ code: 1006, reason: '' });
+    await vi.advanceTimersByTimeAsync(3000);
+    FakeSocket.all[1]!.onopen!();
+    FakeSocket.all[1]!.onmessage!(hi());
+    const renew = supply('mine', 3);
+    const stop = keepAlive({ socket: { send() {} }, token: token('0', t0 + 600_000), silentMs: () => 0, onSilent() {}, renew: async () => ({ token: await renew() }), onRenewed() {}, catchUp: true });
+    for (let s = 0; s < 60; s++) { await vi.advanceTimersByTimeAsync(1000); FakeSocket.all[1]!.onmessage!({ data: 'pong' }); }
+    client.close();
+    stop();
+    expect(asked.real).toHaveLength(3);
+    expect(asked.mine).toEqual(asked.real);
+  });
+
   it('停止之後不再送 ping、不再換憑證；正在換的那一張也不用', async () => {
     vi.useFakeTimers();
     const sent: string[] = [];
@@ -106,17 +136,34 @@ describe('模擬手機的連線和真手機一樣', () => {
 describe('自動重連', () => {
   const setup = (over: Record<string, unknown> = {}) => {
     const log: string[] = [];
-    const phone = { s: 'old' };
+    const phone: { s: string; accepted?: unknown } = { s: 'old' };
     let n = 0;
     const deps = {
       renew: async () => { log.push('renew'); return `s${++n}`; },
-      connect: async (p: { s: string }) => { log.push(`connect ${p.s}`); return { ok: true }; },
+      connect: async (p: { s: string }, reused: boolean) => { log.push(`connect ${p.s}${reused ? ' 沿用' : ''}`); return { ok: true }; },
       active: () => true, sleep: async () => { log.push('sleep'); }, random: () => 0.5, ...over,
     };
     return { log, phone, deps };
   };
 
-  it('先等、換新憑證，再用新憑證連線', async () => {
+  it('手上的憑證還有效：不換新，直接用它連；剩不到 30 秒或伺服器不收了才先換', async () => {
+    const t = Date.now();
+    const a = setup();
+    a.phone.accepted = accept(token('a', t + 60_000), t);
+    expect(await reconnect(a.phone, a.deps)).toEqual({ ok: true, attempts: 1 });
+    expect(a.log).toEqual(['sleep', 'connect old 沿用']);
+    const b = setup();
+    b.phone.accepted = accept(token('b', t + 25_000), t);
+    await reconnect(b.phone, b.deps);
+    expect(b.log).toEqual(['sleep', 'renew', 'connect s1']);
+    const log: unknown[] = [];
+    const c = setup({ connect: async (p: { accepted?: unknown }, reused: boolean) => { log.push(reused); if (reused) { p.accepted = null; return { ok: false, why: 'error expired' }; } return { ok: true }; } });
+    c.phone.accepted = accept(token('c', t + 60_000), t);
+    expect(await reconnect(c.phone, c.deps)).toEqual({ ok: true, attempts: 2 });
+    expect(log).toEqual([true, false]);
+  });
+
+  it('沒有能沿用的憑證：先等、換新憑證，再用新憑證連線', async () => {
     const { log, phone, deps } = setup();
     expect(await reconnect(phone, deps)).toEqual({ ok: true, attempts: 1 });
     expect(log).toEqual(['sleep', 'renew', 'connect s1']);

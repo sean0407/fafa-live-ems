@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
 
 // T21：參加者頁的體積、慢速網路、斷斷續續的連線（AC-SCL-03）。
 
@@ -132,5 +132,44 @@ test('慢速行動網路下 5 秒內可以操作；連線每幾秒斷一次仍�
   }
   await slow.page.context().close();
   await flakyCtx.close();
+  await organizer.close();
+});
+
+test('整個會場同時斷線、換憑證被限流時：手機沿用手上的憑證馬上連回來；個人碼已經失效的，之後換憑證時會發現（AC-SCL-05）', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const organizer = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await organizer.newPage();
+  await loginAndCreateOrg(page);
+  await createEvent(page, `同時斷線 ${Date.now()}`);
+  await addAttendee(page, { name: '王小明', employeeNo: 'N001' });
+  const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
+  const eventCode = /\/a\/([a-z0-9]+)/.exec(link)![1]!;
+
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 700 }, isMobile: true });
+  const phone = await ctx.newPage();
+  let opened = 0;
+  let cut = () => {};
+  await phone.routeWebSocket(/\/ws\//, (ws) => {
+    const server = ws.connectToServer();
+    opened += 1;
+    cut = () => { server.close(); ws.close({ code: 1006 }); };
+  });
+  await phone.goto(link);
+  await expect(phone.getByTestId('attendee-scene')).toHaveAttribute('data-scene', /.+/);
+  await expect.poll(() => opened).toBe(1);
+
+  let limited = 0;
+  await phone.route('**/session', (route) => { limited += 1; return route.fulfill({ status: 429, headers: { 'retry-after': '5' }, json: { error: '現在人數較多，請稍等幾秒，畫面會自動重試。', code: 'rate_limited' } }); });
+  cut();
+  await expect(phone.getByTestId('reconnecting')).toBeVisible();
+  await expect(phone.getByTestId('reconnecting')).toHaveCount(0, { timeout: 8_000 });
+  expect(opened).toBe(2);
+  await expect.poll(() => limited, { timeout: 5_000 }).toBeGreaterThan(0); // 連回來之後才在背景換，被擋也不影響
+  await expect(phone.getByTestId('reconnecting')).toHaveCount(0);
+
+  await dbAdmin('update attendees set code_version = code_version + 1 where event_id = (select id from events where code = $1)', [eventCode]);
+  await phone.unroute('**/session');
+  await expect(phone.getByText('這支手機原本的 QR 已經失效，請重新報到。')).toBeVisible({ timeout: 40_000 });
+  await ctx.close();
   await organizer.close();
 });

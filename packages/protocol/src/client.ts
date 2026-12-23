@@ -33,6 +33,13 @@ const SILENCE_LIMIT_MS = 45_000;
 /** 憑證到期前多久換新 */
 const REFRESH_BEFORE_MS = 60_000;
 const REFRESH_RETRY_MS = 15_000;
+/** 重連時，手上的憑證至少還要有這麼久的效期才沿用 */
+const REUSE_MARGIN_MS = 30_000;
+/** 沿用憑證連回來之後，在這段時間內隨機一刻到背景換新 */
+const CATCH_UP_MS = 2000;
+
+/** 伺服器因為這個原因關掉連線時，手上的憑證還能用嗎（只有太慢、太頻繁和憑證無關）。 */
+const tokenStillGood = (code: string) => code === 'hello_timeout' || code === 'rate_limited';
 
 /** 讀連線憑證裡的到期時間（epoch 秒）；讀不到回傳 null。 */
 function tokenField(token: string, key: 'x' | 'a'): unknown {
@@ -60,6 +67,9 @@ export function tokenAttendee(token: string): string | null {
  * - 每 20 秒送 ping，45 秒沒收到任何東西就重連（手機換網路時連線可能看似還在）。
  * - 憑證到期前 1 分鐘在同一條連線用新憑證重送 hello。
  * - 頁面回到前景時立刻檢查連線。
+ * - reuseToken（參加者手機）：重連時手上的憑證還有效就直接用，連上之後才在背景換新。
+ *   換憑證有次數限制（同一個對外 IP 算在一起）：整個會場的網路斷一下，幾千支手機不能都卡在換憑證才連得回來。
+ *   背景換新不能省：斷線期間漏掉的得獎、報到狀態，和個人碼已經失效，都是換憑證時才知道。
  */
 export function connectRoom(opts: {
   url: string;
@@ -67,6 +77,7 @@ export function connectRoom(opts: {
   onMessage: (m: ServerMessage) => void;
   onStatus: (s: ConnectionStatus) => void;
   onFatal?: (e: Error) => void;
+  reuseToken?: boolean;
 }): RoomClient {
   let ws: WebSocket | null = null;
   let opening = false;
@@ -77,6 +88,10 @@ export function connectRoom(opts: {
   // 舊的手機瀏覽器沒有 randomUUID：用同樣是密碼學等級的 getRandomValues
   const device = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b: number) => b.toString(16).padStart(2, '0')).join('');
   let welcomed = false;
+  /** 伺服器收過的最後一張憑證，與收下那時還剩多久（用伺服器的時間算，手機時鐘不準也沒關係） */
+  let accepted: { token: string; at: number; leftMs: number } | null = null;
+  /** 目前這條連線最後送出的憑證 */
+  let sent = '';
   let lastSeen = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -99,6 +114,13 @@ export function connectRoom(opts: {
     stopTimers();
     clearTimeout(retryTimer);
     document.removeEventListener('visibilitychange', onVisible);
+    // 連線中換憑證才發現不能用了（個人碼已經重新產生）：目前這條連線也要關掉，不再收任何東西
+    const old = ws;
+    ws = null;
+    if (old) {
+      old.onopen = old.onmessage = old.onclose = null;
+      try { old.close(); } catch { /* 已經關閉 */ }
+    }
     opts.onStatus('closed');
     opts.onFatal?.(e);
   }
@@ -135,17 +157,25 @@ export function connectRoom(opts: {
     refreshTimer = setTimeout(() => void refresh(), wait);
   }
 
+  function reusable(): string | null {
+    if (!opts.reuseToken || !accepted) return null;
+    const passed = Date.now() - accepted.at;
+    return passed >= 0 && passed < accepted.leftMs - REUSE_MARGIN_MS ? accepted.token : null;
+  }
+
   async function refresh() {
     const socket = ws;
     if (!socket || closed) return;
     try {
       const token = await opts.getToken();
       if (ws !== socket || closed || socket.readyState !== WebSocket.OPEN) return;
+      sent = token;
       socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, tk: token, ...(lastSeq !== undefined ? { seq: lastSeq } : {}) }));
       scheduleRefresh(token);
     } catch (e) {
       if ((e as { fatal?: boolean }).fatal) fatal(e as Error);
-      else refreshTimer = setTimeout(() => void refresh(), REFRESH_RETRY_MS);
+      // 換到一半斷線了：下一條連線會自己排
+      else if (ws === socket) refreshTimer = setTimeout(() => void refresh(), REFRESH_RETRY_MS * (opts.reuseToken ? 1 + Math.random() * 0.5 : 1));
     }
   }
 
@@ -154,8 +184,9 @@ export function connectRoom(opts: {
     opening = true;
     opts.onStatus(attempt === 0 ? 'connecting' : 'reconnecting');
     let token: string;
+    const reused = reusable();
     try {
-      token = await opts.getToken();
+      token = reused ?? await opts.getToken();
     } catch (e) {
       opening = false;
       if ((e as { fatal?: boolean }).fatal) fatal(e as Error);
@@ -167,6 +198,8 @@ export function connectRoom(opts: {
 
     const socket = new WebSocket(opts.url);
     ws = socket;
+    sent = token;
+    let catchUp = reused !== null;
     connectTimer = setTimeout(() => {
       if (ws === socket && socket.readyState !== WebSocket.OPEN) drop();
     }, CONNECT_TIMEOUT_MS);
@@ -208,16 +241,24 @@ export function connectRoom(opts: {
         fatal(new OldVersionError());
         return;
       }
+      if (m.t === 'error' && !tokenStillGood(m.code)) accepted = null;
       if (m.t === 'welcome') {
         welcomed = true;
-        if (attempt > 0 || !refreshTimer) scheduleRefresh(token);
+        const exp = tokenExpiry(sent);
+        accepted = exp === null ? null : { token: sent, at: Date.now(), leftMs: exp * 1000 - m.now };
+        if (catchUp) {
+          catchUp = false;
+          clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(() => void refresh(), Math.random() * CATCH_UP_MS);
+        } else if (attempt > 0 || !refreshTimer) scheduleRefresh(token);
         attempt = 0;
         opts.onStatus('online');
       }
       if ('seq' in m) lastSeq = m.seq;
       opts.onMessage(m);
     };
-    socket.onclose = () => {
+    socket.onclose = (ev) => {
+      if (ev.code === 1008 && !tokenStillGood(ev.reason)) accepted = null;
       if (ws === socket) drop();
     };
   }

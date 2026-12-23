@@ -7,18 +7,26 @@ export const SILENCE_LIMIT_MS = 45_000;
 /** 憑證到期前多久換新、換不到隔多久再試（和真手機一樣）。憑證只有 10 分鐘，不換的話一場 20 題的後段會被伺服器踢掉。 */
 export const REFRESH_BEFORE_MS = 60_000;
 export const REFRESH_RETRY_MS = 15_000;
+/** 重連時憑證至少還要有這麼久才沿用；沿用的話，連回來之後這段時間內的隨機一刻在背景換新（和真手機一樣）。 */
+export const REUSE_MARGIN_MS = 30_000;
+export const CATCH_UP_MS = 2000;
 
 const expiryMs = (token) => {
   try { const x = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString()).x; return typeof x === 'number' ? x * 1000 : null; } catch { return null; }
 };
 
+/** 伺服器收下憑證（welcome）時記下來：重連時還能不能沿用，用伺服器的時間算。 */
+export const accept = (token, serverNow) => { const exp = expiryMs(token); return exp === null ? null : { at: Date.now(), leftMs: exp - serverNow }; };
+export const reusable = (accepted) => !!accepted && Date.now() - accepted.at < accepted.leftMs - REUSE_MARGIN_MS;
+
 /**
  * 連上之後維持連線：定時送 ping、太久沒收到東西就當作斷線、憑證到期前在同一條連線換新。
  * - silentMs()：距離上次收到東西多久；onSilent()：判定斷線時呼叫一次（之後不再做任何事）。
  * - renew()：換新的憑證資料 { token }；onRenewed(s)：換到了。
+ * - catchUp：這條連線是沿用舊憑證連回來的，馬上（2 秒內）在背景換新，不等到期前。
  * 回傳停止的函式。
  */
-export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed }) {
+export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed, catchUp = false }) {
   let stopped = false;
   let refreshTimer;
   const heartbeat = setInterval(() => {
@@ -36,7 +44,7 @@ export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed 
       socket.send(JSON.stringify({ t: 'hello', v: 1, tk: s.token }));
       schedule(s.token);
     } catch (e) {
-      if (!stopped && !e?.fatal) refreshTimer = setTimeout(refresh, REFRESH_RETRY_MS);
+      if (!stopped && !e?.fatal) refreshTimer = setTimeout(refresh, REFRESH_RETRY_MS * (1 + Math.random() * 0.5));
     }
   }
   function stop() {
@@ -44,7 +52,7 @@ export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed 
     clearInterval(heartbeat);
     clearTimeout(refreshTimer);
   }
-  schedule(token);
+  if (catchUp) refreshTimer = setTimeout(refresh, Math.random() * CATCH_UP_MS); else schedule(token);
   return stop;
 }
 
@@ -55,9 +63,9 @@ export function retryDelayMs(attempt, random = Math.random) {
 }
 
 /**
- * 重連到成功為止。每一次都先換新憑證（renew）再連線（connect），和真手機一樣。
+ * 重連到成功為止，和真手機一樣：手上的憑證（phone.accepted）還能沿用就直接連，不能才先換新（renew）。
  * - renew(phone)：回傳新的憑證資料；丟出 { fatal: true } 的錯誤表示不必再試（個人碼失效）。
- * - connect(phone)：回傳 { ok, why, fatal }；fatal 表示伺服器要它別再連（別支手機已開啟、版本太舊）。
+ * - connect(phone, reused)：回傳 { ok, why, fatal }；伺服器不收憑證時由它把 phone.accepted 清掉；fatal 表示伺服器要它別再連（別支手機已開啟、版本太舊）。
  * - active()：這一段測試還在跑嗎；不是就停手，不碰手機的連線（重連風暴、收尾會接手）。
  * 回傳 { ok, attempts, why }；停手時 ok 是 false、why 是 'stopped'。
  */
@@ -65,16 +73,19 @@ export async function reconnect(phone, { renew, connect, active, sleep, random =
   for (let attempt = 0; ; attempt++) {
     await sleep(retryDelayMs(attempt, random));
     if (!active()) return { ok: false, attempts: attempt, why: 'stopped' };
-    let s;
-    try {
-      s = await renew(phone);
-    } catch (e) {
-      if (e?.fatal) return { ok: false, attempts: attempt + 1, why: String(e.message) };
-      continue;
+    const reused = reusable(phone.accepted);
+    if (!reused) {
+      let s;
+      try {
+        s = await renew(phone);
+      } catch (e) {
+        if (e?.fatal) return { ok: false, attempts: attempt + 1, why: String(e.message) };
+        continue;
+      }
+      if (!active()) return { ok: false, attempts: attempt + 1, why: 'stopped' };
+      phone.s = s;
     }
-    if (!active()) return { ok: false, attempts: attempt + 1, why: 'stopped' };
-    phone.s = s;
-    const r = await connect(phone);
+    const r = await connect(phone, reused);
     if (r.ok) return { ok: true, attempts: attempt + 1 };
     if (!active()) return { ok: false, attempts: attempt + 1, why: 'stopped' };
     if (r.fatal) return { ok: false, attempts: attempt + 1, why: r.why };
