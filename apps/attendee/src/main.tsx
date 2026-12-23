@@ -471,6 +471,12 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const prizeStale = useRef(false);
   const [prizeNote, setPrizeNote] = useState(false);
   const setChecked = (on: boolean) => { version.current += 1; setCheckedIn(on); };
+  /** 第 mine 次讀取失敗：畫面可能是舊的。更晚送出的已經讀到了就不用提示。 */
+  const markStale = (mine: number) => {
+    if (mine < prizeApplied.current) return;
+    prizeStale.current = true;
+    setPrizeNote(true);
+  };
   /** 重新問一次這場活動現在的狀態（開放了沒、報到了沒、桌次有沒有改）。 */
   const refresh = useRef(async (): Promise<Session> => {
     const seen = version.current;
@@ -491,8 +497,9 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const invalid = useRef(onInvalid);
   invalid.current = onInvalid;
   const reloadPrizes = useRef(async () => {
+    let mine = 0;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const mine = ++prizeSent.current;
+      mine = ++prizeSent.current;
       try {
         const got = await getPrizes(tokenRef.current);
         if (got) applyPrizes(mine, got.prizes, got.claim); else await refresh.current();
@@ -505,8 +512,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
         await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
       }
     }
-    prizeStale.current = true;
-    setPrizeNote(true);
+    markStale(mine);
   });
 
   useEffect(() => {
@@ -529,11 +535,12 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
         reuseToken: true,
         getToken: async () => {
           if (first) { const t = first.token; first = null; return t; }
+          const mine = prizeSent.current + 1; // refresh 一開始就會用掉這個序號
           try {
             return (await refresh.current()).token;
           } catch (e) {
             // 已經連回來、但個人的狀態還換不到（人數較多）：照實說領獎狀態可能不是最新的，換到了自動收起來
-            if (online && !(e instanceof FatalConnectError)) { prizeStale.current = true; setPrizeNote(true); }
+            if (online && !(e instanceof FatalConnectError)) markStale(mine);
             throw e;
           }
         },

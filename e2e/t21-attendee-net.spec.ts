@@ -182,17 +182,15 @@ test('整個會場同時斷線、換憑證被限流時：手機沿用手上的�
     const body = await res.json() as Record<string, unknown>;
     if (n === 2) await heldOld;
     if (n === 3) await heldNew;
-    await route.fulfill({ response: res, json: { ...body, checkedIn: n === 3 } }).catch(() => undefined);
+    await route.fulfill({ response: res, json: { ...body, checkedIn: n === 3, ...(n === 2 ? { you: { ...(body.you as object), table: '舊的桌次' } } : {}) } }).catch(() => undefined);
   });
   await expect(phone.getByTestId('prize-stale')).toHaveCount(0, { timeout: 40_000 });
   await phone.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
   await expect.poll(() => asks).toBe(2);
   cut();
   await expect.poll(() => asks, { timeout: 15_000 }).toBe(3);
-  const oldBack = phone.waitForResponse('**/session');
   releaseOld();
-  await oldBack;
-  await phone.waitForTimeout(300); // 讓頁面處理完舊的回應
+  await expect(phone.getByTestId('attendee-table')).toHaveText('舊的桌次'); // 頁面已經處理完舊的回應
   releaseNew();
   await expect(phone.getByTestId('attendee-checkin')).toHaveAttribute('data-checked', 'true');
 

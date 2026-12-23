@@ -695,12 +695,12 @@ try {
     const gotPhones = after.length ? (recvBy.get(after[0])?.size ?? 0) : 0;
     const durationSec = Math.round((now() - tStorm) / 100) / 10;
     // 背景換新憑證（得獎、報到狀態跟著更新）：等到全部換完，最多 150 秒
-    const back = results.filter((r) => r.ok).length;
-    const refreshed = () => sockets.filter((p) => p.renewedAt > tStorm);
-    while (refreshed().length < back && now() - tStorm < 240_000) await sleep(500);
+    const back = sockets.filter((_, i) => results[i].ok); // 只看 30 秒內連回來的那一批
+    const refreshed = () => back.filter((p) => p.renewedAt > tStorm);
+    while (refreshed().length < back.length && now() - tStorm < 240_000) await sleep(500);
     report.reconnect = {
       ...stormStats({ joined: sockets.length, deadBefore, results, gotPhones }),
-      stateRefresh: { note: '參考：連回來之後多久換到新憑證、補齊得獎與報到狀態', expected: back, done: refreshed().length, limited: limited - limitedBefore, ms: summary(refreshed().map((p) => p.renewedAt - tStorm)) },
+      stateRefresh: { note: '參考：連回來之後多久換到新憑證、補齊得獎與報到狀態', expected: back.length, done: refreshed().length, limited: limited - limitedBefore, ms: summary(refreshed().map((p) => p.renewedAt - tStorm)) },
       durationSec,
       note: '時間從切斷那一刻算起，含重連前的等待與這台電腦同時建立所有連線的處理時間；風暴的失敗不算進 errorCount（另見 AC-SCL-05）',
     };
