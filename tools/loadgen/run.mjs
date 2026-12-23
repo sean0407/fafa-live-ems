@@ -32,7 +32,7 @@
  * 關閉代碼、多久連回來。斷線照樣算錯誤；連回來之前錯過的題、沒送出的答案照樣算失敗。
  * --drop K：第 2 題開始作答時故意切斷 K 支手機，用來確認自動重連正常（切斷的也算錯誤）。
  * 重連風暴（AC-SCL-05）：所有連線同時切斷，每支手機照真手機的做法重連（同上），量 30 秒內回來的比例（從切斷那一刻算起），
- * 再廣播一次確認回來的都收得到；最後等背景換憑證都完成（最多 150 秒），report.reconnect.stateRefresh 是多久換到、被限流幾次。
+ * 再廣播一次確認回來的都收得到；最後等背景換憑證都完成（最多 240 秒），report.reconnect.stateRefresh 是多久換到、被限流幾次。
  *   node tools/loadgen/run.mjs --cleanup [--target staging|local] --yes   （刪掉上次中斷留下的測試資料）
  *
  * --roster 是資料庫裡的名單人數（決定分片數）；--n 是實際連線的手機數（≤ roster）。
@@ -390,6 +390,7 @@ try {
     return new Promise((resolve) => {
       const ws = new WebSocket(`${T.ws}/ws/a/${phone.s.eventId}/${phone.s.shard}`);
       phone.ws = ws;
+      phone.pending = null;
       let done = false;
       const finish = (ok, why, fatal = false) => {
         if (done) return;
@@ -411,6 +412,9 @@ try {
           if (restartSign({ seq: phone.seq }, { seq: m.seq })) addErr('重啟跡象：手機 welcome 的 seq 倒退');
           seenSeq(m.seq);
           phone.offset = m.now - Date.now();
+          // 伺服器收下了：連線中換的那一張，或重連前先換的那一張
+          if (phone.pending) { phone.s = phone.pending; phone.pending = null; renewed += 1; phone.renewedAt = now(); }
+          else if (!done && !reused) phone.renewedAt = now();
           phone.accepted = accept(phone.s.token, m.now);
           if (done) return; // 同一條連線換新憑證後的 welcome
           phone.openedAt = t;
@@ -424,7 +428,9 @@ try {
               dropped(phone, '45 秒沒有回應');
             }),
             renew: () => getSession(phone.short),
-            onRenewed: (s) => { phone.s = s; renewed += 1; phone.renewedAt = now(); },
+            onRenewed: (s) => { phone.pending = s; },
+            // 真手機會關掉連線、回到重新報到：不再重連，這支算錯誤
+            onFatal: guard('換憑證', (e) => { addErr(`手機的個人碼失效 ${e.message}`); phone.accepted = null; ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; try { ws.close(); } catch {} }),
           });
           finish(true);
           // 重連回來：從目前的問答畫面接著作答
@@ -689,11 +695,12 @@ try {
     const gotPhones = after.length ? (recvBy.get(after[0])?.size ?? 0) : 0;
     const durationSec = Math.round((now() - tStorm) / 100) / 10;
     // 背景換新憑證（得獎、報到狀態跟著更新）：等到全部換完，最多 150 秒
+    const back = results.filter((r) => r.ok).length;
     const refreshed = () => sockets.filter((p) => p.renewedAt > tStorm);
-    while (refreshed().length < sockets.length && now() - tStorm < 150_000) await sleep(500);
+    while (refreshed().length < back && now() - tStorm < 240_000) await sleep(500);
     report.reconnect = {
       ...stormStats({ joined: sockets.length, deadBefore, results, gotPhones }),
-      stateRefresh: { done: refreshed().length, limited: limited - limitedBefore, ms: summary(refreshed().map((p) => p.renewedAt - tStorm)) },
+      stateRefresh: { note: '參考：連回來之後多久換到新憑證、補齊得獎與報到狀態', expected: back, done: refreshed().length, limited: limited - limitedBefore, ms: summary(refreshed().map((p) => p.renewedAt - tStorm)) },
       durationSec,
       note: '時間從切斷那一刻算起，含重連前的等待與這台電腦同時建立所有連線的處理時間；風暴的失敗不算進 errorCount（另見 AC-SCL-05）',
     };

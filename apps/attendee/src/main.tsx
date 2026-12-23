@@ -464,24 +464,30 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
       return list;
     });
   };
-  // 報到狀態有三個來源（換身分的回應、即時通知、自己按報到的回應）：每次更新就加一，比較晚回來的舊回應不能蓋掉新的
+  // 報到狀態有三個來源（換身分的回應、即時通知、自己按報到的回應）：後兩個每次更新就加一，比它們早送出、比較晚回來的換身分回應不能蓋掉
   const version = useRef(0);
+  const sessionApplied = useRef(0);
+  // 試了幾次都讀不到：記著「畫面可能是舊的」，網路回來、手機回到畫面上時再讀，也讓使用者自己按
+  const prizeStale = useRef(false);
+  const [prizeNote, setPrizeNote] = useState(false);
   const setChecked = (on: boolean) => { version.current += 1; setCheckedIn(on); };
   /** 重新問一次這場活動現在的狀態（開放了沒、報到了沒、桌次有沒有改）。 */
   const refresh = useRef(async (): Promise<Session> => {
     const seen = version.current;
     const mine = ++prizeSent.current;
     const next = await getSession(code);
+    // 更晚送出的那一次已經回來了（例如斷線前送的這一次卡住）：內容比較舊，只用它的憑證
+    if (mine < sessionApplied.current) return next;
+    sessionApplied.current = mine;
+    // 之後沒有更新的讀取在進行（有的話，要不要收起提示由那一次決定）
+    if (mine === prizeSent.current) { prizeStale.current = false; setPrizeNote(false); }
     setSession(next);
     tokenRef.current = next.token;
     applyPrizes(mine, next.prizes ?? [], next.look?.claim ?? null);
-    if (seen === version.current) setChecked(!!next.checkedIn);
+    if (seen === version.current) setCheckedIn(!!next.checkedIn);
     return next;
   });
   /** 房間說我的得獎狀態有變：重讀。連不上就隔一下再試幾次；憑證過期就重新換身分（回應裡會帶）。 */
-  // 試了幾次都讀不到：記著「畫面可能是舊的」，網路回來、手機回到畫面上時再讀，也讓使用者自己按
-  const prizeStale = useRef(false);
-  const [prizeNote, setPrizeNote] = useState(false);
   const invalid = useRef(onInvalid);
   invalid.current = onInvalid;
   const reloadPrizes = useRef(async () => {
@@ -507,6 +513,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
     let first: Session | null = null;
     let client: ReturnType<typeof connectRoom> | null = null;
     let cancelled = false;
+    let online = false;
     firstSession(code, setWaiting, () => cancelled).then((s) => {
       if (cancelled) return;
       first = s;
@@ -522,9 +529,15 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
         reuseToken: true,
         getToken: async () => {
           if (first) { const t = first.token; first = null; return t; }
-          return (await refresh.current()).token;
+          try {
+            return (await refresh.current()).token;
+          } catch (e) {
+            // 已經連回來、但個人的狀態還換不到（人數較多）：照實說領獎狀態可能不是最新的，換到了自動收起來
+            if (online && !(e instanceof FatalConnectError)) { prizeStale.current = true; setPrizeNote(true); }
+            throw e;
+          }
         },
-        onStatus: setStatus,
+        onStatus: (s) => { online = s === 'online'; setStatus(s); },
         // 個人碼中途失效（主辦重新產生了）：和第一次載入一樣，改用員工編號＋姓名報到
         onFatal: (e) => {
           if (e instanceof ElsewhereError) setElsewhere(true);

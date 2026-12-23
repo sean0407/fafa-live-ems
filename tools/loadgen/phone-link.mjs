@@ -22,11 +22,12 @@ export const reusable = (accepted) => !!accepted && Date.now() - accepted.at < a
 /**
  * 連上之後維持連線：定時送 ping、太久沒收到東西就當作斷線、憑證到期前在同一條連線換新。
  * - silentMs()：距離上次收到東西多久；onSilent()：判定斷線時呼叫一次（之後不再做任何事）。
- * - renew()：換新的憑證資料 { token }；onRenewed(s)：換到了。
+ * - renew()：換新的憑證資料 { token }；onRenewed(s)：換到了、已經送給伺服器（收下與否看之後的 welcome）。
+ * - onFatal(e)：個人碼已經失效，再換也沒用（之後不再做任何事）。
  * - catchUp：這條連線是沿用舊憑證連回來的，馬上（2 秒內）在背景換新，不等到期前。
  * 回傳停止的函式。
  */
-export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed, catchUp = false }) {
+export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed, onFatal = () => {}, catchUp = false }) {
   let stopped = false;
   let refreshTimer;
   const heartbeat = setInterval(() => {
@@ -40,11 +41,12 @@ export function keepAlive({ socket, token, silentMs, onSilent, renew, onRenewed,
     try {
       const s = await renew();
       if (stopped) return;
-      onRenewed(s);
       socket.send(JSON.stringify({ t: 'hello', v: 1, tk: s.token }));
+      onRenewed(s);
       schedule(s.token);
     } catch (e) {
-      if (!stopped && !e?.fatal) refreshTimer = setTimeout(refresh, REFRESH_RETRY_MS * (1 + Math.random() * 0.5));
+      if (stopped) return;
+      if (e?.fatal) { stop(); onFatal(e); } else refreshTimer = setTimeout(refresh, REFRESH_RETRY_MS * (1 + Math.random() * 0.5));
     }
   }
   function stop() {

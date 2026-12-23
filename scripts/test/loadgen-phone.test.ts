@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectRoom } from '../../packages/protocol/src/client.js';
 // @ts-expect-error 純 JS 模組
-import { accept, dropStats, keepAlive, reconnect, retryDelayMs } from '../../tools/loadgen/phone-link.mjs';
+import { accept, dropStats, keepAlive, reconnect, retryDelayMs, reusable } from '../../tools/loadgen/phone-link.mjs';
 // @ts-expect-error 純 JS 模組
 import { summary } from '../../tools/loadgen/stats.mjs';
 
@@ -68,7 +68,7 @@ describe('模擬手機的連線和真手機一樣', () => {
     const { client, ws } = await realPhone(supply(), (s) => { if (s === 'reconnecting') realLost ||= Date.now() - t0; });
     ws.send = seenAt(realLog);
     ws.onopen!();
-    ws.onmessage!({ data: JSON.stringify({ t: 'welcome', now: 0, seq: 1, scene: 'standby' }) });
+    ws.onmessage!({ data: JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, scene: 'standby' }) });
 
     const myLog: [number, string][] = [];
     let myLost = 0;
@@ -116,6 +116,42 @@ describe('模擬手機的連線和真手機一樣', () => {
     stop();
     expect(asked.real).toHaveLength(3);
     expect(asked.mine).toEqual(asked.real);
+  });
+
+  it('剩多少效期才沿用：邊界和 connectRoom 一樣', async () => {
+    for (const leftMs of [28_000, 29_000, 32_000, 33_000]) { // 斷線到重連約 1 秒（隨機固定 0.5）
+      vi.useFakeTimers();
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      const t0 = Math.ceil(Date.now() / 1000) * 1000;
+      vi.setSystemTime(t0);
+      let asked = 0;
+      vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' });
+      vi.stubGlobal('WebSocket', FakeSocket);
+      FakeSocket.all = [];
+      const tk = token('x', t0 + leftMs);
+      const client = connectRoom({ url: 'ws://x', getToken: async () => { asked += 1; return tk; }, onMessage() {}, onStatus() {}, reuseToken: true });
+      await vi.advanceTimersByTimeAsync(0);
+      FakeSocket.all[0]!.onopen!();
+      FakeSocket.all[0]!.onmessage!({ data: JSON.stringify({ t: 'welcome', now: t0, seq: 1, scene: 'standby' }) });
+      const accepted = accept(tk, t0);
+      FakeSocket.all[0]!.onclose!({ code: 1006, reason: '' });
+      let mine: boolean | null = null;
+      while (FakeSocket.all.length === 1) { mine = reusable(accepted); await vi.advanceTimersByTimeAsync(1); }
+      expect(asked === 1, `剩 ${leftMs}`).toBe(mine);
+      expect(mine).toBe(leftMs > 31_000);
+      client.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('個人碼失效：停下來並通知，不再送任何東西', async () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const fatals: string[] = [];
+    keepAlive({ socket: { send: (m: string) => sent.push(m) }, token: token('a', Date.now() + 600_000), catchUp: true, silentMs: () => 0, onSilent() {}, onRenewed() {}, renew: async () => { throw Object.assign(new Error('session 404'), { fatal: true }); }, onFatal: (e: Error) => fatals.push(e.message) });
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(fatals).toEqual(['session 404']);
+    expect(sent).toEqual([]);
   });
 
   it('停止之後不再送 ping、不再換憑證；正在換的那一張也不用', async () => {

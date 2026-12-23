@@ -90,6 +90,8 @@ export function connectRoom(opts: {
   let welcomed = false;
   /** 伺服器收過的最後一張憑證，與收下那時還剩多久（用伺服器的時間算，手機時鐘不準也沒關係） */
   let accepted: { token: string; at: number; leftMs: number } | null = null;
+  /** 伺服器時間 − 這支手機的時間（參加者手機才用）：時鐘快的手機不能以為憑證快到期、一直去換 */
+  let skew = 0;
   /** 目前這條連線最後送出的憑證 */
   let sent = '';
   let lastSeen = 0;
@@ -153,7 +155,7 @@ export function connectRoom(opts: {
     clearTimeout(refreshTimer);
     const exp = tokenExpiry(token);
     if (exp === null) return;
-    const wait = Math.max(5000, exp * 1000 - Date.now() - REFRESH_BEFORE_MS);
+    const wait = Math.max(5000, exp * 1000 - (Date.now() + skew) - REFRESH_BEFORE_MS);
     refreshTimer = setTimeout(() => void refresh(), wait);
   }
 
@@ -244,6 +246,7 @@ export function connectRoom(opts: {
       if (m.t === 'error' && !tokenStillGood(m.code)) accepted = null;
       if (m.t === 'welcome') {
         welcomed = true;
+        if (opts.reuseToken) skew = m.now - Date.now();
         const exp = tokenExpiry(sent);
         accepted = exp === null ? null : { token: sent, at: Date.now(), leftMs: exp * 1000 - m.now };
         if (catchUp) {

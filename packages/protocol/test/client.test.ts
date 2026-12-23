@@ -264,6 +264,50 @@ describe('重連時沿用還有效的憑證（reuseToken：參加者手機）', 
     expect(await calls(U + 600_000 + 10_000, U + 600_000)).toBe(2); // 手機慢 10 分鐘：只剩 10 秒
   });
 
+  it('換憑證到一半斷線、連回來之後那一張才到：不送到新的連線，也不多換一次', async () => {
+    const waiting: ((t: string) => void)[] = [];
+    const { ws, first, getToken } = await online(() => new Promise<string>((r) => waiting.push(r)));
+    const again = await cut(ws);
+    again.open();
+    again.recv(hi());
+    await vi.advanceTimersByTimeAsync(2000); // 第一次背景換新，還沒回來
+    const third = await cut(again);
+    third.open();
+    third.recv(hi());
+    waiting[0]!(tokenFor(8));
+    await flush();
+    expect(third.hellos()).toHaveLength(1);
+    expect(tk(third)).toBe(first);
+    await vi.advanceTimersByTimeAsync(2000);
+    const newest = tokenFor(9);
+    waiting[1]!(newest);
+    await flush();
+    expect(tk(third, 1)).toBe(newest);
+    for (let i = 0; i < 20; i++) { await vi.advanceTimersByTimeAsync(20_000); third.recv('pong'); }
+    expect(getToken).toHaveBeenCalledTimes(3); // 之後 6 分多鐘都不再換
+  });
+
+  it('手機時鐘快 10 分鐘：換新之後不會每 5 秒又去換；慢 10 分鐘：到期前就換', async () => {
+    const sec = (ms: number) => `${Buffer.from(JSON.stringify({ x: Math.floor(ms / 1000) })).toString('base64url')}.sig`;
+    for (const skew of [-600_000, 600_000]) {
+      FakeWS.instances = [];
+      const server = () => Date.now() + skew;
+      const { ws, getToken, c } = await online(async () => sec(server() + 600_000), { first: sec(server() + 600_000), now: server() });
+      const again = await cut(ws);
+      again.open();
+      again.recv({ ...welcome, now: server() });
+      await vi.advanceTimersByTimeAsync(2000);
+      again.recv({ ...welcome, now: server() });
+      expect(getToken).toHaveBeenCalledTimes(2);
+      const run = async (s: number) => { for (let i = 0; i < s / 10; i++) { await vi.advanceTimersByTimeAsync(10_000); again.recv('pong'); } };
+      await run(520);
+      expect(getToken, `時差 ${skew}`).toHaveBeenCalledTimes(2);
+      await run(40); // 換到之後第 540 秒（到期前 1 分鐘）換下一張
+      expect(getToken, `時差 ${skew}`).toHaveBeenCalledTimes(3);
+      c.close();
+    }
+  });
+
   it('控台、舞台沒有打開這個選項：重連一律先換新憑證', async () => {
     const { ws, getToken } = await online(undefined, { reuse: false });
     await cut(ws);

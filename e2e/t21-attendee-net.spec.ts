@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
 
 // T21：參加者頁的體積、慢速網路、斷斷續續的連線（AC-SCL-03）。
 
@@ -136,7 +136,7 @@ test('慢速行動網路下 5 秒內可以操作；連線每幾秒斷一次仍�
 });
 
 test('整個會場同時斷線、換憑證被限流時：手機沿用手上的憑證馬上連回來；個人碼已經失效的，之後換憑證時會發現（AC-SCL-05）', async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   const organizer = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await organizer.newPage();
   await loginAndCreateOrg(page);
@@ -161,14 +161,44 @@ test('整個會場同時斷線、換憑證被限流時：手機沿用手上的�
   let limited = 0;
   await phone.route('**/session', (route) => { limited += 1; return route.fulfill({ status: 429, headers: { 'retry-after': '5' }, json: { error: '現在人數較多，請稍等幾秒，畫面會自動重試。', code: 'rate_limited' } }); });
   cut();
-  await expect(phone.getByTestId('reconnecting')).toBeVisible();
-  await expect(phone.getByTestId('reconnecting')).toHaveCount(0, { timeout: 8_000 });
-  expect(opened).toBe(2);
-  await expect.poll(() => limited, { timeout: 5_000 }).toBeGreaterThan(0); // 連回來之後才在背景換，被擋也不影響
+  await expect.poll(() => opened, { timeout: 8_000 }).toBe(2);
+  // 連回來之後才在背景換；被擋也不影響連線，只照實說領獎狀態可能不是最新的
+  await expect(phone.getByTestId('prize-stale')).toBeVisible({ timeout: 8_000 });
+  expect(limited).toBeGreaterThan(0);
   await expect(phone.getByTestId('reconnecting')).toHaveCount(0);
+  await expectMobileLayoutOk(phone);
+
+  // 換到了：提示自動收起來。斷線前送出、卡住的舊請求（還沒報到）先回來，連回來後的新請求（已報到）後回來，要以新的為準
+  let releaseOld = () => {};
+  let releaseNew = () => {};
+  const heldOld = new Promise<void>((r) => { releaseOld = r; });
+  const heldNew = new Promise<void>((r) => { releaseNew = r; });
+  let asks = 0;
+  await phone.unroute('**/session');
+  await phone.route('**/session', async (route) => {
+    asks += 1;
+    const n = asks;
+    const res = await route.fetch();
+    const body = await res.json() as Record<string, unknown>;
+    if (n === 2) await heldOld;
+    if (n === 3) await heldNew;
+    await route.fulfill({ response: res, json: { ...body, checkedIn: n === 3 } }).catch(() => undefined);
+  });
+  await expect(phone.getByTestId('prize-stale')).toHaveCount(0, { timeout: 40_000 });
+  await phone.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => asks).toBe(2);
+  cut();
+  await expect.poll(() => asks, { timeout: 15_000 }).toBe(3);
+  const oldBack = phone.waitForResponse('**/session');
+  releaseOld();
+  await oldBack;
+  await phone.waitForTimeout(300); // 讓頁面處理完舊的回應
+  releaseNew();
+  await expect(phone.getByTestId('attendee-checkin')).toHaveAttribute('data-checked', 'true');
 
   await dbAdmin('update attendees set code_version = code_version + 1 where event_id = (select id from events where code = $1)', [eventCode]);
   await phone.unroute('**/session');
+  cut();
   await expect(phone.getByText('這支手機原本的 QR 已經失效，請重新報到。')).toBeVisible({ timeout: 40_000 });
   await ctx.close();
   await organizer.close();
