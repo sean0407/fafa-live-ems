@@ -18,7 +18,7 @@ export function StagePairs({ eventId, online, getToken }: { eventId: string; onl
   const url = `${location.origin}/live/stage/${eventId}`;
 
   const load = useCallback(async () => {
-    try { setStages((await livePost<{ stages: PairedStage[] }>(eventId, 'stage/list', {}, await getToken())).stages); } catch { /* 讀不到就留著原本的 */ }
+    try { setStages((await livePost<{ stages: PairedStage[] }>(eventId, 'stage/list', {}, getToken())).stages); } catch { /* 讀不到就留著原本的 */ }
   }, [eventId, getToken]);
   // 開著的時候每 30 秒重讀一次：哪一台多久沒連線了，看得出來（認不得的那一台可以解除）
   useEffect(() => {
@@ -33,7 +33,7 @@ export function StagePairs({ eventId, online, getToken }: { eventId: string; onl
     setBusy(true);
     setMessage(null);
     try {
-      await livePost(eventId, 'stage/pair', { code }, await getToken());
+      await livePost(eventId, 'stage/pair', { code }, getToken());
       setCode('');
       setMessage({ ok: true, text: '配對好了，那台電腦現在會顯示舞台畫面。' });
       await load();
@@ -45,7 +45,7 @@ export function StagePairs({ eventId, online, getToken }: { eventId: string; onl
     setBusy(true);
     setMessage(null);
     try {
-      await livePost(eventId, 'stage/unpair', { id }, await getToken());
+      await livePost(eventId, 'stage/unpair', { id }, getToken());
       setAsking(null);
       setMessage({ ok: true, text: '已解除配對，那台電腦不再顯示。' });
       await load();

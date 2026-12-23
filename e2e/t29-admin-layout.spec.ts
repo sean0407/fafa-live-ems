@@ -179,9 +179,13 @@ test('沒有活動時：示範資料的按鈕看得到，連不上時說得出�
   await expect(page.getByText('還沒有活動。')).toBeVisible();
   await expect(page.getByTestId('demo-event')).toBeInViewport();
   await shot(page, 'list-empty');
-  await page.route('**/api/events/demo', (r) => r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } }));
+  await page.route('**/api/events/demo', async (r) => { await new Promise((ok) => setTimeout(ok, 700)); await r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } }); });
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await page.getByTestId('demo-event').click();
+  // 還在等的時候標在按的那一顆，失敗了也會拿掉
+  await expect(page.getByTestId('demo-event')).toHaveAttribute('aria-busy', 'true');
   await expect(page.getByRole('alert')).toContainText('系統忙碌中');
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
 for (const slow of ['slowReconcile', 'slowCheckin'] as const) test(`審查回歸：${slow === 'slowReconcile' ? '上面的卡片' : '要去的那一塊'}晚一點才長出來，捲到的那一塊還在畫面裡；使用者自己捲就放手`, async ({ page }) => {

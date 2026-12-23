@@ -155,7 +155,7 @@ export function Console({ eventId }: { eventId: string }) {
       do {
         run.again = false;
         try {
-          const next = await livePost<Control>(eventId, 'control', {}, await getToken.current());
+          const next = await livePost<Control>(eventId, 'control', {}, getToken.current());
           setControl((now) => (now && next.epoch < now.epoch ? now : next));
           asked.current += 1;
           setAskedNow(asked.current);
@@ -181,7 +181,7 @@ export function Console({ eventId }: { eventId: string }) {
     setControlBusy(true);
     setControlError('');
     try {
-      setControl(await livePost<Control>(eventId, 'control/take', expect === null ? {} : { expect }, await getToken.current()));
+      setControl(await livePost<Control>(eventId, 'control/take', expect === null ? {} : { expect }, getToken.current()));
       setTakeover(null);
     } catch (e) {
       setControlError((e as Error).message);
@@ -250,7 +250,7 @@ export function Console({ eventId }: { eventId: string }) {
     const ask = async () => {
       if (document.visibilityState !== 'visible') return;
       try {
-        const v = await livePost<{ attendees: number; partial: boolean }>(eventId, 'connections', {}, await getToken.current());
+        const v = await livePost<{ attendees: number; partial: boolean }>(eventId, 'connections', {}, getToken.current());
         if (!stop) setPhones(v);
       } catch { if (!stop) setPhones(null); }
     };
@@ -325,7 +325,7 @@ export function Console({ eventId }: { eventId: string }) {
     setOffNotice('');
     const since = new Date().toISOString();
     try {
-      const ask = (async () => livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source, epoch: view.epoch }, await getToken.current()))();
+      const ask = (async () => livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source, epoch: view.epoch }, getToken.current()))();
       const r = await (status === 'online' ? ask : within(ask, OFFLINE_TRY_MS));
       setControl((c) => (c ? { ...c, offline: r.offline ?? null } : c));
       await data.patch({ offline: r.offline ? { ...r.offline, reported: true } : null });
@@ -375,7 +375,7 @@ export function Console({ eventId }: { eventId: string }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       try {
-        const r = await livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source: unreported.source, epoch: control.epoch, since: unreported.since }, await getToken.current());
+        const r = await livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source: unreported.source, epoch: control.epoch, since: unreported.since }, getToken.current());
         if (stop) return;
         setOffError('');
         setControl((c) => (c ? { ...c, offline: r.offline ?? null } : c));
@@ -419,7 +419,7 @@ export function Console({ eventId }: { eventId: string }) {
       void (async () => {
         try {
           const body = control.offline ? { on: true, source: control.offline.source, epoch: control.epoch } : { on: false, epoch: control.epoch };
-          await livePost(eventId, 'offline/set', body, await getToken.current());
+          await livePost(eventId, 'offline/set', body, getToken.current());
         } catch { /* 下一輪再試 */ }
         setTick((t) => t + 1);
       })();

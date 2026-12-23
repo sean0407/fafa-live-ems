@@ -71,6 +71,24 @@ for (const [label, o] of [['一般', {}], ['長名稱與大量獎項', long]] as
   });
 }
 
+test('按下去還在等伺服器時，標在按的那一顆；背景自己讀的不標', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page);
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  await big.click();
+  await expect(page.getByTestId('draw-ready')).toBeVisible();
+  await big.click();
+  await expect(page.getByTestId('draw-confirm')).toBeVisible();
+  // 之後的請求都慢一點
+  await page.route(/\/api\//, async (r) => { await new Promise((ok) => setTimeout(ok, 900)); await r.fallback(); });
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await big.click();
+  await expect(page.locator('button[aria-busy="true"]')).toHaveCount(1);
+  await expect(page.locator('.next button.primary[aria-busy="true"]')).toHaveCount(1);
+  await expect(page.getByTestId('draw-panel').getByRole('button', { name: '揭曉' })).toBeVisible();
+  await expect(page.locator('button[aria-busy="true"]')).toHaveCount(0);
+});
+
 test('1366×768 玩完一題不用捲動；換面板不會動到大螢幕，方向鍵可以換', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page);

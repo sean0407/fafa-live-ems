@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { whilePressed } from '@fafa/ui/pending';
 
 export function useAsync() {
   const [error, setError] = useState('');
@@ -6,7 +7,7 @@ export function useAsync() {
   const run = useCallback(async (fn: () => Promise<void>) => {
     setError('');
     setBusy(true);
-    try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    try { await whilePressed(fn()); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }, []);
   return { error, busy, run };
 }

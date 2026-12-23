@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { deviceId } from './device';
+import { whilePressed } from '@fafa/ui/pending';
 
 const NETWORK_MESSAGE = '連不上網路，請確認網路後再試一次。';
 /** 連不上時丟看得懂的訊息：瀏覽器自己的是英文（Failed to fetch）。沒有 status，呼叫的人用它分辨「沒連上」。 */
@@ -65,7 +66,13 @@ export async function hostPost<T>(path: string, body: unknown): Promise<T> {
 /** 抽獎的請求最多等多久。現場網路卡住時不能讓按鈕一直鎖著（那樣連揭曉都按不了）。 */
 export const LIVE_TIMEOUT_MS = 12_000;
 
-export async function livePost<T>(eventId: string, path: string, body: unknown, token: string): Promise<T> {
+/** token 可以是還在拿的：拿憑證的時間也算在「處理中」裡，按鈕才標得到（先 await 再呼叫就太晚了）。 */
+export function livePost<T>(eventId: string, path: string, body: unknown, token: string | Promise<string>): Promise<T> {
+  return whilePressed(sendLive<T>(eventId, path, body, token));
+}
+
+async function sendLive<T>(eventId: string, path: string, body: unknown, pending: string | Promise<string>): Promise<T> {
+  const token = await pending;
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), LIVE_TIMEOUT_MS);
   let res: Response;

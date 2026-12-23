@@ -48,6 +48,8 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** 按了「確定開始」還在等：那顆按鈕已經收起來，處理中要標在接手的大按鈕上 */
+  const [starting, setStarting] = useState(false);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   /** 舞台沒收到畫面時，記著剛剛那個動作，讓操作者重送 */
   const [resend, setResend] = useState<null | (() => Promise<void>)>(null);
@@ -74,7 +76,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const send = useCallback(async <T,>(path: string, body: unknown = {}) => (local ? local<T>(path, body) : livePost<T>(eventId, path, body, await getToken())), [eventId, getToken, local]);
+  const send = useCallback(async <T,>(path: string, body: unknown = {}) => (local ? local<T>(path, body) : livePost<T>(eventId, path, body, getToken())), [eventId, getToken, local]);
   const post = useCallback(<T,>(path: string, body: unknown = {}) => send<T>(`draw/${path}`, body), [send]);
   const fail = useCallback((e: Failure) => {
     if (!alive.current) return;
@@ -204,7 +206,8 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
       return r;
     }, async () => act(go, run));
     setConfirming(null);
-    void run();
+    setStarting(true);
+    void run().finally(() => { if (alive.current) setStarting(false); });
   };
   /** still：倒數到了自己送的才有。換憑證可能等很久，真的要送出去的前一刻再確認一次，過期了就不送 */
   const reveal = async (id: string, still?: () => boolean) => {
@@ -362,7 +365,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
             </div>
           ) : (
             <div className="stack" data-testid="draw-ready">
-              <button className="primary next-btn" disabled={disabled || draw.count < 1} onClick={ask}>{draw.redraw ? '開始重抽' : '開始抽獎'}</button>
+              <button className="primary next-btn" key={starting ? 'starting' : 'ask'} aria-busy={starting || undefined} disabled={disabled || draw.count < 1} onClick={ask}>{draw.redraw ? '開始重抽' : '開始抽獎'}</button>
               <div className="row">
                 <span className="next-note">{draw.redraw && <span className="draw-tag">重抽</span>}{draw.prize.kind === 'bonus' && <span className="draw-tag">加碼</span>}「{draw.prize.name}」：現在符合資格 <strong>{draw.eligible}</strong> 人，這一輪{draw.redraw ? '補' : '抽'} <strong>{draw.count}</strong> 位。<span data-testid="draw-synced">{unsynced ? '舞台還沒有顯示這個獎項。' : '舞台已經顯示這個獎項。'}</span></span>
                 <button disabled={disabled} onClick={() => select(null)}>收起抽獎畫面</button>

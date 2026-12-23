@@ -1,4 +1,5 @@
 /** 報到站打 API 用的小工具。憑證、連結金鑰、個人碼、姓名都放在請求內容或標頭，不放網址。 */
+import { whilePressed } from '@fafa/ui/pending';
 
 export class StationError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly body: Record<string, unknown> = {}) {
@@ -8,7 +9,9 @@ export class StationError extends Error {
 
 const NETWORK = '連不上伺服器，請確認網路後再試一次。';
 
-async function send(path: string, init: RequestInit): Promise<Record<string, unknown>> {
+const send = (path: string, init: RequestInit) => whilePressed(request(path, init));
+
+async function request(path: string, init: RequestInit): Promise<Record<string, unknown>> {
   let res: Response;
   try {
     res = await fetch(`/api/station${path}`, init);

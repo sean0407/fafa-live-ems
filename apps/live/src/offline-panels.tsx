@@ -361,7 +361,7 @@ export function ControlSync({ eventId, online, getToken, onState, onDone, refres
     setError('');
     void (async () => {
       try {
-        const done = await syncControl(eventId, async <T,>(path: string, body: unknown) => livePost<T>(eventId, path, body, await cb.current.getToken()),
+        const done = await syncControl(eventId, async <T,>(path: string, body: unknown) => livePost<T>(eventId, path, body, cb.current.getToken()),
           (sent, total) => { if (alive) setProgress({ sent, total }); }, () => cb.current.refreshPack());
         setResult(done);
         setPhase('idle');

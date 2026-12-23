@@ -107,7 +107,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const post = useCallback(async <T,>(path: string, body: unknown = {}) => livePost<T>(eventId, path.includes('/') ? path : `quiz/${path}`, body, await getToken()), [eventId, getToken]);
+  const post = useCallback(async <T,>(path: string, body: unknown = {}) => livePost<T>(eventId, path.includes('/') ? path : `quiz/${path}`, body, getToken()), [eventId, getToken]);
   const fail = useCallback((e: Failure) => {
     if (!alive.current) return;
     setError(e.message);
