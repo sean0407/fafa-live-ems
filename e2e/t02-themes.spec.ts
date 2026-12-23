@@ -2,15 +2,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast } from './helpers';
 
-// T02：三種主題（號外 newspaper、轉播 broadcast、摸彩券 ticket）。切主題後舞台、參加者手機真的換。
+// T02：四種主題（圓桌 roundtable、號外 newspaper、轉播 broadcast、摸彩券 ticket）。切主題後舞台、參加者手機真的換。
 // 設 SHOTS=資料夾 會把截圖存下來（舞台 1920×1080 與 1280×720、手機 320 與 375），存完要逐張看過。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable'] as const;
 type Theme = (typeof THEMES)[number];
-const LABEL: Record<Theme, string> = { newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+const LABEL: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
 /** 每個主題整片的底色，與沒有自己選主色時的預設主色 */
-const GROUND: Record<Theme, string> = { newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)' };
-const BRAND: Record<Theme, string> = { newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+const GROUND: Record<Theme, string> = { roundtable: 'rgb(249, 185, 198)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)' };
+const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
 
 const eventIdOf = async (page: Page) => /\/live\/console\/([0-9a-f-]{36})/.exec((await page.locator('a[href^="/live/console/"]').getAttribute('href'))!)![1]!;
 async function shot(page: Page, name: string) {
@@ -33,7 +33,7 @@ const usedFonts = (page: Page) => page.evaluate(async () => {
   await document.fonts.ready;
   return [...document.fonts].filter((f) => f.status !== 'unloaded').map((f) => f.family.replace(/"/g, '')).sort();
 });
-const FONTS_USED: Record<Theme, string[]> = { newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: ['FaFa Sans'] };
+const FONTS_USED: Record<Theme, string[]> = { roundtable: ['FaFa Sans'], newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: ['FaFa Sans'] };
 
 async function saveTheme(page: Page, theme: Theme) {
   await page.getByTestId('theme-picker').getByRole('radio', { name: LABEL[theme] }).check();
@@ -45,7 +45,7 @@ async function saveTheme(page: Page, theme: Theme) {
   await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', theme);
 }
 
-test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著換；主辦主色在三種主題都套得上、字都看得清楚', async ({ page, browser }) => {
+test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著換；主辦主色在四種主題都套得上、字都看得清楚', async ({ page, browser }) => {
   test.setTimeout(150_000);
   await loginAndCreateOrg(page);
   await createEvent(page, '主題測試春酒');
@@ -53,12 +53,12 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   await addAttendee(page, { name: '王小明', table: '第 3 桌' });
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
-  // 新活動是摸彩券；還沒改之前不能按儲存
+  // 新活動是圓桌；還沒改之前不能按儲存
   const picker = page.getByTestId('theme-picker');
-  await expect(picker.getByRole('radio')).toHaveCount(3);
-  await expect(picker.getByRole('radio', { name: '摸彩券' })).toBeChecked();
+  await expect(picker.getByRole('radio')).toHaveCount(4);
+  await expect(picker.getByRole('radio', { name: '圓桌' })).toBeChecked();
   await expect(page.getByRole('button', { name: '儲存主題' })).toBeDisabled();
-  await expect(page.getByLabel('色碼')).toHaveValue(BRAND.ticket);
+  await expect(page.getByLabel('色碼')).toHaveValue(BRAND.roundtable);
 
   // 點一下就先在預覽看到（還沒存）：舞台與手機的預覽都換，色碼跟著這個主題的預設主色
   await picker.getByRole('radio', { name: '轉播' }).check();
@@ -67,7 +67,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   await expect(page.getByTestId('preview-phone')).toHaveAttribute('data-theme', 'broadcast');
   await expect(page.getByLabel('色碼')).toHaveValue(BRAND.broadcast);
   await expect(page.getByTestId('theme-unsaved')).toContainText('還沒儲存');
-  expect(((await (await page.request.get(`/api/look/${eventId}`)).json()) as { look: { theme: string } }).look.theme).toBe('ticket');
+  expect(((await (await page.request.get(`/api/look/${eventId}`)).json()) as { look: { theme: string } }).look.theme).toBe('roundtable');
 
   // 舞台與手機各開一個（之後每換一次主題重新整理來看）
   const ctx = page.context();
@@ -76,7 +76,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   // 還沒存的主題不會出現在舞台上
-  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'roundtable');
   await consolePage.close();
   const phone = await browser.newContext({ viewport: { width: 375, height: 700 }, isMobile: true });
   const phonePage = await phone.newPage();
@@ -116,7 +116,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   }
   expect(phoneFonts, '參加者手機頁不抓字型檔').toEqual([]);
 
-  // 主辦自己選的主色：換主題不會被改掉，三種主題都套得上
+  // 主辦自己選的主色：換主題不會被改掉，四種主題都套得上
   await page.getByLabel('色碼').fill('#123e9c');
   await page.getByRole('button', { name: '儲存主色' }).click();
   await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
@@ -132,7 +132,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   // 重新整理後台再進這場活動：選的主題還在
   const reopen = async () => { await page.reload(); await page.getByRole('button', { name: '管理' }).click(); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
   await reopen();
-  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '摸彩券' })).toBeChecked();
+  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '圓桌' })).toBeChecked();
   await saveTheme(page, 'newspaper');
   await reopen();
   await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '號外' })).toBeChecked();
@@ -141,7 +141,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   await stage.close();
 });
 
-test('舊的舞台存檔沒有主題：當成摸彩券，不會壞掉', async ({ page }) => {
+test('舊的舞台存檔沒有主題：當成圓桌，不會壞掉', async ({ page }) => {
   await loginAndCreateOrg(page);
   await createEvent(page, '舊存檔');
   const eventId = await eventIdOf(page);
@@ -150,15 +150,15 @@ test('舊的舞台存檔沒有主題：當成摸彩券，不會壞掉', async ({
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
-  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'roundtable');
   // 等這次的主視覺讀回來、記到這台電腦上，再改存檔；不然晚到的回應會把下面放進去的蓋掉
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
-  // 上一版存在這台電腦的主視覺（沒有 theme）、以及被改成怪值的：重新開舞台、讀不到伺服器時都還是摸彩券
+  // 上一版存在這台電腦的主視覺（沒有 theme）、以及被改成怪值的：重新開舞台、讀不到伺服器時都還是圓桌
   for (const saved of [{ primary: '#000080', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null }, { theme: 'festive', primary: '#000080' }]) {
     await stage.evaluate(([id, look]) => localStorage.setItem(`fafa.look.${id}`, JSON.stringify({ name: '舊存檔', look })), [eventId, saved] as const);
     await stage.route(`**/api/look/${eventId}`, (route) => route.abort());
     await stage.reload();
-    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'roundtable');
     await expect(stage.getByTestId('stage-panel')).toContainText('舊存檔');
     // 問不到伺服器（現場沒網路）：確定問不到之後，照記下來的主題用字型
     await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');

@@ -426,7 +426,7 @@ describe('報到（AC-CHK-03）', () => {
     });
     expect(await events(ev.id)).toMatchObject([{ attendee_id: ev.ids[0], kind: 'checkin', method: 'qr', source: 'online' }]);
     const state = await station(token, 'GET', '/api/station/state');
-    expect(state.json).toMatchObject({ station: { name: '手機 A', label: '一樓／手機 A' }, event: { status: 'checkin_open' }, counts: { checkedIn: 1, total: 2 }, look: { theme: 'ticket', primary: '#0c5a47' } });
+    expect(state.json).toMatchObject({ station: { name: '手機 A', label: '一樓／手機 A' }, event: { status: 'checkin_open' }, counts: { checkedIn: 1, total: 2 }, look: { theme: 'ticket', primary: '#d9232e' } });
   });
 
   it('重複報到：顯示先前的時間與站別，人數不會多算', async () => {

@@ -5,13 +5,13 @@ import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
 
 // T11a：翻牌牆、彩球機（AC-DRW-08）。開 apps/live/gallery 的樣張頁，不用後端。
-// - 三種主題、1920×1080 與 1280×720：轉動中與揭曉的畫面沒有東西跑出畫框。
+// - 四種主題、1920×1080 與 1280×720：轉動中與揭曉的畫面沒有東西跑出畫框。
 // - 順不順：從轉動到揭曉 50 位，量每一個畫格的間隔（95% 在 20 毫秒內、沒有超過 100 毫秒的停頓）；
 //   處理器降速 4 倍時 95% 在 50 毫秒內。
 // - 系統設定「減少動態效果」：不轉、不翻，揭曉時第一個畫面就是全部。
 // SHOTS=<資料夾> 時存截圖。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 const STILLS = ['cards-spin-50', 'cards-spin-3', 'balls-spin-10', 'cards-50', 'balls-10'];
 const SHOTS = process.env.SHOTS;
 
@@ -47,7 +47,7 @@ const outside = (page: Page) => page.evaluate(() => {
     .map((el) => `${el.className || el.tagName}`);
 });
 
-test('翻牌牆、彩球機：三種主題的轉動與揭曉畫面都在畫框裡', async ({ page }) => {
+test('翻牌牆、彩球機：四種主題的轉動與揭曉畫面都在畫框裡', async ({ page }) => {
   for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);
     for (const theme of THEMES) {
@@ -168,7 +168,7 @@ test('得獎者顯示格式：末三碼、遮名、只有姓名；長名字也�
 
 // T11c：抽獎規則與得獎者總覽（AC-DRW-13）
 const BOARDS = ['rules-auto', 'rules-mixed', 'rules-x', 'winners-200', 'winners-3', 'winners-x-20', 'winners-empty'];
-test('抽獎規則、得獎者總覽：三種主題、兩種尺寸都在畫框裡；200 位自動分頁輪播', async ({ page }) => {
+test('抽獎規則、得獎者總覽：四種主題、兩種尺寸都在畫框裡；200 位自動分頁輪播', async ({ page }) => {
   for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);
     for (const theme of THEMES) {

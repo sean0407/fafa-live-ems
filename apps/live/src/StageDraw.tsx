@@ -130,7 +130,8 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: Dr
           {pages > 1 && <span data-testid="draw-page">（第 {page + 1}／{pages} 頁）</span>}
         </p>
       );
-  const heroStyle = (name: string) => (single ? ({ '--u': nameUnits(name) } as React.CSSProperties) : undefined);
+  const few = draw.phase === 'revealed' && shown.length <= 3;
+  const heroStyle = (name: string) => (single || few ? ({ '--u': nameUnits(name) } as React.CSSProperties) : undefined);
   return (
     <div className="stage-panel draw" data-testid="stage-draw" data-phase={draw.phase} data-kind={contest ? 'contest' : assigned ? 'assigned' : redraw ? 'redraw' : bonus ? 'bonus' : 'draw'} data-image={draw.prize.image ? 'true' : undefined}
       data-settled={draw.phase === 'revealed' && !settling} data-anim={anim} data-dense={shown.length > 20} data-single={single ? '' : undefined} data-wide={wide ? '' : undefined} data-foot={wide ? undefined : ''}>

@@ -10,19 +10,19 @@ const sweep = () => Array.from({ length: 4096 }, (_, n) => normalizeHex(`#${n.to
 const EXTREME = ['#ffffff', '#000000', '#ffff00', '#00ff00', '#ff0000', '#0000ff', '#ff00ff', '#00ffff', '#777777', '#fefefe', '#010101', '#808000', '#e4572e', '#757575', '#767676', '#f6efdd', '#f2ede1', '#0d0f13'];
 
 describe('主題名稱', () => {
-  it('三種主題，預設摸彩券；不認得的值（舊資料、亂填）一律當摸彩券', () => {
-    expect([...THEMES]).toEqual(['newspaper', 'broadcast', 'ticket']);
-    expect(DEFAULT_THEME).toBe('ticket');
+  it('四種主題，預設圓桌；不認得的值（舊資料、亂填）一律當圓桌', () => {
+    expect([...THEMES]).toEqual(['roundtable', 'newspaper', 'broadcast', 'ticket']);
+    expect(DEFAULT_THEME).toBe('roundtable');
     for (const t of THEMES) expect(normalizeTheme(t)).toBe(t);
-    for (const bad of [undefined, null, '', 'Ticket', 'festive', 'newspaper ', 3, {}, ['ticket'], 'constructor', '__proto__']) expect(normalizeTheme(bad), String(bad)).toBe('ticket');
+    for (const bad of [undefined, null, '', 'Ticket', 'festive', 'newspaper ', 3, {}, ['ticket'], 'constructor', '__proto__']) expect(normalizeTheme(bad), String(bad)).toBe('roundtable');
   });
 
-  it('主視覺資料帶主題；舊資料沒有主題時是摸彩券；公開給舞台與手機的也有', () => {
+  it('主視覺資料帶主題；舊資料沒有主題時是圓桌；公開給舞台與手機的也有', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     expect(buildLook(id, { theme: 'broadcast' }).theme).toBe('broadcast');
-    expect(buildLook(id, { primary: '#000080' }).theme).toBe('ticket');
-    expect(buildLook(id, null).theme).toBe('ticket');
-    expect(buildLook(id, { theme: 'javascript:alert(1)' }).theme).toBe('ticket');
+    expect(buildLook(id, { primary: '#000080' }).theme).toBe('roundtable');
+    expect(buildLook(id, null).theme).toBe('roundtable');
+    expect(buildLook(id, { theme: 'javascript:alert(1)' }).theme).toBe('roundtable');
     expect(publicLook(buildLook(id, { theme: 'newspaper' })).theme).toBe('newspaper');
   });
 
@@ -37,7 +37,7 @@ describe('主題名稱', () => {
   });
 });
 
-describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
+describe('每種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
   for (const theme of THEMES) {
     for (const mode of MODES) {
       it(`${theme}／${mode}：掃過 4,096 種主色，每一組「字與底」的對比都在 4.5 以上`, () => {
@@ -62,9 +62,9 @@ describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
     });
 
     it(`${theme}：主色色塊跟底色太接近時加邊線，分得開時不加`, () => {
-      // 色塊放在哪個底上：號外是紙、轉播是黑底、摸彩券是米色票
-      const near = { newspaper: '#f2ede1', broadcast: '#0d0f13', ticket: '#f6efdd' }[theme];
-      const far = { newspaper: '#123e9c', broadcast: '#ffd60a', ticket: '#0c5a47' }[theme];
+      // 色塊放在哪個底上：圓桌是粉紅地板、號外是紙、轉播是黑底、摸彩券是米色票
+      const near = { roundtable: '#f9b9c6', newspaper: '#f2ede1', broadcast: '#0d0f13', ticket: '#f6efdd' }[theme];
+      const far = { roundtable: '#d9232e', newspaper: '#123e9c', broadcast: '#ffd60a', ticket: '#0c5a47' }[theme];
       expect(themeVars(theme, near)['--brand-edge']).not.toBe('transparent');
       expect(themeVars(theme, far)['--brand-edge']).toBe('transparent');
     });
@@ -85,6 +85,17 @@ describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
     expect(contrast(light['--on-ground']!, '#f2c94c')).toBeGreaterThanOrEqual(4.5);
     expect(themeVars('ticket', '#f6efdd')['--card-edge']).not.toBe('transparent');
     expect(themeVars('ticket', '#0c5a47')['--card-edge']).toBe('transparent');
+  });
+
+  it('圓桌：主色很淺時白盤子加邊線；主色當字色只在盤子上用；揭曉與問答整片換成主色時，字也看得清楚', () => {
+    expect(themeVars('roundtable', '#ffffff')['--card-edge']).not.toBe('transparent');
+    expect(themeVars('roundtable', '#d9232e')['--card-edge']).toBe('transparent');
+    expect(themeVars('roundtable', '#d9232e')['--accent']).toBe('#d9232e');
+    expect(themeVars('roundtable', '#f9b9c6')['--accent']).toBe('#4a0a16');
+    // 盤子與地板上的主要文字要 7:1（AC-UXD-03）
+    const v = themeVars('roundtable', null);
+    expect(contrast(v['--on-card']!, v['--card']!)).toBeGreaterThanOrEqual(7);
+    expect(contrast(v['--on-ground']!, v['--ground']!)).toBeGreaterThanOrEqual(7);
   });
 
   it('主色當字色：對比夠才用主色，不夠就改用墨色', () => {
@@ -108,7 +119,7 @@ describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
       expect(v['--brand']).toBe(THEME_PRIMARY[theme]);
       expect(JSON.stringify(v)).not.toContain('url(');
     }
-    expect(themeVars('nope', null)).toEqual(themeVars('ticket', null));
+    expect(themeVars('nope', null)).toEqual(themeVars('roundtable', null));
   });
 
   it('展示用的顏色是全部顏色的一部分（值一樣），不含按鈕、表單那些工具用的', () => {
@@ -129,7 +140,7 @@ describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
     expect(root.dataset).toEqual({ theme: 'broadcast', mode: 'tool', fonts: 'web' });
     expect(set).toEqual(themeVars('broadcast', '#e5182a', 'tool'));
     applyTheme(root, 'whatever', null, 'admin');
-    expect(root.dataset).toEqual({ theme: 'ticket', mode: 'admin', fonts: 'web' });
+    expect(root.dataset).toEqual({ theme: 'roundtable', mode: 'admin', fonts: 'web' });
     // 整頁的主題一定用自己的字型；頁面裡另外畫的別種主題區塊（後台的預覽）讓給它，改用系統字型
     expect(claimWebFont('broadcast')).toBe(true);
     expect(claimWebFont('newspaper')).toBe(false);
@@ -148,7 +159,7 @@ describe('三種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
 });
 
 describe('字型檔（U129 選 a）', () => {
-  it('一個頁面只會用到一個中文大字型：先用到的佔住，要用另一個檔的回 false；轉播和摸彩券是同一個檔', () => {
+  it('一個頁面只會用到一個中文大字型：先用到的佔住，要用另一個檔的回 false；圓桌、轉播、摸彩券是同一個檔', () => {
     resetWebFontClaim();
     expect(claimWebFont('newspaper')).toBe(true);
     expect(claimWebFont('newspaper')).toBe(true);
@@ -162,9 +173,9 @@ describe('字型檔（U129 選 a）', () => {
     resetWebFontClaim();
   });
 
-  it('每個主題剛好一個中文字型檔（控台會存起來，離線時舞台也有）；摸彩券的只給舞台用', () => {
+  it('每個主題剛好一個中文字型檔（控台會存起來，離線時舞台也有）；圓桌與摸彩券的只給舞台用', () => {
     for (const theme of THEMES) expect(themeFontUrls(theme).filter((u) => /serif-900|sans-900/.test(u)), theme).toEqual([THEME_FONTS[theme].cjk]);
-    expect(THEMES.filter((t) => THEME_FONTS[t].stageOnly)).toEqual(['ticket']);
-    expect(themeFontUrls('nope')).toEqual(themeFontUrls('ticket'));
+    expect(THEMES.filter((t) => THEME_FONTS[t].stageOnly)).toEqual(['roundtable', 'ticket']);
+    expect(themeFontUrls('nope')).toEqual(themeFontUrls('roundtable'));
   });
 });

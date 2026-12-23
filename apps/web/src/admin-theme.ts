@@ -1,10 +1,10 @@
 import { normalizeTheme, THEMES, type Theme } from '@fafa/core/color';
 import { applyTheme } from '@fafa/core/theme-apply';
 
-// 後台自己的外觀（T02e）：三選一，存在這台裝置（不影響別人）。不吃主辦主色，用主題自己的預設主色。
+// 後台自己的外觀（T02e）：四選一，存在這台裝置（不影響別人）。不吃主辦主色，用主題自己的預設主色。
 const KEY = 'fafa.admin.theme';
 
-export const ADMIN_THEME_LABELS: Record<Theme, string> = { newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+export const ADMIN_THEME_LABELS: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
 export const ADMIN_THEMES = THEMES;
 
 export function adminTheme(): Theme {

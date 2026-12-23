@@ -2,15 +2,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { expectMobileLayoutOk, paintsColor, worstTextContrast } from './helpers';
 
-// T02c：參加者手機頁在三種主題下的每個畫面（報到卡、作答、已作答、公布答案、中獎）。
+// T02c：參加者手機頁在四種主題下的每個畫面（報到卡、作答、已作答、公布答案、中獎）。
 // 伺服器的回應在這裡假造（換身分、即時連線、得獎清單），所以每個畫面都能直接擺出來、塞到最長的資料；
 // 真的流程（報到、作答、計分、中獎通知）由 t07、t10、t12、t13 的流程測試負責。
 // 設 SHOTS=資料夾 會存截圖（320 與 375 寬），並排成總覽圖；存完要逐張看過。
 
 const SHOTS = process.env.SHOTS;
-const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 type Theme = (typeof THEMES)[number];
-const BRAND: Record<Theme, string> = { newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
 const CODE = 'mockevt01';
 const EVENT = '2027 年度全體同仁暨眷屬尾牙晚會與年度績優表揚典禮';
 const LONG_NAME = '歐陽菲菲菲菲・Alexandria Montgomery-Wellington';
@@ -286,7 +286,7 @@ for (const width of [320, 375]) {
   }
 }
 
-test('主辦主色換成各種顏色：三種主題的手機頁每個畫面字都看得清楚', async ({ browser }) => {
+test('主辦主色換成各種顏色：四種主題的手機頁每個畫面字都看得清楚', async ({ browser }) => {
   test.setTimeout(180_000);
   const ctx = await browser.newContext({ viewport: { width: 375, height: 640 }, isMobile: true });
   const won: Prize = { id: 'p1', prize: '頭獎 旅遊券', state: 'won', claimedAt: null, code: null };
@@ -338,12 +338,12 @@ test('主辦主色跟選項同色：答案鈕跟底還是分得開', async ({ br
   await ctx.close();
 });
 
-// 審查回歸：舊資料沒有主視覺時當摸彩券——卡片與整頁的底色要是同一組（原本底色留在預設的米色，票的缺口對不上）
-test('舊資料沒有主視覺：整頁照摸彩券的顏色', async ({ page }) => {
+// 審查回歸：舊資料沒有主視覺時用預設的圓桌——卡片與整頁的底色要是同一組（原本底色留在預設的米色，跟卡片對不上）
+test('舊資料沒有主視覺：整頁照圓桌的顏色', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 640 });
-  await openPhone(page, { theme: 'ticket', noLook: true });
+  await openPhone(page, { theme: 'roundtable', noLook: true });
   await expect(page.getByTestId('attendee-pass')).toBeVisible();
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 90, 71)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(249, 185, 198)');
   const worst = await worstTextContrast(page.getByTestId('attendee-page'));
   expect(worst.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
 });

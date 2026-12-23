@@ -5,11 +5,11 @@ import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
 import { worstTextContrast } from './helpers';
 
-// T02b：舞台每一種畫面 × 三種主題，在 1920×1080 與 1280×720 量版面（不用後端，開 apps/live/gallery 的樣張頁）。
+// T02b：舞台每一種畫面 × 四種主題，在 1920×1080 與 1280×720 量版面（不用後端，開 apps/live/gallery 的樣張頁）。
 // 修的是設計盤點的 #5（姓名下緣被切）、#6（只抽一位時姓名太小）、#7（主色整片底的對比、淡掉的選項）、#9（標示太搶眼）。
 // SHOTS=<資料夾> 時存截圖：每個主題的總覽（一頁排很多個畫面）與重點畫面的原尺寸。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
 const STATES = [
   'standby', 'standby-long', 'welcome-qr', 'welcome-noqr',

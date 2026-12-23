@@ -5,11 +5,11 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, open
 // T02d：控台與報到站整頁跟著活動的主題（design/theme-spec.md 第 1 節）。
 // 設 SHOTS=資料夾 會把截圖存下來（控台 1280 與 375、報到站 320 與 375），存完要逐張看過。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable'] as const;
 type Theme = (typeof THEMES)[number];
-const LABEL: Record<Theme, string> = { newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+const LABEL: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
 /** 控台與報到站（tool）的底色 */
-const BG: Record<Theme, string> = { newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(243, 236, 217)' };
+const BG: Record<Theme, string> = { roundtable: 'rgb(253, 238, 241)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(243, 236, 217)' };
 
 /** 一頁一頁往下捲著拍（整頁截圖在縮窄視窗後會重複拼接頂端，看不出真正的版面）。 */
 async function shot(page: Page, name: string) {

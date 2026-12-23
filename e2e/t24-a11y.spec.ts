@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { accessToken, addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
 
 // T24：全站自動無障礙檢查（AC-UXD-05，axe，WCAG 2.1 A／AA）。
-// 色彩對比（color-contrast）也要過（AC-UXD-03）：三種主題的文字組合另外在 core 的 theme.test.ts 逐組量。
+// 色彩對比（color-contrast）也要過（AC-UXD-03）：四種主題的文字組合另外在 core 的 theme.test.ts 逐組量。
 
 async function axe(page: Page, where: string): Promise<string[]> {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -83,8 +83,8 @@ test('全站無障礙檢查：登入、後台、平台、參加者、控台、�
   await expect(station.getByTestId('station-header')).toBeVisible();
   found.push(...await axe(station, '報到站'), ...await smallTargets(station, '報到站'));
 
-  // 三種主題都檢查（顏色、字型、框線都不一樣）
-  for (const theme of ['newspaper', 'broadcast', 'ticket']) {
+  // 四種主題都檢查（顏色、字型、框線都不一樣）
+  for (const theme of ['newspaper', 'broadcast', 'ticket', 'roundtable']) {
     const saved = await page.request.put(`/api/events/${eventId}/look`, { headers: { authorization: `Bearer ${await accessToken(page)}` }, data: { theme } });
     expect(saved.ok(), await saved.text()).toBe(true);
     for (const [p, where, ready] of [[phone, '參加者頁', phone.getByTestId('attendee-page')], [station, '報到站', station.locator('html')], [stagePage, '舞台', stagePage.getByTestId('stage-scene')]] as const) {

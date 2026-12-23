@@ -14,6 +14,8 @@
 [data-theme="newspaper"] { --f-head: "FaFa Serif", var(--f-ming); }
 [data-theme="broadcast"] { --f-head: "FaFa Sans", var(--f-heix); --f-num: "FaFa Condensed", var(--f-din); }
 [data-theme="ticket"] { --f-num: "FaFa Slab", var(--f-slab); }
+.stage-frame[data-theme="roundtable"] { --f-head: "FaFa Sans", var(--f-heix); --f-num: "FaFa Sans", var(--f-round); }
+.stage-frame[data-theme="roundtable"][data-fonts="system"] { --f-head: var(--f-heix); --f-num: var(--f-round); }
 .stage-frame[data-theme="ticket"] { --f-head: "FaFa Sans", var(--f-heix); }
 [data-theme="newspaper"][data-fonts="system"] { --f-head: var(--f-ming); }
 [data-theme="broadcast"][data-fonts="system"] { --f-head: var(--f-heix); --f-num: var(--f-din); }

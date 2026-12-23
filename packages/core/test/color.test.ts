@@ -44,7 +44,7 @@ describe('主色上的文字顏色（AC-PLT-09）', () => {
     for (const bad of ['red', '#12345', '#1234567', 'abcdef', '#gggggg', 'rgb(0,0,0)', '', null, 123, '#fff;background:url(x)']) {
       expect(normalizeHex(bad), String(bad)).toBeNull();
     }
-    expect(lookColors('url(javascript:alert(1))')).toEqual({ primary: '#0c5a47', onPrimary: '#ffffff' });
+    expect(lookColors('url(javascript:alert(1))')).toEqual({ primary: '#d9232e', onPrimary: '#ffffff' });
   });
 });
 
@@ -52,11 +52,11 @@ describe('給畫面的主視覺', () => {
   const id = '11111111-1111-4111-8111-111111111111';
   it('圖片網址帶雜湊；沒有的是 null；沒選主色用預設', () => {
     expect(buildLook(id, { primary: '#000080', trial: false, assets: { logo: '0123456789abcdef', bg_small: 'fedcba9876543210' } })).toEqual({
-      theme: 'ticket', primary: '#000080', onPrimary: '#ffffff', custom: true, trial: false, rehearsal: false,
+      theme: 'roundtable', primary: '#000080', onPrimary: '#ffffff', custom: true, trial: false, rehearsal: false,
       logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, seatmap: null,
       winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null,
     });
-    expect(buildLook(id, null)).toEqual({ theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null });
+    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null });
   });
   it('資料庫裡的值不對勁（不是雜湊）就當成沒有，不會拼進網址', () => {
     expect(buildLook(id, { assets: { logo: '../../etc/passwd', bg: 123 } })).toMatchObject({ logo: null, bg: null });

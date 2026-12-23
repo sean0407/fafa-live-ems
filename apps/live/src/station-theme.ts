@@ -2,7 +2,7 @@ import { normalizeHex, normalizeTheme } from '@fafa/core/color';
 import { applyTheme } from '@fafa/core/theme-apply';
 
 // 報到站整頁跟著活動主題（T02d）。登入、輸入 PIN 的畫面還不知道這場活動的主題：
-// 用這台上次記下的（只存主題名稱與主色，不是個資），沒有就用預設的摸彩券。
+// 用這台上次記下的（只存主題名稱與主色，不是個資），沒有就用預設的圓桌。
 
 const key = (eventCode: string) => `fafa.station.look.${eventCode}`;
 

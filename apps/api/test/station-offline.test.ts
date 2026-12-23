@@ -91,7 +91,7 @@ describe('報到站下載名單（AC-OFF-03）', () => {
     expect(pack.station.label).toBe('一樓／手機 A');
     expect(pack.syncKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(pack.look).toHaveProperty('primary');
-    expect(pack.look).toMatchObject({ theme: 'ticket' });
+    expect(pack.look).toMatchObject({ theme: 'roundtable' });
     expect(pack.roster).toHaveLength(2);
     expect(Object.keys(pack.roster[0]!).sort()).toEqual(['d', 'e', 'f', 'h', 'i', 'n', 's', 't']);
     expect(pack.roster[0]).toMatchObject({ i: ev.ids[0], s: ev.shorts[0], n: '王小明', e: 'E001', d: '業務部', t: 'A1', f: '素' });

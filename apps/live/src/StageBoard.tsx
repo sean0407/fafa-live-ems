@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { StageBoard } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
 import { winnerLine, type WinnerDisplay } from '@fafa/core/winner';
-import { columns } from './stage-fit';
+import { columns, nameUnits } from './stage-fit';
 import { ReelSub, WINNERS_PER_PAGE } from './StageDraw';
 
 /** 得獎者總覽一頁停幾秒。 */
@@ -113,7 +113,7 @@ export function StageWinners({ board, display }: { board: StageBoard | null; dis
                   const line = winnerLine(w, display);
                   return (
                     <li key={i} className="reel" data-testid="board-winner">
-                      <span>{line.name}</span>
+                      <span style={n <= 3 ? ({ '--u': nameUnits(line.name) } as React.CSSProperties) : undefined}>{line.name}</span>
                       <ReelSub line={line} showDept={n <= 20} />
                     </li>
                   );

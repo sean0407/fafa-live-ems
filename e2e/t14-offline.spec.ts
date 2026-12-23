@@ -88,8 +88,8 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(card().getByTestId('offline-saved')).toContainText(/更新於\s*\d{2}:\d{2}/);
   expect(await localData(consolePage, eventId)).toMatchObject({ people: 4, epoch: 1, offline: null });
   expect(await consolePage.evaluate(async () => (await (await caches.open('fafa-live-media')).keys()).map((r) => new URL(r.url).pathname))).toEqual([expect.stringMatching(new RegExp(`^/api/look/${eventId}/prize-${prizeId}-[0-9a-f]{16}$`))]);
-  // 這場活動主題（摸彩券）用到的字型檔也存到這台電腦，離線時舞台的字型還在
-  await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-fonts')).keys()).map((r) => new URL(r.url).pathname))).toContain('/fonts/fafa-slab-800.woff2');
+  // 這場活動主題（圓桌）用到的字型檔也存到這台電腦，離線時舞台的字型還在
+  await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-fonts')).keys()).map((r) => new URL(r.url).pathname))).toContain('/fonts/fafa-sans-900.woff2');
   expect(await consolePage.evaluate(() => navigator.storage.persisted())).toBe(true);
   expect(await dbAdmin("select detail from audit_log where event_id = $1 and action = 'offline.pack'", [eventId])).toEqual([{ detail: { epoch: 1, people: 4 } }]);
   // 離線區塊在手機寬度不超出畫面

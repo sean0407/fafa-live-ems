@@ -56,7 +56,7 @@ describe('離線資料包（AC-OFF-01）', () => {
     expect(pack.v).toBe(2);
     expect(Date.parse(pack.at)).toBeGreaterThan(Date.now() - 60_000);
     expect(pack.event).toMatchObject({ id: ev.id, name: '離線測試', status: 'checkin_open', epoch, offline: null });
-    expect(pack.look).toMatchObject({ rehearsal: false, theme: 'ticket' });
+    expect(pack.look).toMatchObject({ rehearsal: false, theme: 'roundtable' });
     expect(pack.roster).toHaveLength(6);
     expect(pack.roster[0]).toMatchObject({ d: '業務部', l: true, w: false });
     expect(pack.roster.map((r) => r.id).sort()).toEqual([...ev.people].sort());

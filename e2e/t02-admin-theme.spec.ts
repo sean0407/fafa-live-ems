@@ -2,15 +2,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { createEvent, expectMobileLayoutOk, loginAndCreateOrg, worstTextContrast } from './helpers';
 
-// T02e：後台自己的外觀三選一（存在這台裝置）；「?」說明（盤點 #10）。
+// T02e：後台自己的外觀四選一（存在這台裝置）；「?」說明（盤點 #10）。
 // 設 SHOTS=資料夾 會把截圖存下來，存完要逐張看過。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 type Theme = (typeof THEMES)[number];
 /** 後台（admin）的底色 */
-const BG: Record<Theme, string> = { newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(244, 245, 247)', ticket: 'rgb(243, 236, 217)' };
-/** 活動主題是摸彩券時，舞台預覽的底色（預設主色） */
-const TICKET_GROUND = 'rgb(12, 90, 71)';
+const BG: Record<Theme, string> = { roundtable: 'rgb(255, 255, 255)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(244, 245, 247)', ticket: 'rgb(243, 236, 217)' };
+/** 活動主題是圓桌時，舞台預覽的底色 */
+const EVENT_GROUND = 'rgb(249, 185, 198)';
 
 async function shot(page: Page, name: string) {
   if (!process.env.SHOTS) return;
@@ -18,13 +18,13 @@ async function shot(page: Page, name: string) {
   writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot());
 }
 
-test('後台外觀：三選一存在這台裝置、重新整理還在；活動的預覽維持活動自己的主題；字都看得清楚；「?」說明點、移、鍵盤都能開', async ({ page }) => {
+test('後台外觀：四選一存在這台裝置、重新整理還在；活動的預覽維持活動自己的主題；字都看得清楚；「?」說明點、移、鍵盤都能開', async ({ page }) => {
   test.setTimeout(150_000);
   await loginAndCreateOrg(page);
-  // 沒選過：摸彩券
+  // 沒選過：圓桌
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-mode', 'admin');
-  await expect(html).toHaveAttribute('data-theme', 'ticket');
+  await expect(html).toHaveAttribute('data-theme', 'roundtable');
   await createEvent(page, '後台外觀測試年終尾牙暨同仁家屬聯歡晚會');
 
   for (const theme of THEMES) {
@@ -36,14 +36,14 @@ test('後台外觀：三選一存在這台裝置、重新整理還在；活動�
     await expect(html).toHaveAttribute('data-theme', theme);
     await expect(page.locator('body')).toHaveCSS('background-color', BG[theme]);
     await expect(page.getByTestId('admin-theme')).toHaveValue(theme);
-    // 活動頁：主視覺預覽還是活動自己的主題（摸彩券），不被後台外觀蓋掉
+    // 活動頁：主視覺預覽還是活動自己的主題（圓桌），不被後台外觀蓋掉
     await page.getByRole('button', { name: '管理' }).first().click();
     const stage = page.getByTestId('preview-stage');
-    await expect(stage).toHaveAttribute('data-theme', 'ticket');
-    await expect(stage).toHaveCSS('background-color', TICKET_GROUND);
-    await expect(page.getByTestId('preview-phone')).toHaveAttribute('data-theme', 'ticket');
-    // 審查回歸：後台外觀的圓角規則不滲進活動的預覽（摸彩券的手機預覽一律 10px，跟真的參加者頁一樣）
-    expect(await page.getByTestId('preview-phone').evaluate((el) => getComputedStyle(el).getPropertyValue('--radius').trim()), theme).toBe('10px');
+    await expect(stage).toHaveAttribute('data-theme', 'roundtable');
+    await expect(stage).toHaveCSS('background-color', EVENT_GROUND);
+    await expect(page.getByTestId('preview-phone')).toHaveAttribute('data-theme', 'roundtable');
+    // 審查回歸：後台外觀的圓角規則不滲進活動的預覽（圓桌的手機預覽一律 22px，跟真的參加者頁一樣）
+    expect(await page.getByTestId('preview-phone').evaluate((el) => getComputedStyle(el).getPropertyValue('--radius').trim()), theme).toBe('22px');
     // 外觀選單是可以點的大小（觸控 44px）
     expect((await page.getByTestId('admin-theme').boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const worst = await worstTextContrast(page.getByTestId('admin-top'));

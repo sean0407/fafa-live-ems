@@ -452,3 +452,181 @@
 :where(.stage-frame)[data-theme="newspaper"] .quiz-podium li[data-rank="1"] { border-bottom-width: .42cqw; }
 :where(.stage-frame)[data-theme="newspaper"] .quiz-rank, :where(.stage-frame)[data-theme="newspaper"] .quiz-score { font-weight: 400; }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-rank, :where(.stage-frame)[data-theme="broadcast"] .quiz-score { font-weight: 600; font-size: 1.15em; line-height: 1; }
+
+/* ==== 圓桌（預設）====
+   從上往下看的宴會廳。待機、歡迎牆、準備抽、抽一位時：粉紅地板，右邊是坐了人的桌子，字在左邊。
+   揭曉、問答、規則、名單：整張紙換成主色桌布，主要的字一律在白盤子（或白色長盤）上，對比才夠（AC-UXD-03）。
+   每一種版面都寫在這一段，不改上面其他主題的規則。 */
+:where(.stage-frame)[data-theme="roundtable"] > .stage-sheet { --plate: 0 0 0 .5cqw var(--card), 0 0 0 1.1cqw var(--brand), 0 0 0 1.6cqw var(--card); }
+:where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel:is(.draw[data-phase="revealed"], .draw[data-phase="spinning"]:not([data-single]):not([data-anim="none"]), .quiz:not(.standby), .rules, .board-winners)) {
+  --ground: var(--brand); --on-ground: var(--on-brand); --mute-ground: var(--on-brand); --line: var(--on-brand);
+}
+/* 桌布的顏色要在換掉 --ground 之前先記下來 */
+:where(.stage-frame)[data-theme="roundtable"] { --floor: var(--ground); }
+
+/* 宴會廳 */
+.stage-hall { display: none; }
+:where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel:is(.standby, .welcome, .draw[data-phase="ready"], .draw[data-phase="spinning"][data-single], .draw[data-phase="spinning"][data-anim="none"])) > .stage-hall { display: block; position: absolute; inset: 0; z-index: 0; }
+.stage-hall svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hall-cloth { fill: var(--brand); }
+.hall-plate { fill: var(--card); }
+.hall-seat { fill: #fde0e6; transition: fill .4s ease-out; }
+.hall-seat.on { fill: var(--on-ground); }
+.stage-hall .hall-spot { display: none; inset: auto; left: -5.625cqw; top: -5.625cqw; width: 11.25cqw; height: 11.25cqw; }
+.hall-spot-cloth { fill: var(--on-ground); }
+.hall-spot-seat { fill: var(--card); }
+.stage-sheet:has(> .stage-panel.draw[data-phase="spinning"][data-single]) .hall-spot { display: block; transform: translate(68.3cqw, 28.1cqw); }
+.stage-sheet:has(> .stage-panel.welcome .welcome-qr) > .stage-hall > svg:first-child { transform: translateX(9.5cqw); }
+
+/* 有宴會廳的畫面：字在左邊一欄 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-card { --stub-bg: var(--ground); width: 46cqw; flex-direction: column; justify-content: center; gap: 1.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .card-body { flex: 0 1 auto; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-title { font-size: 7.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-title[data-size="m"] { font-size: 4.8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-title[data-size="l"] { font-size: 3.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-title[data-size="xl"] { font-size: 2.9cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stub-num strong { font-size: 6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-label { border-radius: 99cqw; background: var(--on-card); color: var(--card); border-color: var(--on-card); }
+:where(.stage-frame)[data-theme="roundtable"] .logo-chip { border-radius: 1.6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.standby .card-stub { order: 2; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz.standby .card-stub { order: 0; }
+/* 準備抽：幾位得獎、幾人符合資格寫在底下那一行，不重複 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="ready"] .stub-num { display: none; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="ready"] .stage-foot { font-size: 2.3cqw; }
+
+/* 歡迎牆：QR 一個白方塊，旁邊是人數；底下是剛報到的人 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.welcome .stage-card:not([data-stub]) { width: 57cqw; display: grid; grid-template-columns: 23cqw minmax(0, 1fr); align-content: center; align-items: center; gap: 3cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .welcome-qr-code { border-radius: 2.4cqw; padding: 1.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .welcome-count { font-size: 2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .welcome-count > span { display: inline-block; white-space: nowrap; }
+:where(.stage-frame)[data-theme="roundtable"] .welcome-count strong { font-size: 8cqw; color: var(--on-ground); }
+:where(.stage-frame)[data-theme="roundtable"] .welcome-recent { max-height: 11.2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .welcome-recent li { height: 3.2cqw; font-size: 1.9cqw; border: 0; border-radius: 99cqw; line-height: 3.2cqw; background: var(--card); color: var(--on-card); }
+
+/* 抽一位、轉動中：名字在左邊換，燈在桌子之間跳 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single] { --hero-max: 10cqw; --hero-w: 45cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="spinning"][data-single] .reel.spinning { color: var(--on-ground); }
+
+/* ---- 桌布上的畫面 ---- */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw:is([data-phase="revealed"]:not([data-single]), [data-phase="spinning"]:not([data-single]):not([data-anim="none"])) .stage-card { --stub-bg: var(--card); width: auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 1.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw:is([data-phase="revealed"]:not([data-single]), [data-phase="spinning"]:not([data-single]):not([data-anim="none"])) .card-stub { flex-direction: row; align-items: center; justify-content: center; gap: 1.6cqw; justify-self: center; max-width: 100%; height: 5.4cqw; padding: 0 3cqw; border-radius: 99cqw; background: var(--card); color: var(--on-card); box-shadow: 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="roundtable"] .card-stub:has(> .draw-prize) .draw-label { align-self: center; font-size: 1.9cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .card-stub:has(> .draw-prize) .draw-image { height: 4.4cqw; align-self: center; padding: .2cqw; border-radius: 1cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw:not([data-single]) .card-stub .draw-prize, :where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw:not([data-single]) .card-stub .draw-prize[data-size] { flex: 0 1 auto; min-width: 0; display: block; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; font-size: 3cqw; line-height: 1.3; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw:is([data-phase="revealed"], [data-phase="spinning"]:not([data-single])) .card-body { justify-content: center; align-items: center; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="revealed"] .stage-foot, :where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="spinning"]:not([data-single]) .stage-foot { justify-content: center; }
+:where(.stage-frame)[data-theme="roundtable"] .reel { background: var(--card); color: var(--on-card); border: 0; border-radius: 99cqw; padding: .3cqw 2.4cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="roundtable"] .reel.spinning { color: var(--mute-card); overflow: hidden; }
+:where(.stage-frame)[data-theme="roundtable"] .reel[data-voided="true"] { color: var(--mute-card); }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid { gap: 1cqw 1.8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid[data-cols="1"] { width: 64cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid[data-cols="4"] { gap: .9cqw 1.2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid[data-cols="4"] .reel { font-size: 2.9cqw; padding: .4cqw 1.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid[data-cols="5"] { gap: .35cqw .9cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid[data-cols="5"] .reel { padding: .1cqw 1.2cqw; }
+:where(.stage-frame)[data-theme] .stage-panel.draw[data-wide]:is([data-phase="revealed"]) .card-stub { padding-inline: 0; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-wide][data-phase] .stage-card { gap: .9cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-wide] .card-stub { --stub-bg: var(--card); justify-self: stretch; height: 4.6cqw; padding: 0 2.4cqw; justify-content: flex-start; }
+
+/* 兩三位：一人一個盤子 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="revealed"]:not([data-single]):is(.board-winners, :not([data-wide])) .draw-grid[data-few] { width: auto; display: flex; justify-content: center; gap: 4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="revealed"]:not([data-single]):is(.board-winners, :not([data-wide])) .draw-grid[data-few] .reel { flex: none; width: 25cqw; height: 25cqw; padding: 2cqw; flex-direction: column; align-items: center; justify-content: center; gap: .6cqw; text-align: center; white-space: normal; border-radius: 50%; box-shadow: var(--plate); }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw:not([data-single]) .draw-grid[data-few] .reel span { white-space: normal; max-width: 100%; font-size: max(2.6cqw, min(6.4cqw, calc(20cqw / var(--u, 4)))); overflow: visible; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-phase="revealed"]:not([data-single]) .draw-grid[data-few] .reel small { flex: none; margin: 0; max-width: 100%; font-size: 2.2cqw; white-space: normal; }
+:where(.stage-frame)[data-theme="roundtable"] .draw-grid[data-few] .reel-dept { font-size: 2.2cqw; height: auto; max-height: 2.7em; }
+
+/* 抽中一位：整張桌子的盤子，上下切出畫面；旁邊六張椅子 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] { --hero-max: 15cqw; --hero-w: 55cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"]::before { content: ""; position: absolute; z-index: -1; left: 14cqw; top: -13.1cqw; width: 62cqw; height: 62cqw; border-radius: 50%; background: var(--card); box-shadow: var(--plate); }
+:where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel.draw[data-single][data-phase="revealed"])::before {
+  background: radial-gradient(circle at 15cqw 15cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 9.5cqw 28.1cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 15cqw 41.2cqw, var(--floor) 4.4cqw, transparent 4.5cqw),
+    radial-gradient(circle at 85cqw 15cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 90.5cqw 28.1cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 85cqw 41.2cqw, var(--floor) 4.4cqw, transparent 4.5cqw);
+}
+.stage-frame[data-theme="roundtable"] .stage-sheet:has(> .stage-panel.draw[data-single][data-phase="revealed"]) .stage-ev { max-width: 22cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .stage-card { display: flex; width: 56cqw; justify-self: center; align-items: center; gap: .6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .card-stub { --stub-bg: var(--card); color: var(--on-card); flex: 0 1 auto; flex-direction: column; gap: .7cqw; height: auto; max-width: 44cqw; padding: 0; border-radius: 0; box-shadow: none; text-align: center; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .draw-prize { font-size: 3.6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .draw-prize[data-size] { font-size: 2.6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .draw-image { height: 5.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .card-body { width: 100%; text-align: center; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single] .reel { background: none; box-shadow: none; border-radius: 0; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .reel { width: fit-content; max-width: 100%; margin: 0 auto; border-radius: 6cqw; background: var(--card); }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .draw-grid { width: 100%; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single] .reel small { border: 0; margin: 0 auto; padding: 0; font-size: 2.8cqw; letter-spacing: .02em; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .reel small { max-width: 47cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .stage-foot { justify-self: center; max-width: 36cqw; background: var(--card); color: var(--on-card); }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] .stage-foot .stage-sub { font-size: 1.9cqw; }
+
+/* 翻牌牆是一個個倒扣的盤子；彩球機是一張圓桌 */
+:where(.stage-frame)[data-theme="roundtable"] .flip-wall { width: auto; grid-template-columns: repeat(var(--cols, 1), auto); justify-content: center; gap: 1.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .flip-wall li { aspect-ratio: 1; width: min(20cqw, calc(84cqw / var(--cols, 1) - 1.4cqw)); max-height: none; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 .5cqw var(--card), inset 0 0 0 .75cqw var(--floor); }
+:where(.stage-frame)[data-theme="roundtable"] .flip-wall:is([data-cols="8"], [data-cols="10"]) { gap: 1cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .flip-wall:is([data-cols="8"], [data-cols="10"]) li { width: 5cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .flip-wall[data-cols="5"] li { width: 8.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .ball-drum { width: 28cqw; box-shadow: var(--plate); }
+
+/* ---- 問答 ---- */
+:where(.stage-frame)[data-theme="roundtable"] .quiz-q { --stub-bg: var(--card); width: auto; flex-direction: row; align-items: center; justify-content: flex-start; gap: 0; background: var(--card); color: var(--on-card); border-radius: 3.6cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-q .card-stub { width: 14cqw; padding: 0 1cqw 0 2cqw; align-items: center; text-align: center; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-q .quiz-step { flex-direction: column; align-items: center; gap: .5cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-q .quiz-step em { font-size: 3.2em; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-q .quiz-step small { margin: 0; border-radius: 99cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-q .card-body { flex: 1 1 0; align-self: stretch; padding: 1.2cqw 3cqw 1.2cqw 1.6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-clock, .quiz-countdown) { border-radius: 50%; background: var(--card); color: var(--on-card); box-shadow: inset 0 0 0 .5cqw var(--card), inset 0 0 0 .8cqw var(--floor); }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-clock { align-self: center; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-countdown { box-shadow: var(--plate); }
+/* 選項：白色長盤，左邊一顆選項色的圓 */
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt { background: var(--card); color: var(--on-card); border-radius: 99cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-key { border-radius: 99cqw; margin: .5cqw 0 .5cqw .5cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-state="right"] { outline: 0; box-shadow: 0 0 0 .6cqw var(--on-card), 0 0 0 1.1cqw var(--card); }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-state="right"]::after { border-radius: 0 99cqw 99cqw 0; padding-right: 2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-state="wrong"] .quiz-dist { padding-right: 2.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-long][data-state] .qopt-text { padding: 0 .4cqw 0 .9cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-long="2"][data-state] .qopt-text { font-size: 1.8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-long][data-state="right"]::after { padding: 0 1.2cqw 0 .6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-opt[data-long][data-state] .quiz-key { width: 5.6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-progress { border-radius: 1cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-progress > span { border-radius: 1cqw; }
+/* 選項都很短又沒有圖：一個選項一個盤子，排成一排 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) { display: flex; justify-content: center; gap: 3.4cqw; padding: .6cqw 0; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt { flex: none; width: 18.4cqw; height: 18.4cqw; flex-direction: column; align-items: center; justify-content: center; gap: .7cqw; border-radius: 50%; text-align: center; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-key { width: 8.4cqw; height: 4.2cqw; margin: 0; font-size: 1.9cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .qopt-text { flex: none; max-width: 15.4cqw; padding: 0; font-size: 3.4cqw; letter-spacing: 0; -webkit-line-clamp: 2; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-dist { display: flex; align-items: baseline; gap: .6cqw; padding: 0; font-size: 1.8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="right"]::after { content: "✓ 正解"; position: absolute; left: 50%; bottom: -.6cqw; transform: translateX(-50%); padding: .2cqw 1.2cqw; border-radius: 99cqw; font-size: 1.8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="wrong"] { transform: scale(.86); }
+
+/* 排行：白色長盤；前三名（沒有並列很多人）是大小不同的盤子，第一名在中間 */
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-rows, .quiz-podium) li { background: var(--card); color: var(--on-card); border-radius: 99cqw; padding-inline: 2.6cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-rows, .quiz-podium) { gap: 1cqw; }
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-rows, .quiz-podium)[data-cols="2"] { gap: .6cqw 2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-rows, .quiz-podium)[data-cols="2"] > li:nth-child(n) { padding: .3cqw 2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-rows, .quiz-podium)[data-cols="2"]:not(:has(> :nth-child(11))) { gap: 1cqw 2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] :is(.quiz-rows, .quiz-podium)[data-cols="2"]:not(:has(> :nth-child(11))) > li:nth-child(n) { padding: .8cqw 2cqw; font-size: 2.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-rows[data-cols="1"] li { font-size: 3.1cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) { width: 100%; display: flex; justify-content: center; align-items: center; gap: 4.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li { flex: none; width: 23cqw; height: 23cqw; padding: 1.6cqw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4cqw; border-radius: 50%; box-shadow: var(--plate); font-size: 2.3cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li:first-child { order: 1; width: 29cqw; height: 29cqw; font-size: 2.8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li:nth-child(3) { order: 2; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) .quiz-name { max-width: 100%; text-align: center; font-size: 2em; line-height: 1.25; }
+
+/* 規則與空的名單：一張白色大盤 */
+:where(.stage-frame)[data-theme="roundtable"] :is(.stage-panel.rules, .stage-panel.board-winners[data-phase]:nth-child(n)) .stage-card[data-stub="none"] { display: flex; width: auto; align-items: stretch; justify-content: center; background: var(--card); color: var(--on-card); border-radius: 4cqw; padding: .8cqw 5cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.rules .card-body { flex: 1 1 0; gap: .8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.rules .stage-title { font-size: 3.8cqw; line-height: 1.2; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.board-winners .stage-card[data-stub="none"] .card-body { align-items: center; }
+:where(.stage-frame)[data-theme="roundtable"] .ball:nth-child(3n + 1) { background: var(--on-card); }
+:where(.stage-frame)[data-theme="roundtable"] .ball:nth-child(3n + 2) { background: var(--floor); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage-sheet:has(> .stage-panel.draw[data-phase="spinning"][data-single]) .hall-spot { animation: hall-hop 1.5s step-end infinite; }
+  :where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"]::before { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
+  :where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
+}
+@keyframes plate-land { from { transform: scale(.5); } to { transform: scale(1); } }
+/* 燈跳的位置都是 HALL_TABLES 裡的圓心（除以 16 換成 cqw） */
+@keyframes hall-hop {
+  0% { transform: translate(68.3125cqw, 28.125cqw); } 8% { transform: translate(84.75cqw, 5.75cqw); } 16% { transform: translate(62.5cqw, 39.3125cqw); } 25% { transform: translate(90.5625cqw, 28.125cqw); }
+  33% { transform: translate(73.625cqw, 16.9375cqw); } 41% { transform: translate(57.1875cqw, 50.5cqw); } 50% { transform: translate(95.875cqw, 16.9375cqw); } 58% { transform: translate(79.4375cqw, 28.125cqw); }
+  66% { transform: translate(68.3125cqw, 5.75cqw); } 75% { transform: translate(84.75cqw, 39.3125cqw); } 83% { transform: translate(57.1875cqw, 28.125cqw); } 91% { transform: translate(79.4375cqw, 50.5cqw); }
+}

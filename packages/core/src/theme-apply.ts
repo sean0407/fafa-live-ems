@@ -6,10 +6,11 @@ import { themeVars, type ThemeMode } from './theme.js';
 
 /**
  * 這個主題用到的字型檔（只有舞台、控台、報到站、後台會載入；參加者頁不用）。大的是中文字型。
- * stageOnly：中文字型只給舞台畫框用（U143）。摸彩券是預設主題，後台與報到站（常用手機開）不為了標題多抓 0.9 MB；
+ * stageOnly：中文字型只給舞台畫框用（U143）。圓桌（預設）與摸彩券的後台、報到站（常用手機開）不為了標題多抓 0.9 MB；
  * 舞台用系統的粗黑體時，Mac 會拿到日文字型，「辦、桌、你」這些字會變細，所以要帶自己的。
  */
 export const THEME_FONTS: Record<Theme, { cjk: string; stageOnly?: true; small: string[] }> = {
+  roundtable: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: [] },
   newspaper: { cjk: '/fonts/fafa-serif-900.woff2', small: [] },
   broadcast: { cjk: '/fonts/fafa-sans-900.woff2', small: ['/fonts/fafa-condensed-600.woff2'] },
   ticket: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: ['/fonts/fafa-slab-800.woff2'] },
@@ -23,7 +24,7 @@ let claimedCjk: string | null = null;
 /**
  * 兩個中文字型檔各約 1 MB：一個頁面同時只用其中一個。
  * 整頁的主題（applyTheme）優先；頁面裡另外畫的區塊（後台的主視覺預覽）第一個用到中文字型的先佔，
- * 之後別的主題要用另一個時回 false，那一塊就改用系統字型。轉播和摸彩券是同一個檔，可以一起用。
+ * 之後別的主題要用另一個時回 false，那一塊就改用系統字型。圓桌、轉播、摸彩券是同一個檔，可以一起用。
  */
 export function claimWebFont(themeInput: unknown): boolean {
   const { cjk } = THEME_FONTS[normalizeTheme(themeInput)];
@@ -38,7 +39,7 @@ export interface ThemeRoot { dataset: Record<string, string | undefined>; style:
 
 /**
  * 把主題套到整個頁面（控台、報到站、後台）：主題名稱放在 data-theme，顏色放成 CSS 變數。
- * 整頁的主題一定用自己的字型（頁面裡其他主題的預覽區塊讓給它，改用系統字型）；整頁是摸彩券時頁面本身沒用到中文字型，不佔。
+ * 整頁的主題一定用自己的字型（頁面裡其他主題的預覽區塊讓給它，改用系統字型）；整頁是圓桌或摸彩券時頁面本身沒用到中文字型，不佔。
  */
 export function applyTheme(root: ThemeRoot, themeInput: unknown, primary: string | null | undefined, mode: ThemeMode = 'tool'): void {
   const theme = normalizeTheme(themeInput);

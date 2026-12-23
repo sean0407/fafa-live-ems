@@ -7,11 +7,12 @@ export const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 export const OPTION_SHAPES = ['circle', 'square', 'triangle', 'star'] as const;
 export type OptionShape = (typeof OPTION_SHAPES)[number];
 
-// 三種主題各一組。四個顏色的亮度拉開，所以黑白投影、紅綠或藍黃色盲時也分得出來
+// 每種主題各一組。四個顏色的亮度拉開，所以黑白投影、紅綠或藍黃色盲時也分得出來
 // （測試會在灰階與三種色盲模擬下檢查）。這四個顏色是固定的，不跟主辦的主色走：主色怎麼選，選項都分得出來。
 export const OPTION_THEMES = THEMES;
 export type OptionTheme = Theme;
 export const OPTION_PALETTES: Record<Theme, readonly [string, string, string, string]> = {
+  roundtable: ['#1c2f7a', '#c4381f', '#35b98a', '#f4c534'],
   newspaper: ['#1c2f7a', '#c4381f', '#35b98a', '#f4c534'],
   broadcast: ['#213bac', '#e65131', '#19c37d', '#ffe45c'],
   ticket: ['#1c2f7a', '#c4381f', '#35b98a', '#f4c534'],

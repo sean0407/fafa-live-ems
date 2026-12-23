@@ -11,6 +11,7 @@ import { lookStyle, themeAttrs, useEventLook } from './look';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import { Qr } from './Qr';
 import { StageDraw } from './StageDraw';
+import { StageHall } from './StageHall';
 import { StageQuiz } from './StageQuiz';
 import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
@@ -223,7 +224,7 @@ export function Stage({ eventId }: { eventId: string }) {
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} attrs={{ 'data-online': online, 'data-cut': cut }}>
+      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} attrs={{ 'data-online': online, 'data-cut': cut }}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
@@ -246,8 +247,8 @@ export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
  * 全黑時沒有紙，只剩標示。還沒讀到這場活動的資料前，紙上先不放東西。
  */
-export function StageView({ look, name, settled, loaded, scene, view, offline, attrs, children }: {
-  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean;
+export function StageView({ look, name, settled, loaded, scene, view, offline, seated = 0, attrs, children }: {
+  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number;
   attrs?: Record<`data-${string}`, string | boolean>; children?: ReactNode;
 }) {
   const dark = view === 'blackout';
@@ -267,6 +268,7 @@ export function StageView({ look, name, settled, loaded, scene, view, offline, a
       </div>
       {!dark && (
         <div className="stage-sheet">
+          {look.theme === 'roundtable' && loaded && view !== 'image' && <StageHall seated={seated} />}
           {/* 待機畫面的活動名稱是大標、logo 在票根上，刊頭就不重複 */}
           {/* 自訂圖片佔滿整張紙，沒有刊頭 */}
           {loaded && view !== 'image' && <StageTop tab={tab} name={view === 'standby' ? null : name} logo={view !== 'standby' && look.logo ? <img className="logo-chip" src={look.logo} alt="" data-testid="stage-logo" /> : null} />}
@@ -311,10 +313,10 @@ export function StageWelcome({ qr, feed, online }: { qr: SelfQr | null; feed: Ch
         )}
         <div className="card-body welcome-main">
           <p className="stage-title" data-size="m">歡迎光臨</p>
-          <p className="stage-sub">
-            {/* 還不知道能不能自助報到之前先不說話，免得閃一下錯的說明 */}
-            {showQr ? '掃左邊的 QR 就能報到' : !qr ? '\u00a0' : qr.checkin === 'before' ? '報到即將開始' : '請到報到站出示座位卡上的 QR'}
-          </p>
+          {/* 有 QR 時旁邊已經寫「手機掃這裡報到」，不重複；還不知道能不能自助報到之前先不說話，免得閃一下錯的說明 */}
+          {!showQr && <p className="stage-sub">
+            {!qr ? '\u00a0' : qr.checkin === 'before' ? '報到即將開始' : '請到報到站出示座位卡上的 QR'}
+          </p>}
           {feed && (
             <p className="welcome-count" data-testid="welcome-count" aria-live="off">
               已報到 <strong>{feed.n}</strong> <span>／ {feed.total} 位</span>

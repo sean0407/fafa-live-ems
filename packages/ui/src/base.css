@@ -1,15 +1,15 @@
-/* 共用樣式。顏色都用 CSS 變數：三種主題（號外、轉播、摸彩券）的值由 packages/core 的 themeVars 算出來再寫進來，
-   這裡的預設值是還沒套用主題之前的樣子（摸彩券）。 */
+/* 共用樣式。顏色都用 CSS 變數：四種主題（圓桌、號外、轉播、摸彩券）的值由 packages/core 的 themeVars 算出來再寫進來，
+   這裡的預設值是還沒套用主題之前的樣子（圓桌的後台顏色）。 */
 :root {
-  --bg: #f3ecd9;
-  --surface: #fbf8f0;
-  --primary: #0c5a47;
-  --primary-text: #f6efdd;
-  --text: #1b1a17;
-  --muted: #5f584a;
-  --border: #1b1a1733;
-  --danger: #b02a12;
-  --radius: 10px;
+  --bg: #ffffff;
+  --surface: #fdeef1;
+  --primary: #d9232e;
+  --primary-text: #ffffff;
+  --text: #4a0a16;
+  --muted: #7a3341;
+  --border: #f9b9c6;
+  --danger: #b3131e;
+  --radius: 18px;
   --space: 16px;
   /* 系統字型（Mac、Windows、Android、iPhone 都有對應）。參加者手機頁只用這些；其他畫面另外帶字型檔（見 packages/ui 的字型樣式）。 */
   --f-hei: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
@@ -17,15 +17,17 @@
   --f-ming: "Songti TC", "Noto Serif TC", "Noto Serif CJK TC", "PMingLiU", serif;
   --f-didot: "Didot", "Bodoni 72", "Bodoni MT", "Playfair Display", Georgia, serif;
   --f-din: "DIN Condensed", "Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --f-round: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
   --f-slab: "Superclarendon", "Rockwell", "Roboto Slab", Georgia, serif;
   --f-head: var(--f-heix);
-  --f-num: var(--f-slab);
+  --f-num: var(--f-round);
   color-scheme: light;
 }
 /* 每個主題的大標與數字字型（標在哪個元素上，那一塊就用哪個主題的） */
 [data-theme="newspaper"] { --f-head: var(--f-ming); --f-num: var(--f-didot); }
 [data-theme="broadcast"] { --f-head: var(--f-heix); --f-num: var(--f-din); }
 [data-theme="ticket"] { --f-head: var(--f-heix); --f-num: var(--f-slab); }
+[data-theme="roundtable"] { --f-head: var(--f-heix); --f-num: var(--f-round); }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
@@ -103,10 +105,11 @@ fieldset { min-width: 0; padding: 8px 12px; }
 .look-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; align-items: start; }
 .look-preview .stage-frame { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); }
 .look-phone { border: 1px solid var(--border); border-radius: 18px; padding: 10px; background: var(--bg) center top / cover no-repeat; display: grid; gap: 8px; }
-/* 主題三選一：每個選項是一張縮小的舞台（用同一套樣式畫的），選中的有粗框與打勾 */
+/* 主題四選一：每個選項是一張縮小的舞台（用同一套樣式畫的），選中的有粗框與打勾 */
 .theme-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
 .theme-picker legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
-.theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
+@media (min-width: 620px) { .theme-options { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .theme-option { position: relative; display: grid; gap: 4px; cursor: pointer; min-width: 0; }
 .theme-option input { position: absolute; opacity: 0; width: 100%; height: 100%; min-height: 0; margin: 0; cursor: pointer; }
 .theme-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; outline: 1px solid var(--border); outline-offset: 0; pointer-events: none; }
@@ -159,6 +162,7 @@ input[type="datetime-local"] { min-width: 0; }
 /* ===== 整頁主題（T02d 控台、報到站；T02e 後台）：只在 applyTheme 標了 data-mode 的頁面生效 =====
    顏色都來自 core 的 themeVars（--bg --surface --text --muted --border --field --primary --primary-text --primary-edge
    --danger --danger-text --warn-text --side --on-side --side-now --on-side-now），這裡不寫色碼；規格見 design/theme-spec.md。 */
+[data-mode][data-theme="roundtable"] { --radius: 18px; --field-w: 1.5px; --rule: 6px dotted var(--border); }
 [data-mode][data-theme="newspaper"] { --radius: 2px; --field-w: 1px; --rule: 1px solid var(--text); }
 [data-mode][data-theme="broadcast"] { --radius: 0px; --field-w: 1.5px; --rule: 1px solid var(--border); }
 [data-mode][data-theme="ticket"] { --radius: 10px; --field-w: 1.5px; --rule: 2px dashed var(--border); }
@@ -168,6 +172,9 @@ input[type="datetime-local"] { min-width: 0; }
 [data-mode] button, [data-mode] input, [data-mode] select, [data-mode] textarea { border: var(--field-w) solid var(--field); }
 /* 活動的預覽（舞台畫框、手機預覽）不吃後台外觀的規則 */
 [data-mode][data-theme="ticket"] button:not(:where(.att *, .stage-frame *)) { border-radius: 6px; }
+/* 圓桌：按鈕是整顆圓角，輸入框比較收 */
+[data-mode][data-theme="roundtable"] button:not(:where(.att *, .stage-frame *)) { border-radius: 22px; }
+[data-mode][data-theme="roundtable"] :is(input, select, textarea):not(:where(.att *, .stage-frame *)) { border-radius: 12px; }
 [data-mode] button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
 [data-mode] button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
 [data-mode] .error { color: var(--danger-text); }
@@ -204,10 +211,11 @@ input[type="datetime-local"] { min-width: 0; }
 /* 後台表頭與標籤跟著外觀（T02e）；表格的行高、欄寬不動 */
 [data-mode][data-theme="newspaper"] th { border-top: 3px solid var(--text); border-bottom: 1px solid var(--text); color: var(--muted); }
 [data-mode][data-theme="broadcast"] th { background: var(--side); color: var(--on-side); }
+[data-mode][data-theme="roundtable"] th { border-bottom: 2px solid var(--border); color: var(--muted); }
 [data-mode][data-theme="ticket"] th { border-bottom: 2px dashed var(--muted); }
 [data-mode][data-theme="newspaper"] .tag { border-radius: 0; border-color: var(--text); }
 [data-mode][data-theme="broadcast"] .tag { border-radius: 0; }
-[data-mode][data-theme="ticket"] .tag { border-radius: 999px; }
+[data-mode][data-theme="roundtable"] .tag, [data-mode][data-theme="ticket"] .tag { border-radius: 999px; }
 .top-bar .help-btn { color: inherit; }
 .tag { display: inline-block; white-space: nowrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

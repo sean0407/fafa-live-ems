@@ -1,6 +1,6 @@
 // 舞台樣張（只給測試用，不會打包進正式的檔案）：不用後端，直接把舞台每一種畫面用假資料畫出來。
 // e2e/t02-stage-gallery.spec.ts 會開這一頁，量每個畫面有沒有超出畫框、字有沒有被切到，並存截圖。
-// 網址參數：theme（newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
+// 網址參數：theme（roundtable、newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
 // bg=1（有背景圖）、logo=1、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）。
 import '@fafa/ui/base.css';
 import '@fafa/ui/fonts.css';
@@ -188,7 +188,7 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
   const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : null, bg: params.get('bg') === '1' ? BG : null };
   return (
-    <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks}>
+    <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94}>
       {shot.node(look)}
     </StageView>
   );

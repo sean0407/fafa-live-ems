@@ -1,6 +1,6 @@
 import { contrast, normalizeHex, readableOn, THEME_PRIMARY, normalizeTheme, type Theme } from './color.js';
 
-// 三種主題的顏色（T02）。這裡是唯一一份：畫面的樣式表只用這裡算出來的 CSS 變數，
+// 每種主題的顏色（T02）。這裡是唯一一份：畫面的樣式表只用這裡算出來的 CSS 變數，
 // 所以測試量到的對比就是畫面上的對比。主辦的主色不管選什麼，文字的對比都在 4.5 以上。
 
 /** 一般文字看得清楚的最低對比（WCAG AA）。 */
@@ -75,6 +75,21 @@ export function themeVars(themeInput: unknown, primary: string | null | undefine
       '--side': panel, '--on-side': text, '--side-now': text, '--on-side-now': ground,
     };
   }
+  if (theme === 'roundtable') {
+    // 從上往下看的宴會廳：粉紅地板、主色桌布、白盤子。揭曉與問答時整片換成主色（樣式表把 --ground 指到 --brand）
+    const floor = '#f9b9c6', pale = '#fdeef1', white = '#ffffff', ink = '#4a0a16', mute = '#7a3341';
+    const onBrand = inkOn(brand, ink, white);
+    const admin = mode === 'admin';
+    return {
+      '--ground': floor, '--on-ground': ink, '--mute-ground': mute,
+      '--card': white, '--on-card': ink, '--mute-card': mute, '--num': textOn(brand, ink, white), '--accent': textOn(brand, ink, white),
+      '--line': ink, '--card-line': floor, '--brand': brand, '--on-brand': onBrand, '--brand-edge': edge(brand, floor, ink), '--card-edge': edge(white, brand, ink),
+      '--bg': admin ? white : pale, '--surface': admin ? pale : white, '--text': ink, '--muted': mute, '--border': floor, '--field': '#b5566a',
+      '--primary': brand, '--primary-text': onBrand, '--primary-edge': contrast(brand, pale) < 3 ? ink : brand,
+      '--danger': '#b3131e', '--danger-text': '#b3131e', '--warn-text': '#7a4f00',
+      '--side': floor, '--on-side': ink, '--side-now': brand, '--on-side-now': onBrand,
+    };
+  }
   const cream = '#f6efdd', ink = '#1b1a17', red = '#b02a12', mute = '#5f584a', bg = '#f3ecd9', surface = '#fbf8f0';
   const onBrand = inkOn(brand, ink, cream);
   return {
@@ -94,8 +109,8 @@ export function themeTextPairs(themeInput: unknown): [text: string, background: 
   return [
     ['--on-ground', '--ground'], ['--mute-ground', '--ground'],
     ['--on-card', '--card'], ['--mute-card', '--card'], ['--num', '--card'], ['--accent', '--card'],
-    // 號外與轉播的內容有些直接排在底上（沒有卡片），主色當字色時兩種底都要夠
-    ...(theme === 'ticket' ? [] : [['--accent', '--ground'] as [string, string]]),
+    // 號外與轉播的內容有些直接排在底上（沒有卡片），主色當字色時兩種底都要夠；圓桌與摸彩券的主色字只放在卡片（盤子）上
+    ...(theme === 'ticket' || theme === 'roundtable' ? [] : [['--accent', '--ground'] as [string, string]]),
     ['--on-brand', '--brand'],
     ['--text', '--bg'], ['--text', '--surface'], ['--muted', '--bg'], ['--muted', '--surface'],
     ['--primary-text', '--primary'], ['--danger-text', '--bg'], ['--danger-text', '--surface'], ['--warn-text', '--surface'], ['--warn-text', '--bg'],

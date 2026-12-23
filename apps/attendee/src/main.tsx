@@ -5,7 +5,7 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientMessage, QuizResult, QuizView, Scene } from '@fafa/protocol';
 import { connectRoom, ElsewhereError, FatalConnectError, shardUrl, tokenAttendee, type ConnectionStatus } from '@fafa/protocol/client';
-import type { PublicLook } from '@fafa/core/color';
+import { normalizeTheme, type PublicLook } from '@fafa/core/color';
 import { showVars } from '@fafa/core/theme';
 import { retryDelayMs } from './retry';
 import { tableUnits } from './fit';
@@ -246,7 +246,7 @@ const SCENE_TEXT: Record<Scene, string> = {
   blackout: '請看大螢幕。',
 };
 
-/** 這場活動的主題顏色（主題加主辦主色算出來的，對比都檢查過）。舊資料沒有主題時當摸彩券。 */
+/** 這場活動的主題顏色（主題加主辦主色算出來的，對比都檢查過）。舊資料沒有主題時用預設的圓桌。 */
 function lookVars(look: PublicLook | undefined) {
   return { ...showVars(look?.theme, look?.primary), ...(look ? { '--primary': look.primary, '--primary-text': look.onPrimary } : {}) };
 }
@@ -267,7 +267,7 @@ function useBackground(background: string | null) {
 
 /** 整頁的底色跟著主題走（沒有背景圖、或背景圖還沒到時看到的就是它）。 */
 function useGround(known: boolean, look: PublicLook | undefined): string {
-  // 已經知道是哪場活動：舊資料沒有主題時當摸彩券，底色也照摸彩券（跟卡片的顏色才是同一組）
+  // 已經知道是哪場活動：舊資料沒有主題時用預設的圓桌，底色也照圓桌（跟卡片的顏色才是同一組）
   const ground = known ? showVars(look?.theme, look?.primary)['--ground'] ?? '' : '';
   // 還不知道（載入中、出錯的畫面）時用原本的底色，那些畫面的字才看得清楚。畫出來之前就換好，不會先閃一格原本的底色
   useLayoutEffect(() => { document.body.style.backgroundColor = ground; return () => { document.body.style.backgroundColor = ''; }; }, [ground]);
@@ -378,7 +378,7 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
     : info.mode === 'dynamic' && !validPass() ? '請用手機的相機掃描現場大螢幕上的 QR 再報到（截圖或舊的 QR 不能用）。'
     : '';
   return (
-    <main class="page att" data-theme={info.look?.theme ?? 'ticket'} data-testid="attendee-page" style={lookVars(info.look)}>
+    <main class="page att" data-theme={normalizeTheme(info.look?.theme)} data-testid="attendee-page" style={lookVars(info.look)}>
       <Band look={info.look} eventName={info.eventName} title="報到" />
       {notice && <section class="card" role="status"><p style="margin:0">{notice}</p></section>}
       {blocked ? (
@@ -647,7 +647,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const who = tokenAttendee(session.token) ?? session.eventId;
   const canSelf = !checkedIn && session.checkin === 'open' && session.selfCheckin !== 'off';
   const needQr = canSelf && session.selfCheckin === 'dynamic' && !(hasPass && validPass());
-  const theme = session.look?.theme ?? 'ticket';
+  const theme = normalizeTheme(session.look?.theme);
   const table = session.you.table ?? '現場安排';
   return (
     <main class="page att" data-theme={theme} data-view={pad ? 'answer' : 'home'} data-testid="attendee-page" style={lookVars(session.look)}>

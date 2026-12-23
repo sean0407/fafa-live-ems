@@ -7,7 +7,7 @@ import { page, shot, type Html } from './layout.js';
 // 寫到的功能與數字要和產品一致：價格與人數只從 core 的價格表來，開放的級距讀資料庫。
 
 const LOOK_SHOT = { ticket: 'stage-draw', newspaper: 'stage-draw-newspaper', broadcast: 'stage-draw-broadcast' } as const;
-const LOOK_NOTE: Record<Theme, string> = { newspaper: '像報紙頭版，適合典禮感', broadcast: '像球賽轉播，深色場地最清楚', ticket: '像一張放大的摸彩券' };
+const LOOK_NOTE: Record<Theme, string> = { roundtable: '從上往下看的宴會廳，賓客報到就入座', newspaper: '像報紙頭版，適合典禮感', broadcast: '像球賽轉播，深色場地最清楚', ticket: '像一張放大的摸彩券' };
 
 const faq: [string, string][] = [
   ['賓客要裝 App 或加好友嗎？', '都不用。掃個人 QR 或現場的活動 QR，用手機瀏覽器就能參加。'],
@@ -88,7 +88,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 </div></section>
 
 <section class="band paper" aria-labelledby="look"><div class="wrap">
-<div class="intro"><h2 id="look"><span>三種風格，</span><span>換成你們公司的樣子</span></h2><p>每場活動自己選風格，再放上 logo、主色和背景圖，不另外收費。大螢幕、手機和報到站會一起換。</p></div>
+<div class="intro"><h2 id="look"><span>風格自己換，</span><span>換成你們公司的樣子</span></h2><p>每場活動自己選風格，再放上 logo、主色和背景圖，不另外收費。大螢幕、手機和報到站會一起換。</p></div>
 <div class="looks">${(['ticket', 'newspaper', 'broadcast'] as const).map((t) => html`<figure>
 <div class="screen">${shot(LOOK_SHOT[t], { sizes: '(min-width:1160px) 360px, (min-width:760px) 31vw, calc(100vw - 40px)', alt: `同一個揭曉畫面換成「${THEME_LABELS[t]}」風格` })}</div>
 <figcaption><strong>${THEME_LABELS[t]}</strong>：${LOOK_NOTE[t]}</figcaption>

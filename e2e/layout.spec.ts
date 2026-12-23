@@ -495,7 +495,7 @@ for (const width of [320, 375]) {
   });
 }
 
-// 三種主題（T02）：會跟著主題換樣子的畫面，每個主題、每個寬度各走一遍。
+// 四種主題（T02）：會跟著主題換樣子的畫面，每個主題、每個寬度各走一遍。
 // 設 SHOTS=資料夾 會把每個畫面存成圖（存完要逐張看：自動檢查量不出欄位被擠扁、對不齊）。
 async function shot(target: Page | Locator, name: string) {
   if (!process.env.SHOTS) return;
@@ -503,7 +503,7 @@ async function shot(target: Page | Locator, name: string) {
   writeFileSync(`${process.env.SHOTS}/${name}.png`, await target.screenshot());
 }
 for (const width of [320, 375]) {
-  for (const theme of [['newspaper', '號外'], ['broadcast', '轉播'], ['ticket', '摸彩券']] as const) {
+  for (const theme of [['newspaper', '號外'], ['broadcast', '轉播'], ['ticket', '摸彩券'], ['roundtable', '圓桌']] as const) {
     test(`${width} 寬度・${theme[1]}主題：後台主視覺、舞台、參加者頁不能橫向捲動 @layout`, async ({ browser }) => {
       test.setTimeout(120_000);
       const ctx = await browser.newContext({ viewport: { width, height: 640 }, isMobile: true });

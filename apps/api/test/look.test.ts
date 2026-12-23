@@ -46,14 +46,14 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: ' #FF0 ' } })).json.look).toMatchObject({ primary: '#ffff00', onPrimary: '#000000' });
     expect((await api('GET', `/api/events/${ev.id}`)).json.look).toMatchObject({ primary: '#ffff00', custom: true });
 
-    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: null } })).json.look).toMatchObject({ primary: '#0c5a47', custom: false });
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: null } })).json.look).toMatchObject({ primary: '#d9232e', custom: false });
   });
 
   it('內容不是 JSON 物件、或大得不合理：回 400／413，不會變成伺服器錯誤', async () => {
@@ -297,10 +297,10 @@ describe('logo 與背景圖', () => {
 describe('主題（T02a）', () => {
   const themeOf = (id: string) => admin<{ theme: string; primary_color: string | null }>('select theme, primary_color from events where id = $1', [id]);
 
-  it('新活動是摸彩券；三種都能選；沒選主色時跟著主題的預設主色走，選過主色就留著', async () => {
+  it('新活動是圓桌；四種都能選；沒選主色時跟著主題的預設主色走，選過主色就留著', async () => {
     const ev = await makeEvent('換主題');
-    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'ticket', primary: '#0c5a47' });
-    for (const [theme, primary] of [['newspaper', '#c4301b'], ['broadcast', '#ffd60a'], ['ticket', '#0c5a47']] as const) {
+    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'roundtable', primary: '#d9232e' });
+    for (const [theme, primary] of [['newspaper', '#c4301b'], ['broadcast', '#ffd60a'], ['ticket', '#0c5a47'], ['roundtable', '#d9232e']] as const) {
       const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { theme } });
       expect(res.status, theme).toBe(200);
       expect(res.json.look).toMatchObject({ theme, primary, custom: false });
@@ -317,7 +317,7 @@ describe('主題（T02a）', () => {
     expect(await themeOf(ev.id)).toEqual([{ theme: 'newspaper', primary_color: null }]);
   });
 
-  it('不是這三種的主題一律不收，也不會存進去；跟主色一起送時，其中一個不行就都不改', async () => {
+  it('不是這四種的主題一律不收，也不會存進去；跟主色一起送時，其中一個不行就都不改', async () => {
     const ev = await makeEvent();
     for (const theme of ['Ticket', 'festive', '', ' ticket', 'newspaper;drop', 3, null, {}, ['ticket'], true]) {
       const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { theme } });
@@ -326,14 +326,14 @@ describe('主題（T02a）', () => {
     }
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', primary: 'red' } })).status).toBe(400);
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'nope', primary: '#000000' } })).status).toBe(400);
-    expect(await themeOf(ev.id)).toEqual([{ theme: 'ticket', primary_color: null }]);
+    expect(await themeOf(ev.id)).toEqual([{ theme: 'roundtable', primary_color: null }]);
     // 資料庫函式與資料表自己也擋（就算有程式繞過 API）
     for (const bad of ['festive', '', null]) {
       await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_event_theme($1, $2)', [ev.id, bad]))).rejects.toThrow('fafa:bad_theme');
     }
     await expect(admin("update events set theme = 'festive' where id = $1", [ev.id])).rejects.toThrow(/check constraint/);
     await expect(admin('update events set theme = null where id = $1', [ev.id])).rejects.toThrow(/not-null|null value/);
-    expect(await themeOf(ev.id)).toEqual([{ theme: 'ticket', primary_color: null }]);
+    expect(await themeOf(ev.id)).toEqual([{ theme: 'roundtable', primary_color: null }]);
   });
 
   it('別的組織的人改不了；不是成員直接叫資料庫函式也沒用；應用程式的角色不能直接改那一欄', async () => {
@@ -349,11 +349,11 @@ describe('主題（T02a）', () => {
     }
     // 這個組織的成員也不能跳過函式直接改（少了活動有沒有結束的檢查與操作紀錄）
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query("update events set theme = 'broadcast' where id = $1", [ev.id]))).rejects.toThrow(/permission denied/);
-    expect(await themeOf(ev.id)).toEqual([{ theme: 'ticket', primary_color: null }]);
+    expect(await themeOf(ev.id)).toEqual([{ theme: 'roundtable', primary_color: null }]);
     // 別的組織的人在自己的活動可以改，而且不影響這一場
     const theirs = (await call('POST', '/api/events', { user: other.user, org: other.orgId, body: { name: '別家的活動', date: '2027-01-22' } })).json.event as { id: string };
     expect((await call('PUT', `/api/events/${theirs.id}/look`, { user: other.user, org: other.orgId, body: { theme: 'newspaper' } })).status).toBe(200);
-    expect(await themeOf(ev.id)).toEqual([{ theme: 'ticket', primary_color: null }]);
+    expect(await themeOf(ev.id)).toEqual([{ theme: 'roundtable', primary_color: null }]);
     // 我們也改不了他們的
     expect((await api('PUT', `/api/events/${theirs.id}/look`, { body: { theme: 'broadcast' } })).status).toBeGreaterThanOrEqual(403);
     expect((await themeOf(theirs.id))[0]!.theme).toBe('newspaper');
@@ -492,7 +492,7 @@ describe('舞台上的得獎者顯示（T11b）', () => {
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', winner: { show: 'nope', mask: false } } })).status).toBe(400);
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'nope', winner: { show: 'name', mask: false } } })).status).toBe(400);
     expect(await settingsOf(ev.id)).toBeNull();
-    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'ticket', winner: { show: 'name_dept', mask: false } });
+    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'roundtable', winner: { show: 'name_dept', mask: false } });
     // 資料庫函式自己也擋
     for (const [show, mask] of [['festive', false], [null, false], ['name', null]] as const) {
       await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_winner_display($1, $2, $3)', [ev.id, show, mask]))).rejects.toThrow('fafa:bad_winner_display');
@@ -521,13 +521,13 @@ describe('舞台的抽獎規則文字（T11c，AC-DRW-13）', () => {
     expect((await lookOf(ev.id)).look).toMatchObject({ rules: null });
     const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { rules: '  到服務台領獎  \n\n  每人限領一次 ' } });
     expect(res.status, res.text).toBe(200);
-    expect(res.json.look).toMatchObject({ rules: '到服務台領獎\n每人限領一次', theme: 'ticket' });
+    expect(res.json.look).toMatchObject({ rules: '到服務台領獎\n每人限領一次', theme: 'roundtable' });
     expect(await rulesOf(ev.id)).toBe('到服務台領獎\n每人限領一次');
     expect((await call('GET', `/api/look/${ev.id}`)).json.look).toMatchObject({ rules: '到服務台領獎\n每人限領一次' });
     // 空白也當成改回自動
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { rules: '   ' } })).json.look).toMatchObject({ rules: null });
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { rules: '再寫一次' } })).status).toBe(200);
-    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { rules: null } })).json.look).toMatchObject({ rules: null, theme: 'ticket' });
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { rules: null } })).json.look).toMatchObject({ rules: null, theme: 'roundtable' });
     expect(await rulesOf(ev.id)).toBeNull();
     const audit = await admin<{ detail: Record<string, unknown> }>("select detail from audit_log where event_id = $1 and detail->>'item' = 'rules' order by id", [ev.id]);
     expect(audit.map((a) => a.detail.custom)).toEqual([true, false, true, false]);
@@ -541,7 +541,7 @@ describe('舞台的抽獎規則文字（T11c，AC-DRW-13）', () => {
       expect(res.json.code, JSON.stringify(rules)).toBe('bad_draw_rules');
     }
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', rules: 'a\u0007b' } })).status).toBe(400);
-    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'ticket', rules: null });
+    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'roundtable', rules: null });
     // 審查回歸：資料庫的上限和 API 一樣是 300 字（不算換行），C1 控制字元也擋
     for (const text of ['   ', 'a\u0007b', 'a\u0085b', 'a\u009bb', '一\n二\n三\n四\n五\n六\n七\n八\n九', '字'.repeat(301), '字'.repeat(1001)]) {
       await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_draw_rules($1, $2)', [ev.id, text])), JSON.stringify(text)).rejects.toThrow('fafa:bad_draw_rules');
@@ -575,7 +575,7 @@ describe('自訂的領獎說明（AC-DRW-13）', () => {
     expect((await lookOf(ev.id)).look).toMatchObject({ claim: null });
     const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: `  ${NOTE}　 ` } });
     expect(res.status, res.text).toBe(200);
-    expect(res.json.look).toMatchObject({ claim: NOTE, rules: null, theme: 'ticket' });
+    expect(res.json.look).toMatchObject({ claim: NOTE, rules: null, theme: 'roundtable' });
     expect(await noteOf(ev.id)).toBe(NOTE);
     expect((await call('GET', `/api/look/${ev.id}`)).json.look).toMatchObject({ claim: NOTE });
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { claim: '   ' } })).json.look).toMatchObject({ claim: null });
@@ -594,7 +594,7 @@ describe('自訂的領獎說明（AC-DRW-13）', () => {
       expect([res.status, res.json.code], JSON.stringify(claim)).toEqual([400, 'bad_claim_note']);
     }
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', claim: 'a\u0007b' } })).status).toBe(400);
-    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'ticket', claim: null });
+    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'roundtable', claim: null });
     for (const text of ['', '   ', ' 前後有空白 ', '第一行\n第二行', 'a\tb', 'a\u009bb', 'a\u2029b', '字'.repeat(81)]) {
       await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_claim_note($1, $2)', [ev.id, text])), JSON.stringify(text)).rejects.toThrow('fafa:bad_claim_note');
     }

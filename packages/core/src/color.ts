@@ -4,18 +4,18 @@ import { normalizeWinnerDisplay, type WinnerDisplay } from './winner.js';
 
 /**
  * 主題：一場活動的舞台、參加者頁、控台、報到站長什麼樣子（T02）。
- * newspaper 號外、broadcast 轉播、ticket 摸彩券。舊資料沒有主題時一律當 ticket。
+ * roundtable 圓桌（預設）、newspaper 號外、broadcast 轉播、ticket 摸彩券。
  */
-export const THEMES = ['newspaper', 'broadcast', 'ticket'] as const;
+export const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 export type Theme = (typeof THEMES)[number];
-export const DEFAULT_THEME: Theme = 'ticket';
-export const THEME_LABELS: Record<Theme, string> = { newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+export const DEFAULT_THEME: Theme = 'roundtable';
+export const THEME_LABELS: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
 /** 不認得的值（舊資料、被改過的本機資料）一律當預設主題。 */
 export function normalizeTheme(input: unknown): Theme {
   return THEMES.find((t) => t === input) ?? DEFAULT_THEME;
 }
 /** 主辦沒有自己選主色時，每個主題用自己的預設主色。 */
-export const THEME_PRIMARY: Record<Theme, string> = { newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+export const THEME_PRIMARY: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
 export const DEFAULT_PRIMARY = THEME_PRIMARY[DEFAULT_THEME];
 const HEX = /^#[0-9a-f]{6}$/;
 
@@ -59,7 +59,7 @@ export function lookColors(primary: string | null | undefined, theme: Theme = DE
 
 /** API 給畫面的主視覺。圖片網址帶內容的雜湊，換圖就換網址，所以可以永久快取。 */
 export interface Look {
-  /** 主題（號外、轉播、摸彩券） */
+  /** 主題（圓桌、號外、轉播、摸彩券） */
   theme: Theme;
   primary: string;
   onPrimary: '#000000' | '#ffffff';

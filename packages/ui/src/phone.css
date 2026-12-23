@@ -1,5 +1,5 @@
 /* 參加者手機頁的樣子（T02c）。手機頁（apps/attendee）與後台「主視覺」的手機預覽共用這一份。
-   三種主題（號外、轉播、摸彩券），照 design/directions-v2.html 的手機畫面。只用系統字型（--f-head、--f-num 在 base.css 依主題指到系統字型）。
+   四種主題（圓桌、號外、轉播、摸彩券）。只用系統字型（--f-head、--f-num 在 base.css 依主題指到系統字型）。
    顏色都來自主題算出來的變數（core 的 showVars，寫在 .att 那個元素上），這裡不寫死主題色。
    有背景圖時字都在不透明的色塊上（--card、--brand），不直接排在底上。 */
 .att {
@@ -8,6 +8,7 @@
   color: var(--on-card);
 }
 main.att { max-width: 480px; padding: 12px; }
+.att[data-theme="roundtable"] { --radius: 22px; --f-head: var(--f-hei); }
 .att[data-theme="ticket"] { --radius: 10px; }
 .att[data-theme="newspaper"] { --radius: 2px; }
 .att[data-theme="broadcast"] { --radius: 0px; --danger: #ff9a8f; }
@@ -128,5 +129,33 @@ main.att[data-view="answer"] { display: flex; flex-direction: column; min-height
 .att .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* 直接放在頁面底色上的（不在卡片裡），字色跟著底色 */
 main.att > .sr { color: var(--on-ground); }
+/* 圓桌：桌次是一張從上往下看的桌子，外圈是椅子；報到之後椅子坐滿。其他地方都是圓角，活動名稱直接放在粉紅地板上 */
+.att[data-theme="roundtable"] .look-band { padding-inline: 6px; background: var(--ground); color: var(--on-ground); box-shadow: none; }
+.att[data-theme="roundtable"] .look-band .logo-chip { border-radius: 12px; }
+.att[data-theme="roundtable"] .card { border-color: transparent; box-shadow: 0 0 0 2px var(--card-edge); }
+.att[data-theme="roundtable"] button:not(.quiz-button) { border-radius: 999px; }
+.att[data-theme="roundtable"] input { border-radius: 14px; }
+.att[data-theme="roundtable"] .pass-a { justify-items: center; text-align: center; padding-bottom: 4px; }
+.att[data-theme="roundtable"] .pass-status { width: 100%; }
+.att[data-theme="roundtable"] .checked { justify-content: center; }
+.att[data-theme="roundtable"] .pass-b { --d: min(100vw - 72px, 264px); justify-self: center; width: var(--d); height: var(--d); margin: 10px 0 18px; padding: 0; border: 0; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+@supports (width: 1cqw) { .att[data-theme="roundtable"] .pass-b { --d: min(100cqw - 48px, 264px); } }
+/* 椅子是一圈圓點（點狀框線），桌子在裡面 */
+.att[data-theme="roundtable"] .pass-b::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 17px dotted var(--card-line); }
+.att[data-theme="roundtable"] .pass[data-checked="true"] .pass-b::before { border-color: var(--on-card); }
+.att[data-theme="roundtable"] .pass-b::after { content: ""; position: absolute; inset: 25px; border-radius: 50%; background: var(--brand); box-shadow: inset 0 0 0 2px var(--brand-edge); }
+.att[data-theme="roundtable"] .pass-b > * { position: relative; z-index: 1; max-width: calc(var(--d) - 84px); background: var(--brand); color: var(--on-brand); }
+.att[data-theme="roundtable"] .pass-label { margin: 0; font-size: 16px; line-height: 1.2; }
+.att[data-theme="roundtable"] .pass-table { text-align: center; line-height: 1.1; font-size: clamp(22px, calc((var(--d) - 92px) / var(--u, 2)), 112px); }
+.att[data-theme="roundtable"] .pass-scene { border-top: 0; padding-top: 0; text-align: center; }
+.att[data-theme="roundtable"] .prize-won { border: 0; }
+.att[data-theme="roundtable"] .prize-hello { border-radius: 22px 22px 0 0; }
+.att[data-theme="roundtable"] .prize-strip { padding-inline: 18px; }
+.att[data-theme="roundtable"] .pad-top { border-radius: 999px; padding: 8px 22px; }
+.att[data-theme="roundtable"] .quiz-buttons { padding: 3px; }
+.att[data-theme="roundtable"] :is(.pass-name, .prize-won .prize-name, .quiz-result p, .pass-table) { text-wrap: balance; }
+.att[data-theme="roundtable"] .quiz-button { border-radius: 26px; padding: 14px 16px; }
+@media (prefers-reduced-motion: no-preference) { .att[data-theme="roundtable"] .pass[data-checked="true"] .pass-b::before { animation: seat-in .5s ease-out; } }
+@keyframes seat-in { from { transform: rotate(-24deg) scale(1.08); } to { transform: none; } }
 /* 後台「主視覺」的手機預覽：同一份樣式畫在一個小框裡 */
 .look-phone.att { background-color: var(--ground); padding: 10px; }

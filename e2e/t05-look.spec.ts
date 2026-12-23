@@ -118,12 +118,12 @@ test('主視覺套用到後台預覽、舞台、參加者頁；兩場活動長�
   await stageB.close();
 });
 
-test('三種主題各 12 種極端主色：畫面上實際量到的文字對比都在 4.5 以上；可以改回預設、移除圖片', async ({ page }) => {
+test('四種主題各 12 種極端主色：畫面上實際量到的文字對比都在 4.5 以上；可以改回預設、移除圖片', async ({ page }) => {
   await loginAndCreateOrg(page);
   await createEvent(page, '對比測試');
   const stage = page.getByTestId('preview-stage');
   const phone = page.getByTestId('preview-phone');
-  for (const theme of ['newspaper', 'broadcast', 'ticket']) {
+  for (const theme of ['newspaper', 'broadcast', 'ticket', 'roundtable']) {
     // 還沒儲存的主題也即時反映在預覽上
     await page.getByTestId(`theme-${theme}`).locator('input').check();
     await expect(stage).toHaveAttribute('data-theme', theme);
@@ -143,8 +143,8 @@ test('三種主題各 12 種極端主色：畫面上實際量到的文字對比�
 
   await setColor(page, '#123456');
   await page.getByRole('button', { name: '改回預設' }).click();
-  // 沒有自己選主色時，用目前主題（摸彩券）的預設主色
-  await expect(page.getByLabel('色碼')).toHaveValue('#0c5a47');
+  // 沒有自己選主色時，用目前主題（圓桌）的預設主色
+  await expect(page.getByLabel('色碼')).toHaveValue('#d9232e');
   await expect(page.getByRole('button', { name: '改回預設' })).toHaveCount(0);
 
   // 不是圖片的檔案：說明原因，什麼都不上傳
