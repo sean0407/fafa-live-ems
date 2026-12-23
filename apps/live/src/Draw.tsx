@@ -32,7 +32,7 @@ const BOARD_REFRESH_MS = 15_000;
  * 獎項設了自動揭曉時，由主控的這台倒數，到了送出和按「揭曉」一樣的請求；隨時可以提早按，或停下來改成手動。
  * 揭曉之後才能作廢某一位、重抽補缺額（AC-DRW-05）。另有現場加碼（AC-DRW-06）與指定頒獎（AC-DRW-07）。
  */
-export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local, epoch, clock }: {
+export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local, epoch, clock, onDenied }: {
   /** 操作區現在是不是抽獎；不是的話只是藏起來，自動揭曉照樣倒數 */
   show: boolean;
   eventId: string; online: boolean; draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void; getToken: () => Promise<string>;
@@ -42,6 +42,8 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   epoch: number | null;
   /** 伺服器時間的錨點（自動揭曉用）；離線時是 local */
   clock: ClockAnchor | 'local' | null;
+  /** 伺服器說沒有權限了：外面的舞台縮圖也要收起來 */
+  onDenied?: () => void;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState('');
@@ -77,8 +79,8 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     if (!alive.current) return;
     setError(e.message);
     // 換不到憑證（登出了、被移出這家公司）和伺服器拒絕一樣：把面板收起來
-    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) setGone(true);
-  }, []);
+    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) { setGone(true); onDenied?.(); }
+  }, [onDenied]);
   /** 只用最後送出的那一次的回應：先送的比較晚回來時不會蓋掉新的 */
   const boardCall = useRef(0);
   const loadBoard = useCallback(async (quiet = false): Promise<Board | null> => {

@@ -168,8 +168,8 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   await expect(stagePage.getByTestId('stage-draw')).toHaveAttribute('data-settled', 'true');
   expect(await stagePage.getByTestId('draw-winner').locator('span').allTextContents()).toEqual(first);
   await shot(stagePage, 't08-stage-2');
-  await expect(consolePage.getByTestId('draw-winners').locator('li')).toHaveCount(2);
-  for (const name of first) await expect(consolePage.getByTestId('draw-winners')).toContainText(name);
+  await expect(consolePage.getByTestId('draw-panel').getByTestId('draw-winners').locator('li')).toHaveCount(2);
+  for (const name of first) await expect(consolePage.getByTestId('draw-panel').getByTestId('draw-winners')).toContainText(name);
 
   // 同一個獎項再抽一輪：只剩 1 個名額；中過獎的不會再中
   const again = consolePage.getByTestId('draw-panel');
@@ -302,7 +302,7 @@ test('舞台 1920：一次抽出 120 位自動分頁；換一輪從第 1 頁開�
   await shot(consolePage, 't08-console-120');
   await expectFits('50 位一頁');
   // 控台列出全部 120 位，可以捲
-  await expect(consolePage.getByTestId('draw-winners').locator('li')).toHaveCount(120);
+  await expect(consolePage.getByTestId('draw-panel').getByTestId('draw-winners').locator('li')).toHaveCount(120);
   // 自動換頁
   await expect(stagePage.getByTestId('draw-page')).toHaveText('（第 2／3 頁）', { timeout: 15_000 });
 
@@ -519,6 +519,8 @@ test('伺服器一直不回應：十幾秒後按鈕解鎖並說明，再按一�
   await draw.getByTestId('draw-reload').click();
   await expect(draw.getByRole('alert')).toContainText('不是這家公司的成員');
   await expect(draw.getByTestId('draw-winners')).toHaveCount(0);
+  // 舞台縮圖也一起收起來，不留得獎者
+  await expect(consolePage.getByTestId('stage-live')).toHaveCount(0);
   await expect(draw.getByTestId('draw-reload')).toHaveCount(0);
 });
 

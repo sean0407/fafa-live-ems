@@ -155,6 +155,10 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   // ---- 備份：完成一輪還沒備份就提醒；匯出檔和這台的紀錄一致 ----
   const backup = () => consolePage.getByTestId('offline-backup');
   await expect(backup().getByTestId('offline-backup-remind')).toBeVisible();
+  // 審查回歸：備份卡片在下面，不一定看得到；上方的離線橫幅也要提醒，按了就到「匯出」那顆
+  await consolePage.getByTestId('offline-backup-go').click();
+  await expect(backup().getByTestId('offline-backup-save')).toBeFocused();
+  await expect(backup().getByTestId('offline-backup-save')).toBeInViewport();
   await expect(backup().getByTestId('offline-backup-count')).toContainText('2 筆離線紀錄，其中 2 筆還沒備份');
   const [download] = await Promise.all([consolePage.waitForEvent('download'), backup().getByTestId('offline-backup-save').click()]);
   expect(download.suggestedFilename()).toMatch(/^fafa-control-[a-z0-9]+-\d{8}-\d{6}\.json$/i);
@@ -172,6 +176,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(backup().getByTestId('offline-backup-remind')).toBeVisible();
   await backup().getByTestId('offline-backup-confirm').getByRole('button', { name: '已經存好' }).click();
   await expect(backup().getByTestId('offline-backup-remind')).toHaveCount(0);
+  await expect(consolePage.getByTestId('offline-backup-go')).toHaveCount(0);
   await expect(backup().getByTestId('offline-backup-count')).toContainText('都已經備份');
 
   // ---- 再抽一輪後整輪取消；抽過的人不會再被抽到 ----

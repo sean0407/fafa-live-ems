@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { offlineStageBoard, reconcileHref } from '@fafa/core';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { DrawPanel } from './Draw';
@@ -17,9 +18,11 @@ interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]
  * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
  * 這裡做的每件事都寫成這台的離線紀錄，回到線上後補傳。
  */
-export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, resetDraw, onStage, pausedGame, tab, frame }: {
+export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQuiz, resetDraw, onStage, pausedGame, tab, notes, onBackupDue }: {
   eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
   draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void;
+  /** 開始了一場問答：大螢幕換到問答 */
+  onQuiz: () => void;
   /** 剛進來（切到離線、或離線中重開瀏覽器）：把抽獎畫面換成這台紀錄算出來的 */
   resetDraw: (view: DrawView | null) => void;
   /** 舞台視窗要顯示的抽獎與問答畫面 */
@@ -27,8 +30,10 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
   /** 切到離線時線上正在進行的問答（名稱）；沒有是 null */
   pausedGame: string | null;
   tab: WorkTab;
-  /** 把這裡的面板放進控台的操作區（舞台縮圖與分頁由控台畫） */
-  frame: (panels: ReactNode) => ReactNode;
+  /** 提醒放在控台上方的這一塊（操作區裡放的是面板） */
+  notes: HTMLElement | null;
+  /** 剛抽完一輪、還沒備份 */
+  onBackupDue: (due: boolean) => void;
 }) {
   const now = useRef({ local, source, epoch });
   now.current = { local, source, epoch };
@@ -79,8 +84,11 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
   const local$ = useCallback(<T,>(path: string, body?: unknown) => engine.call<T>(path, body), [engine]);
   const noToken = useCallback(async () => '', []);
   const ready = snap !== null;
-  return (
-    <div className="stack" data-testid="offline-area" data-records={snap?.records.length ?? 0}>
+  const due = snap !== null && backupDue(snap).round;
+  useEffect(() => { onBackupDue(due); }, [due, onBackupDue]);
+  useEffect(() => () => onBackupDue(false), [onBackupDue]);
+  const warnings = (
+    <>
       {error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-engine-error">{error}</p>}
       {snap?.packBehind && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-pack-behind">{PACK_BEHIND}</p>}
       {snap && !snap.packBehind && blocked(snap) && (
@@ -92,11 +100,16 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
       {pausedGame && (
         <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-paused-game">線上的「{pausedGame}」問答進行到一半：離線時不能繼續（答案與分數在伺服器上）。回到線上後可以接著進行或結束；離線時可以在「問答」另外開一場舞台模式問答。</p>
       )}
-      {frame(ready && <>
-      <OfflineTeam show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
+    </>
+  );
+  return (
+    <div className="work-off" data-testid="offline-area" data-records={snap?.records.length ?? 0}>
+      {notes && createPortal(warnings, notes)}
+      {ready && <>
+      <OfflineTeam onStart={onQuiz} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       <DrawPanel show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
-      </>)}
+      </>}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
     </div>
   );
@@ -135,7 +148,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return (
-    <section className="card stack" data-testid="offline-backup" data-due={due.count} data-remind={due.round}>
+    <section className="card stack work-backup" data-testid="offline-backup" data-due={due.count} data-remind={due.round}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2 style={{ margin: 0 }}>離線紀錄備份</h2>
         <span className="tag offline-tag">離線產生</span>
@@ -160,7 +173,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
 }
 
 /** 離線的舞台模式問答（AC-OFF-08）：題目出在同一台電腦的舞台視窗，計分在這台。 */
-function OfflineTeam({ show, call, epoch, changed }: { show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+function OfflineTeam({ show, call, epoch, changed, onStart }: { onStart: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
   const [from, setFrom] = useState<'tables' | 'custom'>('tables');
@@ -177,6 +190,7 @@ function OfflineTeam({ show, call, epoch, changed }: { show: boolean; call: <T>(
     try {
       const r = await call<Pick<TeamBoard, 'view' | 'last'>>(path, body);
       setBoard((b) => (b ? { ...b, view: r.view, last: r.last } : b));
+      if (path === 'team/start') onStart();
     } catch (e) { setError((e as Failure).message); void load(); } finally { setBusy(false); }
   };
   const view = board?.view ?? null;

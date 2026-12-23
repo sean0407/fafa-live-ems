@@ -9,6 +9,9 @@ import react from '@vitejs/plugin-react';
 export const FAKE_EVENT = '11111111-2222-4333-8444-555555555555';
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
+/** 舞台圖片的代號（格式和真的一樣） */
+export const fakeRef = (i: number) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}-${i.toString(16).padStart(16, '0')}`;
+
 export async function serveConsole(): Promise<{ server: ViteDevServer; base: string }> {
   const server = await createServer({
     configFile: false, root: resolve('apps/live'), base: '/live/', publicDir: resolve('apps/api/public'), plugins: [react()], logLevel: 'error',
@@ -21,9 +24,10 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 }
 
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number }
+export interface FakeOptions { theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ stageLost?: boolean }
 
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<void> {
+/** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -37,6 +41,9 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<void
   let step = 0;
   let epoch = o.holder === 'none' ? 0 : 1;
   let holder = o.holder ?? 'me';
+  /** 房間手上的抽獎畫面：只有送得到房間的才算 */
+  let roomDraw: unknown = null;
+  let offline: { since: string; source: string } | null = null;
   let send: (m: unknown) => void = () => undefined;
   const cast = (p: FakePrize) => ({ id: p.id, name: p.name, animation: p.animation, image: null, quantity: p.quantity, left: p.left, kind: p.kind, provider: null });
   const recent = Array.from({ length: 6 }, (_, i) => person(i).n.replace(/^(.).(.*)$/, '$1○$2'));
@@ -54,22 +61,36 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<void
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
+  const welcome = () => send({ t: 'welcome', ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
-    send = (m) => ws.send(JSON.stringify(m));
+    send = (m) => { if ((m as { t: string }).t === 'draw') roomDraw = (m as { d: unknown }).d; ws.send(JSON.stringify(m)); };
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
-      if (m.t === 'hello') send({ t: 'welcome', now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw, drawLast: seq, quiz, team: null });
+      if (m.t === 'hello') welcome();
       if (m.t === 'ping') send({ t: 'pong' });
       if (m.t === 'scene') toScene(m.s!, m.i);
     });
   });
-  const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: `ref${i}`, image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));
+  const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: fakeRef(i), image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));
   const look = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: false, winner: { show: 'name_dept', mask: false } };
   const api = (path: string, body: Record<string, unknown>): unknown => {
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
-      case 'control': return { epoch, holder, status: 'checkin', at: null, offline: null };
-      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline: null };
+      case 'control': return { epoch, holder, status: 'checkin', at: null, offline };
+      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline };
+      // 離線備援：名單、獎項存到這台（控台自己接手抽獎），圖片都沒有
+      case 'offline/pack': return {
+        v: 1, at: new Date().toISOString(),
+        event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
+        look: { ...look, rules: null, claim: null },
+        roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })),
+        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: [], images: [], syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
+        prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, round: 1 })),
+      };
+      case 'offline/set':
+        offline = body.on ? { since: new Date().toISOString(), source: body.source as string } : null;
+        send({ t: 'offline', on: !!offline });
+        return { offline };
       case 'connections': return { attendees: 231, partial: false };
       case 'stage/images': return { images: pictures };
       case 'stage/list': return { stages: [] };
@@ -91,6 +112,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<void
         const count = draw!.count as number;
         now.left -= count; now.rounds += 1;
         draw = { ...draw, phase: 'revealed', prize: cast(now), winners: Array.from({ length: count }, (_, i) => ({ id: `w${seq}-${i}`, ...person(seq * 5 + i) })) };
+        if (o.stageLost) return { view: draw, stage: false };
         send({ t: 'draw', d: draw });
         return { view: draw, stage: true, revealed: true };
       }
@@ -105,11 +127,12 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<void
     const path = new URL(route.request().url()).pathname;
     const json = (v: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
-    if (path.endsWith('/room-token')) return json({ token: `${b64({ x: 4102444800 })}.sig` });
+    if (path.endsWith('/room-token')) return json({ token: `${b64({ x: Math.floor(Date.now() / 1000) + 600 })}.sig` });
     if (path.startsWith('/api/look/')) return json({ name, look });
     if (path.endsWith('/checkin/board')) return json({ total: people, checkedIn: Math.round(people * 0.8), missingTotal: 57, departments: [...new Set(['業務部', '研發一處', '財務部', person(0).d])].map((d) => ({ name: d, total: 60, checkedIn: 41 })), missing: Array.from({ length: 57 }, (_, i) => ({ name: person(i).n, employeeNo: `A${1000 + i}`, department: person(i).d, table: `第 ${(i % 24) + 1} 桌` })) });
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
     return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);
   });
+  return { welcome };
 }

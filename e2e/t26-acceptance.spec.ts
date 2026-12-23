@@ -227,6 +227,7 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   // 測試用的瀏覽器不一定肯長期保存資料，不等「離線就緒」；活動資料存好、可以按切換就行
+  await openTab(consolePage, 'gear');
   await expect(consolePage.getByTestId('offline-saved')).toBeVisible({ timeout: 30_000 });
   const stationCtx = await browser.newContext({ viewport: { width: 320, height: 480 } });
   const station = await stationCtx.newPage();
@@ -239,11 +240,14 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   for (const width of [320, 375]) {
     // 控台：每一塊都靠同一條左邊、一塊接一塊往下，不並排
     await consolePage.setViewportSize({ width, height: 480 });
-    const blocks = await consolePage.locator('main.con > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })));
-    expect(blocks.length).toBeGreaterThan(3);
-    for (const [i, b] of blocks.entries()) {
-      expect(Math.abs(b.left - blocks[0]!.left), `第 ${i + 1} 塊的左邊`).toBeLessThanOrEqual(1);
-      if (i > 0) expect(b.top, `第 ${i + 1} 塊在上一塊下面`).toBeGreaterThanOrEqual(blocks[i - 1]!.bottom - 1);
+    for (const tab of ['draw', 'quiz', 'checkin', 'gear'] as const) {
+      await openTab(consolePage, tab);
+      const blocks = await consolePage.locator('.con > header, .con-scenes, .work-tabs, .stage-mini, .panel:not([hidden]) > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })));
+      expect(blocks.length, tab).toBeGreaterThan(3);
+      for (const [i, b] of blocks.entries()) {
+        expect(Math.abs(b.left - blocks[0]!.left), `${tab} 第 ${i + 1} 塊的左邊`).toBeLessThanOrEqual(1);
+        if (i > 0) expect(b.top, `${tab} 第 ${i + 1} 塊在上一塊下面`).toBeGreaterThanOrEqual(blocks[i - 1]!.bottom - 1);
+      }
     }
     // 舞台：維持 16:9、整個在畫面裡
     await stage.setViewportSize({ width, height: 640 });

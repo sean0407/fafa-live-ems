@@ -1,7 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
-import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
+import { makePng } from '../apps/api/test/png';
+import { FAKE_EVENT, fakeConsole, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab, worstTextContrast } from './helpers';
 
 // 控台的版面（改版計畫任務 C）：1366×768 的筆電上，抽完一個獎、玩完一題都不用捲動；手機寬度沒有東西跑出去。
@@ -15,9 +16,10 @@ test.afterAll(async () => { await server?.close(); });
 
 const shot = async (page: Page, name: string, fullPage = false) => { if (SHOTS) { await page.waitForTimeout(700); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage }); } };
 async function open(page: Page, o: FakeOptions = {}) {
-  await fakeConsole(page, o);
+  const fake = await fakeConsole(page, o);
   await page.goto(`${base}/live/console/${FAKE_EVENT}`);
   await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  return fake;
 }
 /** 整頁不用捲，而且主要按鈕整顆都在畫面裡 */
 async function expectNoScroll(page: Page, button: ReturnType<Page['locator']>, what: string) {
@@ -152,3 +154,78 @@ test('375 寬抽一位：轉動時跳動的燈不會跑出畫面', async ({ page
   await expect(page.getByTestId('draw-spinning')).toBeVisible();
   for (let i = 0; i < 8; i++) { await expectMobileLayoutOk(page); await page.waitForTimeout(200); }
 });
+
+test('審查回歸：揭曉成功但舞台沒收到時，縮圖和舞台一樣還在轉，不會先顯示得獎者', async ({ page }) => {
+  await open(page, { stageLost: true });
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  for (let i = 0; i < 4; i++) await big.click();
+  await expect(page.getByTestId('draw-panel').getByTestId('draw-winners')).toBeVisible();
+  await expect(page.getByTestId('draw-panel').getByRole('alert')).toContainText('舞台沒有收到');
+  await expect(page.getByTestId('stage-mini-draw')).toContainText('還沒揭曉');
+  await expect(page.getByTestId('stage-live').getByTestId('draw-winner')).toHaveCount(0);
+});
+
+test('審查回歸：伺服器說沒有權限後，縮圖也收起來，不留得獎者', async ({ page }) => {
+  await open(page);
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  for (let i = 0; i < 4; i++) await big.click();
+  await expect(page.getByTestId('stage-live').getByTestId('draw-winner').first()).toBeAttached();
+  await page.route('**/draw/board', (route) => route.fulfill({ status: 403, json: { error: '你已經不是這家公司的成員。' } }));
+  await page.getByTestId('draw-reload').click();
+  await expect(page.getByTestId('draw-panel').getByRole('alert')).toContainText('不是這家公司的成員');
+  await expect(page.getByTestId('stage-live')).toHaveCount(0);
+});
+
+test('審查回歸：換到還沒載好的圖片時，縮圖先留著上一個畫面，載好才換', async ({ page }) => {
+  await open(page, { images: 1 });
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route(`**/stage-${fakeRef(0)}`, async (route) => { await held; await route.fulfill({ contentType: 'image/png', body: Buffer.from(makePng(16, 9, () => [30, 120, 200])) }); });
+  const frame = page.getByTestId('stage-live').getByTestId('stage-scene');
+  await page.locator('.con-scenes').getByRole('button', { name: '抽獎規則' }).click();
+  await expect(frame).toHaveAttribute('data-view', 'rules');
+  await page.getByTestId('scene-image').click();
+  await expect(page.getByTestId('console-scene')).toHaveText('贊助商感謝頁 1');
+  await expect(frame).toHaveAttribute('data-view', 'rules');
+  release();
+  await expect(frame).toHaveAttribute('data-view', 'image');
+});
+
+for (const width of [1366, 375]) {
+  test(`審查回歸（${width} 寬）：切換離線時操作區不重來；離線抽完一輪，上方就提醒備份`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    const fake = await open(page);
+    await page.getByTestId('work-gear').click();
+    await expect(page.getByTestId('offline-saved')).toBeVisible();
+    for (const id of ['stage-mini', 'board', 'offline-card']) await page.getByTestId(id).evaluate((el) => { (el as HTMLElement & { kept?: boolean }).kept = true; });
+    await page.getByTestId('offline-enter').click();
+    await page.getByText(/全部名單都算已到/).click();
+    await page.getByTestId('offline-confirm').click();
+    await expect(page.getByTestId('offline-area')).toBeAttached();
+    for (const id of ['stage-mini', 'board', 'offline-card']) expect(await page.getByTestId(id).evaluate((el) => (el as HTMLElement & { kept?: boolean }).kept), id).toBe(true);
+    await expectMobileLayoutOk(page);
+    await shot(page, `off${width}-gear`, true);
+    await page.getByTestId('work-draw').click();
+    const panel = page.getByTestId('offline-area').getByTestId('draw-panel');
+    const big = panel.locator('.next button.primary');
+    await expect(big).toBeEnabled();
+    await shot(page, `off${width}-draw`, true);
+    await big.click();
+    await expect(big).toContainText('開始抽');
+    // 大螢幕自己換到抽獎，不用另外按
+    await expect(page.getByTestId('stage-mini-draw')).toContainText('準備抽');
+    // 網路還連著時，換憑證會讓房間再打一次招呼：這台準備好的這一輪不能被清掉
+    fake.welcome();
+    await page.waitForTimeout(300);
+    for (const label of ['開始抽', '確定開始', '揭曉']) { await expect(big).toContainText(label); await expect(big).toBeEnabled(); await big.click(); }
+    await expect(panel.getByTestId('draw-winners')).toBeVisible();
+    await expect(page.getByTestId('stage-live').getByTestId('draw-winner')).toHaveCount(1);
+    const go = page.getByTestId('offline-backup-go');
+    await expect(go).toBeInViewport();
+    await expectMobileLayoutOk(page);
+    await shot(page, `off${width}-revealed`, true);
+    await go.click();
+    await expect(page.getByTestId('offline-backup-save')).toBeFocused();
+    await expect(page.getByTestId('offline-backup-save')).toBeInViewport();
+  });
+}

@@ -69,6 +69,8 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .con-lights { flex: 1 1 auto; }
 .con-alert { justify-content: space-between; }
 .con-alert > span { flex: 1 1 260px; min-width: 0; }
+/* 要備份時：手機上捲到哪裡都看得到 */
+.con-stick { position: sticky; top: 8px; z-index: 5; }
 .con-main { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .con-scenes { min-width: 0; display: grid; gap: 8px; }
 .con-scenes h2 { margin: 0; font-size: 16px; }
@@ -82,6 +84,11 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 [data-mode] .con .work-tabs button { border: 0; border-radius: 12px 12px 0 0; background: transparent; }
 [data-mode] .con .work-tabs button[aria-selected="true"] { background: var(--primary); color: var(--primary-text); box-shadow: inset 0 0 0 var(--field-w) var(--primary-edge, transparent); }
 [data-mode]:not([data-theme="roundtable"]) .con .work-tabs button { border-radius: 0; }
+/* 離線進行的面板：外框只給測試與狀態用，版面和線上的面板一樣；備份卡片排在現在的面板下面 */
+.work-off { display: contents; }
+.work-backup { order: 9; margin: 0; min-width: 0; }
+.con-notes { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.con-notes:empty { display: none; }
 .panel { min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .next, .side { min-width: 0; }
 .next { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -118,7 +125,8 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   .con-scenes .scenes button { text-align: left; font-weight: 700; }
   .con-scenes .scene-image { justify-content: flex-start; }
   /* 舞台的大小先算好（畫面矮就縮小，留位置給大按鈕），面板再照同一個尺寸讓出左上角 */
-  .work { --stage-w: min(56cqw, calc((100vh - 340px) * 16 / 9)); display: block; }
+  .work { --stage-w: min(56cqw, calc((100vh - 340px) * 16 / 9)); display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .work-backup { margin-top: 16px; }
   .work > .stage-mini { position: absolute; top: 0; left: 0; width: max(360px, var(--stage-w)); }
   .stage-mini-note { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
   .work-tabs { margin-left: calc(max(360px, var(--stage-w)) + 24px); }

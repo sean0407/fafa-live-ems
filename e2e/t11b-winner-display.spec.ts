@@ -74,8 +74,8 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   expect((await stagePage.getByTestId('draw-winner').locator('span').allTextContents()).sort()).toEqual(['林○君', '王○明']);
   expect((await stagePage.getByTestId('winner-no').allTextContents()).sort()).toEqual(['123', '456']);
   await expect(stagePage.getByTestId('stage-draw')).not.toContainText('小');
-  await expect(consolePage.getByTestId('draw-winners')).toContainText('王小明');
-  await expect(consolePage.getByTestId('draw-winners')).toContainText(`林${ODD}君`);
+  await expect(consolePage.getByTestId('draw-panel').getByTestId('draw-winners')).toContainText('王小明');
+  await expect(consolePage.getByTestId('draw-panel').getByTestId('draw-winners')).toContainText(`林${ODD}君`);
   await shot(stagePage, 't11b-stage-masked');
   await organizer.close();
 });

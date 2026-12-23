@@ -137,7 +137,9 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   // 看板說明沒有網路，不當成錯誤（登入憑證也過期了，登入套件要重試一陣子才放棄）
   await openTab(consolePage, 'checkin');
   await expect(consolePage.getByTestId('board-offline')).toBeVisible({ timeout: 45_000 });
-  await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"])')).toHaveCount(0);
+  // 不在「設備」時，同一句建議改放在上方：內容就是那句建議，不是別的錯誤
+  await expect(consolePage.getByTestId('console-off-alert').locator('span')).toHaveText('已經斷線超過 10 秒。網路一時回不來的話，可以切換成離線進行。');
+  await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"]):not([data-testid="console-off-alert"])')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0);
   // 場景按鈕在切換離線之前不能按（沒有連線、也還沒離線）
@@ -162,10 +164,13 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await card().getByTestId('offline-enter').click();
   await consolePage.getByText('全部名單都算已到（4 人）').click();
+  // 審查回歸：切換離線時，操作區（縮圖、看板、設備）是同一塊，不會整個重來、把已經讀到的明細清掉
+  for (const id of ['stage-mini', 'board']) await consolePage.getByTestId(id).evaluate((el) => { (el as HTMLElement & { kept?: boolean }).kept = true; });
   await consolePage.getByTestId('offline-confirm').click();
   // 控台與舞台都標示離線
   await expect(consolePage.getByTestId('console-offline')).toHaveText('離線');
   await expect(card().getByTestId('offline-on')).toContainText('全部名單都算已到');
+  for (const id of ['stage-mini', 'board']) expect(await consolePage.getByTestId(id).evaluate((el) => (el as HTMLElement & { kept?: boolean }).kept), id).toBe(true);
   await expect(card().getByTestId('offline-on')).toContainText('伺服器還不知道');
   await expect(stage.getByTestId('offline-mark')).toHaveText('離線');
   expect(await localData(consolePage, eventId)).toMatchObject({ offline: { source: 'all', reported: false } });

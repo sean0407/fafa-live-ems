@@ -79,11 +79,13 @@ function RankPicker({ view, board, ready, drawing, show }: { view: QuizView; boa
  * 每個指令都帶著這台看到的步驟編號：連點兩下、或兩台控台同時按，只有第一下會做。
  * 正解只有控台看得到（舞台與手機要到公布答案）。
  */
-export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, getToken }: {
+export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, getToken, onDenied }: {
   /** 操作區現在是不是問答；不是的話只是藏起來 */
   show: boolean;
   /** drawing：有抽獎還沒揭曉 */
   eventId: string; online: boolean; drawing: boolean; view: QuizView | null; team: TeamView | null; skew: number; getToken: () => Promise<string>;
+  /** 伺服器說沒有權限了：外面的舞台縮圖也要收起來 */
+  onDenied?: () => void;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [pick, setPick] = useState('');
@@ -108,8 +110,8 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const fail = useCallback((e: Failure) => {
     if (!alive.current) return;
     setError(e.message);
-    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) setGone(true);
-  }, []);
+    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) { setGone(true); onDenied?.(); }
+  }, [onDenied]);
   const load = useCallback(async () => {
     try {
       const b = await post<Board>('board');
