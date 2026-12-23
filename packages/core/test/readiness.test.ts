@@ -23,6 +23,8 @@ describe('活動準備到哪裡', () => {
     expect(readiness({ ...EMPTY, ...all }, true).every((i) => i.state === 'done')).toBe(true);
   });
   it('正在彩排也算排過；彩排用的分身自己沒有「彩排」這件事', () => {
+    // 開放報到之後就不再催彩排（還是可以排）
+    expect(todo({ status: 'checkin_open' })).not.toContain('rehearsal');
     expect(todo({ rehearsing: true })).not.toContain('rehearsal');
     expect(readiness(EMPTY, false, true).some((i) => i.key === 'rehearsal')).toBe(false);
   });

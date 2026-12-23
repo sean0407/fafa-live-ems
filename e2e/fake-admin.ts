@@ -1,0 +1,78 @@
+import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
+import { createServer, type ViteDevServer } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// 假的伺服器：讓後台活動頁不用後端就能操作（量版面、數點擊、拍截圖用）。
+// 資料的真正行為由 t04～t18 對著真的伺服器測，這裡只求每一頁都走得到、數字跟著變。
+
+export const FAKE_ADMIN_EVENT = '11111111-2222-4333-8444-555555555555';
+const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+
+export async function serveAdmin(): Promise<{ server: ViteDevServer; base: string }> {
+  const server = await createServer({
+    configFile: false, root: resolve('apps/web'), base: '/app/', publicDir: resolve('apps/api/public'), plugins: [react()], logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+  });
+  await server.listen();
+  const address = server.httpServer!.address();
+  if (!address || typeof address === 'string') throw new Error('後台的伺服器沒有開起來');
+  return { server, base: `http://127.0.0.1:${address.port}` };
+}
+
+export interface FakeAdminOptions {
+  name?: string; status?: string; people?: number; prizes?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
+  /** 塞滿長文字 */
+  long?: boolean;
+}
+
+export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{ asked: string[] }> {
+  /** 要過哪些資料（測「沒去過的頁不載入」） */
+  const asked: string[] = [];
+  const people = o.people ?? 0;
+  const LONG = '歐陽國際整合行銷活動策劃股份有限公司';
+  const name = o.name ?? '2027 春酒晚會';
+  const date = new Date(Date.now() + 8 * 3600_000 + 30 * 86_400_000).toISOString().slice(0, 10);
+  const stations = Array.from({ length: o.stations ?? 0 }, (_, i) => ({ id: `s${i}`, label: o.long ? `${LONG}一樓東側 ${i + 1}` : `入口 ${i + 1}`, createdAt: new Date().toISOString(), revokedAt: null, locked: false, stations: [] }));
+  const prizes = Array.from({ length: o.prizes ?? 0 }, (_, i) => ({
+    id: `p${i}`, name: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅），另加贈全家福攝影禮券一張` : `第 ${i + 1} 獎`, quantity: 3, perDraw: 1, provider: o.long ? LONG : null, value: 12000, type: null, basis: null,
+    animation: 'slot', rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, image: null, drawn: 0, rounds: 0, eligible: people, version: 1, kind: 'normal', autoReveal: null,
+  }));
+  const quizzes = o.questions ? [{ id: 'z1', name: o.long ? `${LONG}小學堂` : '公司小學堂', version: 1, questions: Array.from({ length: o.questions }, (_, i) => ({ id: `q${i}`, kind: 'single', text: `第 ${i + 1} 題：公司成立至今幾年？`, options: ['十年', '十五年'], answer: 0, limit: 20, points: 'standard', image: null })) }] : [];
+  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
+  const status = o.status ?? 'draft';
+  const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
+  const issue = (i: number) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: new Date().toISOString(), decidedAt: null, device: 'abcd1234', seq: i, affected: 0, claimed: 0, detail: {}, cancels: null, winner: null, draw: null, people: [] });
+  const answers: Record<string, () => unknown> = {
+    '': () => ({
+      event, usage: { trial: true, limit: 20, roster: people, total: people }, lastImport: null, search: '', look, rehearsal: null,
+      attendees: Array.from({ length: Math.min(people, 200) }, (_, i) => ({ id: `a${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', table: `${i % 20}`, category: 'employee', source: 'import', hasVerifyCode: false, link: `https://example.test/a/ABCD2345#t=${i}` })),
+    }),
+    '/ready': () => ({
+      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: false, rehearsed: !!o.rehearsed,
+    }),
+    '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
+    '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),
+    '/quizzes': () => ({ quizzes }),
+    '/quiz-games': () => ({ games: [] }),
+    '/stage-images': () => ({ images: [] }),
+    '/winners': () => ({ rows: [] }),
+    '/reconcile': () => ({ items: Array.from({ length: o.open ?? 0 }, (_, i) => issue(i)) }),
+    '/roster/chars': () => ({ chars: '林小明' }),
+  };
+  await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
+    session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test', app_metadata: {}, user_metadata: {}, created_at: '' } },
+  });
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (v: unknown, code = 200) => route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(v) });
+    if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
+    if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: [org], invites: [] }); }
+    if (path === '/api/events') return json({ events: [event] });
+    const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
+    if (at !== null) asked.push(at);
+    const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
+    return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);
+  });
+  return { asked };
+}

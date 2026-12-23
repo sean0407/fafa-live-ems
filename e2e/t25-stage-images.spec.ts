@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab, openAdmin } from './helpers';
 
 // 舞台圖片（AC-LIV-01）：後台上傳 → 控台一鍵切換 → 舞台 1 秒內顯示；刪掉後舞台回待機；沒有網路時也能切。
 // SHOTS=<資料夾> 時存截圖。
@@ -12,6 +12,7 @@ const picture = (name: string, w: number, h: number, c: Rgb) => ({
   name, mimeType: 'image/png', buffer: Buffer.from(makePng(w, h, (x, y) => (x < 12 || y < 12 || x >= w - 12 || y >= h - 12 ? [20, 20, 20] : c))),
 });
 const upload = async (page: Page, file: ReturnType<typeof picture>, count: number) => {
+  await openAdmin(page, 'look');
   await page.getByTestId('stage-images').getByLabel('新增舞台圖片（PNG、JPEG 或 WebP）').setInputFiles(file);
   await expect(page.getByTestId('stage-image-row')).toHaveCount(count);
 };
@@ -19,7 +20,7 @@ const row = (page: Page, name: string) => page.getByTestId('stage-image-row').fi
 const button = (page: Page, name: string) => page.getByRole('button', { name: `圖片：${name}` });
 
 async function openLive(context: BrowserContext, page: Page): Promise<{ consolePage: Page; stage: Page }> {
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -53,6 +54,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   await createEvent(page, eventName);
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
   await addAttendee(page, { name: '王小明' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const { consolePage, stage } = await openLive(organizer, page);
   // 沒有圖片：場景那一排不多出東西
@@ -64,6 +66,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   await upload(page, picture('節目表.png', 1600, 900, [80, 150, 220]), 2);
   await expect(consolePage.getByTestId('scene-image')).toHaveText(['晚宴菜單', '節目表']);
   await row(page, '節目表').getByRole('button', { name: '改名 節目表' }).click();
+  await openAdmin(page, 'look');
   await page.getByLabel('圖片名稱').fill('今晚節目');
   await page.getByRole('button', { name: '儲存名稱' }).click();
   await row(page, '今晚節目').getByRole('button', { name: '今晚節目 往前移' }).click();
@@ -118,6 +121,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   // 透明的 PNG：透明的地方是白底，不是黑底（說明寫在上傳欄位下面）
   const clear = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 100; const x = c.getContext('2d')!; x.fillStyle = '#c02020'; x.fillRect(0, 0, 100, 100); return c.toDataURL('image/png').split(',')[1]!; });
   await upload(page, { name: '透明.png', mimeType: 'image/png', buffer: Buffer.from(clear, 'base64') }, 3);
+  await openAdmin(page, 'look');
   await expect(page.getByTestId('stage-images')).toContainText('圖片網址是公開的，請不要放名單、電話這類個資。透明的地方會變成白色。');
   const corner = await row(page, '透明').locator('img').evaluate(async (el) => {
     const i = el as HTMLImageElement;
@@ -129,6 +133,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   expect(Math.min(...corner), `透明處的顏色 ${corner.join(',')}`).toBeGreaterThan(245);
   await row(page, '透明').getByRole('button', { name: '刪除 透明' }).click();
   await page.getByRole('button', { name: '確定刪除' }).click();
+  await openAdmin(page, 'look');
   await expect(page.getByTestId('stage-image-row')).toHaveCount(2);
   // 手機：和抽獎規則一樣只請他看大螢幕，不抓圖
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'image');
@@ -163,6 +168,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   // 刪掉正在顯示的那一張：舞台回待機，控台也跟著；手機也回待機的說明
   await row(page, '今晚節目').getByRole('button', { name: '刪除 今晚節目' }).click();
   const confirm = page.getByRole('alertdialog', { name: '確認刪除舞台圖片' });
+  await openAdmin(page, 'look');
   await expect(confirm).toContainText('舞台正在顯示它的話會回到待機');
   await confirm.getByRole('button', { name: '確定刪除' }).click();
   await expect(page.getByTestId('stage-image-row')).toHaveCount(1);
@@ -262,7 +268,7 @@ test('審查回歸：離線時換的場景，回線補送 —— 等主控確認
   let down = false;
   let swallow = false;
   const cut: (() => void)[] = [];
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await consolePage.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (down) { void ws.close(); return; }
     const server = ws.connectToServer();

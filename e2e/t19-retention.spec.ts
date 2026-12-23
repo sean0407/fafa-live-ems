@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin } from './helpers';
 
 // T19：資料保存與刪除、支援模式（AC-PLT-06、07、08）。到期自動刪除的每種情況由 API 測試（apps/api/test/retention.test.ts）負責；
 // 這裡測主辦看到的畫面：保存期限、試用刪除提醒、兩步確認的提早刪除、支援模式開關、刪除紀錄下載。
@@ -17,6 +17,7 @@ test('保存期限與提早刪除：先列出會刪什麼，再打活動名稱�
   await addAttendee(page, { name: '王小明', employeeNo: 'E001' });
 
   const panel = page.getByTestId('data-panel');
+  await openAdmin(page, 'settings');
   await expect(panel).toContainText('保存到 2027/4/22');
   await expect(panel).toContainText('中獎清冊（報稅用）的姓名保存到 2028/3/31');
   await panel.getByTestId('delete-start').click();
@@ -57,7 +58,10 @@ test('試用活動：到期前 7 天列表與活動頁都提醒；提早刪除�
   await page.reload();
   await expect(page.getByRole('listitem').filter({ hasText: name }).getByTestId('trial-delete-soon')).toBeVisible();
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '管理' }).click();
+  // 一打開就提醒，不用自己找到「活動設定」
+  await expect(page.getByTestId('event-trial-soon')).toBeVisible();
   const panel = page.getByTestId('data-panel');
+  await openAdmin(page, 'settings');
   await expect(panel.getByTestId('trial-delete')).toHaveClass(/warn/);
   await panel.getByTestId('delete-start').click();
   await expect(panel).toContainText('整場刪除');
@@ -76,6 +80,7 @@ test('支援模式：開啟 24 小時、提早關閉，操作紀錄看得到（A
   const name = `支援 ${Date.now()}`;
   await createEvent(page, name);
   const support = page.getByTestId('support-panel');
+  await openAdmin(page, 'settings');
   await support.getByTestId('support-open').click();
   await expect(support.getByTestId('support-on')).toBeVisible();
   await expectMobileLayoutOk(page);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, uniqueEmail } from './helpers';
+import { createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, uniqueEmail, openAdmin } from './helpers';
 
 // T18：試用 → 選級距與加購下單 → 回報匯款末五碼 → 平台後台確認收款 → 開通（AC-PLT-03、04、12、14）。
 // 金額的每種組合、期限到期轉唯讀由 API 測試（apps/api/test/orders.test.ts）負責；這裡測主辦與平台管理員看到的畫面。
@@ -15,7 +15,7 @@ async function reopen(page: Page, name: string): Promise<void> {
 
 async function openStage(page: Page): Promise<Page> {
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -37,6 +37,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   await expect(page.getByTestId('trial-tag')).toBeVisible();
 
   const panel = page.getByTestId('order-panel');
+  await openAdmin(page, 'settings');
   await expect(panel).toContainText('這場活動是試用');
   // 沒開放的級距不能選，顯示請洽詢
   await expect(panel.getByRole('radio', { name: /301 ～ 500 人/ })).toBeDisabled();
@@ -52,6 +53,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 640 });
     await expectMobileLayoutOk(page);
+    await openAdmin(page, 'settings');
     for (const choice of await panel.locator('[data-testid="tier-choice"], [data-testid="addon-choice"]').all()) {
       const box = (await choice.locator('input').boundingBox())!;
       const text = (await choice.locator('span').boundingBox())!;
@@ -61,6 +63,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 
+  await openAdmin(page, 'settings');
   await panel.getByTestId('order-submit').click();
   await expect(panel.getByTestId('order-total')).toHaveText(early ? '合計 NT$13,240（含稅）' : '合計 NT$15,800（含稅）');
   // 收款帳戶還是範例：只說先不要匯款，不出現「請匯款」（審查回歸：互相矛盾的匯款指示）（U7）
@@ -123,12 +126,15 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
 
   // 主辦：已開通、上限 300、可用期限；試用字樣消失（後台與舞台）
   await reopen(page, name);
+  await openAdmin(page, 'settings');
   await expect(page.getByTestId('order-activated')).toContainText('101 ～ 300 人，名單上限 300 人');
   await expect(page.getByTestId('order-until')).toContainText('可以使用到 2027/1/29 23:59（台北時間）');
   await expect(page.getByTestId('trial-tag')).toHaveCount(0);
+  await openAdmin(page, 'roster');
   await expect(page.getByTestId('usage')).toContainText('上限 300 人');
 
   // 開通後免費改期一次：先說清楚只有一次與新的期限，確定才改；改完不能再改
+  await openAdmin(page, 'settings');
   await page.getByRole('button', { name: '修改活動' }).click();
   const form = page.getByRole('form', { name: '修改活動' });
   await expect(form).toContainText('可以免費往後改期一次');
@@ -141,6 +147,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
     await page.setViewportSize({ width, height: 640 });
     await expectMobileLayoutOk(page);
   }
+  await openAdmin(page, 'settings');
   if (process.env.FAFA_SHOT) await form.screenshot({ path: `${process.env.FAFA_SHOT}/t18-reschedule-375.png` });
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByTestId('order-until')).toContainText('2027/1/29 23:59');
@@ -168,6 +175,7 @@ test('過了使用期限：活動頁說明只能查看與匯出（AC-PLT-05）',
   expect((await dbAdmin("select app.expire_events('2001-05-09T00:00:00+08:00') as n"))[0]!.n).toBeGreaterThanOrEqual(1);
   await reopen(page, name);
   await expect(page.getByTestId('readonly-banner')).toHaveText('這場活動已過使用期限，現在只能查看與匯出。');
+  await openAdmin(page, 'settings');
   await expect(page.getByTestId('order-expired')).toHaveText('使用期限到 2001/5/8 23:59（台北時間）。');
   await expect(page.getByRole('button', { name: '修改活動' })).toHaveCount(0);
 });

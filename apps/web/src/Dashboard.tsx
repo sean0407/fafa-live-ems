@@ -89,9 +89,11 @@ export function Dashboard({ email }: { email: string }) {
   const openIn = (gen: number) => (id: string) => { if (gen === generation.current) setSelected(id); };
 
   const org = me?.org ?? null;
+  // 打開一場活動時：整頁給這場活動用（自己的選單與標題），帳號、組織、成員那些在活動列表
+  const inEvent = !!org && tab === 'events' && selected !== null;
   return (
-    <main className="page">
-      <header className="row top-bar" style={{ justifyContent: 'space-between' }} data-testid="admin-top">
+    <main className={inEvent ? 'page page-event' : 'page'}>
+      {!inEvent && <header className="row top-bar" style={{ justifyContent: 'space-between' }} data-testid="admin-top">
         <h1 style={{ margin: 0 }}>發發互動 後台</h1>
         <div className="row">
           <AdminLook />
@@ -99,7 +101,7 @@ export function Dashboard({ email }: { email: string }) {
           {me?.platformAdmin && <a href="/app/platform" data-testid="platform-link">平台後台</a>}
           <button onClick={() => void supabase().then((sb) => sb.auth.signOut())}>登出</button>
         </div>
-      </header>
+      </header>}
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {me === undefined && !error && <p className="muted">載入中…</p>}
@@ -118,7 +120,7 @@ export function Dashboard({ email }: { email: string }) {
 
       {me && org && (
         <>
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          {!inEvent && <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             {me.orgs.length > 1 ? (
               <label className="org-switch">組織
                 <select value={org.id} onChange={(e) => switchOrg(e.target.value)}>
@@ -131,7 +133,7 @@ export function Dashboard({ email }: { email: string }) {
                 <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => { setTab(t); setSelected(null); }}>{TABS[t]}</button>
               ))}
             </nav>
-          </div>
+          </div>}
           {/* key：換組織時整個重來，不會留著上一個組織的畫面 */}
           <div key={org.id}>
             {tab === 'events' && (selected ? <EventDetail key={selected} id={selected} onBack={() => setSelected(null)} onOpen={openIn(generation.current)} /> : <Events onOpen={openIn(generation.current)} />)}

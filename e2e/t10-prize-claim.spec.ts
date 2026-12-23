@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T10：揭曉後得獎者手機 3 秒內顯示中獎與兌獎 QR、報到站掃碼或搜尋後標示已領取、不能重複領取、
 // 中獎清冊與抽獎稽核紀錄匯出（AC-DRW-09、10）。
@@ -19,6 +19,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
 
   // 獎項：清冊要用的類型、價值、依據、提供者都在後台填
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎 旅遊券');
   await panel.getByLabel('提供者（選填）').fill('福委會');
@@ -28,6 +29,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
   await panel.getByRole('button', { name: '新增這個獎項' }).click();
   await expect(panel.getByTestId('prize-row')).toContainText('禮券・依發票金額');
 
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill('領獎台');
   await page.getByRole('button', { name: '建立連結' }).click();
   const stationUrl = await page.getByTestId('new-link-url').inputValue();
@@ -57,7 +59,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
     phones.push({ name: p.name, page: phone, codes });
   }
 
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const draw = consolePage.getByTestId('draw-panel');
@@ -193,12 +195,14 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
 
   // 後台的得獎清冊：看得到領取狀態；匯出兩份檔案
   const winnersPanel = page.getByTestId('winners-panel');
+  await openAdmin(page, 'live');
   await winnersPanel.getByRole('button', { name: '重新整理' }).click();
   await expect(winnersPanel.getByTestId('winners-summary')).toContainText('已領取 1、未領取 0、已作廢 0');
   await expect(winnersPanel.getByTestId('winner-row')).toContainText(winnerName);
   await expect(winnersPanel.getByTestId('winner-row')).toContainText('已領取');
   await winnersPanel.scrollIntoViewIfNeeded();
   await shot(page, 't10-admin-winners');
+  await openAdmin(page, 'live');
   const [d1] = await Promise.all([page.waitForEvent('download'), winnersPanel.getByRole('button', { name: '匯出中獎清冊' }).click()]);
   const roster = await readFile((await d1.path())!, 'utf8');
   const [head, line] = roster.replace(/^﻿/, '').split('\r\n');

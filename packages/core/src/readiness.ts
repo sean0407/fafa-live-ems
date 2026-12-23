@@ -33,7 +33,7 @@ export function readiness(f: ReadyFacts, custom: boolean, rehearsalClone = false
     { key: 'quiz', state: f.questions > 0 ? 'done' : 'extra' },
     { key: 'look', state: custom ? 'done' : 'extra' },
     { key: 'checkin', state: f.stations > 0 || f.selfCheckin !== 'off' ? 'done' : 'todo' },
-    { key: 'rehearsal', state: f.rehearsed || f.rehearsing ? 'done' : 'todo' },
+    { key: 'rehearsal', state: f.rehearsed || f.rehearsing ? 'done' : f.status === 'draft' ? 'todo' : 'extra' },
   ];
   return rehearsalClone ? items.filter((i) => i.key !== 'rehearsal') : items;
 }

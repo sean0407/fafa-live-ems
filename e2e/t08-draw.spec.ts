@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T08：獎項設定、控台開始與揭曉、舞台拉霸；揭曉之前任何一台裝置都拿不到得獎者（AC-DRW-02、03、04）。
 
@@ -74,11 +74,13 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   for (const [i, name] of NAMES.entries()) await addAttendee(page, { name, employeeNo: `E00${i + 1}` });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   // 後台：新增獎項（3 個，每次抽 2 位，不必在場）
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎 旅遊券');
   await panel.getByLabel('數量').fill('3');
@@ -103,11 +105,12 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   await expect(panel.getByTestId('prize-eligible')).toContainText('5');
   await expect(panel.getByTestId('prize-row')).toContainText('翻牌牆');
 
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
 
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -196,6 +199,7 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   // 後台：已抽過的獎項不能刪
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'prizes');
   await expect(page.getByTestId('prize-row')).toContainText('已抽出 3 位');
   await expect(page.getByRole('button', { name: '刪除 頭獎 旅遊券' })).toHaveCount(0);
 });
@@ -221,6 +225,7 @@ test('舞台 1920：一次抽出 120 位自動分頁；換一輪從第 1 頁開�
   const form = panel.getByTestId('prize-form');
   // 每個獎項都可以重複中獎、不必在場：同一批人可以一直抽
   const addPrize = async (name: string, count: number) => {
+    await openAdmin(page, 'prizes');
     await panel.getByRole('button', { name: '新增獎項' }).click();
     await form.getByLabel('獎項名稱').fill(name);
     await form.getByLabel('數量').fill(String(count));
@@ -237,12 +242,14 @@ test('舞台 1920：一次抽出 120 位自動分頁；換一輪從第 1 頁開�
   await addPrize(`五獎${LONG}`, 5);
   await addPrize(`十獎${LONG}`, 10);
   await addPrize(`二十獎${LONG}`, 20);
+  await openAdmin(page, 'prizes');
   await expect(panel.getByTestId('prize-row')).toHaveCount(6);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
 
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -331,16 +338,18 @@ test('控台按了開始但沒收到回應（伺服器其實已經抽了）：�
   for (const name of NAMES) await addAttendee(page, { name });
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('二獎');
   await panel.getByLabel('數量').fill('2');
   await panel.getByLabel('要已報到（人在現場）才能抽').uncheck();
   await panel.getByRole('button', { name: '新增這個獎項' }).click();
   await expect(panel.getByTestId('prize-row')).toHaveCount(1);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
 
@@ -385,6 +394,7 @@ async function openConsole(browser: import('@playwright/test').Browser, prize: {
   const panel = page.getByTestId('prizes-panel');
   const form = panel.getByTestId('prize-form');
   const addPrize = async (p: { name: string; quantity: number; perDraw: number }) => {
+    await openAdmin(page, 'prizes');
     await panel.getByRole('button', { name: '新增獎項' }).click();
     await form.getByLabel('獎項名稱').fill(p.name);
     await form.getByLabel('數量').fill(String(p.quantity));
@@ -394,10 +404,11 @@ async function openConsole(browser: import('@playwright/test').Browser, prize: {
     await expect(form).toHaveCount(0);
   };
   await addPrize(prize);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   return { organizer, page, eventId, consolePage, addPrize, draw: consolePage.getByTestId('draw-panel') };
@@ -533,6 +544,7 @@ test('後台：別人先改了同一個獎項，後存的不會蓋掉；名單�
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
   const panel = page.getByTestId('prizes-panel');
   const form = panel.getByTestId('prize-form');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await form.getByLabel('獎項名稱').fill('原本的獎');
   await form.getByLabel('要已報到（人在現場）才能抽').uncheck();
@@ -540,6 +552,7 @@ test('後台：別人先改了同一個獎項，後存的不會蓋掉；名單�
   await expect(panel.getByTestId('prize-eligible')).toContainText('2');
   // 名單多一個人：不必重新整理，符合人數自己更新
   await addAttendee(page, { name: '陳大文' });
+  await openAdmin(page, 'prizes');
   await expect(panel.getByTestId('prize-eligible')).toContainText('3');
 
   await panel.getByRole('button', { name: '修改 原本的獎' }).click();
@@ -560,6 +573,7 @@ test('後台：別人先改了同一個獎項，後存的不會蓋掉；名單�
   await dbAdmin(`update prizes set rules = jsonb_set(rules, '{departments}', '["已經裁撤的部門"]'), version = version + 1 where event_id = $1`, [eventId]);
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'prizes');
   await expect(panel.getByTestId('prize-eligible')).toContainText('0');
   await panel.getByRole('button', { name: /^修改 / }).click();
   await expect(form.getByLabel('已經裁撤的部門')).toBeChecked();

@@ -269,7 +269,7 @@ describe('後台總覽：準備到哪裡', () => {
 
   it('照實數名單、獎項、題目、報到站；現場新增的人、加碼的獎項、停用的連結不算準備好；只有數字，沒有名字', async () => {
     const blank = (await api('POST', '/api/events', { name: '剛建立', date: '2027-01-22' })).json.event as { id: string };
-    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'off', rehearsing: false, rehearsed: false });
+    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false });
 
     const ev = await makeEvent(6);
     const link = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '大門' })).json.link as { id: string };

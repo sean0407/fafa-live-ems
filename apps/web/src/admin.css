@@ -1,0 +1,81 @@
+/* 後台活動頁：左邊五格選單、右邊內容（手機是上面一排）；總覽是一張圓桌。顏色都用主題變數，四種外觀共用同一份排法。 */
+.page-event { max-width: none; padding: 0; }
+.page-event > .card, .page-event > .notice, .page-event > .error, .page-event > .muted, .page-event > .row { margin: var(--space); }
+.adm { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-height: 100vh; }
+.adm [hidden] { display: none; }
+.adm-body { min-width: 0; width: 100%; max-width: 1120px; margin-inline: auto; padding: 16px 16px 48px; }
+.adm-body section { scroll-margin-top: 96px; }
+.adm-body :is(h2, h3):focus { outline: none; }
+
+.adm-rail { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; gap: 6px; padding: 10px 12px; background: var(--side); }
+[data-mode] .adm .adm-rail button {
+  flex: none; width: clamp(52px, 17vw, 64px); height: clamp(52px, 17vw, 64px); min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: var(--bg); color: var(--text); font-weight: 800; transition: transform .15s;
+}
+[data-mode][data-theme]:not([data-theme="roundtable"]) .adm .adm-rail button { border-radius: var(--radius); }
+[data-mode] .adm .adm-rail button[aria-current="page"] { background: var(--side-now); color: var(--on-side-now); }
+/* 摸彩券的側欄是主色、目前這格是米色：其他格用透明底才分得出來 */
+[data-mode][data-theme="ticket"] .adm .adm-rail button:not([aria-current="page"]), [data-mode][data-theme="newspaper"] .adm .adm-rail button:not([aria-current="page"]),
+[data-mode][data-theme="broadcast"] .adm .adm-rail button:not([aria-current="page"]) { background: transparent; color: var(--on-side); }
+.adm-rail button:active { transform: scale(.94); }
+.adm-rail button:focus-visible, .hub-seat:focus-visible, .hub-open:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+
+.adm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 20px; }
+.adm-tools { flex: 1 0 100%; justify-content: space-between; }
+.adm-title { flex: 1 1 280px; min-width: 0; display: grid; gap: 4px; }
+.adm-title h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); line-height: 1.15; }
+.adm-title p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-weight: 600; }
+[data-mode] .adm button.quiet { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 4px; padding-inline: 8px; }
+.adm-tools .quiet { margin-left: -8px; }
+[data-mode] .adm .adm-tools button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
+a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: var(--radius); font-weight: 700; text-decoration: none; }
+a.btn.primary { background: var(--primary); color: var(--primary-text); border: var(--field-w, 1px) solid var(--primary-edge, var(--primary)); }
+.adm-head > a.btn { min-height: 52px; font-size: 18px; }
+[data-theme="roundtable"] a.btn { border-radius: 26px; }
+
+/* 同一頁裡的兩個選項（節目：獎項、問答） */
+.seg { display: flex; gap: 8px; margin-bottom: 16px; }
+[data-mode] .adm .seg button { min-width: 112px; font-weight: 700; }
+[data-mode] .adm .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
+
+/* ===== 總覽的圓桌 ===== */
+.hub { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.hub-core { grid-column: 1 / -1; display: grid; gap: 10px; justify-items: center; align-content: center; min-width: 0; padding: 26px 20px; border-radius: 44px; background: var(--primary); color: var(--primary-text); text-align: center; }
+.hub-core strong { font-family: var(--f-head); font-size: clamp(34px, 9vw, 52px); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.hub-core span { font-weight: 600; }
+.adm-body .warn { margin-bottom: 16px; }
+[data-mode] .adm .hub-core :is(button, .hub-open) { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 26px; background: var(--primary-text); color: var(--primary); font-weight: 800; font-size: 18px; text-decoration: none; }
+[data-mode] .adm .hub-core button { background: transparent; color: var(--primary-text); box-shadow: inset 0 0 0 2px currentColor; }
+[data-mode] .adm .hub-seat {
+  aspect-ratio: 1; min-width: 0; padding: 12px; border: 0; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 2px;
+  background: var(--side); color: var(--on-side); text-align: center; transition: transform .18s cubic-bezier(.2, .8, .3, 1);
+}
+.hub-seat b { font-family: var(--f-head); font-size: 26px; line-height: 1.15; }
+.hub-seat > span:last-child { font-weight: 600; overflow-wrap: anywhere; }
+/* 號外的側欄和紙同色：好了的座位改用深一階的紙色，才看得出來 */
+[data-mode][data-theme="newspaper"] .adm .hub-seat[data-state="done"] { background: #d5cfbf; color: var(--text); }
+/* 還沒好：白底紅圈；可有可無：白底淡圈 */
+[data-mode] .adm .hub-seat[data-state="todo"] { background: var(--bg); color: var(--danger-text); box-shadow: inset 0 0 0 4px var(--primary); }
+[data-mode] .adm .hub-seat[data-state="extra"] { background: var(--bg); color: var(--text); box-shadow: inset 0 0 0 2px var(--border); }
+.hub-seat:active { transform: scale(.96); }
+@media (hover: hover) { .hub-seat:hover { transform: scale(1.04); } }
+
+@media (min-width: 800px) {
+  .adm { grid-template-columns: 112px minmax(0, 1fr); align-content: stretch; }
+  .adm-rail { flex-direction: column; justify-content: flex-start; gap: 12px; height: 100vh; padding: 24px 20px; }
+  [data-mode] .adm .adm-rail button { width: 72px; height: 72px; font-size: 17px; }
+  .adm-body { padding: 20px 40px 56px; }
+  .adm-body section { scroll-margin-top: 20px; }
+  .hub { display: block; position: relative; width: min(100%, max(480px, calc(100vh - 250px))); aspect-ratio: 1; margin-inline: auto; }
+  .hub-core { position: absolute; inset: 25%; border-radius: 50%; padding: 12px; }
+  .hub-core strong { font-size: clamp(34px, 3.6vw, 50px); }
+  [data-mode] .adm .hub-seat { position: absolute; width: 24%; left: calc(50% + 38% * var(--x)); top: calc(50% + 38% * var(--y)); translate: -50% -50%; }
+}
+@media (max-width: 799px) {
+  /* 手機的其他頁：頁首縮小，把畫面留給內容；控台從總覽開 */
+  .adm-head { margin-bottom: 14px; gap: 6px 24px; }
+  .adm-head:not([data-view="home"]) > a.btn { display: none; }
+  .adm-head:not([data-view="home"]) h1 { font-size: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  [data-mode] .adm .adm-title p button.quiet { padding-inline: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .adm-rail button, .hub-seat { transition: none; } }

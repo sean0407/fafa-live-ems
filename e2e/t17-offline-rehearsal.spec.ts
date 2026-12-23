@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
 
 // T17：整場離線演練（AC-OFF-09）與回線同步（AC-OFF-06）。
 // 2 台報到站離線報到 30 人 → 同步碼 → 控台離線抽 3 個獎（含一次重抽、一次加碼）→ 控台核銷 1 位 → 匯出備份
@@ -22,6 +22,7 @@ async function profile(dir: string): Promise<BrowserContext> {
 }
 
 async function createLink(page: Page, label: string): Promise<{ url: string; pin: string }> {
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill(label);
   await page.getByRole('button', { name: '建立連結' }).click();
   await expect(page.getByTestId('new-link')).toContainText(`「${label}」的連結與 PIN 只會顯示這一次`);
@@ -83,6 +84,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await loginAndCreateOrg(page);
   await createEvent(page, name);
   await addAttendee(page, { name: NAMES[0]!, employeeNo: 'R01', table: '1' });
+  await openAdmin(page, 'roster');
   const phoneLink = await page.getByTestId('personal-link').first().evaluate((e) => (e as HTMLAnchorElement).href);
   const ev = (await dbAdmin('select id, org_id from events where name = $1', [name]))[0] as { id: string; org_id: string };
   // 試用的活動人數有上限：演練用已開通的活動
@@ -92,6 +94,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
     from unnest($3::text[]) with ordinality as t(n, i) where i > 1`, [ev.org_id, ev.id, NAMES]);
   const panel = page.getByTestId('prizes-panel');
   for (const [prize, quantity] of [['頭獎', '2'], ['二獎', '3']] as const) {
+    await openAdmin(page, 'prizes');
     await panel.getByRole('button', { name: '新增獎項' }).click();
     await panel.getByLabel('獎項名稱').fill(prize);
     await panel.getByLabel('數量').fill(quantity);
@@ -102,6 +105,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   const quiz = (await dbAdmin('insert into quizzes (org_id, event_id, name, position) values ($1, $2, $3, 1) returning id', [ev.org_id, ev.id, '尾牙問答']))[0]!.id as string;
   await dbAdmin(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
     select $1, $2, $3, g, 'truefalse', '演練第 ' || g || ' 題', '["對","錯"]'::jsonb, 0, 10, 'standard' from generate_series(1, 3) g`, [ev.org_id, ev.id, quiz]);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
@@ -122,7 +126,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await expect(phone.getByTestId('attendee-scene')).toBeVisible();
   await expect(phone.getByTestId('attendee-prize')).toHaveCount(0);
 
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -349,6 +353,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   // 後台：得獎清冊有離線抽出的 36 筆；沒有對帳區塊
   await page.reload();
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'live');
   await expect(page.getByTestId('winners-summary')).toContainText('已揭曉 36 筆');
   await expect(page.getByTestId('reconcile-panel')).toHaveAttribute('data-open', '0');
   for (const c of [a.ctx, b.ctx, phoneContext, context]) await c.close();

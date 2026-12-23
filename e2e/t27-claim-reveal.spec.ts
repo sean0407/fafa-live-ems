@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 // 領獎說明（AC-DRW-13）、每個獎項的自動揭曉、舞台的作答進度條。
 
@@ -9,6 +9,7 @@ const SLOW = { timeout: 25_000 };
 
 async function addPrize(page: Page, o: { name: string; quantity: number; auto?: number }): Promise<void> {
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   const before = await panel.getByTestId('prize-row').count();
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill(o.name);
@@ -21,12 +22,13 @@ async function addPrize(page: Page, o: { name: string; quantity: number; auto?: 
   await expect(panel.getByTestId('prize-row')).toHaveCount(before + 1);
 }
 async function openCheckin(page: Page): Promise<void> {
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
 }
 async function openConsole(context: BrowserContext, page: Page): Promise<{ consolePage: Page; stage: Page }> {
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -55,11 +57,13 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   const email = await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001' });
+  await openAdmin(page, 'roster');
   const link = await page.getByTestId('personal-link').first().getAttribute('href');
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   // ---- 後台：領獎說明 ----
   const claim = page.getByTestId('claim-editor');
+  await openAdmin(page, 'prizes');
   await expect(claim.getByTestId('claim-save')).toBeDisabled();
   await claim.getByTestId('claim-text').fill('字'.repeat(81));
   await expect(claim.getByTestId('claim-count')).toHaveText('81／80 字');
@@ -76,15 +80,18 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await addPrize(page, { name: '頭獎', quantity: 9, auto: 3 });
   await addPrize(page, { name: '二獎', quantity: 9, auto: 30 });
   const rows = page.getByTestId('prizes-panel').getByTestId('prize-row');
+  await openAdmin(page, 'prizes');
   await expect(rows.first()).toContainText('開始後 3 秒自動揭曉');
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 740 });
+    await openAdmin(page, 'prizes');
     await rows.first().getByRole('button', { name: '修改 頭獎' }).click();
     await expect(page.getByTestId('prize-auto-reveal')).toHaveValue('3');
     await expectMobileLayoutOk(page);
     await page.getByTestId('prize-auto-reveal').scrollIntoViewIfNeeded();
     await shot(page, `t27-admin-prize-${width}`);
     for (const id of ['prize-auto-reveal', 'claim-text', 'claim-save']) expect((await page.getByTestId(id).boundingBox())!.height, `${id} ${width}`).toBeGreaterThanOrEqual(44);
+    await openAdmin(page, 'prizes');
     await page.getByTestId('prize-form').getByRole('button', { name: '取消' }).click();
     await claim.scrollIntoViewIfNeeded();
     await shot(page, `t27-admin-claim-${width}`);
@@ -416,6 +423,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001' });
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
+  await openAdmin(page, 'prizes');
   await page.getByTestId('claim-text').fill(NOTE);
   await page.getByTestId('claim-save').click();
   await expect(page.getByTestId('claim-editor').getByRole('status')).toHaveCount(0);
@@ -457,6 +465,7 @@ test('舞台的作答進度條：分母是連著的手機數，隨作答往前�
   await createEvent(page, eventName);
   const names = ['王小明', '李小華', '陳大文', '林美玲', '張志豪'];
   for (const [i, name] of names.entries()) await addAttendee(page, { name, employeeNo: `Q00${i + 1}` });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   const ev = (await dbAdmin('select id, org_id from events where name = $1', [eventName]))[0] as { id: string; org_id: string };
   const quiz = (await dbAdmin('insert into quizzes (org_id, event_id, name, position) values ($1, $2, $3, 1) returning id', [ev.org_id, ev.id, '暖身題']))[0]!.id as string;

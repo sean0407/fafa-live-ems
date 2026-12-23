@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
 
@@ -24,26 +24,30 @@ async function inFrame(stage: Page, selector: string): Promise<boolean> {
 /** 後台新增一份題庫：每題是非題、5 秒、正解 A（對）。 */
 async function makeQuiz(page: Page, name: string, texts: string[], limit = '5') {
   const panel = page.getByTestId('quiz-panel');
+  await openAdmin(page, 'quiz');
   await panel.getByLabel('新題庫的名稱').fill(name);
   await panel.getByRole('button', { name: '新增題庫' }).click();
   const editor = panel.getByTestId('quiz-editor');
   for (const [i, text] of texts.entries()) {
+    await openAdmin(page, 'quiz');
     await editor.getByRole('button', { name: '加一題' }).click();
     await editor.getByLabel(`第 ${i + 1} 題的題型`).selectOption('truefalse');
     await editor.getByLabel(`第 ${i + 1} 題的題目`).fill(text);
     await editor.getByLabel(`第 ${i + 1} 題的作答時間`).fill(limit);
     await editor.getByLabel(`第 ${i + 1} 題的正確答案是 A`).check();
   }
+  await openAdmin(page, 'quiz');
   await editor.getByRole('button', { name: '儲存題目' }).click();
   await expect(editor.getByRole('status')).toContainText(`已儲存 ${texts.length} 題`);
   await editor.getByRole('button', { name: '關閉' }).click();
 }
 
 async function openLive(page: Page) {
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -74,8 +78,9 @@ async function phone(browser: Browser, link: string, width = 375, cut?: Cut): Pr
 /** 後台下載某一場的成績 CSV，回傳每一行。 */
 async function exportLines(page: Page, label: string): Promise<string[]> {
   const games = page.getByTestId('quiz-games');
+  await openAdmin(page, 'quiz');
   await games.getByRole('button', { name: '重新整理' }).click();
-  const [download] = await Promise.all([page.waitForEvent('download'), games.getByRole('button', { name: `匯出 ${label} 的成績` }).first().click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), games.getByRole('button', { name: `匯出成績：${label}` }).first().click()]);
   const text = await readFile((await download.path())!, 'utf8');
   return text.replace(/^﻿/, '').trim().split(/\r?\n/);
 }
@@ -90,6 +95,7 @@ test('個人模式：重新整理、斷線、換手機都回到進度；頒獎�
   await addAttendee(page, { name: '王小明', employeeNo: 'R001' });
   await addAttendee(page, { name: '李小華', employeeNo: 'R002' });
   await addAttendee(page, { name: '張三豐', employeeNo: 'R003' });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   const [ev] = await dbAdmin('select id, org_id from events where name = $1', [eventName]);
   const eventId = ev!.id as string;
@@ -195,6 +201,7 @@ test('個人模式：重新整理、斷線、換手機都回到進度；頒獎�
   expect(lines[4]).toContain(',B,0');
   expect((await dbAdmin("select count(*)::int as n from audit_log where event_id = $1 and action = 'quiz.export'", [eventId]))[0]!.n).toBe(1);
   await page.setViewportSize({ width: 320, height: 700 });
+  await openAdmin(page, 'quiz');
   await expect(page.getByTestId('quiz-game-row')).toHaveCount(1);
   await expectMobileLayoutOk(page);
   for (const p of [p1, p1b, p2, p2b]) await p.context().close();

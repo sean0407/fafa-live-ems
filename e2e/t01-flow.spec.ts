@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addAttendee, createEvent, loginAndCreateOrg, readLoginLink, talk, uniqueEmail, takeControl } from './helpers';
+import { addAttendee, createEvent, loginAndCreateOrg, readLoginLink, talk, uniqueEmail, takeControl, openAdmin } from './helpers';
 
 // T01 第一條貫穿路徑：登入 → 建活動 → 加參加者 → 手機用個人連結連上 → 控台切場景，舞台與手機同時變。
 test('主辦建立活動後，控台切場景，舞台與參加者手機同步變化', async ({ browser }) => {
@@ -9,13 +9,14 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
   await createEvent(page, '2027 尾牙');
   await addAttendee(page, { name: '測試員工甲', employeeNo: '000123', table: '第 5 桌' });
   await expect(page.getByRole('cell', { name: '000123' })).toBeVisible();
+  await openAdmin(page, 'roster');
   const link = await page.getByTestId('personal-link').first().getAttribute('href');
   expect(link).toMatch(/\/a\/[a-z0-9]+\?openExternalBrowser=1#t=[0-9a-z]+-[A-Za-z0-9_-]{12}$/);
 
   // 控台（與後台同一個登入）
   const [consolePage] = await Promise.all([
     organizer.waitForEvent('page'),
-    page.getByRole('button', { name: '開啟控台' }).click(),
+    page.getByRole('link', { name: '開啟控台' }).click(),
   ]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
@@ -75,6 +76,7 @@ test('個人碼無效但活動存在時，請他重新報到，畫面上沒有�
   await loginAndCreateOrg(page);
   await createEvent(page, '失效的個人碼');
   await addAttendee(page, { name: '測試員工丙', employeeNo: 'E777', table: '第 9 桌' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const phone = await browser.newContext({ viewport: { width: 375, height: 740 }, isMobile: true });
   const phonePage = await phone.newPage();
@@ -90,6 +92,7 @@ async function attendeeSession(page: import('@playwright/test').Page, eventName:
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   await addAttendee(page, { name: '測試員工乙' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const eventCode = /\/a\/([a-z0-9]+)/.exec(link)![1];
   const code = link.split('#t=')[1];

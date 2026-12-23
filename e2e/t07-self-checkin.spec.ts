@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, csvFile, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { accessToken, addAttendee, createEvent, csvFile, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // T07：自助報到（員工編號＋姓名、掃過座位卡的人按「我到了」、動態 QR）、桌次與座位圖、控台報到看板、舞台歡迎牆。
@@ -16,7 +16,7 @@ async function fillSelf(phone: Page, employeeNo: string, name: string): Promise<
   await phone.getByRole('button', { name: '報到', exact: true }).click();
 }
 async function openConsoleAndStage(ctx: BrowserContext, page: Page): Promise<{ consolePage: Page; stagePage: Page }> {
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -26,6 +26,7 @@ async function openConsoleAndStage(ctx: BrowserContext, page: Page): Promise<{ c
   return { consolePage, stagePage };
 }
 async function openCheckin(page: Page): Promise<void> {
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
@@ -40,12 +41,14 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
   await addAttendee(page, { name: '李小華', employeeNo: 'E002', table: 'A2' });
   await addAttendee(page, { name: '陳大文', employeeNo: 'E003', table: 'B1' });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).href));
   const rows = await page.getByTestId('attendee-row').allTextContents();
   const linkOf = (name: string) => links[rows.findIndex((r) => r.includes(name))]!;
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   // 後台：預設是固定 QR，看得到可以印在海報上的活動 QR 與連結（帶 LINE 改用外部瀏覽器的參數）
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   expect(eventLink).toMatch(/\/a\/[a-z0-9]+\?openExternalBrowser=1$/);
   await expect(page.getByTestId('self-link').getByTestId('qr')).toBeVisible();
@@ -130,6 +133,7 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   // 工作人員在報到站掃第三位：他的手機不用重新整理就變成已報到
   const phoneC = await phoneOn(browser, linkOf('陳大文'));
   await expect(phoneC.getByRole('button', { name: '我到了，報到' })).toBeVisible();
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill('入口');
   await page.getByRole('button', { name: '建立連結' }).click();
   const stationUrl = await page.getByTestId('new-link-url').inputValue();
@@ -170,6 +174,7 @@ test('自助報到：連續輸錯 5 次暫停 1 分鐘，清掉手機資料再�
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   await openCheckin(page);
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
@@ -206,8 +211,10 @@ test('動態 QR：歡迎牆上的 QR 帶短碼；掃了才看得到表單並能�
   await createEvent(page, `動態 QR ${Date.now()}`);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
   await addAttendee(page, { name: '李小華', employeeNo: 'E002', table: 'A2' });
+  await openAdmin(page, 'roster');
   const personal = await page.getByTestId('personal-link').evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).href));
   const rows = await page.getByTestId('attendee-row').allTextContents();
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   await page.getByLabel('參加者自己用手機報到').selectOption('dynamic');
   await page.getByTestId('self-options').getByRole('button', { name: '儲存自助報到設定' }).click();
@@ -250,8 +257,10 @@ test('驗證碼：匯入沒有員工編號的名單，手機用姓名＋驗證�
   const page = await organizer.newPage();
   await loginAndCreateOrg(page);
   await createEvent(page, `驗證碼報到 ${Date.now()}`);
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
 
+  await openAdmin(page, 'roster');
   await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [
     ['姓名', '桌次', '驗證碼'], ['王小明', 'A1', 'Tree0088'], ['陳怡君', 'B1', '00112233'], ['陳怡君', 'B2', 'moon22'], ['李小華', 'C1', ''],
   ]));
@@ -308,6 +317,7 @@ test('沒有人設驗證碼的活動：手機上沒有「用驗證碼報到」',
   await loginAndCreateOrg(page);
   await createEvent(page, `一般報到 ${Date.now()}`);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   await openCheckin(page);
   const phone = await phoneOn(browser, eventLink);
@@ -324,6 +334,7 @@ test('歡迎牆原本顯示全名、主辦在沒有人連線時改成不顯示�
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   const code = /\/a\/([a-z0-9]+)/.exec(eventLink)![1]!;
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
@@ -350,6 +361,7 @@ test('歡迎牆原本顯示全名、主辦在沒有人連線時改成不顯示�
   expect((await first).some((m) => m.t === 'checkin.count' && m.recent?.includes('王小明'))).toBe(true);
 
   // 沒有任何控台或舞台連著時，主辦改成不顯示姓名
+  await openAdmin(page, 'live');
   await page.getByLabel('歡迎牆顯示剛報到的人').selectOption('off');
   await page.getByTestId('self-options').getByRole('button', { name: '儲存自助報到設定' }).click();
   await expect(page.getByTestId('self-options').getByRole('status')).toHaveText('已儲存。');

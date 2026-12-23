@@ -69,7 +69,7 @@ function voidEffect(i: Item): string {
  * 對帳（AC-OFF-06）：離線紀錄回線入帳時，這六種情況系統不自動處理，由主辦逐筆決定保留或作廢。
  * 保留什麼都不會動，只記下決定；作廢之前先說明會發生什麼並再確認一次。
  */
-export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: boolean }) {
+export function ReconcilePanel({ eventId, closed, onOpenCount }: { eventId: string; closed: boolean; /** 還有幾筆要決定（活動總覽要提醒） */ onOpenCount?: (n: number) => void }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
@@ -107,6 +107,7 @@ export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: b
   useEffect(() => { if (asking) cancelRef.current?.focus(); }, [asking]);
   const open = (items ?? []).filter((i) => i.status === 'open');
   const decided = (items ?? []).filter((i) => i.status !== 'open');
+  useEffect(() => { onOpenCount?.(open.length); }, [open.length, onOpenCount]);
   // 沒有任何對帳紀錄時不佔版面（大多數活動用不到）
   if (!items || items.length === 0) return <section id="reconcile" ref={box} data-testid="reconcile-panel" data-open="0" data-loaded={items ? '1' : '0'} hidden>{error && <p className="error" role="alert">{error}</p>}</section>;
 

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin } from './helpers';
 
 // AC-UXD-06：逐一觸發 15 種常見錯誤，畫面上的訊息要說發生什麼事、該怎麼做，不出現程式的錯誤碼或英文錯誤。
 // 其中兩種在別的流程裡觸發：⑩ 作答時間已過（t12-quiz.spec.ts）、⑪ 已在另一支手機開啟（t13-quiz.spec.ts）。
@@ -69,12 +69,15 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
+  await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   await test.step('① 網路斷線：後台存東西時', async () => {
     await page.route('**/api/events/**', (r) => r.abort());
+    await openAdmin(page, 'live');
     await page.getByLabel('站別名稱').fill('入口');
     await page.getByRole('button', { name: '建立連結' }).click();
     await friendly(page.getByRole('alert').filter({ hasText: '網路' }).first(), '連不上網路，請確認網路後再試一次。');
@@ -82,8 +85,10 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
   });
 
   await test.step('⑫ 匯入檔格式不對、缺欄位', async () => {
+    await openAdmin(page, 'roster');
     await page.getByLabel('選擇名單檔案').setInputFiles({ name: '名單.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK\u0003\u0004 壞掉的檔案') });
     await friendly(page.getByRole('alert').filter({ hasText: '這個檔案' }), '這個檔案打不開。請確認是 Excel 的 .xlsx 檔或 .csv 檔。');
+    await openAdmin(page, 'roster');
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('沒有姓名.csv', [['編號', '單位'], ['1', '業務部']]));
     await expect(page.getByText('請選擇「姓名」在哪一欄。')).toBeVisible();
     await page.getByRole('button', { name: '選別的檔案' }).or(page.getByRole('button', { name: '取消' })).first().click();
@@ -91,6 +96,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
 
   await test.step('⑬ 名單超過人數上限', async () => {
     const people = Array.from({ length: 21 }, (_, i) => [`T${i + 1}`, `試用員工${i + 1}`]);
+    await openAdmin(page, 'roster');
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('21人.csv', [['員工編號', '姓名'], ...people]));
     await page.getByRole('button', { name: '上傳並預覽' }).click();
     await friendly(page.getByTestId('over-limit'), '請減少名單，或先開通活動。');
@@ -98,6 +104,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
   });
 
   // 報到站連結
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill('入口');
   await page.getByRole('button', { name: '建立連結' }).click();
   await expect(page.getByTestId('new-link')).toContainText('入口');
@@ -110,6 +117,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
     await expectMobileLayoutOk(phone);
     await phone.context().close();
   });
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
@@ -137,6 +145,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
   });
 
   await test.step('⑤ QR 已過期（動態 QR 的截圖或舊的）', async () => {
+    await openAdmin(page, 'live');
     await page.getByLabel('參加者自己用手機報到').selectOption('dynamic');
     await page.getByRole('button', { name: '儲存自助報到設定' }).click();
     await expect.poll(async () => (await dbAdmin('select self_checkin from events where id = $1', [eventId]))[0]!.self_checkin).toBe('dynamic');
@@ -185,6 +194,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
   });
 
   await test.step('⑭ 連結已失效：停用後回到登入畫面，說明找主辦', async () => {
+    await openAdmin(page, 'live');
     await page.getByRole('button', { name: '我記下來了' }).click();
     await page.getByTestId('link-row').getByRole('button', { name: '停用' }).click();
     await page.getByRole('button', { name: '確定停用' }).click();

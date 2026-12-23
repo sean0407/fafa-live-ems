@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, talk, uniqueEmail, takeControl } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, talk, uniqueEmail, takeControl, openAdmin } from './helpers';
 
 // T04：成員邀請與移除（AC-PLT-01）、即時連線的組織隔離（AC-PLT-02）、操作紀錄（AC-PLT-08）。
 
@@ -25,6 +25,7 @@ test('邀請、接受、移除：被移除的人開著的控台與後台馬上�
 
   // 擁有者邀請
   const memberEmail = uniqueEmail('a.member.with.a.very.long.email.address.for.layout');
+  await owner.getByRole('button', { name: '← 回活動列表' }).click();
   await owner.getByRole('button', { name: '成員', exact: true }).click();
   await owner.getByLabel('對方的 Email').fill(memberEmail);
   await owner.getByRole('button', { name: '邀請', exact: true }).click();
@@ -40,7 +41,7 @@ test('邀請、接受、移除：被移除的人開著的控台與後台馬上�
   await member.getByRole('button', { name: '接受' }).click();
   await expect(member.getByRole('status')).toContainText('已加入');
   await member.getByRole('button', { name: '管理' }).click();
-  const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const oldToken = ((await (await roomToken(member, eventId, 'console')).json()) as { token: string }).token;
@@ -73,7 +74,7 @@ test('邀請、接受、移除：被移除的人開著的控台與後台馬上�
   expect((await roomToken(member, eventId, 'console')).status()).toBe(403);
 
   // 他開著的後台：下一個動作就被擋，回到沒有組織的畫面
-  await member.getByRole('button', { name: '成員', exact: true }).click();
+  await member.getByRole('button', { name: '← 回活動列表' }).click();
   await expect(member.getByRole('status')).toContainText('你已經不是這個組織的成員');
   await expect(member.getByRole('heading', { name: '建立你的組織' })).toBeVisible();
 
@@ -115,7 +116,7 @@ test('控台拿不到別場活動的連線憑證', async ({ browser }) => {
   expect((await talk(b, `/ws/r/${eventB}`, own, []))[0]).toBe('welcome');
 
   // 甲公司的控台沒有被動到
-  const [consoleA] = await Promise.all([ctxA.waitForEvent('page'), a.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consoleA] = await Promise.all([ctxA.waitForEvent('page'), a.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consoleA.getByTestId('console-scene')).toHaveText('待機');
 
   await ctxA.close();
@@ -130,6 +131,7 @@ test('移除的通知沒送到房間時，房間自己會在 1 分鐘內切斷�
   await createEvent(owner, '定期確認測試');
   const eventId = await eventIdOf(owner.url(), owner);
   const memberEmail = uniqueEmail('member');
+  await owner.getByRole('button', { name: '← 回活動列表' }).click();
   await owner.getByRole('button', { name: '成員', exact: true }).click();
   await owner.getByLabel('對方的 Email').fill(memberEmail);
   await owner.getByRole('button', { name: '邀請', exact: true }).click();
@@ -140,14 +142,14 @@ test('移除的通知沒送到房間時，房間自己會在 1 分鐘內切斷�
   await login(member, memberEmail);
   await member.getByRole('button', { name: '接受' }).click();
   await member.getByRole('button', { name: '管理' }).click();
-  const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   // 擁有者自己的控台也開著，待會確認沒有被誤切
   const [ownerConsole] = await Promise.all([ownerCtx.waitForEvent('page'), (async () => {
     await owner.getByRole('button', { name: '活動', exact: true }).click();
     await owner.getByRole('button', { name: '管理' }).click();
-    await owner.getByRole('button', { name: '開啟控台' }).click();
+    await owner.getByRole('link', { name: '開啟控台' }).click();
   })()]);
   await expect(ownerConsole.getByTestId('console-status')).toHaveText('已連線');
   // 被移除的那位是主控；擁有者的控台只能看（主控權同時只有一台）
@@ -175,6 +177,7 @@ test('參加者第一次換憑證遇到「人數較多」會自己重試，不�
   await loginAndCreateOrg(page);
   await createEvent(page, '限流重試測試');
   await addAttendee(page, { name: '測試員工丙' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
   const phone = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true });

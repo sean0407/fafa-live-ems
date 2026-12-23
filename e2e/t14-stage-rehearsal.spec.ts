@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 // T14：舞台配對（AC-LIV-02）與彩排（AC-LIV-03）。
 
@@ -11,6 +11,7 @@ async function setup(browser: Browser, name: string) {
   for (const [i, n] of ['王小明', '李小華', '張三豐', '陳大文'].entries()) await addAttendee(page, { name: n, employeeNo: `P00${i + 1}` });
   const eventId = (await dbAdmin('select id from events where name = $1', [name]))[0]!.id as string;
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎');
   await panel.getByLabel('數量').fill('2');
@@ -22,9 +23,10 @@ async function setup(browser: Browser, name: string) {
 
 test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才顯示、只能顯示 → 重新整理還在 → 解除後 1 分鐘內停止顯示（AC-LIV-02）', async ({ browser }) => {
   const { organizer, page, eventId } = await setup(browser, `配對 ${Date.now()}`);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   await consolePage.getByRole('button', { name: '歡迎牆' }).click();
@@ -139,6 +141,7 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
 test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束彩排一鍵清除，正式紀錄是空的（AC-LIV-03）', async ({ browser }) => {
   const { organizer, page, eventId } = await setup(browser, `彩排 ${Date.now()}`);
   const rehearsal = page.getByTestId('rehearsal-panel');
+  await openAdmin(page, 'live');
   await expect(rehearsal).toContainText('結果不進正式紀錄');
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 700 });
@@ -150,12 +153,13 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   const quizId = (await dbAdmin('insert into quizzes (org_id, event_id, name, position) values ($1, $2, $3, 1) returning id', [org, eventId, '彩排試玩題']))[0]!.id as string;
   await dbAdmin(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
     values ($1, $2, $3, 1, 'single', '彩排第一題？', '["甲","乙"]', 0, 20, 'standard')`, [org, eventId, quizId]);
+  await openAdmin(page, 'live');
   await rehearsal.getByRole('button', { name: '開始彩排' }).click();
   await expect(rehearsal.getByTestId('rehearsal-on')).toBeVisible();
   const clone = (await dbAdmin('select id from events where rehearsal_of = $1', [eventId]))[0]!.id as string;
 
   // 彩排控台：標示彩排；開場、試抽
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), rehearsal.getByRole('button', { name: '開啟彩排控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), rehearsal.getByRole('link', { name: '開啟彩排控台' }).click()]);
   expect(consolePage.url()).toContain(clone);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await expect(consolePage.getByTestId('console-rehearsal')).toHaveText('彩排');
@@ -231,10 +235,12 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   }), id);
   await expect.poll(() => saved(clone), { timeout: 20_000 }).toBe(true);
   // 結束彩排：要確認；清除後彩排的控台與舞台停止，正式紀錄是空的
+  await openAdmin(page, 'live');
   await page.getByTestId('rehearsal-panel').getByRole('button', { name: '結束彩排並清除…' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('全部清除');
   await page.getByRole('button', { name: '確定結束彩排並清除' }).click();
   await expect(page.getByRole('status')).toContainText('彩排結束了');
+  await openAdmin(page, 'live');
   await expect(page.getByTestId('rehearsal-panel').getByRole('button', { name: '開始彩排' })).toBeVisible();
   // 審查回歸：這個瀏覽器存的彩排名單副本也清掉了
   expect(await saved(clone)).toBe(false);

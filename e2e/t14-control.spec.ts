@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin } from './helpers';
 
 // T14：主控權（AC-OFF-07）。兩台電腦（兩個瀏覽器環境）各開一個控台。
 
@@ -12,6 +12,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   for (const [i, name] of ['王小明', '李小華', '張三豐', '陳大文'].entries()) await addAttendee(page, { name, employeeNo: `K00${i + 1}` });
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎');
   await panel.getByLabel('數量').fill('3');
@@ -19,11 +20,12 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   await panel.getByLabel('要已報到（人在現場）才能抽').uncheck();
   await panel.getByRole('button', { name: '新增這個獎項' }).click();
   await expect(panel.getByTestId('prize-row')).toHaveCount(1);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
 
-  const [a] = await Promise.all([ctxA.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [a] = await Promise.all([ctxA.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(a.getByTestId('console-status')).toHaveText('已連線');
   const [stage] = await Promise.all([ctxA.waitForEvent('page'), a.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');

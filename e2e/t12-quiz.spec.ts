@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
 
@@ -34,11 +34,13 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await loginAndCreateOrg(page);
   await createEvent(page, eventName);
   for (const [i, name] of NAMES.entries()) await addAttendee(page, { name, employeeNo: `Q00${i + 1}` });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   // ---- 後台：新增題庫、一題一題加、調整順序 ----
   const panel = page.getByTestId('quiz-panel');
+  await openAdmin(page, 'quiz');
   await panel.getByLabel('新題庫的名稱').fill('暖身題');
   await panel.getByRole('button', { name: '新增題庫' }).click();
   const editor = panel.getByTestId('quiz-editor');
@@ -90,7 +92,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await dbAdmin(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
     select org_id, event_id, id, 3, 'truefalse', '別人加的題目', '["對","錯"]'::jsonb, 0, 10, 'standard' from quizzes where id = $1`, [quizId]);
   await dbAdmin('update quizzes set version = version + 1 where id = $1', [quizId]);
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: '加第 1 題的圖片' }).click()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: '加圖片：第 1 題' }).click()]);
   await chooser.setFiles({ name: 'q.png', mimeType: 'image/png', buffer: Buffer.from(makePng(160, 90, (x, y) => [x % 256, y % 256, 90])) });
   await expect(editor.getByTestId('question-row')).toHaveCount(3);
   await expect(editor.getByLabel('第 3 題的題目')).toHaveValue('別人加的題目');
@@ -116,9 +118,10 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await expect(panel.getByTestId('quiz-row')).toContainText('2 題');
 
   // ---- 開放報到，開控台與舞台，5 支手機 ----
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);

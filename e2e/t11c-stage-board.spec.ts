@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T11c：舞台的「抽獎規則」「得獎者總覽」畫面（AC-DRW-13）；後台改規則文字。
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
@@ -15,6 +15,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
 
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎');
   await panel.getByLabel('數量').fill('2');
@@ -38,9 +39,10 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   expect((await dbAdmin("select settings->>'draw_rules' as r from events where id = $1", [eventId]))[0]!.r).toBe('得獎者請到服務台領獎\n每人限領一次');
   await shot(page, 't11c-admin-rules');
 
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   // 開發伺服器剛啟動時，第一次連房間要冷啟動
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 15_000 });
   await takeControl(consolePage);

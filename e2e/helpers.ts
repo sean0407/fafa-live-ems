@@ -91,7 +91,22 @@ export async function createEvent(page: Page, name: string): Promise<string> {
   return page.url();
 }
 
+export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'look' | 'live' | 'settings';
+/** 後台活動頁：換到某一頁（已經在那一頁就不動）。獎項和問答都在「節目」裡。 */
+export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
+  const press = async (id: string, now: string) => {
+    const button = page.getByTestId(id);
+    await expect(button).toBeVisible();
+    if ((await button.getAttribute(now)) !== (now === 'aria-current' ? 'page' : 'true')) await button.click();
+  };
+  if (tab === 'settings') return press('nav-settings', 'aria-pressed');
+  const part = tab === 'prizes' || tab === 'quiz';
+  await press(`nav-${part ? 'show' : tab}`, 'aria-current');
+  if (part) await press(`seg-${tab}`, 'aria-pressed');
+}
+
 export async function addAttendee(page: Page, a: { name: string; employeeNo?: string; table?: string; verifyCode?: string }): Promise<void> {
+  await openAdmin(page, 'roster');
   const before = await page.getByTestId('personal-link').count();
   await page.getByLabel('姓名', { exact: true }).fill(a.name);
   if (a.employeeNo) await page.getByLabel('員工編號（選填）').fill(a.employeeNo);

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T09：整輪取消、作廢與重抽（AC-DRW-05）、現場加碼（AC-DRW-06）、指定頒獎（AC-DRW-07）。
 
@@ -18,6 +18,7 @@ async function setup(browser: Browser, prize: { name: string; quantity: number; 
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
   if (prize) {
     const panel = page.getByTestId('prizes-panel');
+    await openAdmin(page, 'prizes');
     await panel.getByRole('button', { name: '新增獎項' }).click();
     await panel.getByLabel('獎項名稱').fill(prize.name);
     await panel.getByLabel('數量').fill(String(prize.quantity));
@@ -26,12 +27,13 @@ async function setup(browser: Browser, prize: { name: string; quantity: number; 
     await panel.getByRole('button', { name: '新增這個獎項' }).click();
     await expect(panel.getByTestId('prize-row')).toHaveCount(1);
   }
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
   // 加碼的獎項要已報到才抽得到：五個人都報到
   await dbAdmin("select app.checkin_record($1, a.id, gen_random_uuid(), 'search', null, false) from attendees a where a.event_id = $1", [eventId]);
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -200,6 +202,7 @@ test('現場加碼：從按下「現場加碼」到舞台公布得獎者不到 3
   await expect(draw.getByTestId('draw-prizes').locator('li').first()).toContainText('加碼');
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'prizes');
   await expect(page.getByTestId('prize-row')).toContainText('董事長加碼紅包');
   await expect(page.getByTestId('prize-bonus')).toHaveText('加碼');
 });
@@ -311,9 +314,10 @@ test('加碼的回應沒回來：提醒先看清單，照原內容重送不會�
   // 後台替這個加碼獎項補上圖片，控台再選它：公告還是放得下
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^上傳 .* 的圖片$/ }).click()]);
+  await openAdmin(page, 'prizes');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^上傳圖片：/ }).click()]);
   await chooser.setFiles({ name: 'prize.png', mimeType: 'image/png', buffer: Buffer.from(makePng(600, 600, (x, y) => [x % 256, y % 256, 90])) });
-  await expect(page.getByRole('button', { name: /^換 .* 的圖片$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^換圖片：/ })).toBeVisible();
   await draw.getByTestId('draw-reload').click();
   await draw.getByRole('button', { name: '收起抽獎畫面' }).click();
   await draw.getByTestId('draw-prizes').getByRole('button', { name: new RegExp(longName.slice(0, 8)) }).click();
@@ -328,7 +332,7 @@ test('加碼的回應沒回來：提醒先看清單，照原內容重送不會�
 
 test('兩台控台：這一台開著「整輪取消」的確認時，另一台取消並開始了下一輪——確認框會收掉，重新打開時寫明是哪一輪', async ({ browser }) => {
   const { page, consolePage, eventId, draw } = await setup(browser, { name: '二獎', quantity: 3, perDraw: 1 });
-  const [other] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [other] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(other.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(other);
   const drawB = other.getByTestId('draw-panel');

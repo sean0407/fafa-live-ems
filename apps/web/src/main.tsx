@@ -2,6 +2,7 @@ import '@fafa/ui/base.css';
 import '@fafa/ui/fonts.css';
 import '@fafa/ui/stage.css';
 import '@fafa/ui/phone.css';
+import './admin.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';

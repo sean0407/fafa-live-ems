@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast, openAdmin } from './helpers';
 
 // T02：四種主題（圓桌 roundtable、號外 newspaper、轉播 broadcast、摸彩券 ticket）。切主題後舞台、參加者手機真的換。
 // 設 SHOTS=資料夾 會把截圖存下來（舞台 1920×1080 與 1280×720、手機 320 與 375），存完要逐張看過。
@@ -36,6 +36,7 @@ const usedFonts = (page: Page) => page.evaluate(async () => {
 const FONTS_USED: Record<Theme, string[]> = { roundtable: ['FaFa Sans'], newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: ['FaFa Sans'] };
 
 async function saveTheme(page: Page, theme: Theme) {
+  await openAdmin(page, 'look');
   await page.getByTestId('theme-picker').getByRole('radio', { name: LABEL[theme] }).check();
   const save = page.getByRole('button', { name: '儲存主題' });
   if (await save.isEnabled()) await save.click();
@@ -51,10 +52,12 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   await createEvent(page, '主題測試春酒');
   const eventId = await eventIdOf(page);
   await addAttendee(page, { name: '王小明', table: '第 3 桌' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
   // 新活動是圓桌；還沒改之前不能按儲存
   const picker = page.getByTestId('theme-picker');
+  await openAdmin(page, 'look');
   await expect(picker.getByRole('radio')).toHaveCount(4);
   await expect(picker.getByRole('radio', { name: '圓桌' })).toBeChecked();
   await expect(page.getByRole('button', { name: '儲存主題' })).toBeDisabled();
@@ -71,7 +74,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
 
   // 舞台與手機各開一個（之後每換一次主題重新整理來看）
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -117,11 +120,13 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   expect(phoneFonts, '參加者手機頁不抓字型檔').toEqual([]);
 
   // 主辦自己選的主色：換主題不會被改掉，四種主題都套得上
+  await openAdmin(page, 'look');
   await page.getByLabel('色碼').fill('#123e9c');
   await page.getByRole('button', { name: '儲存主色' }).click();
   await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
   for (const theme of THEMES) {
     await saveTheme(page, theme);
+    await openAdmin(page, 'look');
     await expect(page.getByLabel('色碼')).toHaveValue('#123e9c');
     await stage.reload();
     await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', theme);
@@ -130,7 +135,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   }
 
   // 重新整理後台再進這場活動：選的主題還在
-  const reopen = async () => { await page.reload(); await page.getByRole('button', { name: '管理' }).click(); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
+  const reopen = async () => { await page.reload(); await page.getByRole('button', { name: '管理' }).click(); await openAdmin(page, 'look'); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
   await reopen();
   await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '圓桌' })).toBeChecked();
   await saveTheme(page, 'newspaper');
@@ -146,7 +151,7 @@ test('舊的舞台存檔沒有主題：當成圓桌，不會壞掉', async ({ pa
   await createEvent(page, '舊存檔');
   const eventId = await eventIdOf(page);
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -175,7 +180,7 @@ test('伺服器忙（429、503）不算問到了：舞台先用系統字型，�
   const eventId = await eventIdOf(page);
   await saveTheme(page, 'broadcast');
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -206,7 +211,7 @@ test('舞台的字型離線也在：拿過一次就存在這台電腦，沒有�
   await createEvent(page, '離線字型');
   await saveTheme(page, 'newspaper');
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   // 控台準備離線資料時，順便把這場活動主題的字型存下來（舞台還沒開過也有）

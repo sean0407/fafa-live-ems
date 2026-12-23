@@ -3,7 +3,7 @@ import jsQR from 'jsqr';
 import { DEFAULT_RULES } from '@fafa/core';
 import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
-import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab } from './helpers';
+import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin } from './helpers';
 
 // T26：驗收對照時發現「功能有、測試沒量到」的幾條，補上直接的斷言。
 
@@ -78,6 +78,7 @@ test('名單：Excel 與 Big5 的 CSV 從畫面匯入；3,000 列從選檔到匯
   const file = page.getByLabel('選擇名單檔案');
 
   // 舊版 Excel 存的 CSV：中文與開頭的 0 都對
+  await openAdmin(page, 'roster');
   await file.setInputFiles({ name: '舊版.csv', mimeType: 'text/csv', buffer: big5('員工編號,姓名,部門,桌次\r\n00123,王小明,業務部,01\r\n00456,李小華,研發部,02\r\n') });
   await page.getByRole('button', { name: '上傳並預覽' }).click();
   await expect(page.getByTestId('preview-added')).toHaveText('2');
@@ -110,11 +111,13 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   const name = `現場 ${Date.now()}`;
   await createEvent(page, name);
   const eventId = (await dbAdmin('select id from events where name = $1', [name]))[0]!.id as string;
+  await openAdmin(page, 'look');
   await page.getByLabel('Logo（PNG、JPEG 或 WebP）').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(makePng(300, 100, () => [20, 90, 200])) });
   await expect(page.getByAltText('目前的 logo')).toBeVisible();
   await page.getByLabel('色碼').fill('#0a5c36');
   await page.getByRole('button', { name: '儲存主色' }).click();
   await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
+  await openAdmin(page, 'live');
   await page.getByLabel('現場新增的來賓可以參加抽獎').check();
   await page.getByRole('button', { name: '儲存報到設定' }).click();
   await expect.poll(async () => (await dbAdmin('select walk_in_lottery as v from events where id = $1', [eventId]))[0]!.v).toBe(true);
@@ -135,7 +138,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
 
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -162,6 +165,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
 
   // 掃碼：1 秒內有結果；歡迎牆 2 秒內更新人數
   await reopenEvent(page);
+  await openAdmin(page, 'roster');
   const linkOf = async (who: string) => page.getByTestId('attendee-row').filter({ hasText: who }).getByTestId('personal-link').evaluate((e) => (e as HTMLAnchorElement).href);
   const first = await linkOf('同仁1');
   await station.getByLabel('用掃碼槍，或貼上個人連結').fill(first);
@@ -215,13 +219,14 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   const page = await ctx.newPage();
   await loginAndCreateOrg(page);
   await createEvent(page, `手機控台 ${Date.now()}`);
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill('入口');
   await page.getByRole('button', { name: '建立連結' }).click();
   const stationUrl = await page.getByTestId('new-link-url').inputValue();
   const pin = (await page.getByTestId('new-link-pin').textContent())!;
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);

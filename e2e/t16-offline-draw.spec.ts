@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 // T16：離線抽獎（AC-OFF-05）、離線的舞台模式問答（AC-OFF-08）、備份與控台核銷領獎（AC-OFF-10）。
 
@@ -36,6 +36,7 @@ async function setup(page: Page, name: string) {
   for (const [i, n] of NAMES.entries()) await addAttendee(page, { name: n, employeeNo: `G00${i + 1}`, table: `${(i % 2) + 1}` });
   const ev = (await dbAdmin('select id, org_id from events where name = $1', [name]))[0] as { id: string; org_id: string };
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎');
   await panel.getByLabel('數量').fill('3');
@@ -47,6 +48,7 @@ async function setup(page: Page, name: string) {
   await dbAdmin(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points) values
     ($1, $2, $3, 1, 'single', '公司成立於哪一年？', '["2001","2011","2021"]', 1, 20, 'standard'),
     ($1, $2, $3, 2, 'truefalse', '今年尾牙在一月？', '["對","錯"]', 0, 10, 'double')`, [ev.org_id, ev.id, quiz]);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await dbAdmin(`select app.checkin_record($1, a.id, gen_random_uuid(), 'search', null, false) from attendees a where a.event_id = $1 and a.name = any($2)`, [ev.id, NAMES.slice(0, 4)]);
@@ -60,7 +62,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   const page = context.pages()[0] ?? await context.newPage();
   const name = `離線抽獎 ${Date.now()}`;
   const eventId = await setup(page, name);
-  let [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  let [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   // 伺服器會等各場的房間最多 5 秒，測試要等得比它久
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 15_000 });
   await takeControl(consolePage);
@@ -245,7 +247,7 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   const eventId = await setup(page, `離線雙視窗 ${Date.now()}`);
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);

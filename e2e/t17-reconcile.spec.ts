@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin } from './helpers';
 
 // T17：後台的離線紀錄對帳（AC-OFF-06）。偵測六種情況由 API 測試（apps/api/test/control-sync.test.ts）逐一模擬；
 // 這裡測主辦看到的畫面：白話說明、保留、作廢前再確認、作廢後的結果、已決定的收在後面，以及手機寬度。
@@ -15,6 +15,7 @@ test('對帳：沒有事項時不佔版面 → 有事項時逐筆說明 → 保�
   await addAttendee(page, { name: LONG, table: '2' });
   await addAttendee(page, { name: '林小美', table: '3' });
   const ev = (await dbAdmin('select id, org_id from events where name = $1', [name]))[0] as { id: string; org_id: string };
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
@@ -37,6 +38,7 @@ test('對帳：沒有事項時不佔版面 → 有事項時逐筆說明 → 保�
   await page.goto(`/app/#reconcile:${ev.id}`);
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
   const panel = page.getByTestId('reconcile-panel');
+  await expect(page.getByTestId('nav-live')).toHaveAttribute('aria-current', 'page');
   await expect(panel).toBeVisible();
   await expect(panel).toBeInViewport();
   await expect(panel.getByTestId('reconcile-summary')).toContainText('還有 3 筆要決定');

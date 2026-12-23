@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png`, fullPage: true }); };
 
@@ -17,11 +17,13 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   // 1 和 01 是同一桌；第 2 桌只有 2 個人作答，不到 3 人不上榜
   const seats = [['王小明', '1'], ['李小華', '01'], ['陳大文', '1'], ['林美玲', '主桌'], ['張志豪', '主桌'], ['吳佩珊', '主桌'], ['周建宏', '2'], ['許雅婷', '2']] as const;
   for (const [i, [name, table]] of seats.entries()) await addAttendee(page, { name, employeeNo: `W${i + 1}`, table });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   const [ev] = await dbAdmin('select id, org_id from events where name = $1', [eventName]) as { id: string; org_id: string }[];
   const eventId = ev!.id;
 
   const quizzes = page.getByTestId('quiz-panel');
+  await openAdmin(page, 'quiz');
   await quizzes.getByLabel('新題庫的名稱').fill('頒獎題');
   await quizzes.getByRole('button', { name: '新增題庫' }).click();
   const editor = quizzes.getByTestId('quiz-editor');
@@ -34,9 +36,10 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await expect(editor.getByRole('status')).toContainText('已儲存 1 題');
   await editor.getByRole('button', { name: '關閉' }).click();
 
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -258,6 +261,7 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
   const winners = page.getByTestId('winners-panel');
+  await openAdmin(page, 'live');
   await expect(winners.getByTestId('winner-row').first()).toContainText('競賽');
 
   await phoneCtx.close();

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, openAdmin } from './helpers';
 
 // T06：報到站連結與 PIN、掃碼報到（用手動輸入欄模擬掃碼槍）、搜尋、現場新增、取消、定時開放、停用連結、座位卡、匯出。
 
@@ -10,6 +10,7 @@ async function eventIdByName(name: string): Promise<string> {
 }
 
 async function createLink(page: Page, label: string): Promise<{ url: string; pin: string }> {
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill(label);
   await page.getByRole('button', { name: '建立連結' }).click();
   const box = page.getByTestId('new-link');
@@ -46,15 +47,18 @@ test('報到站：PIN 登入、開放前擋下、定時開放、五台同時掃�
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
   await addAttendee(page, { name: '李小華', employeeNo: 'E002', table: 'A2' });
   await addAttendee(page, { name: '陳大文', employeeNo: 'E003' });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).href));
   const rows = await page.getByTestId('attendee-row').allTextContents();
   const linkOf = (name: string) => links[rows.findIndex((r) => r.includes(name))]!;
   const eventId = await eventIdByName(eventName);
+  await openAdmin(page, 'live');
   await expect(page.getByTestId('checkin-counts')).toHaveText('已報到 0／3 人');
 
   // 建立報到站連結：連結與 PIN 只顯示一次，資料庫裡只有雜湊。正在填、還沒儲存的報到設定不會被清掉
   await page.getByLabel('現場新增的來賓可以參加抽獎').check();
   const { url, pin } = await createLink(page, '一樓入口');
+  await openAdmin(page, 'live');
   await expect(page.getByLabel('現場新增的來賓可以參加抽獎')).toBeChecked();
   await page.getByLabel('現場新增的來賓可以參加抽獎').uncheck();
   expect(url).toMatch(/\/live\/station\/[a-z0-9]+#k=[A-Za-z0-9_-]{32}$/);
@@ -96,6 +100,7 @@ test('報到站：PIN 登入、開放前擋下、定時開放、五台同時掃�
   expect((await dbAdmin('select count(*)::int as n from checkin_events where event_id = $1', [eventId]))[0]!.n).toBe(0);
 
   // 定時開放：主辦設好時間；時間到了，報到站下一次動作就自動開放（不用有人按）
+  await openAdmin(page, 'live');
   const tomorrow = new Date(Date.now() + 8 * 3600_000 + 24 * 3600_000); // 台北時間的明天
   await page.getByLabel('自動開放報到的時間（台北時間，選填）').fill(`${tomorrow.toISOString().slice(0, 10)}T18:00`);
   await page.getByRole('button', { name: '儲存報到設定' }).click();
@@ -169,6 +174,7 @@ test('報到站：PIN 登入、開放前擋下、定時開放、五台同時掃�
   }
 
   // 後台：人數、各站裝置、報到明細匯出
+  await openAdmin(page, 'live');
   await page.getByTestId('checkin-panel').getByRole('button', { name: '重新整理' }).click();
   await expect(page.getByTestId('checkin-counts')).toHaveText('已報到 2／4 人');
   await expect(page.getByTestId('link-row')).toContainText('5 台裝置');
@@ -218,6 +224,7 @@ test('座位卡：3,000 人依桌次分批，一批 300 張 10 秒內可列印�
             case when g = 7 then repeat('亞太區企業客戶暨策略夥伴發展事業群', 3) else '第' || (g % 7 + 1) || '事業處' end, case when g <= 2980 then '第 ' || ((g - 1) / 300 + 1) || ' 桌' end, 'import'
        from events e, generate_series(1, 3000) g where e.id = $1`, [eventId]);
 
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '列出座位卡' }).click();
   const batches = page.getByTestId('card-batches').getByRole('link');
   await expect(batches).toHaveCount(11);
@@ -269,6 +276,7 @@ test('座位卡：3,000 人依桌次分批，一批 300 張 10 秒內可列印�
   await cards.emulateMedia({ media: 'screen' });
 
   // 同一個部門超過 300 人：拆成好幾批
+  await openAdmin(page, 'live');
   await page.getByLabel('座位卡分批方式').selectOption('department');
   await page.getByRole('button', { name: '列出座位卡' }).click();
   await expect(batches.filter({ hasText: '第1事業處' }).first()).toHaveText('第1事業處（第 1–300 張）');
@@ -296,12 +304,14 @@ test('報到站：換入口要重新輸入 PIN、登出、處理中不顯示上�
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001', table: 'A1' });
   await addAttendee(page, { name: '李小華', employeeNo: 'E002', table: 'A2' });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).href));
   const rows = await page.getByTestId('attendee-row').allTextContents();
   const linkOf = (name: string) => links[rows.findIndex((r) => r.includes(name))]!;
   const eventId = await eventIdByName(eventName);
   const first = await createLink(page, '一樓入口');
   const second = await createLink(page, '二樓入口');
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');

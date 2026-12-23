@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T11b：後台設定舞台上得獎者的顯示格式（AC-DRW-12）；名單字型檢查。
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
@@ -22,6 +22,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
 
   // 顯示格式：預設姓名＋部門；改成姓名＋末三碼、遮名，範例跟著變
   const card = page.getByTestId('winner-display');
+  await openAdmin(page, 'look');
   await expect(card.getByTestId('winner-show')).toHaveValue('name_dept');
   await expect(card.getByTestId('winner-sample')).toHaveText('歐陽志強 業務部');
   await card.getByTestId('winner-show').selectOption('name_no');
@@ -34,6 +35,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   // 重新整理後還在
   await page.reload();
   await page.getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'look');
   await expect(page.getByTestId('winner-show')).toHaveValue('name_no');
   await expect(page.getByTestId('winner-mask')).toBeChecked();
 
@@ -48,6 +50,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
 
   // 抽獎：兩個名額一次抽完
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎');
   await panel.getByLabel('數量').fill('2');
@@ -55,10 +58,11 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   await panel.getByLabel('要已報到（人在現場）才能抽').uncheck();
   await panel.getByRole('button', { name: '新增這個獎項' }).click();
   await expect(panel.getByTestId('prize-row')).toHaveCount(1);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
 
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);

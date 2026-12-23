@@ -147,8 +147,8 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
               ) : (
                 <div className="row">
                   <button disabled={busy} onClick={() => edit(p)} aria-label={`修改 ${p.name}`}>修改</button>
-                  <button disabled={busy} onClick={() => pickImage(p.id)} aria-label={`${p.image ? '換' : '上傳'} ${p.name} 的圖片`}>{p.image ? '換圖片' : '上傳圖片'}</button>
-                  {p.image && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除 ${p.name} 的圖片`}>移除圖片</button>}
+                  <button disabled={busy} onClick={() => pickImage(p.id)} aria-label={`${p.image ? '換圖片' : '上傳圖片'}：${p.name}`}>{p.image ? '換圖片' : '上傳圖片'}</button>
+                  {p.image && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除圖片：${p.name}`}>移除圖片</button>}
                   <button disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`${p.name} 往前移`}>↑</button>
                   <button disabled={busy || i === prizes.length - 1} onClick={() => move(i, 1)} aria-label={`${p.name} 往後移`}>↓</button>
                   {p.rounds === 0 && <button disabled={busy} onClick={() => { setNotice(''); setDraft(null); setRemoving(p.id); }} aria-label={`刪除 ${p.name}`}>刪除</button>}

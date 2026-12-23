@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T24：全站自動無障礙檢查（AC-UXD-05，axe，WCAG 2.1 A／AA）。
 // 色彩對比（color-contrast）也要過（AC-UXD-03）：四種主題的文字組合另外在 core 的 theme.test.ts 逐組量。
@@ -48,10 +48,16 @@ test('全站無障礙檢查：登入、後台、平台、參加者、控台、�
   const name = `無障礙 ${Date.now()}`;
   await createEvent(page, name);
   await addAttendee(page, { name: '王小明', employeeNo: 'A001' });
-  found.push(...await axe(page, '活動頁'), ...await smallTargets(page, '活動頁'));
+  for (const tab of ['home', 'roster', 'prizes', 'quiz', 'look', 'live', 'settings'] as const) {
+    await openAdmin(page, tab);
+    await page.waitForLoadState('networkidle');
+    found.push(...await axe(page, `活動頁（${tab}）`), ...await smallTargets(page, `活動頁（${tab}）`));
+  }
   const eventId = (await dbAdmin('select id from events where name = $1', [name]))[0]!.id as string;
+  await openAdmin(page, 'roster');
   const link = await page.getByTestId('personal-link').first().evaluate((e) => (e as HTMLAnchorElement).href);
 
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill('入口');
   await page.getByRole('button', { name: '建立連結' }).click();
   const stationUrl = await page.getByTestId('new-link-url').inputValue();
@@ -59,7 +65,7 @@ test('全站無障礙檢查：登入、後台、平台、參加者、控台、�
 
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   found.push(...await axe(consolePage, '控台'), ...await smallTargets(consolePage, '控台'));

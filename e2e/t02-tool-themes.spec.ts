@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, openTab, takeControl, worstTextContrast } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, openTab, takeControl, worstTextContrast, openAdmin } from './helpers';
 
 // T02d：控台與報到站整頁跟著活動的主題（design/theme-spec.md 第 1 節）。
 // 設 SHOTS=資料夾 會把截圖存下來（控台 1280 與 375、報到站 320 與 375），存完要逐張看過。
@@ -23,6 +23,7 @@ async function shot(page: Page, name: string) {
   await page.evaluate(() => scrollTo(0, 0));
 }
 async function saveTheme(page: Page, theme: Theme) {
+  await openAdmin(page, 'look');
   await page.getByTestId('theme-picker').getByRole('radio', { name: LABEL[theme] }).check();
   const save = page.getByRole('button', { name: '儲存主題' });
   if (await save.isEnabled()) await save.click();
@@ -30,6 +31,7 @@ async function saveTheme(page: Page, theme: Theme) {
   await expect(save).toBeDisabled();
 }
 async function createLink(page: Page, label: string): Promise<{ url: string; pin: string }> {
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill(label);
   await page.getByRole('button', { name: '建立連結' }).click();
   await expect(page.getByTestId('new-link')).toContainText(label);
@@ -41,11 +43,12 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
   await loginAndCreateOrg(page);
   await createEvent(page, '工具主題測試尾牙暨年度表揚大會（名稱很長很長很長）');
   await addAttendee(page, { name: '歐陽春花', table: '第 12 桌' });
+  await openAdmin(page, 'roster');
   const personal = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const { url, pin } = await createLink(page, '一樓大廳東側入口靠近電梯旁的長桌');
 
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
 

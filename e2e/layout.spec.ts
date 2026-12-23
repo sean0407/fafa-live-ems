@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // AC-UXD-02 的自動版面檢查。新頁面都要加進來。 @layout
@@ -51,19 +51,23 @@ for (const width of [320, 375]) {
     await shot(page.locator('body'), `layout-${width}-event`);
     // 名單的表格要左右捲著看：欄位不能被擠成一行一個字
     const cells = page.getByTestId('attendee-row').nth(3).locator('td');
+    await openAdmin(page, 'roster');
     for (const i of [1, 3]) expect((await cells.nth(i).boundingBox())!.width, `名單第 ${i + 1} 欄被擠扁`).toBeGreaterThanOrEqual(100);
     await cells.nth(3).scrollIntoViewIfNeeded();
     await page.locator('.table-wrap').evaluateAll((els) => els.forEach((el) => { el.scrollLeft = 420; }));
     await shot(page.locator('.table-wrap').last(), `layout-${width}-roster`);
     await page.locator('.table-wrap').evaluateAll((els) => els.forEach((el) => { el.scrollLeft = 0; }));
+    await openAdmin(page, 'roster');
     const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
     // 名單匯入的每一步（T05）：欄位對應、逐列問題、預覽
+    await openAdmin(page, 'settings');
     await page.getByRole('button', { name: '修改活動' }).click();
     await expectMobileLayoutOk(page);
     await page.getByRole('button', { name: '取消' }).click();
     const header = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註', '驗證碼'];
     const person = (i: number, name = `${LONG_NAME}${i}`, verifyCode = '') => [`LONGEMPLOYEENUMBER${i}`, name, '亞太區企業客戶暨策略夥伴發展事業群第二處', '舞台左側貴賓區第 12 桌', '員工', '是', '2020/1/5', '不吃牛也不吃海鮮', '主管,資深,十年以上', '需要輪椅動線，請安排靠走道的位置並通知現場工作人員協助', verifyCode];
+    await openAdmin(page, 'roster');
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('超長檔名的名單檔案－2027 年度全體同仁暨眷屬尾牙晚會（最終版）（確認版）v3.csv', [header, ...[1, 2, 3].map((i) => person(i, i === 2 ? '' : undefined)), person(1), person(4, undefined, 'AB-1')]));
     await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeVisible();
     await expectMobileLayoutOk(page);
@@ -73,10 +77,12 @@ for (const width of [320, 375]) {
     await expectMobileLayoutOk(page);
     await shot(page.getByTestId('roster-import'), `layout-${width}-import-conflict`);
     await page.getByLabel('備註在哪一欄').selectOption('9');
+    await openAdmin(page, 'roster');
     await page.getByRole('button', { name: '上傳並預覽' }).click();
     await expect(page.getByTestId('row-problems')).toBeVisible();
     await expectMobileLayoutOk(page);
     await shot(page.getByTestId('roster-import'), `layout-${width}-import-problems`);
+    await openAdmin(page, 'roster');
     await page.getByRole('button', { name: '選別的檔案' }).click();
     // 和名單上的人同名：預覽會逐列問是不是同一人
     await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('ok.csv', [header, ...[0, 1, 2, 3].map((i) => person(i, undefined, i === 3 ? 'LAYOUT88' : ''))]));
@@ -87,11 +93,13 @@ for (const width of [320, 375]) {
     await expect(page.getByTestId('code-clashes')).toBeVisible();
     await expectMobileLayoutOk(page);
     await shot(page.getByTestId('roster-import'), `layout-${width}-import-preview`);
+    await openAdmin(page, 'roster');
     await page.getByRole('button', { name: '確認匯入' }).scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: '取消' }).click();
     await expect(page.getByLabel('選擇名單檔案')).toBeVisible();
 
     // 主視覺設定與預覽（T05）：有 logo、有背景圖、活動名稱很長
+    await openAdmin(page, 'look');
     await page.getByLabel('色碼').fill('#000080');
     await page.getByRole('button', { name: '儲存主色' }).click();
     await page.getByLabel('Logo（PNG、JPEG 或 WebP）').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(makePng(900, 120, () => [200, 30, 30])) });
@@ -104,9 +112,11 @@ for (const width of [320, 375]) {
     const pictures = page.getByTestId('stage-images');
     for (let i = 0; i < 10; i++) {
       const [w, h] = ([[320, 180], [180, 320], [640, 80]] as const)[i % 3]!;
+      await openAdmin(page, 'look');
       await pictures.getByLabel('新增舞台圖片（PNG、JPEG 或 WebP）').setInputFiles({ name: `第${i + 1}張 贊助商感謝名單暨晚宴菜單與節目流程總表最終確認版請勿再更改謝謝大家的配合辛苦了.png`, mimeType: 'image/png', buffer: Buffer.from(makePng(w, h, (x, y) => [x % 256, y % 256, i * 20])) });
       await expect(pictures.getByTestId('stage-image-row')).toHaveCount(i + 1);
     }
+    await openAdmin(page, 'look');
     await expect(pictures.getByText('已經 10 張了，要換請先刪除一張。')).toBeVisible();
     await pictures.getByRole('button', { name: /^刪除 第1張/ }).click();
     await expectMobileLayoutOk(page);
@@ -114,6 +124,7 @@ for (const width of [320, 375]) {
     await expect(pictures.getByLabel('圖片名稱')).toBeVisible();
     await expectMobileLayoutOk(page);
     await shot(pictures, `layout-${width}-stage-images`);
+    await openAdmin(page, 'look');
     await pictures.getByRole('button', { name: '取消' }).click();
     // 舞台上的得獎者顯示與名單字型檢查（T11b）：選最長的格式、遮名，跑一次檢查
     await page.getByTestId('winner-show').selectOption('name_dept_no');
@@ -123,15 +134,19 @@ for (const width of [320, 375]) {
     await page.getByTestId('winner-display').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);
     await shot(page.getByTestId('winner-display'), `layout-${width}-winner-display`);
+    await openAdmin(page, 'look');
     await shot(page.getByTestId('font-check'), `layout-${width}-font-check`);
     // 舞台的抽獎規則（T11c）：自己寫、塞滿 8 行長句
+    await openAdmin(page, 'prizes');
     await page.getByTestId('rules-mode-custom').check();
     await page.getByTestId('rules-text').fill(Array.from({ length: 8 }, (_, i) => `第${i + 1}條：得獎者請於活動結束前到服務台出示領獎QR並簽名`).join('\n'));
     await page.getByTestId('rules-editor').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);
     await shot(page.getByTestId('rules-editor'), `layout-${width}-rules-editor`);
 
-    const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+    // 手機寬度：控台從總覽開
+    await openAdmin(page, 'home');
+    const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
     await takeControl(consolePage);
     await expect(consolePage.getByTestId('scene-image')).toHaveCount(10);
@@ -156,6 +171,7 @@ for (const width of [320, 375]) {
     await expectMobileLayoutOk(phonePage);
 
     // 報到（T06）：後台的報到面板、報到站連結（連結與 PIN 的提示框）、座位卡分批清單與座位卡頁
+    await openAdmin(page, 'live');
     await page.getByLabel('站別名稱').fill('一樓大廳正門入口靠近電梯的那一張報到桌（左邊）');
     await page.getByRole('button', { name: '建立連結' }).click();
     await expect(page.getByTestId('new-link')).toBeVisible();
@@ -251,6 +267,7 @@ for (const width of [320, 375]) {
     // 自助報到與歡迎牆（T07）：後台設定與活動 QR、座位圖；手機的報到表單與錯誤訊息；已有身分的手機；控台看板；舞台歡迎牆
     await page.getByLabel(/^座位圖/).setInputFiles({ name: 'seats.png', mimeType: 'image/png', buffer: Buffer.from(makePng(900, 1400, (x, y) => [x % 256, y % 256, 60])) });
     await expect(page.getByAltText('目前的座位圖')).toBeVisible();
+    await openAdmin(page, 'live');
     await page.getByTestId('self-options').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);
     const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
@@ -295,6 +312,7 @@ for (const width of [320, 375]) {
 
     // 抽獎（T08）：後台的獎項設定與表單、控台的抽獎面板（選獎項、確認、還沒揭曉、得獎名單）、舞台的抽獎畫面
     const prizes = page.getByTestId('prizes-panel');
+    await openAdmin(page, 'prizes');
     await prizes.scrollIntoViewIfNeeded();
     for (let i = 0; i < 3; i++) {
       await prizes.getByRole('button', { name: '新增獎項' }).click();
@@ -391,11 +409,13 @@ for (const width of [320, 375]) {
     // 後台的獎項清單多了一個標示「加碼」的獎項
     await page.reload();
     await page.getByRole('button', { name: '管理' }).click();
+    await openAdmin(page, 'prizes');
     await expect(page.getByTestId('prize-bonus')).toBeVisible();
     await page.getByTestId('prize-bonus').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);
     // 中獎通知、領獎、得獎清冊（T10）：後台的得獎清冊、報到站的領獎分頁（結果卡片、名單、取消確認）、手機的中獎卡片與兌獎 QR
     const winnersPanel = page.getByTestId('winners-panel');
+    await openAdmin(page, 'live');
     await winnersPanel.scrollIntoViewIfNeeded();
     await expect(winnersPanel.getByTestId('winner-row').first()).toBeVisible();
     await expectMobileLayoutOk(page);
@@ -519,15 +539,18 @@ for (const width of [320, 375]) {
       await loginAndCreateOrg(page);
       await createEvent(page, `主題版面：2027 年度全體同仁暨眷屬尾牙晚會與年度績優表揚典禮 ${width}`);
       await addAttendee(page, { name: LONG_NAME, employeeNo: 'E000000001', table: '第 12 桌靠舞台左側貴賓區' });
+      await openAdmin(page, 'roster');
       const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
       // 後台：主題三選一與預覽
+      await openAdmin(page, 'look');
       await page.getByTestId('theme-picker').getByRole('radio', { name: theme[1] }).check();
       await page.getByTestId('theme-picker').scrollIntoViewIfNeeded();
       await expectMobileLayoutOk(page);
       // 版面檢查會捲回頂端，所以整塊主視覺設定另外拍（比一個畫面高也拍得完整）
       await shot(page.getByTestId('look-editor'), `layout-${width}-${theme[0]}-admin-picker`);
       const save = page.getByRole('button', { name: '儲存主題' });
+      await openAdmin(page, 'look');
       if (await save.isEnabled()) await save.click();
       await expect(page.getByTestId('theme-unsaved')).toHaveCount(0);
       await expect(save).toBeDisabled();
@@ -539,7 +562,9 @@ for (const width of [320, 375]) {
       await shot(page.getByTestId('look-editor'), `layout-${width}-${theme[0]}-admin-look`);
 
       // 舞台（手機寬度也不能橫向捲動）
-      const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+      // 手機寬度：控台從總覽開
+      await openAdmin(page, 'home');
+      const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
       await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
       await takeControl(consolePage);
       await expectMobileLayoutOk(consolePage);

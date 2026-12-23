@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 // T14：離線就緒（AC-OFF-01）與切換離線（AC-OFF-02）。
 
@@ -31,15 +31,18 @@ async function setup(page: Page, name: string) {
   await loginAndCreateOrg(page);
   await createEvent(page, name);
   for (const [i, n] of NAMES.entries()) await addAttendee(page, { name: n, employeeNo: `F00${i + 1}` });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   const eventId = (await dbAdmin('select id from events where name = $1', [name]))[0]!.id as string;
   const panel = page.getByTestId('prizes-panel');
+  await openAdmin(page, 'prizes');
   await panel.getByRole('button', { name: '新增獎項' }).click();
   await panel.getByLabel('獎項名稱').fill('頭獎');
   await panel.getByLabel('數量').fill('2');
   await panel.getByLabel('每次抽幾位').fill('1');
   await panel.getByRole('button', { name: '新增這個獎項' }).click();
   await expect(panel.getByTestId('prize-row')).toHaveCount(1);
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   // 兩位已報到
@@ -71,11 +74,12 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   const { eventId } = await setup(page, name);
   // 獎項圖片：素材也要存到這台電腦
   const prizeId = (await dbAdmin('select id from prizes where event_id = $1', [eventId]))[0]!.id as string;
+  await openAdmin(page, 'prizes');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('prizes-panel').getByRole('button', { name: /圖片/ }).first().click()]);
   await chooser.setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(makePng(160, 90, (x, y) => [x % 256, y % 256, 120])) });
   await expect.poll(async () => (await dbAdmin('select count(*)::int as n from prize_images where prize_id = $1', [prizeId]))[0]!.n).toBe(1);
 
-  let [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  let [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   // 還沒開場：這台不是主控，不下載名單，也不是離線就緒
   const card = () => consolePage.getByTestId('offline-card');
@@ -226,7 +230,7 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
     ws.connectToServer();
     cut.push(() => void ws.close());
   });
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const card = consolePage.getByTestId('offline-card');
@@ -285,7 +289,7 @@ test('瀏覽器不肯長期保存資料：控台明白警告，不顯示離線�
   await refusePersist(context);
   const page = await context.newPage();
   const { eventId } = await setup(page, `不保存 ${Date.now()}`);
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const card = consolePage.getByTestId('offline-card');
@@ -345,7 +349,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   await dbAdmin(`with z as (insert into quizzes (org_id, event_id, name) select org_id, id, '暖身題' from events where id = $1 returning id, org_id, event_id)
     insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
     select z.org_id, z.event_id, z.id, g, 'truefalse', '第 ' || g || ' 題', '["對","錯"]'::jsonb, 0, 5, 'standard' from z, generate_series(1, 2) g`, [eventId]);
-  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ASSET_MAX_BYTES, contrast } from '../packages/core/src/color';
 import { noisePng, makePng } from '../apps/api/test/png';
 import { writeFileSync } from 'node:fs';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast, openAdmin } from './helpers';
 
 // T05 主視覺（AC-PLT-09）：主色、logo、背景圖套用到舞台與參加者頁；後台可預覽；文字一定看得清楚；手機用的背景圖 60 KB 以內、晚一點才載入。
 
@@ -15,13 +15,14 @@ const toHex = (rgb: string) => {
 const eventIdOf = async (page: Page) => /\/live\/console\/([0-9a-f-]{36})/.exec((await page.locator('a[href^="/live/console/"]').getAttribute('href'))!)![1]!;
 
 async function setColor(page: Page, hex: string) {
+  await openAdmin(page, 'look');
   await page.getByLabel('色碼').fill(hex);
   await page.getByRole('button', { name: '儲存主色' }).click();
   await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
 }
 async function openStage(page: Page): Promise<Page> {
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -39,6 +40,7 @@ test('主視覺套用到後台預覽、舞台、參加者頁；兩場活動長�
   // 主色：預覽馬上反映，存檔後還在。主色真的畫在預覽上，上面的字都看得清楚
   await setColor(page, '#000080');
   expect(await paintsColor(preview, '#000080')).toBe(true);
+  await openAdmin(page, 'look');
   expect((await worstTextContrast(preview)).ratio).toBeGreaterThanOrEqual(4.5);
 
   // logo 與背景圖。背景用最難壓縮的雜訊圖（2400×1350，約 10 MB）：手機用的小圖還是要壓到 60 KB 以內
@@ -59,6 +61,7 @@ test('主視覺套用到後台預覽、舞台、參加者頁；兩場活動長�
   await expect.poll(() => page.getByTestId('look-preview').locator('.stage-frame img.logo-chip').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
 
   await addAttendee(page, { name: '王小明', table: '第 3 桌' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
   // 舞台：活動名稱、logo、背景圖、主色底上的白字、試用標示
@@ -97,6 +100,7 @@ test('主視覺套用到後台預覽、舞台、參加者頁；兩場活動長�
   // 手機只抓小圖，不抓大螢幕用的大圖
   expect(order).toEqual(['session', 'bg_small']);
   await testInfo.attach('參加者頁－海軍藍尾牙', { body: await phonePage.screenshot(), contentType: 'image/png' });
+  await openAdmin(page, 'look');
   if (process.env.SHOTS) { writeFileSync(`${process.env.SHOTS}/phone-a.png`, await phonePage.screenshot()); await page.setViewportSize({ width: 375, height: 800 }); await page.getByTestId('look-editor').scrollIntoViewIfNeeded(); writeFileSync(`${process.env.SHOTS}/admin-375.png`, await page.screenshot()); await page.setViewportSize({ width: 1280, height: 720 }); }
   await phone.close();
   await stageA.close();
@@ -125,9 +129,11 @@ test('四種主題各 12 種極端主色：畫面上實際量到的文字對比�
   const phone = page.getByTestId('preview-phone');
   for (const theme of ['newspaper', 'broadcast', 'ticket', 'roundtable']) {
     // 還沒儲存的主題也即時反映在預覽上
+    await openAdmin(page, 'look');
     await page.getByTestId(`theme-${theme}`).locator('input').check();
     await expect(stage).toHaveAttribute('data-theme', theme);
     for (const color of ['#ffffff', '#000000', '#ffff00', '#00ff00', '#ff0000', '#0000ff', '#ff00ff', '#00ffff', '#777777', '#fefefe', '#010101', '#767676']) {
+      await openAdmin(page, 'look');
       await page.getByLabel('色碼').fill(color);
       for (const el of [stage, phone]) {
         await expect.poll(() => paintsColor(el, color), `${theme} ${color}`).toBe(true);
@@ -137,11 +143,13 @@ test('四種主題各 12 種極端主色：畫面上實際量到的文字對比�
     }
   }
   // 亂打的色碼：提示格式，不能儲存
+  await openAdmin(page, 'look');
   await page.getByLabel('色碼').fill('red');
   await expect(page.getByText('色碼請用 #RRGGBB')).toBeVisible();
   await expect(page.getByRole('button', { name: '儲存主色' })).toBeDisabled();
 
   await setColor(page, '#123456');
+  await openAdmin(page, 'look');
   await page.getByRole('button', { name: '改回預設' }).click();
   // 沒有自己選主色時，用目前主題（圓桌）的預設主色
   await expect(page.getByLabel('色碼')).toHaveValue('#d9232e');
@@ -170,9 +178,11 @@ test('100 個字的活動名稱不超出舞台畫框；全黑時仍標示試用�
   expect(name).toHaveLength(100);
   await createEvent(page, name);
   await setColor(page, '#000080');
+  await openAdmin(page, 'look');
   await page.getByLabel('背景圖（建議 1920×1080 的橫式圖）').setInputFiles(png('bg.png', makePng(640, 360, (x, y) => [x % 256, y % 256, 90])));
   await expect(page.getByAltText('目前的背景圖')).toBeVisible();
   await addAttendee(page, { name: '王小明' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
 
   /** 標題的每一邊都在畫框裡面，而且整段文字都顯示出來（沒有被裁掉）。 */
@@ -183,11 +193,12 @@ test('100 個字的活動名稱不超出舞台畫框；全黑時仍標示試用�
     return { inside: b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom, chars: (title.textContent ?? '').length, size: title.getAttribute('data-size') };
   });
   // 後台的預覽
+  await openAdmin(page, 'look');
   expect(await titleFits(page.getByTestId('look-preview').locator('.stage-frame'))).toEqual({ inside: true, chars: 100, size: 'xl' });
 
   // 舞台（1280×720 與 4:3 的投影機比例）
   const ctx = page.context();
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
@@ -269,16 +280,20 @@ test('活動頁載入失敗可以重試或返回；晚回來的名單不會把�
     await gate;
     return route.fulfill({ response: stale });
   });
+  await openAdmin(page, 'roster');
   await page.getByLabel('搜尋姓名或員工編號').fill('王');
   await page.getByRole('button', { name: '搜尋' }).click();
   await expect.poll(() => held).toBe(1);
   mode = 'pass';
+  await openAdmin(page, 'look');
   await page.getByLabel('色碼').fill('#000080');
   const saved = page.waitForResponse((r) => r.url().endsWith(`/api/events/${eventId}/look`) && r.request().method() === 'PUT');
   await page.getByRole('button', { name: '儲存主色' }).click({ force: true });
   await saved;
   release();
+  await openAdmin(page, 'roster');
   await expect(page.getByRole('button', { name: '清除' })).toBeVisible();
+  await openAdmin(page, 'look');
   await expect(page.getByLabel('色碼')).toHaveValue('#000080');
   expect(await paintsColor(page.getByTestId('preview-stage'), '#000080')).toBe(true);
 
@@ -291,5 +306,6 @@ test('活動頁載入失敗可以重試或返回；晚回來的名單不會把�
   mode = 'pass';
   await page.getByRole('button', { name: '再試一次' }).click();
   await expect(page.getByRole('heading', { name: '載入測試' })).toBeVisible();
+  await openAdmin(page, 'look');
   await expect(page.getByLabel('色碼')).toHaveValue('#000080');
 });

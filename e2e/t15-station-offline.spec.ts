@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
 
 // T15：離線報到站（AC-OFF-03）與同步碼、同步檔（AC-OFF-04）。
 
@@ -13,10 +13,12 @@ async function setup(page: Page, name: string) {
   await loginAndCreateOrg(page);
   await createEvent(page, name);
   for (const [i, n] of NAMES.entries()) await addAttendee(page, { name: n, employeeNo: `F00${i + 1}`, table: `A${i + 1}` });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   const rows = await page.getByTestId('attendee-row').allTextContents();
   const linkOf = (n: string) => links[rows.findIndex((r) => r.includes(n))]!;
   const eventId = (await dbAdmin('select id from events where name = $1', [name]))[0]!.id as string;
+  await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
@@ -24,6 +26,7 @@ async function setup(page: Page, name: string) {
 }
 
 async function createLink(page: Page, label: string): Promise<{ url: string; pin: string }> {
+  await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill(label);
   await page.getByRole('button', { name: '建立連結' }).click();
   await expect(page.getByTestId('new-link')).toContainText(`「${label}」的連結與 PIN 只會顯示這一次`);
@@ -191,6 +194,7 @@ test('報到站：下載最小名單 → 沒有網路照樣掃碼、搜尋、現
   expect((await dbAdmin('select count(*)::int as n from offline_records where event_id = $1', [eventId]))[0]!.n).toBe(5);
 
   // ---- 主辦停用連結：這台的名單馬上清掉 ----
+  await openAdmin(page, 'live');
   await page.getByTestId('link-row').getByRole('button', { name: '停用' }).click();
   await page.getByRole('button', { name: '確定停用' }).click();
   // 等伺服器真的停用了再掃（不然這一筆可能搶在停用之前報到成功）
@@ -269,7 +273,7 @@ test('同步碼與同步檔：報到站離線記的報到，控台掃（貼上�
   const { ctx, page: station } = await openStation(browser, url, pin, '手機 A');
   await download(station);
 
-  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+  const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await takeControl(consolePage);
   await openTab(consolePage, 'gear');
   const card = consolePage.getByTestId('offline-card');

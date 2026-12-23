@@ -132,7 +132,7 @@ function QuizGames({ eventId }: { eventId: string }) {
                   <strong>{g.name}</strong>・{g.mode === 'stage' ? `舞台模式・${g.players} 隊` : `個人模式・${g.players} 人作答`}・{g.questions} 題・{when}{g.status === 'running' ? '・進行中' : ''}
                 </span>
                 <button type="button" disabled={busy} onClick={() => void run(() => download(`/events/${eventId}/quiz-games/${g.id}/export`, `問答成績-${g.name}.csv`))}
-                  aria-label={`匯出 ${g.name} 的成績`}>匯出成績</button>
+                  aria-label={`匯出成績：${g.name}`}>匯出成績</button>
               </li>
             );
           })}
@@ -184,15 +184,15 @@ function QuizSummary({ eventId, quiz, closed, busy, run, onData, onEdit, onNotic
         </div>
       ) : (
         <div className="row">
-          {!closed && <button disabled={busy} onClick={onEdit} aria-label={`編輯 ${quiz.name} 的題目`}>編輯題目</button>}
-          {!closed && <button disabled={busy} onClick={() => void run(async () => { onData(await api<QuizList>(`/events/${eventId}/quizzes/${quiz.id}/copy`, { method: 'POST', body: '{}' })); onNotice(`已複製「${quiz.name}」。`); })} aria-label={`在這場活動複製 ${quiz.name}`}>複製一份</button>}
+          {!closed && <button disabled={busy} onClick={onEdit} aria-label={`編輯題目：${quiz.name}`}>編輯題目</button>}
+          {!closed && <button disabled={busy} onClick={() => void run(async () => { onData(await api<QuizList>(`/events/${eventId}/quizzes/${quiz.id}/copy`, { method: 'POST', body: '{}' })); onNotice(`已複製「${quiz.name}」。`); })} aria-label={`複製一份：${quiz.name}`}>複製一份</button>}
           <button disabled={busy} onClick={() => void run(async () => {
             const { events } = await api<{ events: { id: string; name: string; status: string }[] }>('/events');
             const list = events.filter((ev) => ev.id !== eventId && ev.status !== 'ended' && ev.status !== 'readonly');
             if (list.length === 0) { onNotice('沒有其他還沒結束的活動可以複製過去。'); return; }
             setTarget('');
             setCopyTo(list);
-          })} aria-label={`把 ${quiz.name} 複製到其他活動`}>複製到其他活動</button>
+          })} aria-label={`複製到其他活動：${quiz.name}`}>複製到其他活動</button>
           {!closed && <button disabled={busy} onClick={() => setRemoving(true)} aria-label={`刪除 ${quiz.name}`}>刪除</button>}
         </div>
       )}
@@ -361,8 +361,8 @@ function QuizEditor({ eventId, quiz, closed, onData, onDirty, onClose }: { event
               {q.image && <img className="thumb" src={q.image} alt="" />}
               {q.id && !dirty
                 ? <>
-                    <button type="button" disabled={busy} onClick={() => pickImage(q.id!)} aria-label={`${q.image ? '換' : '加'}第 ${i + 1} 題的圖片`}>{q.image ? '換圖片' : '加圖片'}</button>
-                    {q.image && <button type="button" disabled={busy} onClick={() => dropImage(q.id!)} aria-label={`移除第 ${i + 1} 題的圖片`}>移除圖片</button>}
+                    <button type="button" disabled={busy} onClick={() => pickImage(q.id!)} aria-label={`${q.image ? '換圖片' : '加圖片'}：第 ${i + 1} 題`}>{q.image ? '換圖片' : '加圖片'}</button>
+                    {q.image && <button type="button" disabled={busy} onClick={() => dropImage(q.id!)} aria-label={`移除圖片：第 ${i + 1} 題`}>移除圖片</button>}
                   </>
                 : <span className="muted">圖片：先儲存題目才能加。</span>}
             </div>

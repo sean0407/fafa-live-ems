@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 // T21：參加者頁的體積、慢速網路、斷斷續續的連線（AC-SCL-03）。
 
@@ -36,16 +36,19 @@ test('參加者頁第一次載入的程式與樣式壓縮後在 150 KB 以內（
 
 async function makeQuiz(page: Page, name: string, texts: string[]) {
   const panel = page.getByTestId('quiz-panel');
+  await openAdmin(page, 'quiz');
   await panel.getByLabel('新題庫的名稱').fill(name);
   await panel.getByRole('button', { name: '新增題庫' }).click();
   const editor = panel.getByTestId('quiz-editor');
   for (const [i, text] of texts.entries()) {
+    await openAdmin(page, 'quiz');
     await editor.getByRole('button', { name: '加一題' }).click();
     await editor.getByLabel(`第 ${i + 1} 題的題型`).selectOption('truefalse');
     await editor.getByLabel(`第 ${i + 1} 題的題目`).fill(text);
     await editor.getByLabel(`第 ${i + 1} 題的作答時間`).fill('20');
     await editor.getByLabel(`第 ${i + 1} 題的正確答案是 A`).check();
   }
+  await openAdmin(page, 'quiz');
   await editor.getByRole('button', { name: '儲存題目' }).click();
   await expect(editor.getByRole('status')).toContainText(`已儲存 ${texts.length} 題`);
   await editor.getByRole('button', { name: '關閉' }).click();
@@ -82,6 +85,7 @@ test('慢速行動網路下 5 秒內可以操作；連線每幾秒斷一次仍�
   await createEvent(page, `弱網 ${Date.now()}`);
   await addAttendee(page, { name: '王小明', employeeNo: 'N001' });
   await addAttendee(page, { name: '李小華', employeeNo: 'N002' });
+  await openAdmin(page, 'roster');
   const links = await page.getByTestId('personal-link').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href));
   await makeQuiz(page, '弱網題', ['第一題', '第二題', '第三題']);
 
@@ -104,9 +108,10 @@ test('慢速行動網路下 5 秒內可以操作；連線每幾秒斷一次仍�
   let forcedCuts = 0;
 
   try {
+    await openAdmin(page, 'live');
     await page.getByRole('button', { name: '開放報到' }).click();
     await page.getByRole('button', { name: '確定開放報到' }).click();
-    const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
+    const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
     await takeControl(consolePage);
     await openTab(consolePage, 'quiz');
@@ -143,6 +148,7 @@ test('整個會場同時斷線、換憑證被限流時：手機沿用手上的�
   await loginAndCreateOrg(page);
   await createEvent(page, `同時斷線 ${Date.now()}`);
   await addAttendee(page, { name: '王小明', employeeNo: 'N001' });
+  await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const eventCode = /\/a\/([a-z0-9]+)/.exec(link)![1]!;
 

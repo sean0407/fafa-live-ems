@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { createEvent, expectMobileLayoutOk, loginAndCreateOrg, worstTextContrast } from './helpers';
+import { createEvent, expectMobileLayoutOk, loginAndCreateOrg, worstTextContrast, openAdmin } from './helpers';
 
 // T02e：後台自己的外觀四選一（存在這台裝置）；「?」說明（盤點 #10）。
 // 設 SHOTS=資料夾 會把截圖存下來，存完要逐張看過。
@@ -26,6 +26,7 @@ test('後台外觀：四選一存在這台裝置、重新整理還在；活動�
   await expect(html).toHaveAttribute('data-mode', 'admin');
   await expect(html).toHaveAttribute('data-theme', 'roundtable');
   await createEvent(page, '後台外觀測試年終尾牙暨同仁家屬聯歡晚會');
+  await page.getByRole('button', { name: '← 回活動列表' }).click();
 
   for (const theme of THEMES) {
     await page.getByTestId('admin-theme').selectOption(theme);
@@ -36,18 +37,20 @@ test('後台外觀：四選一存在這台裝置、重新整理還在；活動�
     await expect(html).toHaveAttribute('data-theme', theme);
     await expect(page.locator('body')).toHaveCSS('background-color', BG[theme]);
     await expect(page.getByTestId('admin-theme')).toHaveValue(theme);
+    // 頂列在活動列表
+    // 外觀選單是可以點的大小（觸控 44px）
+    expect((await page.getByTestId('admin-theme').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const worst = await worstTextContrast(page.getByTestId('admin-top'));
+    expect(worst.ratio, `${theme} 頂列：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
     // 活動頁：主視覺預覽還是活動自己的主題（圓桌），不被後台外觀蓋掉
     await page.getByRole('button', { name: '管理' }).first().click();
     const stage = page.getByTestId('preview-stage');
+    await openAdmin(page, 'look');
     await expect(stage).toHaveAttribute('data-theme', 'roundtable');
     await expect(stage).toHaveCSS('background-color', EVENT_GROUND);
     await expect(page.getByTestId('preview-phone')).toHaveAttribute('data-theme', 'roundtable');
     // 審查回歸：後台外觀的圓角規則不滲進活動的預覽（圓桌的手機預覽一律 22px，跟真的參加者頁一樣）
     expect(await page.getByTestId('preview-phone').evaluate((el) => getComputedStyle(el).getPropertyValue('--radius').trim()), theme).toBe('22px');
-    // 外觀選單是可以點的大小（觸控 44px）
-    expect((await page.getByTestId('admin-theme').boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    const worst = await worstTextContrast(page.getByTestId('admin-top'));
-    expect(worst.ratio, `${theme} 頂列：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
     for (const width of [320, 375]) {
       await page.setViewportSize({ width, height: 720 });
       await expectMobileLayoutOk(page);

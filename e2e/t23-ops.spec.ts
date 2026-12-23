@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin } from './helpers';
 
 // T23：平台的「今日活動」與錯誤紀錄（AC-OPS-04）；名單搜尋的字不放網址（存取紀錄裡不留姓名）。
 
@@ -31,6 +31,7 @@ test('名單搜尋：搜尋的字放在請求內容，網址上沒有姓名', as
   await addAttendee(page, { name: '林小美', employeeNo: 'E002' });
   const urls: string[] = [];
   page.on('request', (r) => { if (r.url().includes('/api/')) urls.push(decodeURIComponent(r.url())); });
+  await openAdmin(page, 'roster');
   await page.getByLabel('搜尋姓名或員工編號').fill('小美');
   await page.getByRole('button', { name: '搜尋', exact: true }).click();
   await expect(page.getByTestId('attendee-row')).toHaveCount(1);
