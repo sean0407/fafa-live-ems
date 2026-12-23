@@ -79,7 +79,7 @@ export function quizStats({ planned, phones, perQuestion }) {
     },
     answers: {
       expected, sent, notSent: expected - sent, ok: outcomes.ok ?? 0, okInTime,
-      acceptRate: expected ? okInTime / expected : 0, outcomes,
+      acceptRate: expected ? okInTime / expected : 0, acceptRateOfSent: sent ? okInTime / sent : 0, outcomes,
       replyMessages, replyNote: 'replyMessages 是回覆的則數（重送會有多則）',
     },
     board: {
@@ -136,6 +136,7 @@ export function verdict(report) {
     { name: '最後一支加入（秒）', value: report.join?.lastJoinSec ?? null, target: `≤ ${A.joinSec}`, pass: report.join?.lastJoinSec != null && report.join.lastJoinSec <= A.joinSec },
     { name: '跑完全部題目', value: `${q?.questions ?? 0}/${q?.planned ?? 0}${q?.ended ? '，已結束' : '，沒結束'}`, target: '全部跑完並結束', pass: !!q?.completed && !!q?.ended },
     { name: '答案接受率', value: q?.answers.acceptRate ?? 0, target: `≥ ${A.acceptRate}`, pass: (q?.answers.acceptRate ?? 0) >= A.acceptRate },
+    { name: '送出的答案被接受（參考）', value: q?.answers.acceptRateOfSent ?? 0, target: `≥ ${A.acceptRate}`, pass: (q?.answers.acceptRateOfSent ?? 0) >= A.acceptRate, gate: false },
     { name: `出題訊號 ${A.signalMs} 毫秒內`, value: q?.signal.within300ms ?? 0, target: `≥ ${A.signalShare}`, pass: (q?.signal.within300ms ?? 0) >= A.signalShare },
     { name: '排行榜 2 秒內算好（每題）', value: q?.board.ready.within2s ?? 0, target: '= 1', pass: (q?.board.ready.within2s ?? 0) === 1 },
     { name: '舞台 2 秒內出現排行榜（參考）', value: q?.board.show.within2s ?? 0, target: '= 1', pass: (q?.board.show.within2s ?? 0) === 1, gate: false },

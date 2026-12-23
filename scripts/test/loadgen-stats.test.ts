@@ -60,6 +60,7 @@ describe('問答報告（AC-SCL-01 審查）', () => {
   it('接受率以應作答的手機數為分母，分子只算第一次送出早於截止的 ok', () => {
     const s = quizStats({ planned: 1, phones: 100, perQuestion: [rec(0, { okInTime: 95 })] });
     expect(s.answers.acceptRate).toBe(0.95); // 舊算法 ok ÷ 送出數 = 97 / 98
+    expect(s.answers.acceptRateOfSent).toBe(95 / 98); // 只供參考，不拿來判定
     expect(s.answers.ok).toBe(97);
     expect(s.answers.sent).toBe(98);
     expect(s.answers.notSent).toBe(2);
@@ -116,6 +117,9 @@ describe('問答報告（AC-SCL-01 審查）', () => {
     expect(verdict({ ...good, quiz: { ...good.quiz, aborted: '第 3 題沒有截止' } }).pass).toBe(false);
     expect(verdict({ ...good, n: 20 }).failed).toEqual(['規模（手機數、題數）']);
     expect(verdict({ ...good, quiz: undefined }).pass).toBe(false);
+    // 送出的全部被接受，但有手機斷線沒送出：照樣沒過（參考值不能取代判定）
+    const cut = { ...good, quiz: { ...good.quiz, answers: { ...good.quiz.answers, acceptRate: 0.98, acceptRateOfSent: 1 } } };
+    expect(verdict(cut).failed).toEqual(['答案接受率']);
     // 舞台出現排行榜只是參考
     const slowStage = { ...good, quiz: { ...good.quiz, board: { ...good.quiz.board, show: { ...good.quiz.board.show, within2s: 0.9 } } } };
     expect(verdict(slowStage).pass).toBe(true);

@@ -27,8 +27,12 @@
  * report.verdict 把 AC-SCL-01 每一條和門檻比對；沒過、中途中止或清理失敗都以 exit 1 結束。
  * AC-SCL-01（3,000 支、60 秒內加入、20 題）：
  *   FAFA_LOADGEN_ALLOW_OVER_300=1 node tools/loadgen/run.mjs --n 3000 --ramp 55 --questions 20 --target staging --yes
- * 重連風暴（AC-SCL-05）：所有連線同時切斷，每支手機照真手機的做法立刻重連（同一張憑證），量 30 秒內回來的比例，
- * 再廣播一次確認回來的都收得到。
+ * 中途斷線（report.drops）：手機加入之後、重連風暴之前斷線，照真手機的做法自動重連（等 0.5～1.5 秒、換新憑證、再連，
+ * 失敗就加倍等），重連後接著作答；每 20 秒送 ping，45 秒沒收到任何東西也當作斷線。每一次都記下時間、分片、第幾題、
+ * 關閉代碼、多久連回來。斷線照樣算錯誤；連回來之前錯過的題、沒送出的答案照樣算失敗。
+ * --drop K：第 2 題開始作答時故意切斷 K 支手機，用來確認自動重連正常（切斷的也算錯誤）。
+ * 重連風暴（AC-SCL-05）：所有連線同時切斷，每支手機立刻重連，量 30 秒內回來的比例，再廣播一次確認回來的都收得到。
+ * 風暴沿用原本的憑證、也不等待；真手機會先等 0.5～1.5 秒並換新憑證，所以這一段沒有量到全場同時換憑證的負擔與次數限制。
  *   node tools/loadgen/run.mjs --cleanup [--target staging|local] --yes   （刪掉上次中斷留下的測試資料）
  *
  * --roster 是資料庫裡的名單人數（決定分片數）；--n 是實際連線的手機數（≤ roster）。
@@ -42,6 +46,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { loadStaging } from '../../scripts/staging-config.mjs';
 import { parseOutput, wrapQuery } from './local-sql.mjs';
+import { dropStats, HEARTBEAT_MS, reconnect, SILENCE_LIMIT_MS } from './phone-link.mjs';
 import { checkinStats, crossCheck, errorCount, quizStats, restartSign, stormStats, summary, verdict } from './stats.mjs';
 
 // 參數寫錯（例如 --questions -1 被當成另一個選項）一律以 2 結束，和其他參數檢查一樣
@@ -54,6 +59,7 @@ try {
     ramp: { type: 'string', default: '30' },
     rounds: { type: 'string', default: '10' },
     questions: { type: 'string', default: '0' },
+    drop: { type: 'string', default: '0' },
     target: { type: 'string', default: 'staging' },
     label: { type: 'string', default: '' },
     yes: { type: 'boolean', default: false },
@@ -72,6 +78,7 @@ const ROSTER = Number(o.roster ?? o.n);
 const RAMP_MS = Number(o.ramp) * 1000;
 const ROUNDS = Number(o.rounds);
 const QUESTIONS = Number(o.questions);
+const DROP = Number(o.drop);
 function stop(message) {
   console.error(message);
   process.exit(2);
@@ -79,6 +86,7 @@ function stop(message) {
 if (!(Number.isInteger(N) && Number.isInteger(ROSTER) && N > 0 && ROSTER >= N && ROUNDS > 0 && ROUNDS <= 50 && RAMP_MS >= 0 && RAMP_MS <= 600_000 && Number.isInteger(QUESTIONS) && QUESTIONS >= 0 && QUESTIONS <= 20)) {
   stop('參數不正確：n ≤ roster、rounds 1–50、ramp 0–600 秒、questions 0–20。');
 }
+if (!(Number.isInteger(DROP) && DROP >= 0 && DROP <= N) || (DROP > 0 && QUESTIONS < 2)) stop('參數不正確：drop 0 到 n，而且要有 2 題以上（questions ≥ 2）。');
 // T03 的界線：Cloudflare 與 Supabase 沒有明文允許壓測前，同時連線只到 300（U15）。
 if (N > 300 && process.env.FAFA_LOADGEN_ALLOW_OVER_300 !== '1') {
   stop('超過 300 支手機要先確認服務商規定（U15），設定 FAFA_LOADGEN_ALLOW_OVER_300=1 才會執行。');
@@ -148,6 +156,7 @@ function roomToken(secret, payload) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => performance.now();
+const tStart0 = now();
 
 // ---------------------------------------------------------------- 準備測試資料
 const code = `ld${randomBytes(4).toString('hex').slice(0, 8)}`;
@@ -169,13 +178,14 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 let section = 'setup';
 const errors = {};
 const addErr = (k, n = 1) => { errors[k] = (errors[k] ?? 0) + n; };
+const drops = []; // 中途斷線的紀錄（phone-link.mjs 的 dropStats）
 let finishing = null; // 收尾只做一次（finally 與沒接住的例外都可能呼叫）
 /** 事件回呼裡的例外一律接住、記成錯誤，不讓程序當掉。 */
 const guard = (where, fn) => (...args) => {
   try { return fn(...args); } catch (e) { addErr(`程式例外 ${where}：${String(e?.message ?? e).slice(0, 60)}`); }
 };
-const report = { label: o.label, target: o.target, n: N, roster: ROSTER, rampSec: RAMP_MS / 1000, rounds: ROUNDS, questions: QUESTIONS, startedAt: new Date().toISOString() };
-const sockets = []; // { s: 換到的憑證, ws, sent, device }
+const report = { label: o.label, target: o.target, n: N, roster: ROSTER, rampSec: RAMP_MS / 1000, rounds: ROUNDS, questions: QUESTIONS, ...(DROP ? { drop: DROP } : {}), startedAt: new Date().toISOString() };
+const sockets = []; // { short: 名單編號, s: 換到的憑證, ws, sent, device }
 // 沒接住的例外：照樣清理、寫報告，以 exit 1 結束
 for (const kind of ['uncaughtException', 'unhandledRejection']) {
   process.on(kind, (e) => {
@@ -320,13 +330,18 @@ try {
   const countErr = (k) => { join.errors[k] = (join.errors[k] ?? 0) + 1; addErr(`加入 ${k}`); };
   let qs = null; // 目前這一題：{ idx, t0: 送出出題指令的時間, got: Map(手機 → 延遲), answers: [] }
 
+  /** 用個人碼換連線憑證。429 與 5xx 之外的拒絕（個人碼失效）再試也沒用，和真手機一樣標成 fatal。 */
+  async function getSession(short) {
+    const res = await fetch(`${T.http}/api/a/${code}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: personal(short) }) });
+    if (!res.ok) throw Object.assign(new Error(`session ${res.status}`), { fatal: res.status !== 429 && res.status < 500 });
+    return res.json();
+  }
+
   async function joinOne(short) {
     const t0 = now();
     let s;
     try {
-      const res = await fetch(`${T.http}/api/a/${code}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: personal(short) }) });
-      if (!res.ok) throw new Error(`session ${res.status}`);
-      s = await res.json();
+      s = await getSession(short);
     } catch (e) {
       join.sessionFail += 1;
       countErr(String(e.message).slice(0, 40));
@@ -335,7 +350,7 @@ try {
     const t1 = now();
     join.sessionMs.push(t1 - t0);
     shardsUsed.add(s.shard);
-    const phone = { s, ws: null, sent: new Map(), device: randomBytes(12).toString('hex'), seq: undefined };
+    const phone = { short, s, ws: null, sent: new Map(), device: randomBytes(12).toString('hex'), seq: undefined };
     const r = await connect(phone, 20000);
     if (r.ok) {
       // 每支手機各自：出發（要憑證）到收到 welcome
@@ -344,30 +359,70 @@ try {
     } else { join.wsFail += 1; countErr(r.why); }
   }
 
-  /** 連上分片、送 hello、等 welcome。真手機重連用同一張憑證與同一個裝置編號。 */
+  /** 手機該不該自動重連：加入之後到重連風暴之前。 */
+  const live = () => section === 'join' || section === 'broadcast' || section === 'quiz' || section === 'answers';
+
+  /** 已經連上的手機斷線了：算錯誤、記下來，照真手機的做法自動重連。 */
+  function dropped(phone, codeWhy) {
+    clearInterval(phone.heartbeat);
+    if (!live()) return;
+    addErr(`手機斷線 ${codeWhy}`);
+    const t = now();
+    const inQuiz = section === 'quiz' && qs;
+    const d = {
+      at: new Date().toISOString(), sec: Math.round((t - tStart0) / 100) / 10, phone: phone.short, shard: phone.s.shard,
+      section, question: inQuiz ? qs.idx + 1 : null, phase: inQuiz ? phone.phase ?? null : null, code: codeWhy,
+      openSec: Math.round((t - phone.openedAt) / 100) / 10, quietMs: Math.round(t - phone.lastSeen), backMs: null, attempts: 0,
+    };
+    drops.push(d);
+    reconnect(phone, { renew: (p) => getSession(p.short), connect: (p) => connect(p, 20000), active: live, sleep }).then((r) => {
+      d.attempts = r.attempts;
+      if (r.ok) d.backMs = Math.round(now() - t); else d.why = r.why;
+    }).catch((e) => addErr(`程式例外 重連：${String(e?.message ?? e).slice(0, 60)}`));
+  }
+
+  /** 連上分片、送 hello、等 welcome。重連用同一個裝置編號，憑證用 phone.s 目前那一張。 */
   function connect(phone, timeoutMs) {
     const t0 = now();
     return new Promise((resolve) => {
       const ws = new WebSocket(`${T.ws}/ws/a/${phone.s.eventId}/${phone.s.shard}`);
       phone.ws = ws;
       let done = false;
-      const finish = (ok, why) => {
+      const finish = (ok, why, fatal = false) => {
         if (done) return;
         done = true;
-        resolve({ ok, why, ms: now() - t0 });
+        // 沒連成的這一條不再用：關掉，也不讓它之後的關閉被當成斷線
+        if (!ok) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; try { ws.close(); } catch {} }
+        resolve({ ok, why, fatal, ms: now() - t0 });
       };
       const seenSeq = (seq) => { if (typeof seq === 'number' && !(phone.seq > seq)) phone.seq = seq; };
       ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, tk: phone.s.token, d: phone.device }));
       ws.onmessage = guard('手機', (e) => {
-        const m = JSON.parse(e.data);
         const t = now();
+        phone.lastSeen = t;
+        if (e.data === 'pong') return;
+        const m = JSON.parse(e.data);
         if (m.t === 'welcome') {
           // 重連時 welcome 的 seq 比之前看過的小：房間的狀態回到舊的（重啟過）
           if (restartSign({ seq: phone.seq }, { seq: m.seq })) addErr('重啟跡象：手機 welcome 的 seq 倒退');
           seenSeq(m.seq);
           phone.offset = m.now - Date.now();
+          phone.openedAt = t;
+          clearInterval(phone.heartbeat);
+          phone.heartbeat = setInterval(guard('ping', () => {
+            if (phone.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+            if (now() - phone.lastSeen <= SILENCE_LIMIT_MS) { ws.send('ping'); return; }
+            ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+            try { ws.close(); } catch {}
+            dropped(phone, '45 秒沒有回應');
+          }), HEARTBEAT_MS);
           finish(true);
+          // 重連回來：從目前的問答畫面接著作答
+          if (m.quiz) onPhoneQuiz(phone, m.quiz, t);
+          // 還沒確認的答案：連上就馬上再送，不等下一個 2 秒（和真手機一樣）
+          if (m.quiz && phone.ans?.q === m.quiz.round) phone.ans.send();
         }
+        else if (m.t === 'you.answer') { if (phone.ans?.q === m.round) phone.ans.restored = true; }
         else if (m.t === 'quiz') { seenSeq(m.seq); onPhoneQuiz(phone, m.v, t); }
         else if ((m.t === 'answer.ok' || m.t === 'answer.no' || m.t === 'answer.retry') && phone.ans?.id === m.id) onQuizReply(phone, m);
         else if (m.t === 'scene') {
@@ -381,12 +436,12 @@ try {
           const st = phone.sent.get(m.id);
           if (st !== undefined) { phone.sent.delete(m.id); acks.push(t - st); ackCount += 1; ackKinds[m.t] = (ackKinds[m.t] ?? 0) + 1; }
         }
-        else if (m.t === 'error') addErr(`手機 error:${m.code}`);
+        else if (m.t === 'error') { addErr(`手機 error:${m.code}`); finish(false, `error ${m.code}`, m.code === 'elsewhere' || m.code === 'old_version'); }
       });
       ws.onerror = () => finish(false, 'ws error');
       ws.onclose = guard('手機', (e) => {
-        if (done && (section === 'quiz' || section === 'broadcast')) addErr(`手機斷線 ${e.code}`);
-        finish(false, `close ${e.code}`);
+        if (done) dropped(phone, e.code); // 連上過（沒連成的已經拿掉 onclose）
+        else finish(false, `close ${e.code}`);
       });
       setTimeout(() => finish(false, 'welcome timeout'), timeoutMs);
     });
@@ -406,14 +461,17 @@ try {
     setTimeout(guard('作答', () => {
       const first = Date.now() + (phone.offset ?? 0); // 第一次送出的伺服器時間（估）
       const ans = { id: crypto.randomUUID(), q: v.round, c: Math.floor(Math.random() * v.q.options.length), ms: Math.max(0, Math.round(first - v.at)),
-        inTime: first < v.end, outcome: null, last: null, msgs: {}, timer: null };
+        inTime: first < v.end, tx: false, restored: false, outcome: null, last: null, msgs: {}, timer: null, send: () => {} };
       phone.ans = ans;
       answers.push(ans);
       // 還沒收到確認：每 2 秒用同一個編號再送（照手機的做法），收到 ok 或 no 就停
       const send = () => {
         if (ans.outcome || (phone.phase !== 'open' && phone.phase !== 'closing')) return;
-        try { if (phone.ws.readyState === WebSocket.OPEN) phone.ws.send(JSON.stringify({ t: 'answer', q: ans.q, c: ans.c, id: ans.id, ms: ans.ms })); } catch {}
+        if (phone.ws.readyState !== WebSocket.OPEN) return; // 斷線中：連回來後的下一次重送補上
+        phone.ws.send(JSON.stringify({ t: 'answer', q: ans.q, c: ans.c, id: ans.id, ms: ans.ms }));
+        ans.tx = true;
       };
+      ans.send = send;
       send();
       ans.timer = setInterval(guard('重送', send), 2000);
     }), delay);
@@ -452,10 +510,12 @@ try {
       rec.signalMs = [...qs.got.values()];
       for (const a of qs.answers) {
         clearInterval(a.timer);
+        if (!a.tx) continue; // 斷線到截止都沒送出去：算沒送出
         rec.sent += 1;
-        const k = a.outcome ?? (a.last === 'answer.retry' ? 'retry' : 'none');
+        // 送出後斷線、沒等到回覆，但重連時伺服器說已經收下（真手機也會顯示已送出）
+        const k = a.outcome ?? (a.restored ? 'ok' : a.last === 'answer.retry' ? 'retry' : 'none');
         rec.outcomes[k] = (rec.outcomes[k] ?? 0) + 1;
-        if (a.outcome === 'ok' && a.inTime) rec.okInTime += 1;
+        if (k === 'ok' && a.inTime) rec.okInTime += 1;
         for (const [kind, n] of Object.entries(a.msgs)) rec.replyMessages[kind] = (rec.replyMessages[kind] ?? 0) + n;
       }
     }
@@ -476,6 +536,7 @@ try {
         await cmd('next');
         const o = await open;
         if (!o) throw new Error(`第 ${idx + 1} 題沒有開始作答`);
+        if (idx === 1) for (const p of sockets.slice(0, DROP)) p.ws.close();
         const closed = await quizWatch.wait('console', ofGame((v) => v.idx === idx && v.phase === 'closed'), o.v.end - o.v.at + 20000);
         if (!closed) throw new Error(`第 ${idx + 1} 題沒有截止`);
         // 排行榜算好：截止 + 寬限之後，到控台收到「截止」（計分完成、排行榜已算好）
@@ -599,7 +660,7 @@ try {
     section = 'storm';
     // 分母是加入成功的每一支手機；風暴前就斷掉的也要重連，連不回來算失敗
     const deadBefore = sockets.filter((p) => p.ws.readyState !== WebSocket.OPEN).length;
-    for (const p of sockets) { p.ws.onclose = null; p.ws.onerror = null; try { p.ws.close(); } catch {} }
+    for (const p of sockets) { clearInterval(p.heartbeat); p.ws.onclose = null; p.ws.onerror = null; try { p.ws.close(); } catch {} }
     const tStorm = now();
     const results = await Promise.all(sockets.map((p) => connect(p, 30000)));
     // 回來的都收得到下一次廣播：送一個和目前不同的場景，數收到的不同手機
@@ -612,7 +673,7 @@ try {
     report.reconnect = {
       ...stormStats({ joined: sockets.length, deadBefore, results, gotPhones }),
       durationSec: Math.round((now() - tStorm) / 100) / 10,
-      note: '重連時間含這台電腦同時建立所有連線的處理時間；風暴的失敗不算進 errorCount（另見 AC-SCL-05）',
+      note: '沿用原本的憑證立刻重連（真手機會先等 0.5～1.5 秒並換新憑證）；重連時間含這台電腦同時建立所有連線的處理時間；風暴的失敗不算進 errorCount（另見 AC-SCL-05）',
     };
     console.log('重連風暴', JSON.stringify(report.reconnect));
   }
@@ -639,7 +700,8 @@ function finish() {
   return finishing;
 }
 async function finishReport() {
-  for (const s of sockets) try { s.ws.onclose = null; s.ws.close(); } catch {}
+  for (const s of sockets) try { clearInterval(s.heartbeat); s.ws.onclose = null; s.ws.close(); } catch {}
+  report.drops = dropStats(drops, summary);
   report.cleanedUp = await cleanup();
   if (!report.cleanedUp) {
     report.leftover = { orgId: org.id, eventCode: code };
@@ -648,12 +710,13 @@ async function finishReport() {
   // 房間物件（EventRoom、RoomShard）裡的暫存（狀態、答案批次）不會跟著刪，量很小；T19 的資料到期清除會處理。
   report.errors = errors;
   report.errorCount = errorCount(errors);
-  report.errorNote = '整場的錯誤：加入失敗、廣播沒送到、舞台連不上、問答期間的錯誤訊息與斷線、重啟跡象、對帳不符、伺服器 error_events；不含自助報到與重連風暴（各自另有統計）';
+  report.errorNote = '整場的錯誤：加入失敗、廣播沒送到、舞台連不上、加入後到重連風暴前的手機斷線（連回來也算）、問答期間的錯誤訊息、重啟跡象、對帳不符、伺服器 error_events；不含自助報到與重連風暴（各自另有統計）';
   if (QUESTIONS > 0) report.verdict = verdict(report);
   report.finishedAt = new Date().toISOString();
   mkdirSync(new URL('./reports/', import.meta.url), { recursive: true });
   const file = new URL(`./reports/${report.startedAt.replace(/[:.]/g, '-')}-${o.target}-n${N}-r${ROSTER}.json`, import.meta.url);
   writeFileSync(file, JSON.stringify(report, null, 2) + '\n');
+  console.log('中途斷線', JSON.stringify({ ...report.drops, list: undefined }));
   console.log('錯誤', report.errorCount, JSON.stringify(errors));
   if (report.verdict) {
     console.log(`判定 ${report.verdict.ac}：${report.verdict.pass ? '通過' : '沒過'}`);

@@ -22,6 +22,13 @@ describe('壓測工具的界線（沒連網前就擋下）', () => {
     expect(run(['--n', '10', '--questions', '2.5', '--yes']).status).toBe(2);
     expect(run(['--n', '10', '--questions', '-1', '--yes']).status).toBe(2); // 空格寫法會被當成另一個選項
   });
+  it('故意切斷的手機數（--drop）要是 0 到 n 的整數，而且要有 2 題以上', () => {
+    for (const bad of [['--drop', '11', '--questions', '2'], ['--drop', '1.5', '--questions', '2'], ['--drop=-1', '--questions', '2'], ['--drop', '3', '--questions', '1'], ['--drop', '3']]) {
+      const r = run(['--n', '10', ...bad, '--yes']);
+      expect(r.status, bad.join(' ')).toBe(2);
+      expect(r.stderr).toContain('drop');
+    }
+  });
   it('手機數與名單人數要是整數', () => {
     expect(run(['--n', '10.5', '--yes']).status).toBe(2);
     expect(run(['--n', '10', '--roster', '20.5', '--yes']).status).toBe(2);
