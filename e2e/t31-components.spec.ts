@@ -47,12 +47,14 @@ for (const [theme, mode] of LOOKS) {
       kind: row.getAttribute('data-kind')!,
       states: Object.fromEntries([...row.querySelectorAll('[data-state-name]')].map((cell) => {
         const b = cell.querySelector('button')!; const s = getComputedStyle(b); const line = getComputedStyle(b, '::after');
-        return [cell.getAttribute('data-state-name')!, { filter: s.filter, transform: s.transform, outline: `${s.outlineStyle} ${s.outlineWidth}`, opacity: Number(s.opacity), line: Number(line.opacity) * (line.content === 'none' ? 0 : 1) }];
+        return [cell.getAttribute('data-state-name')!, { filter: s.filter, tint: s.backgroundImage !== 'none' || (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && ['primary', 'danger'].includes(row.getAttribute('data-kind')!)), transform: s.transform, outline: `${s.outlineStyle} ${s.outlineWidth}`, opacity: Number(s.opacity), line: Number(line.opacity) * (line.content === 'none' ? 0 : 1) }];
       })),
     })));
-    expect(looks.map((l) => l.kind)).toEqual(['primary', 'button', 'danger', 'quiet']);
+    expect(looks.map((l) => l.kind)).toEqual(['primary', 'button', 'danger', 'quiet', 'seg']);
     for (const { kind, states: s } of looks) {
       expect(s.hover!.filter, `${kind} 滑過`).not.toBe(s.normal!.filter);
+      // 透明或很淡的底，只調亮度肉眼看不出來：要真的多墊一層顏色
+      expect(s.hover!.tint, `${kind} 滑過看得到`).toBe(true);
       expect(s.active!.transform, `${kind} 按下`).toMatch(/^matrix\(0\.97/);
       expect(s['focus-visible']!.outline, `${kind} 焦點`).toBe('solid 3px');
       expect(s.disabled!.opacity, `${kind} 停用`).toBeLessThan(1);
@@ -71,6 +73,12 @@ for (const [theme, mode] of LOOKS) {
       };
     });
     expect(parts).toEqual({ link: true, bar: true, off: true, wrong: true, area: true, level: true });
+
+    // 占滿整排的大按鈕按下只縮一點點；選項卡片裡的單選鈕是藏起來的，停用時也不能浮出來蓋住字
+    expect(await page.locator('.next-btn').evaluate((el) => getComputedStyle(el).transform)).toMatch(/^matrix\(0\.985/);
+    for (const which of ['on', 'off']) expect(await page.locator(`[data-choices="${which}"] input`).evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity)), which).toEqual(Array(7).fill('0'));
+
+    expect(await page.locator('[data-choices="off"] .pick').first().evaluate((el) => Number(getComputedStyle(el).opacity)), '停用的選項卡片看得出來').toBeLessThan(1);
 
     const small = await page.locator('button, a, select, textarea, input:not([type="checkbox"], [type="radio"], .sr-only), label.check').evaluateAll((els) => els.filter((el) => (el as HTMLElement).offsetHeight < 44 || (el as HTMLElement).offsetWidth < 44).map((el) => el.outerHTML.slice(0, 80)));
     expect(small, '按得到的都要 44 以上').toEqual([]);

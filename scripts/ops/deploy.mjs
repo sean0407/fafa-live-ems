@@ -93,6 +93,7 @@ export function absolutePaths(config) {
 /**
  * 部署一次。設定檔與密鑰放在這一次專用、只有自己能讀的暫存資料夾，用完就刪：
  * 不碰專案裡維護者自己的 wrangler.<環境>.jsonc，兩個人同時部署也不會互相蓋掉。
+ * 正式環境另外帶官網的網域：只有從這個網址打開才給搜尋引擎收錄（法務頁還是草稿時仍然不收錄）。
  * wranglerConfig 要先算好再進來，算錯就停，不會留下任何暫存檔。
  */
 export function wranglerDeploy(io, { config, environment, wranglerConfig, secrets, head }) {
@@ -108,7 +109,7 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
     const secretsFile = join(dir, 'secrets.json');
     writeNew(secretsFile, JSON.stringify(secrets));
     writeNew(configFile, text);
-    return io.run('npx', ['wrangler', 'deploy', '--config', configFile, '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--var', `DEPLOY_ENV:${environment}`, '--message', `commit ${head.slice(0, 7)}`], {
+    return io.run('npx', ['wrangler', 'deploy', '--config', configFile, '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--var', `DEPLOY_ENV:${environment}`, ...(environment === 'production' ? ['--var', `SITE_ORIGIN:${new URL(config.url).origin}`] : []), '--message', `commit ${head.slice(0, 7)}`], {
       cwd: join(ROOT, 'apps/api'),
       env: { CLOUDFLARE_API_TOKEN: config.secret('cloudflareToken'), CLOUDFLARE_ACCOUNT_ID: config.accountId },
     });

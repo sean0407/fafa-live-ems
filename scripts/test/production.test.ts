@@ -95,7 +95,7 @@ describe('部署正式環境', () => {
       'supabase db push --workdir … --remote … --output-format json --agent no --yes --dry-run',
       'npm run build',
       'supabase db push --workdir … --remote … --output-format json --agent no --yes',
-      `npx wrangler deploy --config … --secrets-file … --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:production --message commit ${HEAD.slice(0, 7)}`,
+      `npx wrangler deploy --config … --secrets-file … --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:production --var SITE_ORIGIN:${production.url} --message commit ${HEAD.slice(0, 7)}`,
     ]);
     expect(r.out).toContain('正式環境已部署 commit');
     expect(r.out).toContain('00000000000002_b.sql：只有新增，要退回時退程式就好');

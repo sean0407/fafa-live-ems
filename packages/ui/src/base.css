@@ -189,19 +189,24 @@ input[type="datetime-local"] { min-width: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ===== 操作回饋（後台、控台、報到站）：滑過、按下、鍵盤焦點、處理中 =====
-   活動的預覽（.att、.stage-frame）是另一套樣式，不吃這裡的規則。按鍵盤操作的東西不加過場。 */
+   活動的預覽（.att、.stage-frame）是另一套樣式，不吃這裡的規則。按鍵盤操作的東西不加過場。
+   按下和停用寫得很輕（一個 pseudo-class）：座位、側欄、藏起來的單選鈕自己寫的規則要贏得過。 */
 :where([data-mode]) button { transition: transform .12s cubic-bezier(.23, 1, .32, 1); }
-[data-mode] :is(button, a.btn):not(:disabled):not(:where(.att *, .stage-frame *)):active { transform: scale(.97); }
+/* 連點時瀏覽器不當成要放大畫面；按下的樣子我們自己畫，不用系統的灰塊 */
+:where([data-mode] :is(button, a, summary, label)) { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+:where([data-mode] :is(button, a.btn):not(:disabled, .att *, .stage-frame *)):active { transform: scale(.97); }
 /* 占滿整排的大按鈕縮 3% 會晃得太明顯 */
-[data-mode] .next-btn:not(:disabled):not(:where(.att *, .stage-frame *)):active { transform: scale(.985); }
+button:is(.next-btn, [data-testid="draw-next"].primary):not(:disabled):active, .next-pair > button.primary:not(:disabled):active { transform: scale(.985); }
 @media (hover: hover) {
   [data-mode] :is(button, a.btn, summary):not(:disabled):not(:where(.att *, .stage-frame *)):hover { filter: brightness(.94); }
+  /* 透明或很淡的底，調亮度看不出來：再墊一層淡淡的字色。底色各處寫法不同，所以這裡一定要贏 */
+  [data-mode] :is(button:not(.primary, .danger, .hub-seat, [aria-pressed="true"], [aria-selected="true"], [aria-current]), summary):not(:disabled):not(:where(.att *, .stage-frame *)):hover { background-image: linear-gradient(color-mix(in srgb, currentColor 9%, transparent) 0 0) !important; }
   [data-mode="tool"][data-theme="broadcast"] :is(button, a.btn, summary):not(:disabled):not(:where(.att *, .stage-frame *)):hover { filter: brightness(1.15); }
 }
 [data-mode] :is(a, button, input, select, textarea, summary, [tabindex="0"]):not(:where(.att *, .stage-frame *)):focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 [data-mode] :is(.top-bar, .adm-rail) :is(a, button, select, summary):focus-visible { outline-color: var(--on-side); }
 [data-mode] :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger-text); box-shadow: inset 0 0 0 1px var(--danger-text); }
-[data-mode] :is(input, select, textarea):disabled:not(:where(.att *, .stage-frame *)) { opacity: .55; cursor: not-allowed; }
+:where([data-mode] :is(input, select, textarea):not(.att *, .stage-frame *)):disabled { opacity: .55; cursor: not-allowed; }
 /* 沒寫顏色的連結、進度條、多行文字框：瀏覽器預設是藍色和白底，改成跟著所在的區塊與主色 */
 :where([data-mode] a:not(.btn, .att *, .stage-frame *)) { color: inherit; }
 :where([data-mode]) progress { accent-color: var(--primary); }

@@ -9,7 +9,7 @@ async function reach(page: Page, target: Locator, what: string): Promise<void> {
   await expect(target, what).toBeEnabled();
   for (let i = 0; i < 60; i += 1) {
     if (await target.evaluate((el) => el === document.activeElement)) {
-      expect(await target.evaluate((el) => getComputedStyle(el).outlineStyle), `${what}：看得出焦點`).not.toBe('none');
+      expect(await target.evaluate((el) => { const s = getComputedStyle(el); return `${s.outlineStyle} ${s.outlineWidth}`; }), `${what}：看得出焦點`).toBe('solid 3px');
       return;
     }
     await page.keyboard.press('Tab');

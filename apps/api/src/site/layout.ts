@@ -56,6 +56,7 @@ ${input.site ? html`<link rel="canonical" href="${input.site.origin}${input.path
 <meta property="og:image:height" content="${SHARE.height}">
 <meta property="og:image:alt" content="${SHARE.alt}">
 <meta name="twitter:card" content="summary_large_image">` : ''}
+<meta name="theme-color" content="${themeVars('roundtable', null)['--ground'] ?? ''}">
 <link rel="icon" href="/site/icon.svg" type="image/svg+xml">
 <style>:root{${raw(cssVars(themeVars('roundtable', null)))}}${raw(SITE_CSS)}</style>
 ${input.play ? raw('<script type="module" src="/play/site.js"></script>') : ''}

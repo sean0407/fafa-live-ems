@@ -7,6 +7,7 @@ import '../src/admin.css';
 import type { CSSProperties, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { whilePressed } from '@fafa/ui/pending';
+import { THEMES, THEME_LABELS } from '@fafa/core';
 import { applyTheme } from '@fafa/core/theme-apply';
 import { Help } from '../src/Help';
 
@@ -31,8 +32,10 @@ function Gallery() {
         <States kind="primary">{(p, l) => <button className="primary" {...p}>{l}</button>}</States>
         <States kind="button">{(p, l) => <button {...p}>{l}</button>}</States>
         <States kind="danger">{(p, l) => <button className="danger" {...p}>{l}</button>}</States>
-        <div className="adm" style={{ minHeight: 0, display: 'block' }}><States kind="quiet">{(p, l) => <button className="quiet" {...p}>{l}</button>}</States></div>
+        <div className="adm" style={{ minHeight: 0, display: 'block' }}><States kind="quiet">{(p, l) => <button className="quiet" {...p}>{l}</button>}</States>
+          <States kind="seg">{(p, l) => <div className="seg"><button aria-pressed="false" {...p}>{l}</button></div>}</States></div>
         <div className="row"><a className="btn primary" href="#x">連結按鈕</a><a className="tap" href="#x">文字連結</a>
+          <button className="next-btn" data-force="active">下一步</button>
           <button data-testid="real-wait" onClick={(e) => { const b = e.currentTarget; b.disabled = true; void whilePressed(new Promise((r) => setTimeout(r, 1500))).then(() => { b.disabled = false; }); }}>真的送出</button></div>
       </Block>
       <Block name="輸入">
@@ -46,6 +49,12 @@ function Gallery() {
           <label>多行文字<textarea rows={2} defaultValue="九點半前到舞台左側領獎" /></label>
           <label>日期<input type="date" defaultValue="2027-01-22" /></label>
         </div>
+        {[false, true].map((off) => (
+          <div key={String(off)} className="adm" data-choices={off ? 'off' : 'on'} style={{ minHeight: 0, display: 'block' }}>
+            <fieldset className="picks" data-inline disabled={off}><legend>報到方式{off && '（停用）'}</legend>{['固定的 QR', '會換的 QR', '只由工作人員'].map((t, i) => <label key={t} className="pick"><input type="radio" name={`pick-${off}`} defaultChecked={i === 0} /><span>{t}</span></label>)}</fieldset>
+            <fieldset className="theme-picker" disabled={off}><legend>主題{off && '（停用）'}</legend><div className="theme-options">{THEMES.map((t, i) => <label key={t} className="theme-option"><input type="radio" name={`theme-${off}`} defaultChecked={i === 0} /><span className="theme-thumb" style={{ aspectRatio: '16 / 9', background: 'var(--field)' }} /><span className="theme-name">{THEME_LABELS[t]}</span></label>)}</div></fieldset>
+          </div>
+        ))}
         <div className="row"><label className="check"><input type="checkbox" defaultChecked />已勾選</label><label className="check"><input type="checkbox" />沒勾選</label><label className="check"><input type="radio" name="r" defaultChecked />單選</label><label className="check"><input type="checkbox" disabled />停用</label></div>
       </Block>
       <div className="adm" style={{ minHeight: 0, display: 'block' }}>
