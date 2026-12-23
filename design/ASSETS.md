@@ -32,25 +32,20 @@
 
 ## 官網的產品畫面（2026-12-22，T28）
 
-放在 `apps/api/public/site/`，網址 `/site/<檔名>`，只給官網首頁用。全部是產品自己的畫面：`node scripts/site-shots.mjs` 用樣張頁與實際的手機頁、控台拍下來再轉成 WebP，沒有外部素材；姓名、獎項、活動是虛構的，兌獎 QR 是假的內容。
+放在 `apps/api/public/site/`，網址 `/site/<檔名>`，只給官網首頁用：網頁先放這些圖，能操作的示範（`apps/site`）載入後會換掉。全部是產品自己的畫面：`node scripts/site-shots.mjs` 用樣張頁與實際的手機頁拍下來再轉成 WebP，沒有外部素材；姓名、獎項、活動是虛構的，兌獎 QR 是假的內容。
 
-- 檔名是「名稱-寬度-內容指紋」，內容變了檔名就變（瀏覽器會把圖留一個星期）。舞台、手機頁、控台改版後重跑一次：檔案與 `apps/api/src/site/shots.ts` 會一起更新，換下來的舊檔會列出來，要刪掉。畫面沒變的會沿用原本的檔案。
+- 檔名是「名稱-寬度-內容指紋」，內容變了檔名就變（瀏覽器會把圖留一個星期）。舞台、手機頁改版後重跑一次：檔案與 `apps/api/src/site/shots.ts` 會一起更新，換下來的舊檔會列出來，要刪掉。畫面沒變的會沿用原本的檔案。
 - 單張 80 KB、全部合計 500 KB 以內，`apps/api/test/site.test.ts` 會檢查。
 
 | 名稱 | 畫面 | 寬度 | 大小 |
 |---|---|---|---|
-| `stage-draw` | 舞台：抽獎揭曉（摸彩券） | 750、1400 | 26、75 KB |
+| `stage-draw` | 舞台：抽獎揭曉（圓桌） | 750、1400 | 22、46 KB |
+| `stage-draw-ticket` | 舞台：抽獎揭曉（摸彩券） | 750 | 19 KB |
 | `stage-draw-newspaper` | 舞台：抽獎揭曉（號外） | 750 | 14 KB |
 | `stage-draw-broadcast` | 舞台：抽獎揭曉（轉播） | 750 | 14 KB |
-| `stage-answer` | 舞台：問答公布答案 | 750、1200 | 22、52 KB |
-| `stage-tables` | 舞台：各桌平均排行（裁掉四周空白） | 900 | 39 KB |
-| `stage-award` | 舞台：問答頒獎（裁掉四周空白） | 900 | 26 KB |
-| `stage-program` | 舞台圖片：節目表（`scripts/rehearsal/stage-program.jpg`） | 900 | 20 KB |
-| `phone-checkin` | 手機：已報到與桌次 | 560 | 13 KB |
-| `phone-prize` | 手機：中獎、兌獎 QR 與領獎說明 | 560 | 22 KB |
+| `phone-checkin` | 手機：已報到與桌次 | 560 | 20 KB |
+| `phone-prize` | 手機：中獎、兌獎 QR 與領獎說明 | 560 | 24 KB |
 | `phone-answer` | 手機：作答 | 560 | 17 KB |
-| `console-draw` | 控台：抽獎中，倒數自動揭曉 | 840 | 25 KB |
-| `console-scenes` | 控台：舞台場景，正在放節目表 | 840 | 20 KB |
 
 ## 彩排假資料的圖片（2026-12-22，T27）
 

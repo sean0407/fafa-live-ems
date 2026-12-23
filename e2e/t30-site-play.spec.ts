@@ -1,0 +1,334 @@
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { build } from 'vite';
+import { quote, TIERS } from '../packages/core/src/pricing';
+import { DEMO_QUIZ, DEMO_ROSTER } from '../packages/core/src/demo';
+import { keepDates } from '../packages/core/src/keep';
+import { OFFLINE_SCOPE } from '../packages/core/src/offline-scope';
+import { guidePage } from '../apps/api/src/site/guide';
+import { homePage } from '../apps/api/src/site/home';
+import { dataProcessingPage, privacyPage, termsPage } from '../apps/api/src/site/legal';
+
+// 官網首頁的互動（改版計畫任務 8）：每一段都真的操作一次，並檢查各種寬度的版面。
+// 不用後端：網頁用和正式一樣的函式產生，互動程式當場打包到暫存資料夾。和正式一樣的安全標頭在 t20-site 用真的伺服器檢查。
+// 設 SHOTS=資料夾 會存截圖，存完要打開看過。
+
+const SHOTS = process.env.SHOTS;
+const root = fileURLToPath(new URL('..', import.meta.url));
+const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+const PAGES: Record<string, () => unknown> = {
+  '/': () => homePage({ open: new Set(['t100', 't300']), now: Date.now() }),
+  '/guide': guidePage, '/terms': termsPage, '/privacy': privacyPage, '/data-processing': dataProcessingPage,
+};
+let server: Server;
+let base = '';
+test.beforeAll(async () => {
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  const out = realpathSync(mkdtempSync(join(tmpdir(), 'fafa-site-')));
+  await build({ root: resolve(root, 'apps/site'), configFile: resolve(root, 'apps/site/vite.config.ts'), logLevel: 'error', build: { outDir: out } });
+  server = createServer((req, res) => {
+    const path = new URL(req.url!, 'http://x').pathname;
+const page = PAGES[path];
+    if (page) return void (async () => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(String(await page())); })();
+    const file = path.startsWith('/play/') ? resolve(out, path.slice(6)) : resolve(root, 'apps/api/public', path.slice(1));
+    try { const body = readFileSync(file); res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream'); res.end(body); } catch { res.statusCode = 404; res.end(); }
+  });
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+test.afterAll(() => { server?.close(); });
+
+/** 打開首頁，等示範都接上。回傳這一頁發出的請求。 */
+async function open(page: Page, width = 1280, height = 800) {
+  const asked: string[] = [];
+  const errors: string[] = [];
+  page.on('request', (r) => { if (/^http/.test(r.url())) asked.push(`${r.method()} ${r.url().replace(base, '')}`); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.setViewportSize({ width, height });
+  await page.goto(`${base}/`);
+  await expect(page.locator('[data-play="hero"]')).toHaveAttribute('data-on', '');
+  return { asked, errors };
+}
+async function demos(page: Page) {
+  await page.locator('#show').scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-play="look"]')).toHaveAttribute('data-on', '');
+}
+const names = DEMO_ROSTER.map((p) => p.name);
+const part = async (page: Page, play: string, name: string) => { if (SHOTS) { await page.waitForTimeout(400); await page.locator('section', { has: page.locator(`[data-play="${play}"]`) }).screenshot({ path: `${SHOTS}/${name}.png` }); } };
+
+test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重抽是再加一筆，舊的不變', async ({ page }) => {
+  const { asked, errors } = await open(page);
+  const plate = page.getByTestId('hero-draw');
+  await expect(plate).toContainText('抽一位');
+  // 不用捲就看得到、按得到
+  await expect(plate).toBeInViewport({ ratio: 0.9 });
+  const before = asked.length;
+  await plate.click();
+  await expect(plate).toContainText('抽獎中');
+  // 抽獎中看不到是誰，再按也不會多抽一次
+  await expect(page.getByTestId('log')).not.toContainText('揭曉：');
+  await plate.dispatchEvent('click');
+  await expect(plate).toHaveAttribute('data-phase', 'done');
+  const first = (await plate.locator('b').textContent())!;
+  expect(names).toContain(first);
+  const log = page.getByTestId('log').locator('li');
+  await expect(log).toHaveCount(2);
+  await expect(log.nth(0)).toContainText('結果已經決定，還沒公布');
+  await expect(log.nth(1)).toContainText(`揭曉：${first}`);
+  const old = await log.allInnerTexts();
+  await page.getByTestId('log-redo').click();
+  await expect(log).toHaveCount(5);
+  expect((await log.allInnerTexts()).slice(0, 2), '原本的紀錄不變').toEqual(old);
+  await expect(log.nth(2)).toContainText(`作廢：${first}`);
+  const second = (await plate.locator('b').textContent())!;
+  expect(second, '不會再抽到作廢的人').not.toBe(first);
+  // 抽完 18 個人再抽，從頭開始，不會壞掉
+  for (let i = 0; i < 17; i += 1) { await plate.click(); await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 }); }
+  expect(names).toContain(await plate.locator('b').textContent());
+  // 都在這一頁裡算，沒有送出任何東西（往下捲才會載的圖和示範除外）
+  expect(asked.slice(before).filter((x) => !/^GET \/(site|play|fonts)\//.test(x))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('大螢幕和手機：手機按報到，歡迎牆跟著加一；揭曉前手機不知道，揭曉後才通知；問答答對才加分', async ({ page }) => {
+  const { errors } = await open(page);
+  await demos(page);
+  const stage = page.locator('[data-play="show"] .stage-frame');
+  const phone = page.getByTestId('show-phone');
+  await expect(stage).toContainText('212');
+  await page.getByTestId('phone-checkin').click();
+  await expect(stage).toContainText('213');
+  await expect(phone).toContainText('已報到');
+  await part(page, 'show', 'show-checkin-1280');
+  await page.getByTestId('show-next').click();
+  await expect(phone.getByRole('button', { name: '報到' })).toBeVisible();
+
+  await page.getByTestId('show-draw').click();
+  const next = page.getByTestId('show-next');
+  await next.click();
+  await expect(next).toHaveText('揭曉');
+  await expect(phone).not.toContainText('恭喜中獎');
+  await expect(stage).not.toHaveAttribute('aria-label', /林志強/);
+  await next.click();
+  await expect(phone).toContainText('恭喜中獎');
+  await expect(stage).toHaveAttribute('aria-label', /林志強/);
+  await part(page, 'show', 'show-draw-1280');
+
+  await page.getByTestId('show-quiz').click();
+  const q = DEMO_QUIZ.questions[0]!;
+  await expect(stage).toContainText(q.text);
+  await phone.getByRole('button', { name: q.options[q.answer]! }).click();
+  await expect(phone).toContainText('等主持人公布答案');
+  await expect(phone).not.toContainText('答對了');
+  await next.click();
+  await expect(phone).toContainText('答對了！');
+  // 回歸：選項兩行時，大螢幕的「正解」標籤不能蓋到人數
+  const gap = await stage.locator('.quiz-opt[data-state="right"]').evaluate((el) => {
+    const c = getComputedStyle(el, '::after');
+    return el.getBoundingClientRect().bottom - parseFloat(c.bottom) - parseFloat(c.height) - el.querySelector('.quiz-dist')!.getBoundingClientRect().bottom;
+  });
+  expect(gap, '正解標籤與人數的距離').toBeGreaterThanOrEqual(0);
+  await part(page, 'show', 'show-quiz-1280');
+  await next.click();
+  await phone.getByRole('button', { name: DEMO_QUIZ.questions[1]!.options[0]! }).click();
+  await next.click();
+  await expect(phone).toContainText('答錯了');
+  await next.click();
+  await expect(phone.locator('.quiz-button')).toHaveCount(2);
+  await next.click();
+  await expect(phone).toContainText('沒有作答');
+  expect(errors).toEqual([]);
+});
+
+test('外觀：換風格、主色、名稱、logo，上面的示範也一起換；圖片不上傳；不是圖片會說明', async ({ page }) => {
+  const { asked, errors } = await open(page);
+  await demos(page);
+  const frames = page.locator('.stage-frame');
+  for (const t of ['newspaper', 'broadcast', 'ticket', 'roundtable']) {
+    await page.getByTestId(`look-${t}`).check();
+    for (const f of [frames.nth(0), frames.nth(1), page.getByTestId('show-phone'), page.getByTestId('look-phone')]) await expect(f).toHaveAttribute('data-theme', t);
+    await part(page, 'look', `look-${t}-1280`);
+  }
+  await page.getByTestId('color-1c4fb8').check();
+  await expect.poll(() => frames.nth(1).evaluate((el) => getComputedStyle(el).getPropertyValue('--primary').trim())).toBe('#1c4fb8');
+  await page.getByTestId('look-name').fill('沃克思 2027 春酒');
+  await expect(page.getByTestId('show-phone')).toContainText('沃克思 2027 春酒');
+  await expect(frames.nth(1)).toContainText('沃克思 2027 春酒');
+  await page.waitForLoadState('networkidle');
+  const before = asked.length;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.getByTestId('look-logo').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('look-phone').locator('img.logo-chip')).toHaveAttribute('src', /^blob:/);
+  expect(asked.slice(before), '選圖片不會送出任何請求').toEqual([]);
+  await part(page, 'look', 'look-logo-1280');
+  await page.getByTestId('look-logo').setInputFiles({ name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
+  await expect(page.getByRole('alert')).toContainText('請選 5 MB 以內的 PNG');
+  await page.getByRole('button', { name: '拿掉' }).click();
+  await expect(page.getByTestId('look-phone').locator('img.logo-chip')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('網路開關、價格、保存日期：和產品用的規則一致', async ({ page }) => {
+  const { errors } = await open(page);
+  const plug = page.getByTestId('offline-switch');
+  const items = page.getByTestId('offline-list').locator('li');
+  await expect(items).toHaveCount(OFFLINE_SCOPE.length);
+  await expect(page.locator('[data-ok="false"]')).toHaveCount(0);
+  await plug.focus();
+  await page.keyboard.press('Space');
+  await expect(plug).toHaveAttribute('aria-checked', 'false');
+  for (const [i, [what, works]] of OFFLINE_SCOPE.entries()) {
+    await expect(items.nth(i)).toContainText(what);
+    await expect(items.nth(i)).toContainText(works ? '照樣能用' : '等網路恢復');
+  }
+  await part(page, 'offline', 'offline-cut-1280');
+  await plug.click();
+  await expect(page.locator('.net')).not.toHaveAttribute('data-cut', '');
+
+  const people = page.getByTestId('price-people');
+  const out = page.getByTestId('price-out');
+  for (const t of TIERS) for (const n of [t.min, t.max]) {
+    await people.fill(String(n));
+    await expect(out.locator('.total')).toHaveText(`NT$${quote({ tier: t.key, addons: [], orgDiscount: 'none', at: Date.now() }).total.toLocaleString('en-US')}`);
+    await expect(out).toContainText(t.key === 't100' || t.key === 't300' ? '可以線上下單' : '先洽詢');
+  }
+  await people.fill('3001');
+  await expect(out).toContainText('請洽詢');
+  // 清空再離開：回到上一個有效的人數，不會變成 0 人或算不出來
+  await people.fill('');
+  await people.blur();
+  await expect(people).toHaveValue('3001');
+  await page.getByTestId('price-range').fill('1');
+  await expect(people).toHaveValue('10');
+  await page.getByTestId('price-range').fill('60');
+  await expect(people).toHaveValue('3000');
+  await page.locator('.addon input').first().check();
+  await expect(out).toContainText('加購');
+  await part(page, 'price', 'price-1280');
+
+  await page.getByTestId('keep-date').fill('2027-01-22');
+  const k = keepDates('2027-01-22')!;
+  expect(k).toEqual({ event: '2027-01-22', usable: '2027-01-29', roster: '2027-04-22', winners: '2028-03-31' });
+  await expect(page.getByTestId('keep').locator('time')).toHaveText(['2027/1/22', '2027/1/29', '2027/4/22', '2028/3/31']);
+  await page.getByTestId('keep-date').fill('');
+  await expect(page.getByTestId('keep').locator('time').first()).toHaveText('2027/1/22');
+  await part(page, 'keep', 'keep-1280');
+  expect(errors).toEqual([]);
+});
+
+for (const width of [320, 375, 768, 1280, 1920]) {
+  test(`版面 ${width}：不橫向捲動、字不擠成直排、按鈕夠大、無障礙沒有問題、文字不多 @layout`, async ({ page }) => {
+    const { errors } = await open(page, width);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/first-${width}.png` });
+    await demos(page);
+    const check = async (state: string) => {
+      const m = await page.evaluate(() => {
+        const all = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getClientRects().length > 0);
+        const pic = '.stage-frame, svg';
+        return {
+          wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          squeezed: all.filter((el) => {
+            if (el.closest(pic)) return false;
+            const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
+            return [...own].length >= 8 && getComputedStyle(el).display !== 'inline' && !el.closest('.sr, .skip') && el.offsetWidth < parseFloat(getComputedStyle(el).fontSize) * 5 && el.offsetHeight > parseFloat(getComputedStyle(el).fontSize) * 3;
+          }).map((el) => (el.textContent ?? '').slice(0, 12)),
+          // 圓的東西要是正圓：裡面的字太多會把它撐成橢圓
+          oval: ['.plate', '.round', '.disc', '.disc > div'].filter((q) => { const b = document.querySelector(q)!.getBoundingClientRect(); return Math.abs(b.width - b.height) > 1; }),
+          small: all.filter((el) => el.matches('main :is(button, .btn, summary, input:not([type=file]), .themes label, .colors label)') && !el.matches('.addon input, .colors input')).filter((el) => { const b = el.getBoundingClientRect(); return b.height < 43.5 || b.width < 43.5; }).map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 10)}`),
+        };
+      });
+      expect(m, state).toEqual({ wide: 0, squeezed: [], oval: [], small: [] });
+    };
+    await check('一打開');
+    // 看得到的字（收起來的問答、預覽畫面裡的字不算）
+    const words = await page.evaluate(() => {
+      const main = document.querySelector('main')!;
+      let n = 0;
+      const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) { const el = walk.currentNode.parentElement!; if (!el.closest('.stage-frame, .look-phone, .sr, details:not([open]) > :not(summary)') && el.getClientRects().length) n += [...(walk.currentNode.textContent ?? '').replace(/\s/g, '')].length; }
+      return n;
+    });
+    expect(words, '首頁看得到的字').toBeLessThanOrEqual(1000);
+    await page.getByTestId('phone-checkin').click();
+    await check('報到');
+    if (width < 800) await part(page, 'show', `show-checkin-${width}`);
+    await page.getByTestId('show-draw').click();
+    await page.getByTestId('show-next').click();
+    await page.getByTestId('show-next').click();
+    await check('揭曉');
+    if (width < 800) await part(page, 'show', `show-draw-${width}`);
+    await page.getByTestId('show-quiz').click();
+    await check('問答');
+    if (width < 800) await part(page, 'show', `show-quiz-${width}`);
+    // 很長的名稱與很多紀錄
+    await page.getByTestId('look-name').fill('歐陽國際整合行銷活動策劃股份有限公司二〇二七年度春酒晚會暨年度表揚大會');
+    await page.getByTestId('log-draw').click();
+    await expect(page.getByTestId('log-redo')).toBeEnabled({ timeout: 5000 });
+    await page.getByTestId('log-redo').click();
+    await expect(page.getByTestId('log-redo')).toBeEnabled({ timeout: 5000 });
+    await page.getByTestId('offline-switch').click();
+    await page.getByTestId('price-people').fill('99999');
+    for (const s of await page.locator('main summary').all()) await s.click();
+    await check('都打開');
+    const axe = await new AxeBuilder({ page }).exclude('.stage-frame').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(axe.violations.map((v) => `${v.id}：${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('、')}`)).toEqual([]);
+    if (SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${SHOTS}/full-${width}.png`, fullPage: true }); }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('快速上手與法務頁：換成新的配色之後，各種寬度都不橫向捲動、無障礙沒有問題 @layout', async ({ page }) => {
+  for (const path of ['/guide', '/terms', '/privacy', '/data-processing']) for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${base}${path}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} ${width}`).toBe(0);
+    const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(axe.violations.map((v) => `${v.id}：${v.nodes[0]!.target.join(' ')}`), `${path} ${width}`).toEqual([]);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/doc${path.replace('/', '-')}-${width}.png` });
+  }
+});
+
+for (const width of [375, 1280]) {
+  test(`速度 ${width}：示範換上去時版面不跳，首屏很快出現 @layout`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { cls: number; lcp: number };
+      w.cls = 0; w.lcp = 0;
+      new PerformanceObserver((l) => { for (const e of l.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) if (!e.hadRecentInput) w.cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) w.lcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+    });
+    await open(page, width);
+    await page.waitForTimeout(500);
+    // 先不捲就跳到價格：上面的示範還沒載，載好之後價格要還在畫面上
+    await page.getByRole('link', { name: '看價格' }).click();
+    await expect(page.locator('[data-play="look"]')).toHaveAttribute('data-on', '');
+    await page.waitForTimeout(800);
+    await expect(page.locator('#price')).toBeInViewport();
+    await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 300) { window.scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 40)); } });
+    const m = await page.evaluate(() => { const w = window as unknown as { cls: number; lcp: number }; return { cls: w.cls, lcp: w.lcp }; });
+    console.log(`官網 ${width}：CLS ${m.cls.toFixed(3)}、LCP ${Math.round(m.lcp)} ms`);
+    expect(m.cls, 'CLS').toBeLessThanOrEqual(0.1);
+    expect(m.lcp, 'LCP').toBeLessThanOrEqual(2500);
+  });
+}
+
+test('載不到互動程式：每一段都還有文字和圖片，價格看得到，也不橫向捲動', async ({ page }) => {
+  await page.route('**/play/**', (r) => r.abort());
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${base}/`);
+    await expect(page.locator('[data-on]')).toHaveCount(0);
+    for (const play of ['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']) expect((await page.locator(`[data-play="${play}"]`).innerText()).length, play).toBeGreaterThan(8);
+    await expect(page.locator('[data-play="price"]')).toContainText('NT$6,800');
+    await page.locator('.plate').click();
+    await expect(page.locator('#show')).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    if (SHOTS) { await page.evaluate(async () => { for (const i of Array.from(document.images)) { i.loading = 'eager'; await i.decode().catch(() => undefined); } }); await page.screenshot({ path: `${SHOTS}/plain-${width}.png`, fullPage: true }); }
+  }
+});

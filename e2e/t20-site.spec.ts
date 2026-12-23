@@ -17,6 +17,9 @@ test('官網：關閉 JavaScript 讀得到介紹與價格，開放的級距和�
     }
   }).toPass({ timeout: 30_000 });
   await expect(page.getByRole('heading', { level: 1 })).toContainText('尾牙報到');
+  // 價格表收在「看全部價格」裡：不用程式也打得開
+  await page.getByText('看全部價格').click();
+  await expect(page.getByTestId('price-table')).toBeVisible();
   await page.getByText('賓客要裝 App 或加好友嗎？').click();
   await expect(page.getByText('都不用。掃個人 QR')).toBeVisible();
   for (const [name, path] of [['服務條款', '/terms'], ['隱私權政策', '/privacy'], ['個資委託處理說明', '/data-processing']] as const) {
@@ -31,6 +34,27 @@ test('官網：關閉 JavaScript 讀得到介紹與價格，開放的級距和�
   await ctx.close();
 });
 
+// 互動程式在真的伺服器上（和正式一樣的安全標頭）載得到、跑得動；每一段的操作在 t30-site-play 檢查
+test('官網：示範載得到、能操作，沒有被安全標頭擋下，也沒有外部連線', async ({ page, request, baseURL }) => {
+  const errors: string[] = [];
+  const outside: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('request', (r) => { if (/^http/.test(r.url()) && new URL(r.url()).origin !== new URL(baseURL!).origin) outside.push(r.url()); });
+  await page.goto('/');
+  await page.getByTestId('hero-draw').click();
+  await expect(page.getByTestId('hero-draw')).toHaveAttribute('data-phase', 'done');
+  await page.locator('#show').scrollIntoViewIfNeeded();
+  await page.getByTestId('phone-checkin').click();
+  await expect(page.getByTestId('show-phone')).toContainText('已報到');
+  expect(errors).toEqual([]);
+  expect(outside).toEqual([]);
+  // 入口檔名固定，每次都要問有沒有新版；分段檔帶指紋，可以留著
+  expect((await request.get('/play/site.js')).headers()['cache-control'] ?? '').not.toContain('604800');
+  const chunk = /assets\/demos-[\w-]+\.js/.exec(await (await request.get('/play/site.js')).text())![0];
+  expect((await request.get(`/play/${chunk}`)).headers()['cache-control']).toBe('public, max-age=604800');
+});
+
 // T28：產品畫面都載得到、不變形，各種寬度不能橫向捲動；整頁只連自己的網站。設 SHOTS=資料夾 會存整頁截圖，存完要打開看過。
 test('官網：320 到 1920 寬度都不橫向捲動，圖片都載得到、不變形、可以留在瀏覽器裡，沒有外部連線 @layout', async ({ browser, request, baseURL }) => {
   test.setTimeout(120_000);
@@ -38,6 +62,8 @@ test('官網：320 到 1920 寬度都不橫向捲動，圖片都載得到、不�
     for (const path of ['/', '/guide']) {
       const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 700 });
       const page = await ctx.newPage();
+      // 這裡看的是載不到互動程式時的網頁；換上互動之後的版面在 t30-site-play
+      await page.route('**/play/**', (r) => r.abort());
       const outside: string[] = [];
       page.on('request', (r) => { if (/^http/.test(r.url()) && new URL(r.url()).origin !== new URL(baseURL!).origin) outside.push(r.url()); });
       await page.goto(path);
@@ -72,7 +98,7 @@ test('官網：320 到 1920 寬度都不橫向捲動，圖片都載得到、不�
       }
       if (path === '/' && width === 1280) {
         const srcs = await page.evaluate(() => Array.from(document.images).map((i) => new URL(i.currentSrc).pathname));
-        expect(srcs.length).toBeGreaterThan(9);
+        expect(srcs).toHaveLength(7);
         for (const src of srcs) {
           const res = await request.get(src);
           expect(res.status(), src).toBe(200);

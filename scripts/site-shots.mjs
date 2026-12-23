@@ -1,4 +1,4 @@
-// 官網用的產品畫面：從舞台樣張頁（apps/live/gallery）、參加者手機頁與控台的實際程式拍下來，轉成 WebP。
+// 官網用的產品畫面：從舞台樣張頁（apps/live/gallery）與參加者手機頁的實際程式拍下來，轉成 WebP。
 // 不需要後端與資料庫：伺服器的回應在這裡假造，姓名、獎項、活動都是虛構的。畫面改版後重跑一次就會更新。
 //   node scripts/site-shots.mjs                  寫進 apps/api/public/site/ 與 apps/api/src/site/shots.ts
 //   node scripts/site-shots.mjs --out <資料夾>   只存到別的地方看，不動專案裡的檔案（另外存一份 PNG 原圖）
@@ -20,8 +20,7 @@ mkdirSync(OUT, { recursive: true });
 
 const EVENT = '2027 春酒晚會';
 const EVENT_ID = '00000000-0000-4000-8000-000000000028';
-const LOOK = { theme: 'ticket', primary: '#0c5a47', onPrimary: '#ffffff', trial: false, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, claim: '九點半前到舞台左側服務台領獎' };
-const PROGRAM = `data:image/jpeg;base64,${readFileSync(resolve(root, 'scripts/rehearsal/stage-program.jpg')).toString('base64')}`;
+const LOOK = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: false, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, claim: '九點半前到舞台左側服務台領獎' };
 /** 假的房間憑證：畫面只讀前半（誰、何時到期），後半是佔位字。 */
 const token = () => `${Buffer.from(JSON.stringify({ a: 'attendee-1', x: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.sig`;
 
@@ -52,14 +51,13 @@ async function atCount(count, take) {
   return png;
 }
 
-/** 舞台：樣張頁的一個畫面。picture：把樣張裡的測試圖換成真的節目表。 */
-async function stage(state, { theme = 'ticket', clip, picture } = {}) {
+/** 舞台：樣張頁的一個畫面。 */
+async function stage(state, { theme = 'roundtable' } = {}) {
   const page = await open(1280, 720, 1.25);
   await page.goto(`${live.url}/live/gallery/index.html?${new URLSearchParams({ theme, state })}`);
   await page.locator('.stage-frame').waitFor();
-  if (picture) await page.evaluate((src) => { for (const img of document.querySelectorAll('.stage-frame img')) img.src = src; }, picture);
   await settle(page);
-  const png = await page.screenshot({ clip });
+  const png = await page.screenshot();
   await page.context().close();
   return png;
 }
@@ -85,83 +83,17 @@ async function attendee({ prizes = [], scene = 'welcome', quiz = null, ready }) 
   return png;
 }
 
-/** 控台：用假的登入與伺服器回應開真的控台，拍其中一塊。welcome：連上時房間說的現在狀態；pick：要拍哪一塊；count：畫面上有倒數時，要停在哪個數字。 */
-async function controls({ width, welcome, pick, count }) {
-  const page = await open(width, 900, 2);
-  const answers = {
-    control: { epoch: 1, holder: 'me', status: 'open', at: new Date().toISOString(), offline: null, rehearsal: false },
-    connections: { attendees: 243, partial: false },
-    'draw/board': { epoch: 1, status: 'open', pending: welcome.draw ? 'd1' : null, prizes: [{ ...GRAND, perDraw: 1, rounds: 0, next: 1, version: 1, vacant: 0, autoReveal: 8 }] },
-    'quiz/board': { epoch: 1, status: 'open', tables: 20, depts: 5, games: [], quizzes: [{ id: 'q1', name: '公司小學堂', count: 10 }] },
-    'stage/images': { images: [{ id: 'i1', ref: PICTURE_REF, name: '節目表', image: PROGRAM }] },
-    'stage/list': { stages: [] },
-  };
-  // supabase-js 把登入狀態放在 sb-<專案>-auth-token；值都是佔位字
-  await page.addInitScript(([key, value]) => localStorage.setItem(key, value), ['sb-demo-auth-token', JSON.stringify({ access_token: 'demo', refresh_token: 'demo', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'demo', aud: 'authenticated', role: 'authenticated', email: 'demo@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } })]);
-  await page.route('**/api/**', (r) => {
-    const path = new URL(r.request().url()).pathname;
-    if (path === '/api/config') return r.fulfill({ json: { supabaseUrl: 'https://demo.example.test', supabasePublishableKey: 'demo' } });
-    if (path === `/api/look/${EVENT_ID}`) return r.fulfill({ json: { name: EVENT, look: LOOK } });
-    if (path.endsWith('/room-token')) return r.fulfill({ json: { token: token() } });
-    if (path.endsWith(`/stage-${PICTURE_REF}`)) return r.fulfill({ body: Buffer.from(PROGRAM.split(',')[1], 'base64'), contentType: 'image/jpeg' });
-    const hit = answers[path.split(`/api/live/${EVENT_ID}/`)[1]];
-    return hit ? r.fulfill({ json: hit }) : r.fulfill({ status: 404, json: { error: '示範沒有這一項' } });
-  });
-  await page.routeWebSocket(/\/ws\/r\//, (ws) => ws.onMessage((raw) => {
-    const m = JSON.parse(String(raw));
-    if (m.t !== 'hello') return ws.send(JSON.stringify({ t: 'pong' }));
-    const draw = welcome.draw && { ...welcome.draw, auto: { s: 8, epoch: 1, at: Date.now() + 8_000 } };
-    return ws.send(JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, drawLast: draw ? 1 : 0, ...welcome, ...(draw ? { draw } : {}) }));
-  }));
-  await page.goto(`${live.url}/live/console/${EVENT_ID}`);
-  const part = await pick(page);
-  // 卡片自己的框線與圓角拿掉：官網的外框會再畫一次
-  await part.evaluate((el) => { el.style.border = '0'; el.style.borderRadius = '0'; });
-  const png = await (count ? atCount(count(page), () => part.screenshot()) : part.screenshot());
-  await page.context().close();
-  return png;
-}
-
-const GRAND = { id: 'p1', name: '頭獎 旅遊券', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
-const PICTURE_REF = '00000000-0000-4000-8000-000000000001-0123456789abcdef';
 const question = { game: 'g1', name: '公司小學堂', total: 10, step: 3, phase: 'open', idx: 2, round: 3 };
 
 // 每張圖：怎麼拍、要出哪幾種寬度（像素）、WebP 品質（沒寫是 0.82）。官網上怎麼用、替代文字寫在 apps/api/src/site/home.ts
 const SHOTS = {
   'stage-draw': { widths: [750, 1400], quality: 0.88, take: () => stage('draw-one') },
+  'stage-draw-ticket': { widths: [750], take: () => stage('draw-one', { theme: 'ticket' }) },
   'stage-draw-newspaper': { widths: [750], take: () => stage('draw-one', { theme: 'newspaper' }) },
   'stage-draw-broadcast': { widths: [750], take: () => stage('draw-one', { theme: 'broadcast' }) },
-  'stage-answer': { widths: [750, 1200], take: () => stage('quiz-reveal') },
-  // 名次的字在大螢幕上不大：裁掉四周的空白，手機上才看得清楚
-  'stage-tables': { widths: [900], take: () => stage('quiz-tables', { clip: { x: 40, y: 92, width: 1200, height: 621 } }) },
-  'stage-award': { widths: [900], take: () => stage('draw-contest-3', { clip: { x: 74, y: 124, width: 1132, height: 586 } }) },
-  'stage-program': { widths: [900], take: () => stage('image-wide', { picture: PROGRAM }) },
   'phone-checkin': { widths: [560], take: () => attendee({ ready: 'attendee-table' }) },
   'phone-prize': { widths: [560], take: () => attendee({ ready: 'redeem-qr', scene: 'draw', prizes: [{ id: 'w1', prize: '頭獎 旅遊券', state: 'won', claimedAt: null, code: 'demo-not-a-real-code' }] }) },
   'phone-answer': { widths: [560], take: () => attendee({ ready: 'attendee-page', scene: 'quiz', quiz: { ...question, at: Date.now() - 4_000, end: Date.now() + 16_000, q: { kind: 'single', options: ['十年', '十五年', '二十年', '五年'], limit: 20, points: 'standard' } } }) },
-  'console-draw': {
-    widths: [840],
-    take: () => controls({
-      width: 456, welcome: { scene: 'draw', draw: { phase: 'spinning', prize: GRAND, count: 1, id: 'd1', seq: 1, round: 1, sample: [] } },
-      pick: async (page) => {
-        await page.getByTestId('draw-auto-left').waitFor();
-        await settle(page);
-        return page.getByTestId('draw-panel');
-      },
-      count: (page) => page.getByTestId('draw-auto-left').filter({ hasText: /^5$/ }),
-    }),
-  },
-  'console-scenes': {
-    widths: [840],
-    take: () => controls({
-      width: 456, welcome: { scene: 'image', i: PICTURE_REF },
-      pick: async (page) => {
-        await page.getByTestId('stage-mini-image').waitFor();
-        await settle(page);
-        return page.locator('section').filter({ has: page.getByTestId('stage-mini') });
-      },
-    }),
-  },
 };
 
 /** 用瀏覽器縮圖並轉成 WebP（不必另外裝影像工具）。 */

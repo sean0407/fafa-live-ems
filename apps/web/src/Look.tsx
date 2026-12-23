@@ -5,6 +5,8 @@ import { useAsync } from './hooks';
 import { IMAGE_ACCEPT, makeBackground, makeLogo } from './image';
 import { Help } from './Help';
 import { StageHall } from '@fafa/ui/stage-hall';
+import { StandbySheet } from '@fafa/ui/stage-box';
+import { PhoneBand, PhonePass } from '@fafa/ui/phone';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageRules } from '@fafa/ui/stage-rules';
 import { ClaimNoteEditor, DrawRulesEditor, WinnerDisplayEditor } from './WinnerDisplay';
@@ -134,20 +136,8 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
             <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={phoneStyle}>
               {part === 'main' ? (
                 <>
-                  <div className="look-band">
-                    {look.logo && <img className="logo-chip" src={look.logo} alt="" />}
-                    <p>{eventName}</p>
-                  </div>
-                  <div className="pass" data-checked="true">
-                    <div className="pass-a">
-                      <div className="pass-status"><p className="checked"><span aria-hidden="true">✓ </span>已報到</p></div>
-                      <p className="pass-name">王小明，你好</p>
-                    </div>
-                    <div className="pass-b">
-                      <p className="pass-label">桌次</p>
-                      <p className="big pass-table" style={{ '--u': '1.2' } as CSSProperties}>12</p>
-                    </div>
-                  </div>
+                  <PhoneBand look={look} name={eventName} />
+                  <PhonePass name="王小明" table="12" />
                 </>
               ) : (
                 <div className="card stack prize-won">
@@ -229,27 +219,5 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       </div>
       </div>
     </section>
-  );
-}
-
-/**
- * 舞台的待機畫面（預覽與主題縮圖用）。結構和舞台那一份（apps/live 的 Stage）一樣，樣式是同一個檔。
- * 用 span 是因為縮圖放在 label 裡面。
- */
-function StandbySheet({ name, logo, hall, testid }: { name: string; logo?: string | null; /** 圓桌主題的宴會廳 */ hall: boolean; testid?: string }) {
-  return (
-    <span className="stage-sheet">
-      {hall && <StageHall seated={0.7} />}
-      <span className="stage-top"><span className="stage-top-left" /></span>
-      <span className="stage-panel standby" data-testid={testid}>
-        <span className="stage-card" data-band="預告">
-          <span className="card-stub" data-backdrop="--stub-bg">
-            {logo && <img className="logo-chip" src={logo} alt="" />}
-            <span className="stage-sub">活動即將開始</span>
-          </span>
-          <span className="card-body"><span className="stage-title" data-size={titleSize(name)}>{name}</span></span>
-        </span>
-      </span>
-    </span>
   );
 }

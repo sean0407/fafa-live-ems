@@ -5,6 +5,7 @@ import { ADDONS, EARLY_BIRD_END, ntd, TIERS, type TierKey } from '@fafa/core';
 import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
 import { homePage } from '../src/site/home.js';
+import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { openTierCache } from '../src/site/tiers.js';
 import { SHOTS } from '../src/site/shots.js';
 import { BACKUP_DAYS, dataProcessingPage, privacyPage, termsPage } from '../src/site/legal.js';
@@ -24,10 +25,13 @@ const all = async () => ({
 });
 
 describe('官網（T20）', () => {
-  it('每一頁都不靠 JavaScript、有標題與說明、還是草稿時不給搜尋引擎收錄，頁尾連得到三份法務頁', async () => {
+  it('每一頁不載程式也讀得到全部內容、有標題與說明、還是草稿時不給搜尋引擎收錄，頁尾連得到三份法務頁', async () => {
     for (const [path, page] of Object.entries(await all())) {
       expect(page, path).toMatch(/^<!doctype html>/);
-      expect(page, path).not.toMatch(/<script|\son[a-z]+=|javascript:/i);
+      // 只有首頁多一支自己的程式（把示範換成能操作的）；沒有寫在網頁裡的程式碼
+      expect(page.match(/<script[\s\S]*?<\/script>/g) ?? [], path).toEqual(path === '/' ? ['<script type="module" src="/play/site.js"></script>'] : []);
+      expect(page.match(/<script/gi) ?? [], path).toHaveLength(path === '/' ? 1 : 0);
+      expect(page, path).not.toMatch(/\son[a-z]+=|javascript:/i);
       expect(page, path).toMatch(/<title>[^<]{5,}<\/title>/);
       expect(page, path).toMatch(/<meta name="description" content="[^"]{10,}">/);
       expect(page, path).toContain('<meta name="robots" content="noindex">');
@@ -36,6 +40,15 @@ describe('官網（T20）', () => {
       // 樣板漏帶值、把物件或陣列直接印出來
       expect(text(page), path).not.toMatch(/undefined|\[object|NaN|&lt;|&quot;/);
     }
+  });
+
+  it('首頁每一段示範都先輸出文字或圖片，程式載不到時不會空白', async () => {
+    const page = await home();
+    const parts = page.split(/<div class="[^"]*" data-play="/).slice(1);
+    expect(parts.map((x) => x.slice(0, x.indexOf('"')))).toEqual(['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']);
+    for (const x of parts) expect(text(`<${x.slice(0, 1500)}`).trim().length, x.slice(0, 10)).toBeGreaterThan(8);
+    // 斷網時能用和不能用的，純文字版一項都不少
+    for (const [what, works] of OFFLINE_SCOPE) expect(page).toContain(`<li data-ok="${works}"><b>${what}</b>`);
   });
 
   it('價格表和 core 的價格一致；沒開放的級距顯示「請洽詢」，全部沒開放時照實說', async () => {
@@ -116,7 +129,7 @@ describe('官網（T20）', () => {
     }
   });
 
-  it('產品畫面：每一張都有檔案、有替代文字、寫好寬高、只有第一張馬上載；單張 80 KB、全部 500 KB 以內', async () => {
+  it('產品畫面：每一張都有檔案、有替代文字、寫好寬高、都捲到附近才載；單張 80 KB、全部 500 KB 以內', async () => {
     const dir = new URL('apps/api/public/site/', root);
     const files = Object.values(SHOTS).flat();
     // 資料夾裡的就是頁面用到的這些，沒有換下來忘了刪的
@@ -149,7 +162,7 @@ describe('官網（T20）', () => {
     }
     // 每一張都用到了
     expect([...used].sort()).toEqual(files.map((f) => f.file).sort());
-    expect(imgs.map((i) => i.includes('loading="lazy"'))).toEqual(imgs.map((_, i) => i > 0));
+    expect(imgs.map((i) => i.includes('loading="lazy"'))).toEqual(imgs.map(() => true));
   });
 
   it('官網不連到別的網站：樣式、圖片、字型都是自己的', async () => {

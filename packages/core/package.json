@@ -10,7 +10,11 @@
     "./rules": "./src/rules.ts",
     "./theme": "./src/theme.ts",
     "./theme-apply": "./src/theme-apply.ts",
-    "./quiz-look": "./src/quiz-look.ts"
+    "./quiz-look": "./src/quiz-look.ts",
+    "./pricing": "./src/pricing.ts",
+    "./demo": "./src/demo.ts",
+    "./keep": "./src/keep.ts",
+    "./offline-scope": "./src/offline-scope.ts"
   },
   "dependencies": {
     "fflate": "^0.8.4"

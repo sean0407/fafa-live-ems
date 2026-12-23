@@ -4,6 +4,7 @@ import { SHOTS } from './shots.js';
 import { SITE_CSS } from './style.js';
 
 // 官網與法務頁（T20，AC-PLT-10）：伺服器直接輸出完整的 HTML，不靠 JavaScript 也讀得到全部內容。
+// 只有首頁（play）多載一支自己的程式，把示範換成能操作的。
 // 只用 hono/html 的樣板：帶進去的值都會跳脫。
 
 /** 對外的聯絡方式還沒決定時是 null，畫面照實說「還沒公布」。 */
@@ -17,15 +18,15 @@ export const cssVars = (vars: Record<string, string>) => Object.entries(vars).ma
 
 /**
  * 一張產品畫面（檔案由 scripts/site-shots.mjs 產生）。sizes：在頁面上佔多寬，瀏覽器照它挑檔案（只有一種寬度的圖不必寫）。
- * 寬高寫在標籤上，圖還沒到時版面不會跳動；first 是一打開就看得到的那張，其他的捲到附近才載。
+ * 寬高寫在標籤上，圖還沒到時版面不會跳動；都在首屏以下，捲到附近才載。
  */
-export function shot(name: keyof typeof SHOTS, input: { alt: string; sizes?: string; first?: boolean }): Html {
+export function shot(name: keyof typeof SHOTS, input: { alt: string; sizes?: string }): Html {
   const files = SHOTS[name];
   const { file, width, height } = files[0];
-  return html`<img src="/site/${file}"${files.length > 1 ? html` srcset="${files.map((f) => `/site/${f.file} ${f.width}w`).join(', ')}" sizes="${input.sizes ?? '100vw'}"` : ''} width="${width}" height="${height}" alt="${input.alt}" ${raw(input.first ? 'fetchpriority="high"' : 'loading="lazy"')} decoding="async">`;
+  return html`<img src="/site/${file}"${files.length > 1 ? html` srcset="${files.map((f) => `/site/${f.file} ${f.width}w`).join(', ')}" sizes="${input.sizes ?? '100vw'}"` : ''} width="${width}" height="${height}" alt="${input.alt}" loading="lazy" decoding="async">`;
 }
 
-export function page(input: { title: string; description: string; path: string; body: Html }): Html {
+export function page(input: { title: string; description: string; path: string; body: Html; play?: boolean }): Html {
   const nav: [string, string][] = [['/#price', '價格'], ['/guide', '快速上手'], ['/app/', '登入']];
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
@@ -36,7 +37,8 @@ export function page(input: { title: string; description: string; path: string; 
 <meta name="description" content="${input.description}">
 ${LEGAL_DRAFT ? raw('<meta name="robots" content="noindex">') : ''}
 <link rel="icon" href="data:,">
-<style>:root{${raw(cssVars(themeVars('ticket', null)))}}${raw(SITE_CSS)}</style>
+<style>:root{${raw(cssVars(themeVars('roundtable', null)))}}${raw(SITE_CSS)}</style>
+${input.play ? raw('<script type="module" src="/play/site.js"></script>') : ''}
 </head>
 <body>
 <a class="skip" href="#main">跳到內容</a>

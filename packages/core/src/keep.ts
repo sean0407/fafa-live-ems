@@ -1,0 +1,11 @@
+// 資料保存的日期（官網的時間軸用）。真正刪除的時間由資料庫算（usable_until、retention_registry），這裡照同一條規則。
+
+export interface KeepDates { /** 活動日 */ event: string; /** 最後一天還能操作 */ usable: string; /** 名單、報到、作答保留到這一天 */ roster: string; /** 中獎清冊保留到這一天 */ winners: string }
+
+const add = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** date：YYYY-MM-DD；不是日期時回 null。 */
+export function keepDates(date: string): KeepDates | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || add(date, 0) !== date) return null;
+  return { event: date, usable: add(date, 7), roster: add(date, 90), winners: `${Number(date.slice(0, 4)) + 1}-03-31` };
+}

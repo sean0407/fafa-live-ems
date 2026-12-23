@@ -3610,8 +3610,8 @@ const SPA_ROOTS = ['/app', '/live', '/a'];
 app.all('*', async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
   const path = new URL(c.req.url).pathname;
-  // 字型檔與官網圖片（design/ASSETS.md）很大、很少換，內容變了檔名就變：讓瀏覽器留一個星期，不必每次開頁面都來問
-  if (res.status === 200 && /^\/(fonts\/[a-z0-9-]+\.woff2|site\/[a-z0-9-]+\.webp)$/.test(path)) {
+  // 字型檔、官網圖片（design/ASSETS.md）與官網互動的分段檔很少換，內容變了檔名就變：讓瀏覽器留一個星期，不必每次開頁面都來問
+  if (res.status === 200 && /^\/(fonts\/[a-z0-9-]+\.woff2|site\/[a-z0-9-]+\.webp|play\/assets\/[\w-]+\.(?:js|css))$/.test(path)) {
     const cached = new Response(res.body, res);
     cached.headers.set('cache-control', 'public, max-age=604800');
     return cached;

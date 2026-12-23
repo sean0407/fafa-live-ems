@@ -1,33 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { claimWebFont, DEMO_ROSTER, maskName, showVars, TRUE_FALSE, type Look, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
-import { blendsIn, isLongOption, optionLook } from '@fafa/core/quiz-look';
+import { useEffect, useRef, useState } from 'react';
+import { DEMO_ROSTER, maskName, TRUE_FALSE, type Look, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
+import { optionLook } from '@fafa/core/quiz-look';
 import type { DrawView, QuizView } from '@fafa/protocol';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageWelcome } from '@fafa/ui/stage-welcome';
-import { StageHall } from '@fafa/ui/stage-hall';
+import { StageBox } from '@fafa/ui/stage-box';
+import { PhoneBand, PhoneBox, PhonePad, PhonePass } from '@fafa/ui/phone';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { api } from './supabase';
 
 // 設定獎項與題目時，旁邊同步看到大螢幕（和手機）的樣子。畫面元件和真的舞台是同一份。
-
-const colors = (look: Look) => ({ ...showVars(look.theme, look.custom ? look.primary : null), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
-
-function StageBox({ look, eventName, tab, view, label, seated = 0.7, aside = false, children }: { look: Look; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome'; label: string; /** 宴會廳坐了幾成 */ seated?: number; /** 左邊有 QR：桌子往右讓，和真的舞台一樣 */ aside?: boolean; children: ReactNode }) {
-  return (
-    <div className="stage-frame pv-stage" role="img" aria-label={label} data-theme={look.theme} data-fonts={claimWebFont(look.theme) ? 'web' : 'system'} data-view={view} data-bg={look.bg ? '' : undefined}
-      style={{ ...colors(look), ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
-      <div className="stage-sheet">
-        {look.theme === 'roundtable' && <StageHall seated={seated} aside={aside} />}
-        <div className="stage-top">
-          <div className="stage-top-left"><span className="stage-tab">{tab}</span><span className="stage-ev">{eventName}</span></div>
-          {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
-        </div>
-        {children}
-      </div>
-      {look.trial && <span className="stage-marks"><span className="trial-mark">試用</span></span>}
-    </div>
-  );
-}
 
 export interface PrizeSample { name: string; quantity: number; perDraw: number; provider: string; animation: string; image: string | null; bonus: boolean }
 const SPIN_MS = 2200;
@@ -53,7 +35,7 @@ export function PrizePreview({ look, eventName, prize, eligible }: { look: Look;
       : { phase: 'revealed', prize: p, count, id, seq: play.n, round: 1, winners: Array.from({ length: count }, (_, i) => ({ id: `w${i}`, n: who(i).name, d: who(i).department })) };
   return (
     <div className="pv" data-testid="prize-preview" data-phase={play.phase}>
-      <StageBox look={look} eventName={eventName} tab="抽獎" view="draw" label="大螢幕預覽"><StageDraw draw={draw} display={look.winner} pool={eligible === null ? '—' : undefined} /></StageBox>
+      <StageBox className="pv-stage" look={look} eventName={eventName} tab="抽獎" view="draw" label="大螢幕預覽"><StageDraw draw={draw} display={look.winner} pool={eligible === null ? '—' : undefined} /></StageBox>
       <div className="row">
         <button type="button" disabled={play.phase === 'spinning'} onClick={() => setPlay((s) => ({ n: s.n + 1, phase: 'spinning' }))}>{play.phase === 'ready' ? '試轉一次' : play.phase === 'spinning' ? '轉動中…' : '再轉一次'}</button>
         <span className="muted">示意，名字是虛構的</span>
@@ -99,8 +81,6 @@ export function QuestionPreview({ look, eventName, quizName, q, idx, total }: { 
     q: { kind: q.kind, text: q.text.trim() || '題目', options, limit, points: q.points, image: q.image },
     ...(reveal ? { answer: q.answer, dist } : {}),
   };
-  const vars = colors(look) as Record<string, string>;
-  const ground = look.bg ? null : vars['--ground'];
   return (
     <div className="pv" data-testid="question-preview" data-idx={idx}>
       <div className="row pv-tabs">
@@ -108,28 +88,8 @@ export function QuestionPreview({ look, eventName, quizName, q, idx, total }: { 
         <button type="button" aria-pressed={!reveal} onClick={() => setReveal(false)}>作答中</button>
         <button type="button" aria-pressed={reveal} onClick={() => setReveal(true)}>公布答案</button>
       </div>
-      <StageBox look={look} eventName={eventName} tab="問答" view="quiz" label="大螢幕預覽"><StageQuiz view={view} skew={0} theme={look.theme} still /></StageBox>
-      {!reveal && (
-        <div className="look-phone att pv-phone" role="img" aria-label="手機預覽" data-theme={look.theme} data-fonts="system" style={{ ...colors(look), ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) }}>
-          <div className="quiz-card" data-pad="">
-            <p className="pad-top">
-              <span className="pad-q"><span>第 <b>{idx + 1}</b>／{total} 題</span><small>題目在大螢幕上</small></span>
-              <span className="pad-sec"><b>{limit}</b><i>秒</i></span>
-            </p>
-            <div className="pad-bar"><span style={{ width: '100%' }} /></div>
-            <div className="quiz-buttons" data-n={options.length} data-edge={options.some((_, i) => blendsIn(optionLook(i, look.theme).bg, ground)) ? '' : undefined}>
-              {options.map((o, i) => {
-                const l = optionLook(i, look.theme);
-                return (
-                  <span key={i} className="qopt quiz-button" data-long={isLongOption(o) ? '' : undefined} style={{ '--opt-bg': l.bg, '--opt-fg': l.fg } as CSSProperties}>
-                    <span className="qopt-letter">{l.letter}</span><span className="qshape" data-shape={l.shape} /><span className="qopt-text">{o}</span>
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      <StageBox className="pv-stage" look={look} eventName={eventName} tab="問答" view="quiz" label="大螢幕預覽"><StageQuiz view={view} skew={0} theme={look.theme} still /></StageBox>
+      {!reveal && <PhoneBox look={look} label="手機預覽" className="pv-phone"><PhonePad look={look} idx={idx} total={total} limit={limit} options={options} /></PhoneBox>}
     </div>
   );
 }
@@ -223,13 +183,12 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
   const recent = names === 'off' ? [] : names === 'masked' ? GUESTS.map(maskName) : GUESTS;
   return (
     <div className="pv-pair" data-testid="checkin-preview">
-      <StageBox look={look} eventName={eventName} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
+      <StageBox className="pv-stage" look={look} eventName={eventName} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
         <StageWelcome qr={{ url: qr ? link : null, checkin: closed ? 'closed' : 'open' }} feed={{ n, total: counts.total, recent }} online />
       </StageBox>
-      {/* 和參加者手機頁同一份樣式（packages/ui 的 phone.css） */}
-      <div className="look-phone att" role="img" aria-label={closed ? '賓客的手機：活動已經結束' : mode === 'static' ? '賓客的手機：填員工編號和姓名就能報到' : mode === 'dynamic' ? '賓客的手機：要先掃現場大螢幕' : '賓客的手機：請到報到站出示 QR'} data-testid="checkin-phone" data-mode={mode} data-theme={look.theme} data-fonts="system"
-        style={{ ...colors(look), ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) }}>
-        <div className="look-band">{look.logo && <img className="logo-chip" src={look.logo} alt="" />}<p>{eventName}</p></div>
+      <PhoneBox look={look} testid="checkin-phone" data={{ 'data-mode': mode }}
+        label={closed ? '賓客的手機：活動已經結束' : mode === 'static' ? '賓客的手機：填員工編號和姓名就能報到' : mode === 'dynamic' ? '賓客的手機：要先掃現場大螢幕' : '賓客的手機：請到報到站出示 QR'}>
+        <PhoneBand look={look} name={eventName} />
         {mode === 'static' && !closed ? (
           <div className="card stack">
             <strong>報到</strong>
@@ -238,16 +197,11 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
             <span className="pv-go">報到</span>
           </div>
         ) : (
-          <div className="pass">
-            <div className="pass-a">
-              <div className="pass-status"><p style={{ margin: 0 }}>{closed ? '活動已經結束，謝謝參與。領獎請洽現場工作人員。' : mode === 'dynamic' ? '到會場後，用手機的相機掃描大螢幕上的 QR 就能報到。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p></div>
-              <p className="pass-name">王小明，你好</p>
-            </div>
-            <div className="pass-b"><p className="pass-label">桌次</p><p className="big pass-table" style={{ '--u': '1.2' } as CSSProperties}>12</p></div>
+          <PhonePass name="王小明" table="12" status={<p>{closed ? '活動已經結束，謝謝參與。領獎請洽現場工作人員。' : mode === 'dynamic' ? '到會場後，用手機的相機掃描大螢幕上的 QR 就能報到。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p>}>
             {seatmap && <span className="seatmap"><img src={seatmap} alt="" /></span>}
-          </div>
+          </PhonePass>
         )}
-      </div>
+      </PhoneBox>
       <p className="muted" style={{ margin: 0 }}>示意，姓名和桌次是虛構的。</p>
     </div>
   );

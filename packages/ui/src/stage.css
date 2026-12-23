@@ -593,6 +593,10 @@
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-key { width: 8.4cqw; height: 4.2cqw; margin: 0; font-size: 1.9cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .qopt-text { flex: none; max-width: 15.4cqw; padding: 0; font-size: 3.4cqw; letter-spacing: 0; -webkit-line-clamp: 2; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-dist { display: flex; align-items: baseline; gap: .6cqw; padding: 0; font-size: 1.8cqw; }
+/* 正解的標籤壓在圓的下緣：圓裡面往上讓一點、字母小一點，選項兩行時標籤才不會蓋到人數 */
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="right"] { padding-bottom: 1.7cqw; gap: .35cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="right"] .quiz-key { width: 7.2cqw; height: 3.3cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="right"] .qopt-text { font-size: 3.1cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="right"]::after { content: "✓ 正解"; position: absolute; left: 50%; bottom: -.6cqw; transform: translateX(-50%); padding: .2cqw 1.2cqw; border-radius: 99cqw; font-size: 1.8cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="wrong"] { transform: scale(.86); }
 
