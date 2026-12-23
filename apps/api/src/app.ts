@@ -1834,6 +1834,15 @@ orgScoped.delete('/events/:id/rehearsal', async (c) => {
 const ROSTER_PAGE = 200;
 
 // 搜尋的姓名或員工編號放在請求內容（POST /events/:id/search），不放網址：網址會留在存取紀錄裡。
+/** 後台總覽：準備到哪裡（只有數字，不含名單）。 */
+orgScoped.get('/events/:id/ready', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.event_ready($1) as v', [id]));
+  if (!row?.v) return err(NO_EVENT, 404);
+  return c.json(row.v);
+});
+
 orgScoped.get('/events/:id', (c) => eventDetail(c, ''));
 orgScoped.post('/events/:id/search', async (c) => {
   const body = (await jsonBody(c, 1024)) as { q?: unknown } | null;

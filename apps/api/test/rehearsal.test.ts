@@ -263,3 +263,34 @@ describe('彩排（AC-LIV-03）', () => {
     expect(await admin('select count(*)::int as n from events where rehearsal_of = $1', [done.id])).toEqual([{ n: 0 }]);
   });
 });
+
+describe('後台總覽：準備到哪裡', () => {
+  const ready = async (id: string, user = owner, org = orgId) => (await call('GET', `/api/events/${id}/ready`, { user, org })).json;
+
+  it('照實數名單、獎項、題目、報到站；現場新增的人、加碼的獎項、停用的連結不算準備好；只有數字，沒有名字', async () => {
+    const blank = (await api('POST', '/api/events', { name: '剛建立', date: '2027-01-22' })).json.event as { id: string };
+    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'off', rehearsing: false, rehearsed: false });
+
+    const ev = await makeEvent(6);
+    const link = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '大門' })).json.link as { id: string };
+    expect(await ready(ev.id)).toMatchObject({ roster: 6, prizes: 1, questions: 1, stations: 1 });
+    await admin("update attendees set source = 'walk_in' where id = (select id from attendees where event_id = $1 limit 1)", [ev.id]);
+    await admin("update prizes set kind = 'bonus' where event_id = $1", [ev.id]);
+    await admin('update staff_links set revoked_at = now() where id = $1', [link.id]);
+    const res = await call('GET', `/api/events/${ev.id}/ready`, { user: owner, org: orgId });
+    expect(res.json).toMatchObject({ roster: 5, prizes: 0, questions: 1, stations: 0 });
+    expect(res.text).not.toContain('同仁');
+  });
+
+  it('彩排中、彩排過都看得到；不能讀操作紀錄的成員也一樣；別家公司讀不到', async () => {
+    const ev = await makeEvent(2);
+    expect(await ready(ev.id)).toMatchObject({ rehearsing: false, rehearsed: false });
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, { allHere: false })).json.rehearsal as string;
+    const member = await createUser('ready-member');
+    await admin("insert into org_members (org_id, user_id, role) values ($1, $2, 'member')", [orgId, member.id]);
+    expect(await ready(ev.id, member)).toMatchObject({ rehearsing: true, rehearsed: true });
+    expect(await ready(clone)).toMatchObject({ rehearsing: false, rehearsed: false, roster: 2 });
+    expect((await call('GET', `/api/events/${ev.id}/ready`, { user: other, org: otherOrg })).status).toBe(404);
+    expect((await call('GET', `/api/events/${ev.id}/ready`, { user: other, org: orgId })).status).toBe(403);
+  });
+});
