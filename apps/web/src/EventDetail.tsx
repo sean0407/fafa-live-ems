@@ -326,12 +326,12 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
             ))}
           </div>
           <div hidden={part !== 'prizes'}>{has('show-prizes') && <>
-            <PrizesPanel eventId={id} closed={closed} refresh={loads} />
+            <PrizesPanel eventId={id} eventName={event.name} look={data.look} closed={closed} refresh={loads} />
             <ClaimNoteEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
             <DrawRulesEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
           </>}</div>
           <div hidden={part !== 'quiz'}>{has('show-quiz') && (
-            <QuizPanel key={`quiz-${purges}`} eventId={id} closed={closed} />
+            <QuizPanel key={`quiz-${purges}`} eventId={id} eventName={event.name} look={data.look} closed={closed} />
           )}</div>
         </div>
 

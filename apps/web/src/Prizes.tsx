@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type PrizeRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type Look, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
 import { IMAGE_ACCEPT, makePrizeImage } from './image';
+import { Help } from './Help';
+import { PrizePreview, useEligible, useReorder } from './Previews';
 
 interface Prize {
   id: string; name: string; quantity: number; perDraw: number; provider: string | null; value: number | null;
@@ -43,7 +45,7 @@ function rulesText(r: PrizeRules): string {
  * 獎項設定（AC-DRW-03）：名稱、圖片、數量、每次抽幾位、提供者、價值、資格。
  * 「符合人數」是照現在的名單與報到狀況算的；有一輪抽獎還沒揭曉時不顯示。
  */
-export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; closed: boolean; refresh?: number }) {
+export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eventId: string; eventName: string; look: Look; closed: boolean; refresh?: number }) {
   const [data, setData] = useState<PrizeList | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -97,12 +99,23 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
     });
   }
 
-  const move = (index: number, by: -1 | 1) => void run(async () => {
+  const reorder = (ids: string[]) => void run(async () => {
+    const before = data!;
+    // 先照新的順序顯示，存不成再換回來
+    setData({ ...before, prizes: ids.map((id) => before.prizes.find((p) => p.id === id)!) });
+    try {
+      setData(await api<PrizeList>(`/events/${eventId}/prizes/order`, { method: 'PUT', body: JSON.stringify({ ids }) }));
+    } catch (e) {
+      setData(before);
+      throw e;
+    }
+  });
+  const move = (index: number, by: -1 | 1) => {
     const ids = data!.prizes.map((p) => p.id);
     const j = index + by;
     [ids[index], ids[j]] = [ids[j]!, ids[index]!];
-    setData(await api<PrizeList>(`/events/${eventId}/prizes/order`, { method: 'PUT', body: JSON.stringify({ ids }) }));
-  });
+    reorder(ids);
+  };
 
   const pickImage = (prizeId: string) => { imageFor.current = prizeId; fileInput.current?.click(); };
   const onFile = (file: File | undefined) => {
@@ -114,18 +127,21 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
   };
 
   const prizes = data?.prizes ?? [];
+  const drag = useReorder(prizes.map((p) => p.id), reorder);
+  const eligible = useEligible(eventId, draft?.rules ?? null, draft?.id ?? null, refresh);
+  const thisRound = draft ? Math.min(Number(draft.perDraw) || 1, Number(draft.quantity) || 1) : 0;
   return (
     <section className="card stack" data-testid="prizes-panel">
-      <h2 style={{ margin: 0 }}>獎項（{prizes.length} 個）</h2>
-      <p className="muted" style={{ margin: 0 }}>在這裡設定要抽的獎項。活動當天從控台照順序抽；每個獎項可以分幾輪抽完。得獎者在按下「開始」的當下由系統抽出，沒有任何方式能事先指定。</p>
+      <h2 style={{ margin: 0 }}>獎項（{prizes.length} 個）<Help label="獎項說明">活動當天從控台照這個順序抽，每個獎項可以分幾輪抽完。得獎者在按下「開始」的當下由系統抽出，沒有任何方式能事先指定。</Help></h2>
       {data?.pending && <p className="notice" role="status" style={{ margin: 0 }}>有一輪抽獎還沒揭曉，這段時間不顯示符合人數。</p>}
       <input ref={fileInput} type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} />
       {data && prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項。</p>}
       {prizes.length > 0 && (
-        <ul className="prize-list" data-testid="prize-list">
+        <ul className="prize-list" data-testid="prize-list" data-reorder="">
           {prizes.map((p, i) => (
-            <li key={p.id} data-testid="prize-row">
+            <li key={p.id} data-testid="prize-row" {...drag.item(p.id)}>
               <div className="prize-head">
+                {!closed && prizes.length > 1 && !busy && drag.grip(p.id)}
                 {p.image && <img className="thumb" src={p.image} alt="" />}
                 <div className="prize-text">
                   <strong>{p.name}{p.kind === 'bonus' && <span className="tag" data-testid="prize-bonus">加碼</span>}</strong>
@@ -162,6 +178,8 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
       {!closed && draft && (
         <form ref={formRef} className="stack prize-form" onSubmit={save} data-testid="prize-form">
           <h3 style={{ margin: 0 }}>{draft.id ? '修改獎項' : '新增獎項'}</h3>
+          <div className="with-pv">
+          <div className="stack">
           <label>獎項名稱<input value={draft.name} maxLength={60} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：頭獎 iPhone" /></label>
           <div className="fields">
             <label>數量<input type="number" inputMode="numeric" min={1} max={5000} required value={draft.quantity} onChange={(e) => setDraft({ ...draft, quantity: e.target.value })} /></label>
@@ -199,7 +217,6 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
               </select>
             </label>
           </div>
-          <p className="muted" style={{ margin: 0 }}>類型、價值與依據會列在中獎清冊，申報扣繳時用得到；現在不確定可以先不填。</p>
           <fieldset className="stack">
             <legend>誰可以抽</legend>
             <label className="check"><input type="checkbox" checked={draft.rules.requireCheckedIn} onChange={(e) => setRules({ requireCheckedIn: e.target.checked })} />要已報到（人在現場）才能抽</label>
@@ -207,7 +224,7 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
             <label className="check"><input type="checkbox" checked={draft.rules.requireEligible} onChange={(e) => setRules({ requireEligible: e.target.checked })} />名單上「抽獎資格」是「否」的人不能抽</label>
             <div className="stack">
               <span>身分類別（都不勾＝不限）</span>
-              <div className="row">
+              <div className="row prize-options">
                 {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
                   <label key={c} className="check"><input type="checkbox" checked={draft.rules.categories.includes(c)} onChange={() => setRules({ categories: toggle(draft.rules.categories, c) })} />{CATEGORY_LABELS[c]}</label>
                 ))}
@@ -237,7 +254,15 @@ export function PrizesPanel({ eventId, closed, refresh }: { eventId: string; clo
               <input type="date" value={draft.rules.hiredOnOrBefore ?? ''} onChange={(e) => setRules({ hiredOnOrBefore: e.target.value || null })} />
             </label>
             {draft.rules.hiredOnOrBefore && <span className="muted">名單上沒有填到職日的人不符合這個條件。</span>}
+            <p className="pool" role="status" data-testid="draft-eligible">
+              {eligible === null ? '有一輪抽獎還沒揭曉，先不顯示符合人數。' : eligible === undefined ? '符合資格的人數計算中…'
+                : <><span>現在符合資格 <strong>{eligible}</strong> 人</span>{eligible < thisRound && <span className="warn-text">比這一輪要抽的 {thisRound} 位少</span>}</>}
+            </p>
           </fieldset>
+          </div>
+          <PrizePreview key={draft.id ?? 'new'} look={look} eventName={eventName} eligible={eligible ?? null}
+            prize={{ name: draft.name, quantity: Number(draft.quantity), perDraw: Number(draft.perDraw), provider: draft.provider, animation: draft.animation, bonus: draft.kind === 'bonus', image: prizes.find((p) => p.id === draft.id)?.image ?? null }} />
+          </div>
           <div className="row">
             <button className="primary" disabled={busy}>{draft.id ? '儲存獎項' : '新增這個獎項'}</button>
             <button type="button" disabled={busy} onClick={() => setDraft(null)}>取消</button>

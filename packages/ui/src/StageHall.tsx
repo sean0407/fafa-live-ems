@@ -42,7 +42,7 @@ function Disc({ cx, cy, r, className }: { cx: number; cy: number; r: number; cla
 export const StageHall = memo(function StageHall({ seated, aside = false }: { seated: number; aside?: boolean }) {
   const taken = seatsTaken(seated);
   return (
-    <div className="stage-hall" aria-hidden="true" data-testid="stage-hall" data-taken={taken}>
+    <span className="stage-hall" aria-hidden="true" data-testid="stage-hall" data-taken={taken}>
       <svg viewBox="0 0 1600 900" focusable="false">
         {HALL_TABLES.map(([left, y], t) => [aside ? left + 152 : left, y, t] as const).map(([x, y, t]) => (
           <g key={t}>
@@ -58,6 +58,6 @@ export const StageHall = memo(function StageHall({ seated, aside = false }: { se
         <circle r="62" className="hall-spot-cloth" />
         <circle r="29" className="hall-plate" />
       </svg>
-    </div>
+    </span>
   );
 });

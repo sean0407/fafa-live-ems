@@ -223,6 +223,7 @@ const BODY: Record<string, unknown> = {
   'PUT /api/events/:id/live-options': { selfCheckin: 'off', welcomeNames: 'full' },
   'POST /api/events/:id/prizes': { name: '乙方的獎', quantity: 1, perDraw: 1, animation: 'slot', rules: {}, version: 1 },
   'PUT /api/events/:id/prizes/:prizeId': { name: '乙方的獎', quantity: 1, perDraw: 1, animation: 'slot', rules: {}, version: 1 },
+  'POST /api/events/:id/prizes/eligible': { rules: {} },
   'POST /api/events/:id/quizzes': { name: '乙方的題庫' },
   'PUT /api/events/:id/quizzes/:quizId': { name: '乙方的題庫', version: 2 },
   'PUT /api/events/:id/quizzes/:quizId/questions': { version: 2, questions: [{ kind: 'truefalse', text: '乙方的題目', options: [], answer: 1, limit: 10, points: 'standard' }] },

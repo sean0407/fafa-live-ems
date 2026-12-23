@@ -4,7 +4,7 @@ import { optionLook } from '@fafa/core/quiz-look';
 import type { QuizPhase, QuizView, TeamView } from '@fafa/protocol';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
-import { groupsMoreText } from './StageQuiz';
+import { groupsMoreText } from '@fafa/ui/stage-quiz';
 import { QuizAward, type EndedGame } from './QuizAward';
 import { WorkPanel } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';

@@ -96,9 +96,11 @@ function GroupRanks({ view }: { view: QuizView }) {
   );
 }
 
-export function StageQuiz({ view, skew, theme }: { view: QuizView; skew: number; theme: Theme }) {
-  const ticking = view.phase === 'ready' || view.phase === 'open';
-  const now = useNow(ticking) + skew;
+/** still：後台編題目時的預覽，時間停住不倒數（view.end 就是剩下的毫秒數） */
+export function StageQuiz({ view, skew, theme, still = false }: { view: QuizView; skew: number; theme: Theme; still?: boolean }) {
+  const ticking = !still && (view.phase === 'ready' || view.phase === 'open');
+  const clock = useNow(ticking) + skew;
+  const now = still ? 0 : clock;
   const left = (until?: number) => (until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0);
   const q = view.q;
   const total = view.dist?.reduce((a, b) => a + b, 0) ?? 0;

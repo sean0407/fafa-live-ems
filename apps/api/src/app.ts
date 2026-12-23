@@ -2294,6 +2294,19 @@ orgScoped.post('/events/:id/prizes', async (c) => {
   }));
 });
 
+// 還沒存的資格條件現在有幾個人符合（設定獎項時邊點邊看）。只回人數。
+orgScoped.post('/events/:id/prizes/eligible', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c);
+  const rules = parseRules(body.rules);
+  if (!rules) return err('資格設定的內容不正確。', 400);
+  const prize = body.prize ?? null;
+  if (prize !== null && (typeof prize !== 'string' || !UUID.test(prize))) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { pending: boolean; eligible: number | null } }>('select app.prize_pool_count($1, $2::jsonb, $3) as v', [id, JSON.stringify(rules), prize]));
+  return noStore(c.json(row!.v));
+});
+
 orgScoped.put('/events/:id/prizes/order', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);

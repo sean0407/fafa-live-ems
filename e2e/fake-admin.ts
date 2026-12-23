@@ -90,6 +90,9 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (at !== null) asked.push(at + url.search);
     if (at === '/checkin' && o.slowCheckin) await new Promise((r) => setTimeout(r, o.slowCheckin));
     if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? v.attendees : [] }); }
+    // 符合人數：勾越多條件越少（只求看得到數字跟著變）
+    if (at === '/prizes/eligible') { const { rules } = route.request().postDataJSON() as { rules: { categories: string[]; departments: string[] } }; return json({ pending: false, eligible: rules.categories.length + rules.departments.length > 0 ? 2 : people }); }
+    if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);
   });

@@ -2,8 +2,8 @@ import { rankTotals } from '@fafa/core';
 import { optionLook } from '@fafa/core/quiz-look';
 import type { Theme } from '@fafa/core/color';
 import type { TeamView } from '@fafa/protocol';
-import { QuizQuestion, QuizTitle } from './StageQuiz';
-import { optionLong } from './stage-fit';
+import { QuizQuestion, QuizTitle } from '@fafa/ui/stage-quiz';
+import { optionLong } from '@fafa/ui/stage-fit';
 
 const POINT_TEXT = { standard: '', double: '雙倍分數', none: '不計分' } as const;
 /** 分數板最多列幾隊（隊伍很多時其他的在總成績看） */

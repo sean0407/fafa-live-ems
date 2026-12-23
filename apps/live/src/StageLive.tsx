@@ -3,8 +3,8 @@ import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import type { EventLook } from './look';
 import { StagePicture, StageStandby, StageView, showsQr, StageWelcome, useSelfQr, type StageViewName } from './Stage';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
-import { StageDraw } from './StageDraw';
-import { StageQuiz } from './StageQuiz';
+import { StageDraw } from '@fafa/ui/stage-draw';
+import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
 
 /**

@@ -7,12 +7,22 @@
     "./fonts.css": "./src/fonts.css",
     "./stage.css": "./src/stage.css",
     "./phone.css": "./src/phone.css",
-    "./qr": "./src/qr.ts"
+    "./qr": "./src/qr.ts",
+    "./stage-draw": "./src/StageDraw.tsx",
+    "./stage-quiz": "./src/StageQuiz.tsx",
+    "./stage-hall": "./src/StageHall.tsx",
+    "./stage-fit": "./src/stage-fit.ts",
+    "./reel": "./src/reel.ts"
   },
   "dependencies": {
+    "@fafa/core": "*",
+    "@fafa/protocol": "*",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "jsqr": "^1.4.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
   }
 }

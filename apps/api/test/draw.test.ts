@@ -216,6 +216,15 @@ describe('獎項設定（AC-DRW-03）', () => {
       { id: b, name: '二獎', eligible: 3, rules: { ...DEFAULT_RULES, departments: ['業務部'], requireCheckedIn: false } },
     ]);
 
+    // 還沒存的條件也算得出人數，和存起來之後的一樣；內容不對、別場活動的獎項都擋下
+    const count = (body: unknown) => api('POST', `/api/events/${ev.id}/prizes/eligible`, body);
+    expect((await count({ rules: {} })).json).toEqual({ pending: false, eligible: 6 });
+    expect((await count({ rules: { departments: ['業務部'], requireCheckedIn: false }, prize: b })).json).toEqual({ pending: false, eligible: 3 });
+    expect((await count({ rules: { categories: ['guest'] } })).json).toEqual({ pending: false, eligible: 0 });
+    expect((await count({ rules: { categories: ['不存在的類別'] } })).status).toBe(400);
+    const elsewhere = await makeEvent(people(1));
+    expect((await count({ rules: {}, prize: await addPrize(elsewhere.id) })).json.code).toBe('prize_not_found');
+
     const upd = await api('PUT', `/api/events/${ev.id}/prizes/${a}`, { name: '頭獎', quantity: 4, perDraw: 1, animation: 'slot', rules: { categories: ['guest'] }, version: await versionOf(ev.id, a) });
     expect(upd.status, upd.text).toBe(200);
     expect((upd.json.prizes as unknown[])[0]).toMatchObject({ name: '頭獎', quantity: 4, perDraw: 1, provider: null, value: null, eligible: 0 });
@@ -433,6 +442,9 @@ describe('開始與揭曉：結果先定、揭曉前拿不到（AC-DRW-02）', (
     const list = await api('GET', `/api/events/${ev.id}/prizes`);
     expect(board.json).toMatchObject({ pending: v.id, epoch: 0 });
     expect(list.json).toMatchObject({ pending: true, prizes: [{ drawn: 3, eligible: null }] });
+    // 設定獎項時邊點邊看的人數也一樣不給：不然一個條件一個條件試，就推得出是誰
+    const probe = await api('POST', `/api/events/${ev.id}/prizes/eligible`, { rules: { categories: ['employee'] } });
+    expect(probe.json).toEqual({ pending: true, eligible: null });
     for (const w of stored) {
       expect(board.text + list.text).not.toContain(w.attendee_id);
       expect(board.text + list.text).not.toContain(w.name);

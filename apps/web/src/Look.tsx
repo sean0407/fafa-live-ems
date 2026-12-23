@@ -4,6 +4,7 @@ import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { IMAGE_ACCEPT, makeBackground, makeLogo } from './image';
 import { Help } from './Help';
+import { StageHall } from '@fafa/ui/stage-hall';
 
 /** 主視覺設定與預覽（AC-PLT-09）。預覽用的樣式和舞台、參加者頁是同一套。 */
 export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
@@ -81,7 +82,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
                 <label key={t} className="theme-option" data-testid={`theme-${t}`}>
                   <input type="radio" name={`theme-${eventId}`} value={t} checked={theme === t} onChange={() => setTheme(t)} />
                   <span className="theme-thumb stage-frame" aria-hidden="true" data-view="standby" {...frame(t, 'system')}>
-                    <StandbySheet name={eventName} />
+                    <StandbySheet name={eventName} hall={t === 'roundtable'} />
                   </span>
                   <span className="theme-name">{THEME_LABELS[t]}</span>
                 </label>
@@ -134,7 +135,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
           <div className="stage-frame" data-testid="preview-stage" data-view="standby" data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)}
             style={{ ...frame(theme, fonts).style, ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
-            <StandbySheet name={eventName} logo={look.logo} testid="preview-panel" />
+            <StandbySheet name={eventName} logo={look.logo} hall={theme === 'roundtable'} testid="preview-panel" />
           </div>
           {fonts === 'system' && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }} data-testid="preview-font-note">這個預覽用電腦內建的字型；舞台上會用這個主題自己的字型。</p>}
         </div>
@@ -167,9 +168,10 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
  * 舞台的待機畫面（預覽與主題縮圖用）。結構和舞台那一份（apps/live 的 Stage）一樣，樣式是同一個檔。
  * 用 span 是因為縮圖放在 label 裡面。
  */
-function StandbySheet({ name, logo, testid }: { name: string; logo?: string | null; testid?: string }) {
+function StandbySheet({ name, logo, hall, testid }: { name: string; logo?: string | null; /** 圓桌主題的宴會廳 */ hall: boolean; testid?: string }) {
   return (
     <span className="stage-sheet">
+      {hall && <StageHall seated={0.7} />}
       <span className="stage-top"><span className="stage-top-left" /></span>
       <span className="stage-panel standby" data-testid={testid}>
         <span className="stage-card" data-band="預告">

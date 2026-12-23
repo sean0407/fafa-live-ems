@@ -135,3 +135,35 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 /* 左右捲時，說明跟著留在看得到的地方 */
 .sheet-edit .why td > span { position: sticky; left: 6px; display: inline-grid; justify-items: start; max-width: min(620px, calc(100vw - 90px)); color: var(--danger-text); font-weight: 600; }
 [data-mode] .adm .sheet-edit .why button { min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font-weight: inherit; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
+
+/* ===== 邊改邊看：左邊填、右邊是大螢幕與手機 ===== */
+.with-pv { display: grid; gap: 16px; align-items: start; min-width: 0; }
+.with-pv > * { min-width: 0; }
+.pv { display: grid; gap: 10px; min-width: 0; }
+.pv-stage { width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; }
+.pv-phone { width: 300px; margin-inline: auto; }
+/* 欄位比手機窄：整支手機等比縮小，裡面的字不折行 */
+@media (max-width: 420px) { .pv-phone { zoom: .82; } }
+@media (max-width: 350px) { .pv-phone { zoom: .66; } }
+.pv-inline .pv-tabs strong { display: none; }
+.pv-phone .quiz-button { min-height: 96px; cursor: default; }
+[data-mode] .adm .pv-tabs button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+.with-pv[data-only-wide] > .pv { display: none; }
+@media (min-width: 1100px) {
+  .with-pv { grid-template-columns: minmax(0, 1fr) 360px; }
+  .with-pv > .pv { position: sticky; top: 16px; }
+  .with-pv[data-only-wide] > .pv { display: grid; }
+  .pv-peek, .pv-inline { display: none; }
+  .question-list > li[data-now] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+}
+/* 符合人數：勾條件時一直看得到 */
+.pool { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--border); font-weight: 600; }
+.pool strong { font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
+/* 身分、部門、標籤：一顆一顆點 */
+.prize-options label.check { padding: 4px 14px; border: 1px solid var(--field); border-radius: 22px; }
+.prize-options label.check:has(input:checked) { background: var(--side); color: var(--on-side); }
+/* 拖拉的把手：六個點 */
+.grip { flex: none; width: 44px; height: 44px; margin: -8px 0 0 -10px; cursor: grab; touch-action: none; padding: 8px 13px;
+  background: radial-gradient(circle, currentColor 2.2px, transparent 2.6px) 0 0 / 9px 9px content-box content-box; }
+[data-dragging] { position: relative; z-index: 2; box-shadow: 0 6px 18px #0003; cursor: grabbing; }
+[data-reorder]:has([data-dragging]) { user-select: none; }

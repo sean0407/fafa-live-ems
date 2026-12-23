@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import { showVars } from '@fafa/core/theme';
 import { getLocal } from './offline-store';
-import { lookRetryMs } from './stage-fit';
+import { lookRetryMs } from '@fafa/ui/stage-fit';
 
 export interface EventLook {
   name: string; look: PublicLook;

@@ -275,6 +275,106 @@ for (const width of [320, 375, 1366] as const) {
   });
 }
 
+for (const width of [320, 375, 1366] as const) {
+  test(`獎項邊改邊看（${width} 寬）：試轉、符合人數跟著勾選變、拖拉換順序`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    const fake = await open(page, { ...FULL, people: 30, prizes: 4 });
+    await openAdmin(page, 'prizes');
+    const rows = page.getByTestId('prize-row');
+    const names = () => rows.evaluateAll((els) => els.slice().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((el) => (el as HTMLElement).dataset.id));
+    expect(await names()).toEqual(['p0', 'p1', 'p2', 'p3']);
+    // 把第一個拖到第二個下面：放開才存，存完順序不變
+    await rows.first().scrollIntoViewIfNeeded();
+    const grip = (await rows.nth(0).getByTestId('grip').boundingBox())!;
+    const second = (await rows.nth(1).boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 10, second.y + second.height / 2 + 12, { steps: 8 });
+    await expect.poll(names).toEqual(['p1', 'p0', 'p2', 'p3']);
+    expect(fake.asked).not.toContain('/prizes/order');
+    await page.mouse.up();
+    await expect.poll(() => fake.asked.filter((x) => x === '/prizes/order').length).toBe(1);
+    expect(await names()).toEqual(['p1', 'p0', 'p2', 'p3']);
+    // 按 Esc 就不換
+    const again = (await rows.nth(0).getByTestId('grip').boundingBox())!;
+    await page.mouse.move(again.x + 20, again.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(again.x + 20, again.y + 420, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await names()).toEqual(['p1', 'p0', 'p2', 'p3']);
+    await shot(page, `prizes-${width}`);
+
+    await page.getByRole('button', { name: '新增獎項' }).click();
+    const form = page.getByTestId('prize-form');
+    const preview = form.getByTestId('prize-preview');
+    await form.getByLabel('獎項名稱').fill('頭獎 雙人來回機票');
+    await expect(preview).toContainText('頭獎 雙人來回機票');
+    await form.getByLabel('數量').fill('10');
+    await form.getByLabel('每次抽幾位').fill('5');
+    await expect(form.getByTestId('draft-eligible')).toContainText('30 人');
+    await form.getByLabel('業務部').check();
+    await expect(form.getByTestId('draft-eligible')).toContainText('2 人');
+    await expect(form.getByTestId('draft-eligible')).toContainText('比這一輪要抽的 5 位少');
+    await expectMobileLayoutOk(page);
+    await shot(page, `prize-form-${width}`);
+    await form.getByLabel('舞台動畫').selectOption('cards');
+    await preview.scrollIntoViewIfNeeded();
+    await preview.getByRole('button', { name: '試轉一次' }).click();
+    await expect(preview).toHaveAttribute('data-phase', 'revealed', { timeout: 6000 });
+    await expect(preview.locator('.reel, .flip-wall li, .draw-grid > *').first()).toBeVisible();
+    await page.waitForTimeout(1500);
+    await shot(page, `prize-spin-${width}`);
+    expect(await axeProblems(page)).toEqual([]);
+    // 試轉不送任何抽獎的要求
+    expect(fake.asked.filter((x) => /draw|start|reveal/.test(x))).toEqual([]);
+  });
+
+  test(`題目邊打邊看（${width} 寬）：大螢幕與手機跟著變、拖拉換順序`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await open(page, { ...FULL, questions: 3 });
+    await openAdmin(page, 'quiz');
+    await page.getByRole('button', { name: /^編輯題目/ }).click();
+    const editor = page.getByTestId('quiz-editor');
+    if (width < 1100) await editor.getByRole('button', { name: '看畫面：第 2 題' }).click();
+    await editor.getByLabel('第 2 題的題目').fill('公司的吉祥物是哪一種動物？');
+    await editor.getByLabel('第 2 題的選項 A').fill('會飛的長頸鹿，從創業第一年就陪著大家到現在');
+    const preview = editor.getByTestId('question-preview').filter({ visible: true });
+    await expect(preview).toHaveCount(1);
+    await expect(preview).toHaveAttribute('data-idx', '1');
+    await expect(preview.getByTestId('stage-quiz-text')).toHaveText('公司的吉祥物是哪一種動物？');
+    await expect(preview.locator('.pv-phone')).toContainText('會飛的長頸鹿');
+    // 手機預覽是整支等比縮小，不是把字擠成直排；也沒有超出它的欄位
+    const phone = await preview.locator('.pv-phone').evaluate((el) => ({ q: el.querySelector('.pad-q > span')!.getBoundingClientRect(), box: el.getBoundingClientRect(), room: el.parentElement!.getBoundingClientRect() }));
+    expect(phone.q.width).toBeGreaterThan(phone.q.height * 2);
+    expect(phone.box.right).toBeLessThanOrEqual(phone.room.right + 0.5);
+    expect(phone.box.left).toBeGreaterThanOrEqual(phone.room.left - 0.5);
+    await expectMobileLayoutOk(page);
+    await preview.scrollIntoViewIfNeeded();
+    await shot(page, `quiz-edit-${width}`);
+    // 停在同一個秒數，不倒數
+    const left = await preview.getByTestId('stage-quiz-left').textContent();
+    await page.waitForTimeout(1300);
+    await expect(preview.getByTestId('stage-quiz-left')).toHaveText(left!);
+    await preview.getByRole('button', { name: '公布答案' }).click();
+    await expect(preview.getByTestId('stage-quiz-right')).toBeVisible();
+    await shot(page, `quiz-reveal-${width}`);
+    expect(await axeProblems(page)).toEqual([]);
+    // 題目卡比畫面高：把最後一題拖到畫面上緣停住，會自己往上捲，一路拖到第一題
+    const order = () => editor.getByTestId('question-row').evaluateAll((els) => els.slice().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((el) => el.querySelector('input')!.value));
+    const before = await order();
+    const last = editor.getByTestId('question-row').nth(2).getByTestId('grip');
+    await last.scrollIntoViewIfNeeded();
+    const grip = (await last.boundingBox())!;
+    await page.mouse.move(grip.x + 20, grip.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 20, 40, { steps: 6 });
+    await expect.poll(order, { timeout: 8000 }).toEqual([before[2], before[0], before[1]]);
+    await page.mouse.up();
+    expect(await order()).toEqual([before[2], before[0], before[1]]);
+  });
+}
+
 test('活動列表沒有無障礙問題', async ({ page }) => {
   await fakeAdmin(page, { ...FULL, others: 5 });
   await page.goto(`${base}/app/`);

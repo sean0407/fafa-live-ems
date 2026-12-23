@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rollingName } from '../src/reel';
+import { rollingName } from '@fafa/ui/reel';
 
 describe('拉霸轉動時顯示的名字', () => {
   it('名字只有 1 到 12 個時，每一格每一跳都會換（只有一個名字時除外），不會卡在同一個', () => {

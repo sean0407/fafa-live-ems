@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discPath, HALL_TABLES } from '../src/StageHall';
+import { discPath, HALL_TABLES } from '@fafa/ui/stage-hall';
 
 // 圓桌主題的桌子排到畫面右邊會切掉一半：切掉的部分不能真的畫出去，不然手機寬度的縮圖會跑出頁面。
 describe('宴會廳的圖不畫出畫面', () => {

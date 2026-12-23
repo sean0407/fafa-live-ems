@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, HERO_TWO_LINES_OVER, lookRetryMs, nameUnits, optionLong, PROVIDER_LONG_OVER, WIDE_OVER } from '../src/stage-fit';
+import { columns, HERO_TWO_LINES_OVER, lookRetryMs, nameUnits, optionLong, PROVIDER_LONG_OVER, WIDE_OVER } from '@fafa/ui/stage-fit';
 
 // 舞台的字級與欄數判斷（T02b）。不需要資料庫、不需要瀏覽器。
 

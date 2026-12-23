@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, normalizeTheme, readableOn, THEMES, type Theme } from './color.js';
+import { contrast, DEFAULT_THEME, normalizeTheme, readableOn, THEMES, type Theme } from './color.js';
 
 // 問答選項的樣子（控台、舞台、手機共用；手機頁只載入這個小檔案，不載入整個 core）。
 // 每個選項同時有字母、形狀、顏色、文字，色盲或黑白投影也分得出來（AC-UXD-04）。
@@ -29,4 +29,23 @@ export function optionLook(i: number, theme: unknown = DEFAULT_OPTION_THEME): { 
 export function answeredShare(count: number | undefined, phones: number | undefined): number | null {
   if (count === undefined || !(count >= 0) || phones === undefined || !(phones > 0)) return null;
   return Math.min(1, count / phones);
+}
+
+/** 英數與半形符號比中文字窄：算成 0.6 個字寬；大寫字母比較寬（粗體的 W、M 更寬），算 0.75。 */
+export const unitsOf = (text: string) => [...text].reduce((n, c) => n + (/[A-Z]/.test(c) ? 0.75 : (c.codePointAt(0) ?? 0) < 0x2e80 ? 0.6 : 1), 0);
+
+/** 答案鈕上的選項超過這個字寬就縮字（按鈕寬度在 320 寬的手機上約 6 個字）。 */
+export const OPTION_LONG_OVER = 12;
+export function isLongOption(option: string): boolean {
+  return unitsOf(option) > OPTION_LONG_OVER;
+}
+
+/** 色塊跟底色分得開的最低對比（跟主題顏色那邊同一個數字）。 */
+const MIN_BLOCK_CONTRAST = 1.5;
+/**
+ * 答案鈕直接排在整頁的底上。底色跟某一顆的顏色太接近時（摸彩券的底就是主辦主色，主色剛好選了深藍或紅），
+ * 那一顆要加一圈邊線才看得出是按鈕。不知道底是什麼（有背景圖）時一律加。
+ */
+export function blendsIn(block: string, ground: string | null | undefined): boolean {
+  return !ground || contrast(block, ground) < MIN_BLOCK_CONTRAST;
 }

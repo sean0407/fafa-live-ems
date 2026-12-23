@@ -12,10 +12,10 @@ import type { WinnerDisplay } from '@fafa/core/winner';
 import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/protocol';
 import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
-import { StageDraw } from '../src/StageDraw';
+import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageRules, StageWinners } from '../src/StageBoard';
 import { autoDrawRules } from '@fafa/core/rules';
-import { StageQuiz } from '../src/StageQuiz';
+import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from '../src/StageTeam';
 
 const EVENT = '2027 春酒晚會';

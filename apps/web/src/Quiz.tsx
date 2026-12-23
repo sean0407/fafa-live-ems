@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkQuestion, KIND_LABELS, LIMIT_MAX, LIMIT_MIN, MAX_QUESTIONS, MAX_QUIZZES, OPTION_LETTERS, OPTION_TEXT_MAX, parseQuizTable, POINT_LABELS,
   POINT_MODES, QUESTION_TEXT_MAX, QUIZ_NAME_MAX, QUIZ_TEMPLATE_EXAMPLE, QUIZ_TEMPLATE_HEADER, tableFileMessage, TableFileError, TABLE_FILE_MESSAGES, TRUE_FALSE,
-  type PointMode, type QuestionKind, type QuizImportProblem,
+  type Look, type PointMode, type QuestionKind, type QuizImportProblem,
 } from '@fafa/core';
 import { ApiError, api, download, upload } from './supabase';
 import { useAsync } from './hooks';
 import { IMAGE_ACCEPT, makePrizeImage } from './image';
 import { readTable } from './RosterImport';
+import { Help } from './Help';
+import { QuestionPreview, useReorder } from './Previews';
 
 interface SavedQuestion { id: string; kind: QuestionKind; text: string; options: string[]; answer: number; limit: number; points: PointMode; image: string | null }
 interface Quiz { id: string; name: string; version: number; questions: SavedQuestion[] }
@@ -50,7 +52,7 @@ async function downloadQuizTemplate(): Promise<void> {
  * 問答題庫（AC-QUZ-01）：一場活動可以有好幾份題庫；題目可以一題一題編，也可以用 Excel 範本匯入；可以調整順序、複製題庫。
  * 題目改完要按「儲存題目」才會存；兩個人同時改時，後存的不會蓋掉先存的。
  */
-export function QuizPanel({ eventId, closed }: { eventId: string; closed: boolean }) {
+export function QuizPanel({ eventId, eventName, look, closed }: { eventId: string; eventName: string; look: Look; closed: boolean }) {
   const [data, setData] = useState<QuizList | null>(null);
   const [newName, setNewName] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -78,15 +80,14 @@ export function QuizPanel({ eventId, closed }: { eventId: string; closed: boolea
 
   return (
     <section className="card stack" data-testid="quiz-panel">
-      <h2 style={{ margin: 0 }}>問答題庫（{quizzes.length} 份）</h2>
-      <p className="muted" style={{ margin: 0 }}>活動當天從控台選一份題庫開始問答。題目出在大螢幕上，大家用手機選答案，答得又對又快分數越高。</p>
+      <h2 style={{ margin: 0 }}>問答題庫（{quizzes.length} 份）<Help label="問答題庫說明">活動當天從控台選一份題庫開始問答。題目出在大螢幕上，大家用手機選答案，答得又對又快分數越高。</Help></h2>
       {data && quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有題庫。</p>}
       {quizzes.length > 0 && (
         <ul className="quiz-list" data-testid="quiz-list">
           {quizzes.map((z) => (
             <li key={z.id} data-testid="quiz-row">
               {editing === z.id
-                ? <QuizEditor eventId={eventId} quiz={z} closed={closed} onData={setData} onDirty={(d) => { unsaved.current = d; }} onClose={() => { unsaved.current = false; setEditing(null); }} />
+                ? <QuizEditor eventId={eventId} eventName={eventName} look={look} quiz={z} closed={closed} onData={setData} onDirty={(d) => { unsaved.current = d; }} onClose={() => { unsaved.current = false; setEditing(null); }} />
                 : <QuizSummary eventId={eventId} quiz={z} closed={closed} busy={busy} run={run} onData={setData} onEdit={() => { if (!leaveOk()) return; unsaved.current = false; setNotice(''); setEditing(z.id); }} onNotice={setNotice} />}
             </li>
           ))}
@@ -200,7 +201,7 @@ function QuizSummary({ eventId, quiz, closed, busy, run, onData, onEdit, onNotic
   );
 }
 
-function QuizEditor({ eventId, quiz, closed, onData, onDirty, onClose }: { eventId: string; quiz: Quiz; closed: boolean; onData: (d: QuizList) => void; onDirty: (dirty: boolean) => void; onClose: () => void }) {
+function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, onClose }: { eventId: string; eventName: string; look: Look; quiz: Quiz; closed: boolean; onData: (d: QuizList) => void; onDirty: (dirty: boolean) => void; onClose: () => void }) {
   const [name, setName] = useState(quiz.name);
   const [list, setList] = useState<DraftQuestion[]>(() => quiz.questions.map(fromSaved));
   const [version, setVersion] = useState(quiz.version);
@@ -215,6 +216,13 @@ function QuizEditor({ eventId, quiz, closed, onData, onDirty, onClose }: { event
 
   const change = (key: string, patch: Partial<DraftQuestion>) => { setDirty(true); setNotice(''); setList((l) => l.map((q) => (q.key === key ? { ...q, ...patch } : q))); };
   const move = (i: number, by: -1 | 1) => { setDirty(true); setList((l) => { const n = [...l]; [n[i], n[i + by]] = [n[i + by]!, n[i]!]; return n; }); };
+  const drag = useReorder(list.map((q) => q.key), (keys) => { setDirty(true); setList((l) => keys.map((k) => l.find((q) => q.key === k)!)); });
+  /** 正在改的那一題：旁邊的預覽跟著它 */
+  const [current, setCurrent] = useState<string | null>(null);
+  /** 手機上按「看畫面」打開的那一題 */
+  const [peek, setPeek] = useState<string | null>(null);
+  const at = Math.max(0, list.findIndex((q) => q.key === current));
+  const preview = (i: number) => <QuestionPreview look={look} eventName={eventName} quizName={name} q={list[i]!} idx={i} total={list.length} />;
   const remove = (key: string) => { setDirty(true); setList((l) => l.filter((q) => q.key !== key)); };
   const fresh = (d: QuizList) => {
     onData(d);
@@ -314,11 +322,12 @@ function QuizEditor({ eventId, quiz, closed, onData, onDirty, onClose }: { event
       <input ref={fileInput} type="file" hidden accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => onImport(e.target.files?.[0])} data-testid="quiz-import-file" />
       <input ref={imageInput} type="file" hidden accept={IMAGE_ACCEPT} onChange={(e) => onImage(e.target.files?.[0])} />
       {list.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有題目。一題一題加，或用 Excel 範本一次匯入。</p>}
-      <ol className="question-list" data-testid="question-list">
+      <div className="with-pv" data-only-wide="">
+      <ol className="question-list" data-testid="question-list" data-reorder="">
         {list.map((q, i) => (
-          <li key={q.key} data-testid="question-row">
+          <li key={q.key} data-testid="question-row" data-now={i === at || undefined} onFocus={() => setCurrent(q.key)} {...drag.item(q.key)}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong>第 {i + 1} 題</strong>
+              <span className="row">{list.length > 1 && !busy && drag.grip(q.key)}<strong>第 {i + 1} 題</strong></span>
               <div className="row">
                 <button type="button" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`第 ${i + 1} 題往前移`}>↑</button>
                 <button type="button" disabled={busy || i === list.length - 1} onClick={() => move(i, 1)} aria-label={`第 ${i + 1} 題往後移`}>↓</button>
@@ -365,10 +374,14 @@ function QuizEditor({ eventId, quiz, closed, onData, onDirty, onClose }: { event
                     {q.image && <button type="button" disabled={busy} onClick={() => dropImage(q.id!)} aria-label={`移除圖片：第 ${i + 1} 題`}>移除圖片</button>}
                   </>
                 : <span className="muted">圖片：先儲存題目才能加。</span>}
+              <button type="button" className="pv-peek" aria-expanded={peek === q.key} aria-label={`${peek === q.key ? '收起畫面' : '看畫面'}：第 ${i + 1} 題`} onClick={() => setPeek(peek === q.key ? null : q.key)}>{peek === q.key ? '收起畫面' : '看畫面'}</button>
             </div>
+            {peek === q.key && <div className="pv-inline">{preview(i)}</div>}
           </li>
         ))}
       </ol>
+      {list.length > 0 && preview(at)}
+      </div>
       {problems.length > 0 && (
         <div className="warn stack" role="alert" data-testid="quiz-import-problems">
           <span>檔案裡有 {problems.length} 個問題，整份都沒有匯入。改好之後再選一次檔案：</span>
@@ -376,7 +389,7 @@ function QuizEditor({ eventId, quiz, closed, onData, onDirty, onClose }: { event
         </div>
       )}
       <div className="row">
-        <button type="button" disabled={busy || list.length >= MAX_QUESTIONS} onClick={() => { setDirty(true); setList((l) => [...l, blank()]); }}>加一題</button>
+        <button type="button" disabled={busy || list.length >= MAX_QUESTIONS} onClick={() => { const q = blank(); setDirty(true); setList((l) => [...l, q]); setCurrent(q.key); }}>加一題</button>
         <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}>從 Excel 匯入</button>
       </div>
       <div className="row">

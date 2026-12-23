@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import type { StageBoard } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
 import { winnerLine, type WinnerDisplay } from '@fafa/core/winner';
-import { columns, nameUnits } from './stage-fit';
-import { ReelSub, WINNERS_PER_PAGE } from './StageDraw';
+import { columns, nameUnits } from '@fafa/ui/stage-fit';
+import { ReelSub, WINNERS_PER_PAGE } from '@fafa/ui/stage-draw';
 
 /** 得獎者總覽一頁停幾秒。 */
 const PAGE_MS = 8_000;
