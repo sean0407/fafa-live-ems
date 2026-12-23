@@ -110,6 +110,9 @@ const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
       if (t.width > 0 && m.left < t.right - 1 && m.right > t.left + 1 && m.top < t.bottom - 1 && m.bottom > t.top + 1) outside.push(mark);
     }
   }
+  // 抽獎的面板：內容（含裝飾）不能比面板高
+  const draw = frameEl.querySelector('.stage-panel.draw');
+  if (draw && draw.scrollHeight > draw.clientHeight + 1) outside.push(draw);
   const name = frameEl.querySelector('.reel span');
   return {
     out: out.map(label).slice(0, 5), clipped: clipped.map(label).slice(0, 5), squeezed: squeezed.map(label).slice(0, 5), ellipsis: ellipsis.map(label).slice(0, 5),

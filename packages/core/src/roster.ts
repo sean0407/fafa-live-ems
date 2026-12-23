@@ -127,6 +127,13 @@ export function verifyCodeConflict(mapping: Mapping): string | null {
   return `「驗證碼」和${others.map((f) => `「${ROSTER_FIELD_LABELS[f]}」`).join('')}對應到檔案的同一欄（${columnName(column)} 欄），驗證碼會被存成看得到的資料。請把其中一個改成別的欄，或選「（不匯入）」。`;
 }
 
+/** 檔案的某一欄改成別的意思（null 是不匯入）。一欄只有一個意思、一個意思也只有一欄：原本的會讓出來。 */
+export function setColumn(mapping: Mapping, column: number, field: RosterField | null): Mapping {
+  const next = Object.fromEntries(ROSTER_FIELDS.map((f) => [f, mapping[f] === column ? null : mapping[f]])) as Mapping;
+  if (field) next[field] = column;
+  return next;
+}
+
 export function columnName(index: number): string {
   let n = index + 1;
   let s = '';
@@ -164,6 +171,8 @@ export interface RowProblem {
   /** 檔案裡的第幾列（含標題列，從 1 算起），給主辦對照 Excel 用 */
   line: number;
   message: string;
+  /** 是哪一格；沒有就是整列 */
+  field?: RosterField;
 }
 
 export interface RosterBuild {
@@ -190,59 +199,59 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
     const raw = table[i] ?? [];
     const line = i + 1;
     if (raw.every((v) => clean(v) === '')) continue;
-    const bad = (message: string) => problems.push({ line, message });
+    const bad = (message: string, field?: RosterField) => problems.push({ line, message, ...(field ? { field } : {}) });
 
     const name = cell(raw, 'name');
-    if (name === '') bad('沒有姓名。');
-    else if (name.length > LIMITS.name) bad('姓名超過 100 個字。');
+    if (name === '') bad('沒有姓名。', 'name');
+    else if (name.length > LIMITS.name) bad('姓名超過 100 個字。', 'name');
 
     const employeeNo = normalizeEmployeeNo(cell(raw, 'employeeNo'));
-    if (employeeNo && employeeNo.length > LIMITS.employee_no) bad('員工編號超過 40 個字。');
+    if (employeeNo && employeeNo.length > LIMITS.employee_no) bad('員工編號超過 40 個字。', 'employeeNo');
     // Excel 存成 CSV 時，很長的數字編號會變成 1.23457E+11，好幾個人會變成同一個編號
-    if (employeeNo && /^\d(?:\.\d+)?E\+?\d+$/.test(employeeNo)) bad(`員工編號「${employeeNo}」看起來被 Excel 改成科學記號了。請在 Excel 把員工編號那一欄設成「文字」格式，重新存檔再匯入。`);
+    if (employeeNo && /^\d(?:\.\d+)?E\+?\d+$/.test(employeeNo)) bad(`員工編號「${employeeNo}」看起來被 Excel 改成科學記號了。請在 Excel 把員工編號那一欄設成「文字」格式，重新存檔再匯入。`, 'employeeNo');
     if (employeeNo) {
       const first = seen.get(employeeNo);
-      if (first !== undefined) bad(`員工編號 ${employeeNo} 和第 ${first} 列重複。`);
+      if (first !== undefined) bad(`員工編號 ${employeeNo} 和第 ${first} 列重複。`, 'employeeNo');
       else seen.set(employeeNo, line);
     }
 
     const categoryText = key(cell(raw, 'category'));
     const category = categoryText === '' ? 'employee' : Object.hasOwn(CATEGORY_WORDS, categoryText) ? CATEGORY_WORDS[categoryText] : undefined;
-    if (!category) bad(`身分類別「${cell(raw, 'category')}」看不懂，請填 員工、眷屬、廠商、來賓 其中一個（留空當成員工）。`);
+    if (!category) bad(`身分類別「${cell(raw, 'category')}」看不懂，請填 員工、眷屬、廠商、來賓 其中一個（留空當成員工）。`, 'category');
 
     const eligibleText = key(cell(raw, 'lotteryEligible'));
     const eligible = eligibleText === '' ? true : YES.has(eligibleText) ? true : NO.has(eligibleText) ? false : undefined;
-    if (eligible === undefined) bad(`抽獎資格「${cell(raw, 'lotteryEligible')}」看不懂，請填 是 或 否（留空當成 是）。`);
+    if (eligible === undefined) bad(`抽獎資格「${cell(raw, 'lotteryEligible')}」看不懂，請填 是 或 否（留空當成 是）。`, 'lotteryEligible');
 
     const hireDate = parseDate(cell(raw, 'hireDate'));
-    if (hireDate === undefined) bad(`到職日「${cell(raw, 'hireDate')}」看不懂，請用 2020/1/5 這種寫法。`);
+    if (hireDate === undefined) bad(`到職日「${cell(raw, 'hireDate')}」看不懂，請用 2020/1/5 這種寫法。`, 'hireDate');
 
     const department = cell(raw, 'department');
     const tableLabel = cell(raw, 'table');
     const diet = cell(raw, 'diet');
     const note = cell(raw, 'note');
-    if (department.length > LIMITS.department) bad('部門超過 60 個字。');
-    if (tableLabel.length > LIMITS.table_label) bad('桌次超過 20 個字。');
-    if (diet.length > LIMITS.diet) bad('葷素超過 20 個字。');
-    if (note.length > LIMITS.note) bad('備註超過 200 個字。');
+    if (department.length > LIMITS.department) bad('部門超過 60 個字。', 'department');
+    if (tableLabel.length > LIMITS.table_label) bad('桌次超過 20 個字。', 'table');
+    if (diet.length > LIMITS.diet) bad('葷素超過 20 個字。', 'diet');
+    if (note.length > LIMITS.note) bad('備註超過 200 個字。', 'note');
 
     const tags = [...new Set(cell(raw, 'tags').split(/[,，、;；|]/).map((t) => t.trim()).filter(Boolean))];
-    if (tags.length > 10 || tags.join(',').length > 200) bad('標籤太多（最多 10 個，合計 200 個字以內）。');
+    if (tags.length > 10 || tags.join(',').length > 200) bad('標籤太多（最多 10 個，合計 200 個字以內）。', 'tags');
 
     if (containsTwId([employeeNo, name, department, tableLabel, diet, note, ...tags].filter(Boolean).join(' | '))) {
       bad('這一列有像身分證字號或居留證號的內容。系統不收這些號碼，請移除後再匯入。');
     }
-    if (tags.some((t) => /[{}"\\]/.test(t))) bad('標籤裡不能有 { } " \\ 這幾個符號。');
+    if (tags.some((t) => /[{}"\\]/.test(t))) bad('標籤裡不能有 { } " \\ 這幾個符號。', 'tags');
 
     // 說明裡不寫出驗證碼：畫面上不能出現
     const verifyCode = normalizeVerifyCode(cell(raw, 'verifyCode'));
     if (verifyCode && verifyCode !== VERIFY_CODE_CLEAR) {
-      if (containsTwId(verifyCode)) bad('驗證碼看起來是身分證字號或居留證號。系統不收這些號碼，請換成別的再匯入。');
-      else if (!VERIFY_CODE.test(verifyCode)) bad('驗證碼要是 6～20 個英文字母或數字。開頭的 0 不見了的話，請在 Excel 把那一欄設成「文字」格式再存檔。');
+      if (containsTwId(verifyCode)) bad('驗證碼看起來是身分證字號或居留證號。系統不收這些號碼，請換成別的再匯入。', 'verifyCode');
+      else if (!VERIFY_CODE.test(verifyCode)) bad('驗證碼要是 6～20 個英文字母或數字。開頭的 0 不見了的話，請在 Excel 把那一欄設成「文字」格式再存檔。', 'verifyCode');
       else if (name !== '') {
         const who = `${normalizeForMatch(name)}\n${verifyCode}`;
         const first = seenCodes.get(who);
-        if (first !== undefined) bad(`姓名和驗證碼都和第 ${first} 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。`);
+        if (first !== undefined) bad(`姓名和驗證碼都和第 ${first} 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。`, 'verifyCode');
         else seenCodes.set(who, line);
       }
     }

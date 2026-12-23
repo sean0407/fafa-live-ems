@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import {
   buildRoster, CATEGORY_LABELS, columnName, decodeText, findIdNumberColumns, guessMapping, parseCsv,
-  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
+  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, setColumn, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
   type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Table,
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
 import { useAsync } from './hooks';
+import { Help } from './Help';
 
 
 interface Candidate { id: string; employeeNo: string | null; department: string | null; category: Category; table: string | null }
@@ -20,12 +21,14 @@ interface Preview {
 }
 interface Summary { added: number; updated: number; removed: number; total: number }
 
+/** touched：改過的列（檔案裡的列號），修好了也留在畫面上，不會打到一半就消失 */
+type MapStep = { at: 'map'; fileName: string; table: Table; mapping: Mapping; touched: number[] };
 type Step =
   | { at: 'pick' }
   | { at: 'blocked'; fileName: string; columns: string[] }
-  | { at: 'map'; fileName: string; table: Table; mapping: Mapping; problems: RowProblem[] | null }
+  | MapStep
   | { at: 'uploading'; fileName: string; sent: number; total: number }
-  | { at: 'preview'; fileName: string; batch: string; rows: RosterRow[]; lines: number[]; preview: Preview; choices: Record<string, string>; remove: boolean | null; stale: boolean };
+  | { at: 'preview'; /** 回去改用的 */ from: MapStep; fileName: string; batch: string; rows: RosterRow[]; lines: number[]; preview: Preview; choices: Record<string, string>; remove: boolean | null; stale: boolean };
 
 /** 把選到的檔案讀成表格。檔案只在這台電腦上解析，還沒送出去。 */
 export async function readTable(file: File): Promise<Table> {
@@ -64,6 +67,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
   const { error, busy, run } = useAsync();
   const [fileError, setFileError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
 
   function reset() {
     setStep({ at: 'pick' });
@@ -85,15 +89,13 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
       if (table.length < 2) { setFileError('這個檔案裡沒有名單。第一列要是標題，第二列開始才是人。'); return; }
       const idColumns = findIdNumberColumns(table);
       if (idColumns.length > 0) { setStep({ at: 'blocked', fileName: file.name, columns: idColumns.map((c) => c.label) }); return; }
-      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), problems: null });
+      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), touched: [] });
     });
   }
 
-  function check(s: Extract<Step, { at: 'map' }>) {
-    if (verifyCodeConflict(s.mapping)) return; // 畫面上已經說明，按鈕也按不下去
+  function check(s: MapStep) {
     const built = buildRoster(s.table, s.mapping);
-    if (built.rows.length === 0) { setStep({ ...s, problems: [{ line: 0, message: '這個檔案裡沒有名單。請確認「姓名」那一欄有填資料，再重新選擇檔案。' }] }); return; }
-    if (built.problems.length > 0) { setStep({ ...s, problems: built.problems }); return; }
+    if (built.rows.length === 0 || built.problems.length > 0) return; // 畫面上已經標出來，按鈕也按不下去
     void run(async () => {
       setStep({ at: 'uploading', fileName: s.fileName, sent: 0, total: built.rows.length });
       try {
@@ -103,9 +105,9 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
           setStep({ at: 'uploading', fileName: s.fileName, sent: Math.min(i + ROSTER_BATCH, built.rows.length), total: built.rows.length });
         }
         const { preview } = await api<{ preview: Preview }>(`/events/${eventId}/imports/${batch}/preview`, { method: 'POST', body: JSON.stringify({ choices: {} }) });
-        setStep({ at: 'preview', fileName: s.fileName, batch, rows: built.rows, lines: built.lines, preview, choices: {}, remove: null, stale: false });
+        setStep({ at: 'preview', from: s, fileName: s.fileName, batch, rows: built.rows, lines: built.lines, preview, choices: {}, remove: null, stale: false });
       } catch (e) {
-        setStep({ ...s, problems: null });
+        setStep(s);
         throw e;
       }
     });
@@ -145,10 +147,10 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
     });
   }
 
-  function cancel(s: Extract<Step, { at: 'preview' }>) {
+  function cancel(s: Extract<Step, { at: 'preview' }>, to?: MapStep) {
     void run(async () => {
       await api(`/events/${eventId}/imports/${s.batch}`, { method: 'DELETE' }).catch(() => undefined);
-      reset();
+      if (to) setStep(to); else reset();
     });
   }
 
@@ -157,15 +159,17 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
       <h2 style={{ margin: 0 }}>匯入名單</h2>
       {step.at === 'pick' && (
         <>
-          <p className="muted" style={{ margin: 0 }}>
-            用 Excel（.xlsx）或 CSV 檔一次匯入。第一列是標題。請不要放身分證字號。
-          </p>
+          <label className="drop" data-over={over || undefined}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) pick(e.dataTransfer.files[0]); }}>
+            <strong>選擇名單檔案</strong>
+            <span>或把 Excel、CSV 拖進來</span>
+            <input ref={input} className="sr-only" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+          </label>
           <div className="row">
             <button type="button" onClick={() => void run(downloadTemplate)}>下載名單範本</button>
+            <span className="muted">不要放身分證字號</span>
           </div>
-          <label>選擇名單檔案
-            <input ref={input} type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
-          </label>
           {fileError && <p className="error" role="alert">{fileError}</p>}
         </>
       )}
@@ -182,58 +186,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
         </>
       )}
 
-      {step.at === 'map' && (
-        <>
-          <p style={{ margin: 0 }}>「{step.fileName}」共 {step.table.length - 1} 列。請確認每個欄位對到檔案的哪一欄：</p>
-          <div className="fields">
-            {ROSTER_FIELDS.map((f: RosterField) => (
-              <label key={f}>{ROSTER_FIELD_LABELS[f]}{f === 'name' ? '（必填）' : ''}
-                <select
-                  aria-label={`${ROSTER_FIELD_LABELS[f]}在哪一欄`}
-                  value={step.mapping[f] ?? ''}
-                  onChange={(e) => setStep({ ...step, problems: null, mapping: { ...step.mapping, [f]: e.target.value === '' ? null : Number(e.target.value) } })}
-                >
-                  <option value="">（不匯入）</option>
-                  {(step.table[0] ?? []).map((h, i) => (
-                    <option key={i} value={i}>{columnName(i)} 欄{h ? `：${h.slice(0, 20)}` : ''}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-          {step.mapping.name === null && <p className="error">請選擇「姓名」在哪一欄。</p>}
-          {verifyCodeConflict(step.mapping) && <p className="error" role="alert" data-testid="verify-conflict">{verifyCodeConflict(step.mapping)}</p>}
-          {(() => {
-            // 檔案是最新的名單：沒對應到的欄位，重新匯入時名單上已經有的人那一欄會被清空（抽獎資格、身分類別回到預設）。
-            // 驗證碼例外：沒有這一欄就保留原本的
-            const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && step.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
-            return missing.length > 0 && (
-              <p className="muted" style={{ margin: 0 }} data-testid="unmapped-fields">
-                這個檔案沒有：{missing.join('、')}。名單上已經有的人如果在這個檔案裡，這幾項會改成空白（身分類別改成員工、抽獎資格改成「是」）；不想改到就先把這些欄位補進檔案。
-              </p>
-            );
-          })()}
-          {step.mapping.verifyCode !== null && (
-            <p className="muted" style={{ margin: 0 }}>驗證碼匯入後不會再顯示，只看得到有沒有設。留空的人保留原本的；要拿掉請填「{VERIFY_CODE_CLEAR}」。</p>
-          )}
-          {step.problems && (
-            <div className="warn" role="alert" data-testid="row-problems">
-              <strong>有 {step.problems.length} 個問題，還沒有匯入任何資料。</strong>請在檔案裡修正後重新選擇檔案。
-              <ul className="problems">
-                {step.problems.slice(0, 100).map((p, i) => <li key={i}>{p.line > 0 ? `第 ${p.line} 列：` : ''}{p.message}</li>)}
-              </ul>
-              {step.problems.length > 100 && <p style={{ margin: 0 }}>只列出前 100 個。</p>}
-            </div>
-          )}
-          <p className="muted" style={{ margin: 0 }}>
-            按下「上傳並預覽」後，名單會先傳到伺服器暫存，和現在的名單比對出差異給你看；在你按「確認匯入」之前不會改動名單，取消就會刪掉暫存的資料。
-          </p>
-          <div className="row">
-            <button type="button" className="primary" disabled={busy || step.mapping.name === null || verifyCodeConflict(step.mapping) !== null} onClick={() => check(step)}>上傳並預覽</button>
-            <button type="button" disabled={busy} onClick={reset}>選別的檔案</button>
-          </div>
-        </>
-      )}
+      {step.at === 'map' && <MapPane s={step} busy={busy} onChange={setStep} onGo={() => check(step)} onBack={reset} />}
 
       {step.at === 'uploading' && (
         <>
@@ -242,17 +195,119 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
         </>
       )}
 
-      {step.at === 'preview' && <PreviewPane s={step} busy={busy} onChoices={(c) => rePreview(step, c)} onRemove={(remove) => setStep({ ...step, remove })} onApply={() => apply(step)} onCancel={() => cancel(step)} onRefresh={() => rePreview(step, step.choices)} />}
+      {step.at === 'preview' && <PreviewPane s={step} busy={busy} onChoices={(c) => rePreview(step, c)} onRemove={(remove) => setStep({ ...step, remove })} onApply={() => apply(step)} onCancel={() => cancel(step)} onFix={() => cancel(step, step.from)} onRefresh={() => rePreview(step, step.choices)} />}
 
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }
 
-function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefresh }: {
+/** 還沒有問題時先給看幾列，確認欄位對對了 */
+const PEEK = 5;
+/** 一次最多列幾列有問題的，修好會接著出現 */
+const SHOW = 100;
+
+/**
+ * 檔案的內容直接攤成表格：每一欄上面選「這是什麼」，有問題的格子標紅、原地改。改的是這次匯入的內容，不會動到原本的檔案。
+ */
+function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolean; onChange: (s: MapStep) => void; onGo: () => void; onBack: () => void }) {
+  const built = useMemo(() => buildRoster(s.table, s.mapping), [s.table, s.mapping]);
+  const conflict = verifyCodeConflict(s.mapping);
+  const header = s.table[0] ?? [];
+  const width = useMemo(() => s.table.reduce((w, r) => Math.max(w, r.length), 0), [s.table]);
+  const columns = Array.from({ length: width }, (_, c) => ({ c, field: ROSTER_FIELDS.find((f) => s.mapping[f] === c) ?? null }));
+  // 標題寫著驗證碼的那一欄，改成不匯入也不把內容顯示出來
+  const secret = useMemo(() => guessMapping(header).verifyCode, [header]);
+  const isSecret = (c: number) => c === secret || c === s.mapping.verifyCode;
+
+  const byLine = new Map<number, RowProblem[]>();
+  for (const p of built.problems) if (p.line > 0) byLine.set(p.line, [...(byLine.get(p.line) ?? []), p]);
+  const whole = built.problems.filter((p) => p.line === 0);
+  const bad = [...byLine.keys()].slice(0, SHOW);
+  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...s.touched])].sort((a, b) => a - b);
+  const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && s.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
+
+  const write = (line: number, cells: (row: string[]) => string[], keep: boolean) => onChange({
+    ...s, table: s.table.map((r, i) => (i === line - 1 ? cells(Array.from({ length: width }, (_, c) => r[c] ?? '')) : r)),
+    touched: keep ? [...new Set([...s.touched, line])] : s.touched.filter((l) => l !== line),
+  });
+  return (
+    <>
+      <p style={{ margin: 0 }}>「{s.fileName}」共 {built.rows.length} 人。每一欄是什麼，不對就改：</p>
+      {s.mapping.name === null && <p className="error" style={{ margin: 0 }}>請選擇「姓名」在哪一欄。</p>}
+      {conflict && <p className="error" role="alert" data-testid="verify-conflict">{conflict}</p>}
+      {!conflict && whole.map((p) => <p key={p.message} className="error" role="alert" style={{ margin: 0 }}>{p.message}</p>)}
+      {s.mapping.name !== null && built.rows.length === 0 && !conflict && <p className="error" role="alert" style={{ margin: 0 }}>這個檔案裡沒有名單。</p>}
+      <div data-testid={byLine.size > 0 ? 'row-problems' : undefined} className="stack">
+        {byLine.size > 0 && <p className="warn" role="status" style={{ margin: 0 }}><strong>有 {built.problems.length - whole.length} 個問題，還沒有匯入任何資料。</strong>紅框的格子直接改{byLine.size > SHOW ? `；先列前 ${SHOW} 列，改好會接著出現` : ''}。</p>}
+        {byLine.size === 0 && s.touched.length > 0 && <p className="notice" role="status" style={{ margin: 0 }}>都改好了。</p>}
+        <div className="table-wrap" tabIndex={0} role="group" aria-label="檔案內容">
+          <table className="sheet-edit">
+            <thead><tr>
+              <th scope="col">列</th>
+              {columns.map(({ c, field }) => (
+                <th key={c} scope="col" data-off={field ? undefined : true}>
+                  <span>{header[c]?.slice(0, 20) || `${columnName(c)} 欄`}</span>
+                  <select aria-label={`${columnName(c)} 欄是什麼`} value={field ?? ''} onChange={(e) => onChange({ ...s, touched: [], mapping: setColumn(s.mapping, c, (e.target.value || null) as RosterField | null) })}>
+                    <option value="">不匯入</option>
+                    {ROSTER_FIELDS.map((f) => <option key={f} value={f}>{ROSTER_FIELD_LABELS[f]}</option>)}
+                  </select>
+                </th>
+              ))}
+              <th><span className="sr-only">刪除</span></th>
+            </tr></thead>
+            <tbody>
+              {lines.map((line) => {
+                const row = s.table[line - 1] ?? [];
+                const why = byLine.get(line) ?? [];
+                const all = why.some((p) => !p.field);
+                return (
+                  <Fragment key={line}>
+                    <tr>
+                      <th scope="row">{line}</th>
+                      {columns.map(({ c, field }) => {
+                        if (!field) return <td key={c} data-off="true">{isSecret(c) ? '' : (row[c] ?? '').slice(0, 40)}</td>;
+                        const wrong = all || why.some((p) => p.field === field);
+                        return (
+                          <td key={c}>
+                            <input data-cell={`${line}:${c}`} type={isSecret(c) ? 'password' : 'text'} autoComplete={isSecret(c) ? 'new-password' : 'off'} maxLength={300} value={row[c] ?? ''}
+                              aria-label={`第 ${line} 列${ROSTER_FIELD_LABELS[field]}`} aria-invalid={wrong || undefined} aria-describedby={wrong ? `why-${line}` : undefined}
+                              onChange={(e) => { const v = e.target.value; write(line, (r) => r.map((x, i) => (i === c ? v : x)), true); }} />
+                          </td>
+                        );
+                      })}
+                      <td><button type="button" aria-label={`第 ${line} 列不要匯入`} onClick={() => write(line, (r) => r.map(() => ''), false)}>不要</button></td>
+                    </tr>
+                    {why.length > 0 && <tr className="why"><td colSpan={width + 2}><span id={`why-${line}`}>{why.map((p) => (p.field && s.mapping[p.field] !== null
+                      ? <button key={p.message} type="button" onClick={(e) => e.currentTarget.closest('table')!.querySelector<HTMLInputElement>(`[data-cell="${line}:${s.mapping[p.field!]}"]`)?.focus()}>第 {line} 列：{p.message}</button>
+                      : <span key={p.message}>第 {line} 列：{p.message}</span>))}</span></td></tr>}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {missing.length > 0 && (
+        <p className="muted" style={{ margin: 0 }} data-testid="unmapped-fields">
+          這個檔案沒有：{missing.join('、')}。已經在名單上的人，這幾項會變成空白。
+          <Help label="空白說明">身分類別會改成員工、抽獎資格改成「是」。不想改到，就先把這些欄位補進檔案。</Help>
+        </p>
+      )}
+      {s.mapping.verifyCode !== null && <p className="muted" style={{ margin: 0 }}>驗證碼匯入後不會再顯示。<Help label="驗證碼說明">之後只看得到有沒有設。留空的人保留原本的；要拿掉請填「{VERIFY_CODE_CLEAR}」。</Help></p>}
+      <div className="row">
+        <button type="button" className="primary" disabled={busy || s.mapping.name === null || conflict !== null || built.rows.length === 0 || built.problems.length > 0} onClick={onGo}>上傳並預覽</button>
+        <Help label="上傳說明">名單會先傳到伺服器暫存，和現在的名單比對給你看；按「確認匯入」之前不會改動名單，取消就會刪掉暫存的資料。</Help>
+        <button type="button" disabled={busy} onClick={onBack}>選別的檔案</button>
+      </div>
+    </>
+  );
+}
+
+function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onFix, onRefresh }: {
   s: Extract<Step, { at: 'preview' }>; busy: boolean;
   onChoices: (c: Record<string, string>) => void; onRemove: (remove: boolean) => void;
-  onApply: () => void; onCancel: () => void; onRefresh: () => void;
+  onApply: () => void; onCancel: () => void; onFix: () => void; onRefresh: () => void;
 }) {
   const p = s.preview;
   const removed = s.remove === true ? p.removable : 0;
@@ -295,7 +350,7 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefres
               <li key={c.rows[0]}>第 {c.rows.map(lineOf).join('、')} 列{c.kept + c.removable > 0 ? '，和名單上不在這個檔案裡的人' : ''}</li>
             ))}
           </ul>
-          <p style={{ margin: 0 }}>{p.ask.length > 0 && '其實是同一個人的話，在下面選「同一人」就好；不是的話，'}請在檔案裡把驗證碼改成不一樣的，再重新選擇檔案。</p>
+          <p style={{ margin: 0 }}>{p.ask.length > 0 && '其實是同一個人的話，在下面選「同一人」就好；不是的話，'}請把驗證碼改成不一樣的。</p>
         </div>
       )}
 
@@ -355,6 +410,7 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onRefres
 
       <div className="row">
         <button type="button" className="primary" disabled={busy || s.stale || overLimit || tooManyAsks || needsRemoveChoice || p.duplicates.length > 0 || clashes.length > 0 || nothing} aria-describedby="import-hint" onClick={onApply}>確認匯入</button>
+        {(p.duplicates.length > 0 || clashes.length > 0 || overLimit || tooManyAsks) && <button type="button" disabled={busy} onClick={onFix}>回表格改</button>}
         <button type="button" disabled={busy} onClick={onCancel}>取消</button>
       </div>
       <div id="import-hint">

@@ -202,6 +202,8 @@ export async function paintsColor(el: Locator, hex: string): Promise<boolean> {
         if (pseudo && (s.content === 'none' || s.content === 'normal')) continue;
         if (s.display === 'none' || s.visibility === 'hidden') continue;
         if (s.backgroundColor === want) return true;
+        // 圓桌的桌布是 SVG 圖形，顏色在 fill
+        if (!pseudo && node instanceof SVGGeometryElement && s.fill === want && node.getBoundingClientRect().width > 0) return true;
       }
     }
     return false;

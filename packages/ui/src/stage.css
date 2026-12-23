@@ -536,9 +536,10 @@
 
 /* 抽中一位：整張桌子的盤子，上下切出畫面；旁邊六張椅子 */
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"] { --hero-max: 15cqw; --hero-w: 55cqw; }
-:where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"]::before { content: ""; position: absolute; z-index: -1; left: 14cqw; top: -13.1cqw; width: 62cqw; height: 62cqw; border-radius: 50%; background: var(--card); box-shadow: var(--plate); }
 :where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel.draw[data-single][data-phase="revealed"])::before {
-  background: radial-gradient(circle at 15cqw 15cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 9.5cqw 28.1cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 15cqw 41.2cqw, var(--floor) 4.4cqw, transparent 4.5cqw),
+  /* 盤子畫在整張紙上，不放在面板裡：放面板裡會讓內容比面板高 */
+  background: radial-gradient(circle at 50cqw 28.1cqw, var(--card) 31.5cqw, var(--brand) 31.55cqw 32.1cqw, var(--card) 32.15cqw 32.6cqw, transparent 32.65cqw),
+    radial-gradient(circle at 15cqw 15cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 9.5cqw 28.1cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 15cqw 41.2cqw, var(--floor) 4.4cqw, transparent 4.5cqw),
     radial-gradient(circle at 85cqw 15cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 90.5cqw 28.1cqw, var(--floor) 4.4cqw, transparent 4.5cqw), radial-gradient(circle at 85cqw 41.2cqw, var(--floor) 4.4cqw, transparent 4.5cqw);
 }
 .stage-frame[data-theme="roundtable"] .stage-sheet:has(> .stage-panel.draw[data-single][data-phase="revealed"]) .stage-ev { max-width: 22cqw; }

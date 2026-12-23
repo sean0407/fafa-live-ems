@@ -264,7 +264,7 @@ test('驗證碼：匯入沒有員工編號的名單，手機用姓名＋驗證�
   await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [
     ['姓名', '桌次', '驗證碼'], ['王小明', 'A1', 'Tree0088'], ['陳怡君', 'B1', '00112233'], ['陳怡君', 'B2', 'moon22'], ['李小華', 'C1', ''],
   ]));
-  await expect(page.getByLabel('驗證碼在哪一欄')).toHaveValue('2');
+  await expect(page.getByLabel('C 欄是什麼')).toHaveValue('verifyCode');
   await expect(page.getByTestId('unmapped-fields')).not.toContainText('驗證碼');
   await page.getByRole('button', { name: '上傳並預覽' }).click();
   await expect(page.getByTestId('preview-added')).toHaveText('4');

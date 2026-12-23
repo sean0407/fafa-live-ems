@@ -44,14 +44,26 @@ test('名單匯入：範本、對應、預覽、套用、重新匯入、復原�
   // 有問題的檔案：逐列標出，確認前什麼都不寫入
   await choose(page, csvFile('有問題.csv', [HEADER, ['00123', '王小明', '', '', ''], ['00124', '', '', '', ''], ['00123', '李小華', '', '', ''], ['00125', '陳大文', '', '', '董事']]));
   await openAdmin(page, 'roster');
-  await page.getByRole('button', { name: '上傳並預覽' }).click();
+  await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeDisabled();
   const problems = page.getByTestId('row-problems');
   await expect(problems).toContainText('有 3 個問題，還沒有匯入任何資料');
   await expect(problems).toContainText('第 3 列：沒有姓名。');
   await expect(problems).toContainText('第 4 列：員工編號 00123 和第 2 列重複。');
   await expect(problems).toContainText('第 5 列：身分類別「董事」看不懂');
+  // 紅框的格子原地改；其中一列不要。改好才能上傳
+  await expect(problems.locator('input[aria-invalid]')).toHaveCount(3);
+  await page.getByLabel('第 3 列姓名').fill('林小美');
+  await page.getByLabel('第 4 列員工編號').fill('00126');
+  await page.getByRole('button', { name: '第 5 列不要匯入' }).click();
+  await expect(page.locator('input[aria-invalid]')).toHaveCount(0);
+  await expect(page.getByLabel('第 3 列姓名')).toHaveValue('林小美');
+  await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeEnabled();
   expect(uploads).toEqual([]);
-  await page.getByRole('button', { name: '選別的檔案' }).click();
+  // 送出去的是改過的內容
+  await page.getByRole('button', { name: '上傳並預覽' }).click();
+  await expect(page.getByTestId('preview-added')).toHaveText('3');
+  await page.getByRole('button', { name: '取消' }).click();
+  await expect(rowsOnPage(page)).toHaveCount(0);
 
   // 第一次匯入：欄位順序和範本不同、標題用別的說法，系統自己對好；也可以手動改對應
   await choose(page, csvFile('名單.csv', [
@@ -60,14 +72,15 @@ test('名單匯入：範本、對應、預覽、套用、重新匯入、復原�
     ['李小華', '00456', '研發部', '02', ''],
     ['王太太', '', '', '01', '眷屬'],
   ]));
-  await expect(page.getByLabel('姓名在哪一欄')).toHaveValue('0');
-  await expect(page.getByLabel('員工編號在哪一欄')).toHaveValue('1');
-  await expect(page.getByLabel('部門在哪一欄')).toHaveValue('2');
+  await expect(page.getByLabel('A 欄是什麼')).toHaveValue('name');
+  await expect(page.getByLabel('B 欄是什麼')).toHaveValue('employeeNo');
+  await expect(page.getByLabel('C 欄是什麼')).toHaveValue('department');
   // 檔案沒有的欄位先講清楚：重新匯入時這幾項會被改成空白
   await openAdmin(page, 'roster');
   await expect(page.getByTestId('unmapped-fields')).toContainText('這個檔案沒有：抽獎資格、到職日、葷素、標籤、備註');
-  await page.getByLabel('部門在哪一欄').selectOption('');
-  await page.getByLabel('部門在哪一欄').selectOption('2');
+  await page.getByLabel('C 欄是什麼').selectOption('');
+  await expect(page.getByTestId('unmapped-fields')).toContainText('部門');
+  await page.getByLabel('C 欄是什麼').selectOption('department');
   await page.getByRole('button', { name: '上傳並預覽' }).click();
   await expect(page.getByTestId('preview-added')).toHaveText('3');
   await expect(rowsOnPage(page)).toHaveCount(0);
@@ -180,6 +193,7 @@ test('試用活動 20 人上限、修改與複製活動、開放報到（AC-PLT-
   await expect(page.getByText('2027-02-05 18:30 開始')).toBeVisible();
   await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'settings');
   await expect(page.getByText('2027-02-05 18:30 開始')).toBeVisible();
 
   await openAdmin(page, 'look');

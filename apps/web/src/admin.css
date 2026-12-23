@@ -115,3 +115,23 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   .ev-card > button { grid-column: auto; min-width: 96px; }
 }
 @media (min-width: 800px) { .ev-new { grid-template-columns: minmax(0, 1fr) 200px auto; } }
+
+/* ===== 名單：拖檔案、原地改的表格 ===== */
+.drop { display: grid; gap: 4px; place-items: center; padding: 28px 16px; border: 2px dashed var(--field); border-radius: calc(var(--radius) * 1.4); text-align: center; cursor: pointer; }
+.drop strong { font-size: 20px; }
+.drop[data-over], .drop:hover { background: var(--side); color: var(--on-side); }
+.drop:focus-within { outline: 3px solid var(--text); outline-offset: 3px; }
+/* 藏起來給報讀軟體的字用絕對定位：框要當它的基準，不然會把整頁撐寬 */
+.adm-body .table-wrap { position: relative; }
+.sheet-edit { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.sheet-edit :is(th, td) { padding: 4px 6px; vertical-align: middle; white-space: nowrap; }
+.sheet-edit thead th { vertical-align: bottom; min-width: 132px; }
+.sheet-edit thead th:is(:first-child, :last-child) { min-width: 0; }
+.sheet-edit thead th span { display: block; margin-bottom: 4px; font-size: 14px; }
+.sheet-edit :is(input, select) { width: 100%; min-width: 120px; min-height: 44px; }
+.sheet-edit [data-off] { color: var(--muted); }
+.sheet-edit input[aria-invalid] { border: 2px solid var(--danger-text); box-shadow: inset 0 0 0 1px var(--danger-text); }
+.sheet-edit .why td { padding: 0 6px 10px; border: 0; white-space: normal; }
+/* 左右捲時，說明跟著留在看得到的地方 */
+.sheet-edit .why td > span { position: sticky; left: 6px; display: inline-grid; justify-items: start; max-width: min(620px, calc(100vw - 90px)); color: var(--danger-text); font-weight: 600; }
+[data-mode] .adm .sheet-edit .why button { min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font-weight: inherit; text-align: left; text-decoration: underline; text-underline-offset: 4px; }

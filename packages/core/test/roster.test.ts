@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
+import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, setColumn, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
 
 const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註'];
 
@@ -47,8 +47,8 @@ describe('名單逐列檢查（AC-CHK-01）', () => {
       ['Ａ００１', '乙', '', '', '', '', '', '', '', ''],
     ]);
     expect(r.problems).toEqual([
-      { line: 4, message: '沒有姓名。' },
-      { line: 5, message: '員工編號 A001 和第 2 列重複。' },
+      { line: 4, message: '沒有姓名。', field: 'name' },
+      { line: 5, message: '員工編號 A001 和第 2 列重複。', field: 'employeeNo' },
     ]);
     expect(r.rows).toHaveLength(3); // 完全空白的列跳過
   });
@@ -104,7 +104,7 @@ describe('名單的驗證碼（AC-CHK-04）', () => {
   });
   it('姓名和驗證碼都一樣（忽略全形、大小寫、空白）會標出；同名不同碼、不同名同碼可以', () => {
     const r = build([['陳 怡君', '1', 'ab1212'], ['陳怡君', '2', 'AB3434'], ['林怡君', '3', 'AB1212'], ['陳怡君', '4', 'ＡＢ１２12'], ['陳怡君', '5', '']]);
-    expect(r.problems).toEqual([{ line: 5, message: '姓名和驗證碼都和第 2 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。' }]);
+    expect(r.problems).toEqual([{ line: 5, message: '姓名和驗證碼都和第 2 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。', field: 'verifyCode' }]);
   });
   it('驗證碼不能和其他欄位對應到檔案的同一欄（不然原文會存進備註、跟著匯出）：整份擋下，說明裡沒有內容', () => {
     const table = [['姓名', '員編', '驗證碼'], ['甲', '1', 'TREE88'], ['乙', '2', '12']];
@@ -236,5 +236,19 @@ describe('審查後補的檢查', () => {
     table[300] = ['E300', '', '', 'A123456789'];
     table[301] = ['E301', '', '', 'B123456780'];
     expect(findIdNumberColumns(table).map((c) => c.column)).toEqual([3]);
+  });
+});
+
+describe('檔案的一欄只有一個意思', () => {
+  it('改成別的意思時，原本用這個意思的那一欄讓出來；不匯入就清掉', () => {
+    const m = guessMapping(['姓名', '備註', '驗證碼']);
+    const next = setColumn(m, 1, 'verifyCode');
+    expect([next.name, next.note, next.verifyCode]).toEqual([0, null, 1]);
+    expect(verifyCodeConflict(next)).toBeNull();
+    expect(setColumn(next, 1, null).verifyCode).toBeNull();
+  });
+  it('問題說得出是哪一格', () => {
+    const r = buildRoster([['姓名', '身分類別', '到職日'], ['', '董事', '昨天']], guessMapping(['姓名', '身分類別', '到職日']));
+    expect(r.problems.map((p) => p.field)).toEqual(['name', 'category', 'hireDate']);
   });
 });

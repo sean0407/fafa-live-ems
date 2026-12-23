@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_ADMIN_EVENT, fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
-import { expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
+import { csvFile, expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
 
 // 後台活動頁的版面與選單（改版計畫任務 1）：總覽一眼看得出還差什麼；五格選單；換頁不會弄丟填到一半的東西。
 // 不用後端：伺服器由 fake-admin.ts 假裝。設 SHOTS=資料夾 會存截圖。
@@ -235,6 +235,45 @@ test('審查回歸：結束後不催準備；個資刪掉後不說「0 人到場
   await expect(page.getByTestId('rehearsal-banner')).toContainText('ABCD2345');
   await page.close();
 });
+
+const HEAD = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註', '驗證碼'];
+for (const width of [320, 375, 1366] as const) {
+  test(`名單檔攤成表格（${width} 寬）：紅框直接改，改好也不會消失；驗證碼不顯示`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await open(page, { ...FULL, people: 30 });
+    await openAdmin(page, 'roster');
+    await shot(page, `import-pick-${width}`);
+    const rows = Array.from({ length: 40 }, (_, i) => [`E${i}`, i % 9 ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : '', '亞太區企業客戶暨策略夥伴發展事業群第二處', `${i}`, i % 7 ? '員工' : '董事', '', '', '素', '', '備註', i === 3 ? 'SECRET77' : '']);
+    await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [HEAD, ...rows]));
+    const problems = page.getByTestId('row-problems');
+    await expect(problems).toContainText('有 11 個問題');
+    await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeDisabled();
+    await expectMobileLayoutOk(page);
+    await problems.scrollIntoViewIfNeeded();
+    await shot(page, `import-bad-${width}`);
+    expect(await axeProblems(page)).toEqual([]);
+    // 點錯誤說明就跳到那一格
+    await page.getByRole('button', { name: '第 2 列：身分類別' }).click();
+    await expect(page.getByLabel('第 2 列身分類別')).toBeFocused();
+    await expect(page.getByLabel('第 2 列身分類別')).toBeInViewport();
+    await shot(page, `import-jump-${width}`);
+    // 一個字一個字打：第一個字就修好了，但這一格要留著讓人打完
+    await page.getByLabel('第 2 列姓名').pressSequentially('王小明');
+    await expect(page.getByLabel('第 2 列姓名')).toHaveValue('王小明');
+    await expect(page.getByLabel('第 2 列姓名')).toBeFocused();
+    for (const line of [11, 20, 29, 38]) await page.getByLabel(`第 ${line} 列姓名`).fill(`補上 ${line}`);
+    for (const line of [2, 9, 16, 23, 30]) await page.getByLabel(`第 ${line} 列身分類別`).fill('員工');
+    await page.getByRole('button', { name: '第 37 列不要匯入' }).click();
+    await expect(page.getByText('都改好了。')).toBeVisible();
+    await expect(page.getByText('共 39 人')).toBeVisible();
+    await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeEnabled();
+    // 換成別的意思或不匯入，驗證碼都不會顯示成看得到的字
+    await page.getByLabel('K 欄是什麼').selectOption('');
+    await expect(page.locator('.sheet-edit')).toBeVisible();
+    expect(await page.locator('.sheet-edit').innerText()).not.toContain('SECRET77');
+    await expectMobileLayoutOk(page);
+  });
+}
 
 test('活動列表沒有無障礙問題', async ({ page }) => {
   await fakeAdmin(page, { ...FULL, others: 5 });
