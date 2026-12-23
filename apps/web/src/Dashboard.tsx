@@ -4,6 +4,7 @@ import { normalizeTheme } from '@fafa/core/color';
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, MEMBERSHIP_EVENT, setCurrentOrg, supabase } from './supabase';
 import { useAsync } from './hooks';
+import { forgetPlace, rememberedPlace } from './after-login';
 import './admin.css';
 import { Members } from './Members';
 import { AuditLog } from './AuditLog';
@@ -23,7 +24,7 @@ export function Dashboard({ email }: { email: string }) {
   const [tab, setTab] = useState<Tab>('events');
   // 控台的「開啟對帳」連結（/app/#reconcile:<活動>）：直接打開那場活動的對帳區
   // 開著哪場活動的哪一頁也記在網址：重新整理、上一頁都回到同一頁
-  const [place, setPlace] = useState<AdminPlace | null>(() => adminPlace(location.hash));
+  const [place, setPlace] = useState<AdminPlace | null>(() => adminPlace(location.hash) ?? rememberedPlace());
   const selected = place?.id ?? null;
   const visit = useCallback((to: AdminPlace | null, replace = false) => {
     const url = to ? adminHash(to) : location.pathname + location.search;
@@ -32,6 +33,10 @@ export function Dashboard({ email }: { email: string }) {
   }, []);
   /** 離開活動（換組織、不再是成員）：上一頁也不該回到那裡，所以換掉這一筆 */
   const setSelected = useCallback((_: null) => visit(null, true), [visit]);
+  // 從登入信回來的：網址補上，之後重新整理也在同一頁
+  useEffect(() => { forgetPlace(); if (place) visit(place, true); }, []);
+  /** 第一次讀身分時帶著要打開的活動：它在另一個組織就直接切過去 */
+  const wanted = useRef(selected);
   useEffect(() => {
     const onPop = () => { const to = adminPlace(location.hash); setPlace(to); if (to) setTab('events'); };
     window.addEventListener('popstate', onPop);
@@ -45,9 +50,10 @@ export function Dashboard({ email }: { email: string }) {
 
   const load = useCallback(() => run(async () => {
     const mine = generation.current;
-    const r = await api<Me>('/me');
+    const r = await api<Me>(wanted.current ? `/me?event=${wanted.current}` : '/me');
     if (mine !== generation.current) return;
     setCurrentOrg(r.org?.id ?? null);
+    wanted.current = null;
     setMe(r);
   }), [run]);
   useEffect(() => { void load(); }, [load]);

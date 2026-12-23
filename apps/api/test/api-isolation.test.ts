@@ -452,6 +452,12 @@ describe('成員', () => {
     const me = await call('GET', '/api/me', { user: a.member, org: other.orgId });
     expect((me.json.org as { id: string }).id).toBe(other.orgId);
     expect((me.json.orgs as unknown[]).length).toBe(2);
+    // 審查回歸：打開活動連結時，活動在自己的另一個組織就切過去；不是自己的、亂寫的，都維持原本的組織
+    const orgOf = async (event: string) => ((await call('GET', `/api/me?event=${event}`, { user: a.member, org: other.orgId })).json.org as { id: string }).id;
+    expect(await orgOf(a.eventId)).toBe(a.orgId);
+    expect(await orgOf(evOther)).toBe(other.orgId);
+    expect(await orgOf(b.eventId)).toBe(other.orgId);
+    expect(await orgOf('x')).toBe(other.orgId);
   });
 
   it('受邀的人登入後看得到邀請（含組織名稱），別人看不到', async () => {

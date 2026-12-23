@@ -127,7 +127,8 @@ function textList(v: unknown, maxItems: number, maxLength: number): string[] | n
   for (const x of v) {
     if (typeof x !== 'string') return null;
     const t = x.trim();
-    if (t === '' || t.length > maxLength) return null;
+    // 控制字元與壞掉的字碼資料庫存不進去，名單上也不會有
+    if (t === '' || t.length > maxLength || /[\p{Cc}\p{Cs}]/u.test(t)) return null;
     if (!out.includes(t)) out.push(t);
   }
   return out;

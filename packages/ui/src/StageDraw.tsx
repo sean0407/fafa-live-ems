@@ -56,7 +56,7 @@ export const wallColumns = (n: number): number => (n <= 3 ? n : n <= 8 ? 4 : n <
 const revealedIdOf = (d: DrawView): string | null => (d.phase === 'revealed' ? d.id : null);
 
 /** display：舞台上得獎者怎麼顯示（活動設定；遮名、部門、員工編號末三碼）。 */
-export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: DrawView; display?: WinnerDisplay }) {
+export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { draw: DrawView; display?: WinnerDisplay; /** 符合資格的人數改寫成這個（後台預覽還不知道幾個人時） */ pool?: string }) {
   const reduced = useReducedMotion();
   // 揭曉的訊息不帶動畫用的名字：留著轉動時那一批，讓還沒停的格子繼續轉
   const sample = useRef<string[]>([]);
@@ -120,7 +120,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY }: { draw: Dr
   const prize = <p className="draw-prize" data-testid="draw-prize" data-size={titleSize(draw.prize.name)}>{draw.prize.name}</p>;
   const tag = label && <span className="draw-label" data-testid="draw-label">{label}</span>;
   const image = draw.prize.image && <img className="draw-image" src={draw.prize.image} alt="" />;
-  const foot = draw.phase === 'ready' ? <p className="stage-sub" data-testid="draw-ready-text">{redraw ? '重抽補上' : '這一輪抽出'} <strong>{draw.count}</strong> 位・符合資格 <strong>{draw.eligible}</strong> 人</p>
+  const foot = draw.phase === 'ready' ? <p className="stage-sub" data-testid="draw-ready-text">{redraw ? '重抽補上' : '這一輪抽出'} <strong>{draw.count}</strong> 位・符合資格 <strong>{pool ?? draw.eligible}</strong> 人</p>
     : draw.phase === 'spinning' ? <p className="stage-sub">{redraw ? '重抽補上' : `${draw.round > 1 ? `第 ${draw.round} 輪・` : ''}這一輪抽出`} <strong>{draw.count}</strong> 位</p>
       : (
         <p className="stage-sub">

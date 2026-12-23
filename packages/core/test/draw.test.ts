@@ -163,7 +163,7 @@ describe('資格規則（AC-DRW-03）', () => {
     expect(parseRules({ categories: ['employee', 'employee'], departments: [' 業務部 '], tags: ['資深'], hiredOnOrBefore: '2024-12-31', requireCheckedIn: false }))
       .toEqual({ ...DEFAULT_RULES, categories: ['employee'], departments: ['業務部'], tags: ['資深'], hiredOnOrBefore: '2024-12-31', requireCheckedIn: false });
     expect(parseRules({ hiredOnOrBefore: '' })).toEqual(DEFAULT_RULES);
-    for (const bad of [[], 'x', { categories: ['boss'] }, { categories: 'employee' }, { departments: [1] }, { departments: [''] }, { tags: ['x'.repeat(201)] }, { hiredOnOrBefore: '2026-02-30' }, { hiredOnOrBefore: '2025-02-29' }, { hiredOnOrBefore: '2026-04-31' },
+    for (const bad of [[], 'x', { departments: ['A\u0000B'] }, { tags: ['\ud800'] }, { categories: ['boss'] }, { categories: 'employee' }, { departments: [1] }, { departments: [''] }, { tags: ['x'.repeat(201)] }, { hiredOnOrBefore: '2026-02-30' }, { hiredOnOrBefore: '2025-02-29' }, { hiredOnOrBefore: '2026-04-31' },
       { hiredOnOrBefore: '2024/12/31' }, { hiredOnOrBefore: '2024-13-01' }, { requireCheckedIn: 'yes' }, { excludeWinners: 1 }, { departments: Array.from({ length: 201 }, (_, i) => `d${i}`) }]) {
       expect(parseRules(bad), JSON.stringify(bad).slice(0, 40)).toBeNull();
     }

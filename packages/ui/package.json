@@ -10,6 +10,7 @@
     "./qr": "./src/qr.ts",
     "./stage-draw": "./src/StageDraw.tsx",
     "./stage-quiz": "./src/StageQuiz.tsx",
+    "./stage-defs": "./src/StageDefs.tsx",
     "./stage-hall": "./src/StageHall.tsx",
     "./stage-fit": "./src/stage-fit.ts",
     "./reel": "./src/reel.ts"

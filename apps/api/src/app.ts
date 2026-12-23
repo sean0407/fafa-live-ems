@@ -1639,7 +1639,9 @@ async function resolveOrg(env: Env, userId: string, requested: string | undefine
 auth.get('/me', async (c) => {
   const user = c.get('user');
   const requested = c.req.header('x-org-id');
-  const { orgs, invites, platform } = await withTx(c.env, { userId: user.id }, async (q) => ({
+  // 打開別人給的活動連結：那場活動在自己的另一個組織時，直接切過去（只找得到自己是成員的）
+  const eventId = c.req.query('event');
+  const { orgs, invites, platform, eventOrg } = await withTx(c.env, { userId: user.id }, async (q) => ({
     orgs: await q<{ id: string; name: string; role: 'owner' | 'member' }>(
       `select o.id, o.name, m.role from orgs o join org_members m on m.org_id = o.id
        where m.user_id = $1 order by m.created_at, o.id`,
@@ -1647,8 +1649,9 @@ auth.get('/me', async (c) => {
     ),
     invites: await q<{ id: string; org_name: string; expires_at: Date }>('select id, org_name, expires_at from app.my_invites()'),
     platform: (await q<{ v: boolean }>('select app.is_platform_admin() as v'))[0]?.v === true,
+    eventOrg: eventId && UUID.test(eventId) ? (await q<{ id: string | null }>('select app.my_event_org($1) as id', [eventId]))[0]?.id ?? null : null,
   }));
-  const org = (requested && orgs.find((o) => o.id === requested)) || orgs[0] || null;
+  const org = (eventOrg && orgs.find((o) => o.id === eventOrg)) || (requested && orgs.find((o) => o.id === requested)) || orgs[0] || null;
   return c.json({
     user: { id: user.id, email: user.email },
     org,
@@ -1756,6 +1759,10 @@ orgScoped.post('/events/demo', async (c) => {
   const org = c.get('org');
   const date = new Date(Date.now() + 8 * 3600_000 + DEMO_DAYS_AHEAD * 86_400_000).toISOString().slice(0, 10);
   const event = await withTx(c.env, dbCtx(c), async (q) => {
+    // 連按兩下、或做好了但回應在路上斷掉再按一次：打開剛剛那一場，不再多做一份
+    await q('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`demo:${org.id}`]);
+    const [just] = await q<{ id: string }>("select id from events where org_id = $1 and name = $2 and event_date = $3 and status = 'draft' and rehearsal_of is null and created_at > clock_timestamp() - interval '2 minutes' order by created_at desc limit 1", [org.id, DEMO_NAME, date]);
+    if (just) return { id: just.id };
     const [row] = await q<{ id: string }>('insert into events (org_id, code, name, event_date) values ($1, $2, $3, $4) returning id', [org.id, randomEventCode(), DEMO_NAME, date]);
     const id = row!.id;
     await q("select app.audit_write('event.create', $1, '{\"demo\": true}')", [id]);
@@ -2299,8 +2306,9 @@ orgScoped.post('/events/:id/prizes/eligible', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
-  const rules = parseRules(body.rules);
-  if (!rules) return err('資格設定的內容不正確。', 400);
+  // 沒帶條件（或內容壞掉）就說不對，不要拿預設條件的人數充數
+  const rules = body.rules === undefined || body.rules === null ? null : parseRules(body.rules);
+  if (!rules) return err('資格設定的內容不正確，請重新整理後再設定一次。', 400);
   const prize = body.prize ?? null;
   if (prize !== null && (typeof prize !== 'string' || !UUID.test(prize))) return err(RULE_ERRORS.prize_not_found![0], 404, 'prize_not_found');
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { pending: boolean; eligible: number | null } }>('select app.prize_pool_count($1, $2::jsonb, $3) as v', [id, JSON.stringify(rules), prize]));

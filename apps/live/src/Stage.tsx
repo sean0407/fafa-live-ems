@@ -11,6 +11,7 @@ import { lookStyle, themeAttrs, useEventLook } from './look';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import { Qr } from './Qr';
 import { StageDraw } from '@fafa/ui/stage-draw';
+import { StageDefs } from '@fafa/ui/stage-defs';
 import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
@@ -344,14 +345,5 @@ function StageTop({ tab, name, logo }: { tab: string | null; name: string | null
       <div className="stage-top-left">{tab && <span className="stage-tab">{tab}</span>}{name && <span className="stage-ev">{name}</span>}</div>
       {logo && <div className="stage-meta">{logo}</div>}
     </div>
-  );
-}
-
-/** 印章邊緣的毛邊（摸彩券的「得獎」章）。自己畫的濾鏡，不是圖檔。 */
-function StageDefs() {
-  return (
-    <svg className="stage-defs" aria-hidden="true" focusable="false">
-      <filter id="stage-rough"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" result="n" /><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" /></filter>
-    </svg>
   );
 }

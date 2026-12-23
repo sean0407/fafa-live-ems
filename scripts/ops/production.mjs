@@ -8,7 +8,7 @@ import { tablesWithData } from './restore.mjs';
 import { assertUsable, restoreState } from './restore-state.mjs';
 
 /** 雲端測試的四個工作（.github/workflows/test.yml 的 name；測試會核對兩邊相同） */
-export const CI_JOBS = ['型別與單元測試', '流程測試 1/2', '流程測試 2/2', '版面檢查'];
+export const CI_JOBS = ['型別與單元測試', '流程測試 1/4', '流程測試 2/4', '流程測試 3/4', '流程測試 4/4', '版面檢查'];
 
 /** 正式環境的設定，並確認和測試環境完全分開。測試環境的設定讀不到也停：沒辦法比就不能確定沒拿錯。 */
 export function productionConfig(load) {

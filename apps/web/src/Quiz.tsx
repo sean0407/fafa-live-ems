@@ -216,7 +216,7 @@ function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, o
 
   const change = (key: string, patch: Partial<DraftQuestion>) => { setDirty(true); setNotice(''); setList((l) => l.map((q) => (q.key === key ? { ...q, ...patch } : q))); };
   const move = (i: number, by: -1 | 1) => { setDirty(true); setList((l) => { const n = [...l]; [n[i], n[i + by]] = [n[i + by]!, n[i]!]; return n; }); };
-  const drag = useReorder(list.map((q) => q.key), (keys) => { setDirty(true); setList((l) => keys.map((k) => l.find((q) => q.key === k)!)); });
+  const drag = useReorder(list.map((q) => q.key), (keys) => { setDirty(true); setList((l) => [...keys.flatMap((k) => l.find((q) => q.key === k) ?? []), ...l.filter((q) => !keys.includes(q.key))]); });
   /** 正在改的那一題：旁邊的預覽跟著它 */
   const [current, setCurrent] = useState<string | null>(null);
   /** 手機上按「看畫面」打開的那一題 */

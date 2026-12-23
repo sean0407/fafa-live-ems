@@ -115,16 +115,35 @@ export function guessMapping(header: string[]): Mapping {
   return mapping;
 }
 
+/** 標題看起來是驗證碼或密碼的欄（可能不只一欄）。內容不顯示在畫面上，也不能當成別的欄位匯入。 */
+export function secretColumns(header: readonly (string | undefined)[]): number[] {
+  const words = [...HEADER_SYNONYMS.verifyCode.map(key), '密碼', '通關碼', '通行碼', 'password', 'passcode', 'pincode'];
+  return header.flatMap((h, i) => { const k = key(h ?? ''); return k === 'pin' || words.some((w) => k.includes(w)) ? [i] : []; });
+}
+
+/** 有內容的欄數：檔案尾端常帶著一大串空白欄，不算。 */
+export function tableWidth(table: Table): number {
+  let width = 0;
+  for (const row of table) for (let c = row.length - 1; c >= width; c--) if (clean(row[c]) !== '') { width = c + 1; break; }
+  return width;
+}
+
 /**
- * 驗證碼不能和其他欄位對應到檔案的同一欄：原文會存進那個欄位（例如備註），顯示在畫面上、跟著匯出。
+ * 驗證碼不能存進其他欄位：原文會顯示在畫面上、跟著匯出。兩種情況都擋：和別的欄位對應到檔案的同一欄；
+ * 標題寫著驗證碼的那一欄被當成別的欄位（給 header 才查得到）。
  * 有的話回傳說明（只寫欄位名稱與第幾欄，不寫內容），沒有回傳 null。
  */
-export function verifyCodeConflict(mapping: Mapping): string | null {
-  const column = mapping.verifyCode;
-  if (column === null) return null;
-  const others = ROSTER_FIELDS.filter((f) => f !== 'verifyCode' && mapping[f] === column);
-  if (others.length === 0) return null;
-  return `「驗證碼」和${others.map((f) => `「${ROSTER_FIELD_LABELS[f]}」`).join('')}對應到檔案的同一欄（${columnName(column)} 欄），驗證碼會被存成看得到的資料。請把其中一個改成別的欄，或選「（不匯入）」。`;
+export function verifyCodeConflict(mapping: Mapping, header: readonly (string | undefined)[] = []): string | null {
+  const secret = secretColumns(header);
+  for (const column of new Set([...(mapping.verifyCode === null ? [] : [mapping.verifyCode]), ...secret])) {
+    const others = ROSTER_FIELDS.filter((f) => f !== 'verifyCode' && mapping[f] === column);
+    if (others.length === 0) continue;
+    const names = others.map((f) => `「${ROSTER_FIELD_LABELS[f]}」`).join('');
+    return mapping.verifyCode === column
+      ? `「驗證碼」和${names}對應到檔案的同一欄（${columnName(column)} 欄），驗證碼會被存成看得到的資料。請把其中一個改成別的欄，或選「不匯入」。`
+      : `${columnName(column)} 欄的標題是驗證碼或密碼，不能當成${names}：會被存成看得到的資料。請選「不匯入」；如果其實不是，請先在檔案裡改掉標題再匯入。`;
+  }
+  return null;
 }
 
 /** 檔案的某一欄改成別的意思（null 是不匯入）。一欄只有一個意思、一個意思也只有一欄：原本的會讓出來。 */
@@ -173,6 +192,8 @@ export interface RowProblem {
   message: string;
   /** 是哪一格；沒有就是整列 */
   field?: RosterField;
+  /** 和哪一列重複：兩列都要看得到，打錯的可能是前面那一列 */
+  other?: number;
 }
 
 export interface RosterBuild {
@@ -184,13 +205,17 @@ export interface RosterBuild {
 
 const LIMITS = { employee_no: 40, name: 100, department: 60, table_label: 20, diet: 20, note: 200 } as const;
 
-/** 把表格照欄位對應轉成名單，並逐列檢查。第一列是標題。 */
-export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
+/**
+ * 把表格照欄位對應轉成名單，並逐列檢查。第一列是標題。
+ * 整列空白的跳過；touched 是在畫面上改過的列，改成空白時要說出來，不能讓那個人悄悄消失。
+ */
+export function buildRoster(table: Table, mapping: Mapping, touched: readonly number[] = []): RosterBuild {
   const rows: RosterRow[] = [];
   const lines: number[] = [];
   const problems: RowProblem[] = [];
-  const conflict = verifyCodeConflict(mapping);
+  const conflict = verifyCodeConflict(mapping, table[0]);
   if (conflict) return { rows, lines, problems: [{ line: 0, message: conflict }] };
+  const kept = new Set(touched);
   const seen = new Map<string, number>();
   const seenCodes = new Map<string, number>();
   const cell = (r: string[], f: RosterField) => (mapping[f] === null ? '' : clean(r[mapping[f]!]));
@@ -198,8 +223,11 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
   for (let i = 1; i < table.length; i++) {
     const raw = table[i] ?? [];
     const line = i + 1;
-    if (raw.every((v) => clean(v) === '')) continue;
-    const bad = (message: string, field?: RosterField) => problems.push({ line, message, ...(field ? { field } : {}) });
+    const bad = (message: string, field?: RosterField, other?: number) => problems.push({ line, message, ...(field ? { field } : {}), ...(other ? { other } : {}) });
+    if (raw.every((v) => clean(v) === '')) {
+      if (kept.has(line)) bad('沒有姓名。不要匯入這一列的話，按「不要」。', 'name');
+      continue;
+    }
 
     const name = cell(raw, 'name');
     if (name === '') bad('沒有姓名。', 'name');
@@ -211,7 +239,7 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
     if (employeeNo && /^\d(?:\.\d+)?E\+?\d+$/.test(employeeNo)) bad(`員工編號「${employeeNo}」看起來被 Excel 改成科學記號了。請在 Excel 把員工編號那一欄設成「文字」格式，重新存檔再匯入。`, 'employeeNo');
     if (employeeNo) {
       const first = seen.get(employeeNo);
-      if (first !== undefined) bad(`員工編號 ${employeeNo} 和第 ${first} 列重複。`, 'employeeNo');
+      if (first !== undefined) bad(`員工編號 ${employeeNo} 和第 ${first} 列重複。`, 'employeeNo', first);
       else seen.set(employeeNo, line);
     }
 
@@ -251,7 +279,7 @@ export function buildRoster(table: Table, mapping: Mapping): RosterBuild {
       else if (name !== '') {
         const who = `${normalizeForMatch(name)}\n${verifyCode}`;
         const first = seenCodes.get(who);
-        if (first !== undefined) bad(`姓名和驗證碼都和第 ${first} 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。`, 'verifyCode');
+        if (first !== undefined) bad(`姓名和驗證碼都和第 ${first} 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。`, 'verifyCode', first);
         else seenCodes.set(who, line);
       }
     }

@@ -326,6 +326,18 @@ describe('放一份示範資料', () => {
     expect(((await api('GET', `/api/events/${id}/prizes`)).json.prizes as { name: string }[]).map((p) => p.name)).toEqual(['三獎 咖啡機', '二獎 平板電腦', '頭獎 雙人機票']);
   });
 
+  it('審查回歸：連按兩下、回應斷掉再按一次，打開的是同一場，不會多做一份', async () => {
+    await admin("update events set created_at = created_at - interval '1 hour' where org_id = $1", [orgId]);
+    const count = async () => Number((await admin<{ n: string }>("select count(*) as n from events where org_id = $1 and name = '示範活動'", [orgId]))[0]!.n);
+    const before = await count();
+    const ids = (await Promise.all([api('POST', '/api/events/demo'), api('POST', '/api/events/demo')])).map((r) => r.json.event.id as string);
+    expect((await api('POST', '/api/events/demo')).json.event.id).toBe(ids[0]);
+    expect(ids[1]).toBe(ids[0]);
+    // 正式的和它的彩排各一筆
+    expect(await count() - before).toBeLessThanOrEqual(2);
+    expect((await api('GET', `/api/events/${ids[0]}/ready`)).json).toMatchObject({ roster: 18, prizes: 3, questions: 3 });
+  });
+
   it('要登入而且是組織的人；別家公司看不到', async () => {
     expect((await call('POST', '/api/events/demo')).status).toBe(401);
     expect((await call('POST', '/api/events/demo', { user: other, org: orgId })).status).toBeGreaterThanOrEqual(400);

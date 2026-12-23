@@ -273,6 +273,43 @@ for (const width of [320, 375, 1366] as const) {
     expect(await page.locator('.sheet-edit').innerText()).not.toContain('SECRET77');
     await expectMobileLayoutOk(page);
   });
+
+  test(`審查回歸：名單重複時兩列都改得到、上傳後分不出是誰的列回來看得到、第二欄驗證碼也不顯示（${width} 寬）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await open(page, { ...FULL, people: 30 });
+    await openAdmin(page, 'roster');
+    const people = Array.from({ length: 30 }, (_, i) => [i === 24 ? 'E3' : `E${i}`, `人${i}`, `CODE${i}00`, `OLDPIN${i}`]);
+    await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [['員工編號', '姓名', '驗證碼', '報到驗證碼（舊）', ...Array<string>(400).fill('')], ...people]));
+    const sheet = page.locator('.sheet-edit');
+    // 尾端 400 個空白欄不畫出來
+    await expect(sheet.locator('thead select')).toHaveCount(4);
+    expect(await sheet.innerText()).not.toMatch(/OLDPIN|CODE/);
+    // 第二欄驗證碼當成備註：擋下，也還是看不到內容
+    await page.getByLabel('D 欄是什麼').selectOption('note');
+    await expect(page.getByTestId('verify-conflict')).toContainText('不能當成「備註」');
+    await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeDisabled();
+    expect(await sheet.innerText()).not.toMatch(/OLDPIN|CODE/);
+    await page.getByLabel('D 欄是什麼').selectOption('');
+    // 第 26 列和第 5 列重複：打錯的可能是第 5 列，兩列都在
+    await expect(sheet).toContainText('員工編號 E3 和第 5 列重複');
+    await page.getByLabel('第 5 列員工編號').fill('E300');
+    await expect(page.getByText('都改好了。')).toBeVisible();
+    // 改過的列清成空白：說出來，不會悄悄少一個人
+    await page.getByLabel('第 5 列姓名').fill('');
+    for (const label of ['員工編號', '驗證碼']) await page.getByLabel(`第 5 列${label}`).fill('');
+    await expect(page.getByLabel('第 5 列姓名')).toHaveValue('');
+    await page.getByLabel('第 5 列員工編號').fill('E300');
+    await expect(sheet).toContainText('第 5 列：沒有姓名');
+    await page.getByLabel('第 5 列姓名').fill('人3');
+    await page.getByRole('button', { name: '上傳並預覽' }).click();
+    await page.getByRole('button', { name: '回表格改' }).click();
+    await expect(page.getByTestId('flagged-rows')).toContainText('第 7 列');
+    await expect(page.getByLabel('第 7 列姓名')).toHaveValue('人5');
+    await expectMobileLayoutOk(page);
+    await page.getByTestId('flagged-rows').scrollIntoViewIfNeeded();
+    await shot(page, `import-flag-${width}`);
+    expect(await axeProblems(page)).toEqual([]);
+  });
 }
 
 for (const width of [320, 375, 1366] as const) {
@@ -394,4 +431,93 @@ test('每一頁都沒有無障礙問題；只用鍵盤也換得了頁', async ({
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('nav-roster')).toHaveAttribute('aria-current', 'page');
+});
+
+test('審查回歸：拖拉只跟著按下去的那根手指；按著不動不會捲；存不了就放回去；按上一頁就取消', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 700 });
+  const fake = await open(page, { ...FULL, people: 30, prizes: 4 });
+  await openAdmin(page, 'prizes');
+  const rows = page.getByTestId('prize-row');
+  const names = () => rows.evaluateAll((els) => els.slice().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((el) => (el as HTMLElement).dataset.id));
+  const saved = () => fake.asked.filter((x) => x === '/prizes/order').length;
+  const fire = (type: string, pointerId: number, y: number) => page.evaluate(([t, id, cy]) => { window.dispatchEvent(new PointerEvent(t as string, { pointerId: id as number, clientX: 40, clientY: cy as number })); }, [type, pointerId, y] as const);
+  const grab = async (i: number) => {
+    const box = (await rows.nth(i).getByTestId('grip').boundingBox())!;
+    await rows.nth(i).getByTestId('grip').dispatchEvent('pointerdown', { pointerId: 7, button: 0, clientX: box.x + 10, clientY: box.y + 10, bubbles: true });
+    return box.y + 10;
+  };
+  await rows.first().scrollIntoViewIfNeeded();
+  let y = await grab(0);
+  // 另一根手指移到最下面、放開：不影響
+  await fire('pointermove', 9, 690); await fire('pointerup', 9, 690);
+  expect(await names()).toEqual(['p0', 'p1', 'p2', 'p3']);
+  expect(saved()).toBe(0);
+  // 自己的手指放開：沒動過就不存
+  await fire('pointerup', 7, y);
+  await expect(page.locator('[data-dragging]')).toHaveCount(0);
+  expect(saved()).toBe(0);
+
+  // 把手靠近畫面下緣，按著不動：畫面不自己捲
+  await page.evaluate(() => { const g = document.querySelectorAll('[data-testid="prize-row"] [data-testid="grip"]')[1]!; scrollBy(0, g.getBoundingClientRect().top - (innerHeight - 40)); });
+  y = await grab(1);
+  const at = await page.evaluate(() => scrollY);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scrollY)).toBe(at);
+  await fire('pointerup', 7, y);
+  expect(saved()).toBe(0);
+
+  // 存不了：說出來，順序放回原本的
+  await page.route('**/prizes/order', (r) => r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } }));
+  await rows.first().scrollIntoViewIfNeeded();
+  y = await grab(0);
+  await fire('pointermove', 7, y + 10); await fire('pointermove', 7, (await rows.nth(1).boundingBox())!.y + (await rows.nth(1).boundingBox())!.height);
+  await expect.poll(names).not.toEqual(['p0', 'p1', 'p2', 'p3']);
+  await fire('pointerup', 7, y + 200);
+  await expect(page.getByTestId('prizes-panel').getByRole('alert')).toContainText('系統忙碌中');
+  await expect.poll(names).toEqual(['p0', 'p1', 'p2', 'p3']);
+
+  // 拖到一半按上一頁：不存
+  let sent = 0;
+  await page.unroute('**/prizes/order');
+  await page.route('**/prizes/order', (r) => { sent += 1; return r.fallback(); });
+  y = await grab(0);
+  await fire('pointermove', 7, y + 300);
+  await page.goBack();
+  await fire('pointermove', 7, y + 320); await fire('pointerup', 7, y + 320);
+  await page.waitForTimeout(100);
+  expect(sent).toBe(0);
+});
+
+test('審查回歸：改了條件，舊的符合人數馬上收掉；算不出來會說，並自己再試', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { ...FULL, people: 30, prizes: 2, slowEligible: 700 });
+  await openAdmin(page, 'prizes');
+  await page.getByRole('button', { name: '新增獎項' }).click();
+  const pool = page.getByTestId('draft-eligible');
+  const stage = page.getByTestId('prize-preview');
+  // 還不知道有幾個人：預覽寫「—」，不寫 0 人
+  await expect(stage).toContainText('符合資格 — 人');
+  await expect(pool).toContainText('30 人');
+  await expect(stage).toContainText('符合資格 30 人');
+  await page.locator('.prize-options').first().getByRole('checkbox').first().click();
+  await expect(pool).toContainText('計算中', { timeout: 500 });
+  await expect(pool).toContainText('2 人');
+  let down = true;
+  await page.route('**/prizes/eligible', (r) => (down ? r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } }) : r.fallback()));
+  await page.locator('.prize-options').first().getByRole('checkbox').nth(1).click();
+  await expect(pool).toContainText('暫時算不出來');
+  down = false;
+  await expect(pool).toContainText('2 人', { timeout: 10_000 });
+});
+
+test('審查回歸：沒登入時點活動連結，用登入信的連結登入後，回到那一頁', async ({ page }) => {
+  await fakeAdmin(page, FULL);
+  const hash = `#event:${FAKE_ADMIN_EVENT}:prizes`;
+  await page.addInitScript((h) => { if (!sessionStorage.getItem('once')) { sessionStorage.setItem('once', '1'); localStorage.setItem('fafa.after-login', JSON.stringify({ hash: h, at: Date.now() })); } }, hash);
+  await page.goto(`${base}/app/`);
+  await expect(page.getByTestId('prizes-panel')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(hash);
+  // 只用一次：之後自己打開後台，照常在活動列表
+  await page.goto(`${base}/`); await page.goto(`${base}/app/`);
+  await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
 });

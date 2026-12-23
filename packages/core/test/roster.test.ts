@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, setColumn, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
+import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, secretColumns, setColumn, tableWidth, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
 
 const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註'];
 
@@ -48,7 +48,7 @@ describe('名單逐列檢查（AC-CHK-01）', () => {
     ]);
     expect(r.problems).toEqual([
       { line: 4, message: '沒有姓名。', field: 'name' },
-      { line: 5, message: '員工編號 A001 和第 2 列重複。', field: 'employeeNo' },
+      { line: 5, message: '員工編號 A001 和第 2 列重複。', field: 'employeeNo', other: 2 },
     ]);
     expect(r.rows).toHaveLength(3); // 完全空白的列跳過
   });
@@ -104,7 +104,7 @@ describe('名單的驗證碼（AC-CHK-04）', () => {
   });
   it('姓名和驗證碼都一樣（忽略全形、大小寫、空白）會標出；同名不同碼、不同名同碼可以', () => {
     const r = build([['陳 怡君', '1', 'ab1212'], ['陳怡君', '2', 'AB3434'], ['林怡君', '3', 'AB1212'], ['陳怡君', '4', 'ＡＢ１２12'], ['陳怡君', '5', '']]);
-    expect(r.problems).toEqual([{ line: 5, message: '姓名和驗證碼都和第 2 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。', field: 'verifyCode' }]);
+    expect(r.problems).toEqual([{ line: 5, message: '姓名和驗證碼都和第 2 列一樣，報到時分不出是誰。請把其中一個人的驗證碼改成不一樣的。', field: 'verifyCode', other: 2 }]);
   });
   it('驗證碼不能和其他欄位對應到檔案的同一欄（不然原文會存進備註、跟著匯出）：整份擋下，說明裡沒有內容', () => {
     const table = [['姓名', '員編', '驗證碼'], ['甲', '1', 'TREE88'], ['乙', '2', '12']];
@@ -246,6 +246,31 @@ describe('檔案的一欄只有一個意思', () => {
     expect([next.name, next.note, next.verifyCode]).toEqual([0, null, 1]);
     expect(verifyCodeConflict(next)).toBeNull();
     expect(setColumn(next, 1, null).verifyCode).toBeNull();
+  });
+  it('審查回歸：標題寫著驗證碼或密碼的欄，不管有幾欄，都不能當成看得到的欄位匯入；說明裡沒有內容', () => {
+    const table = [['姓名', '驗證碼', '報到驗證碼(舊)', '備註', '密碼'], ['甲', 'TREE88', 'OLD777', '素', 'PASS99']];
+    const m = guessMapping(table[0]!);
+    expect(secretColumns(table[0]!)).toEqual([1, 2, 4]);
+    expect(buildRoster(table, m).problems).toEqual([]);
+    for (const c of [1, 2, 4]) {
+      const r = buildRoster(table, setColumn(m, c, 'note'));
+      expect(r.rows).toEqual([]);
+      expect(r.problems).toMatchObject([{ line: 0 }]);
+      expect(r.problems[0]!.message).toContain('不能當成「備註」');
+      expect(JSON.stringify(r)).not.toMatch(/TREE88|OLD777|PASS99/);
+    }
+    // 不匯入、或就是當成驗證碼，都可以
+    expect(buildRoster(table, setColumn(m, 1, null)).problems).toEqual([]);
+    expect(buildRoster(table, setColumn(m, 2, 'verifyCode')).problems).toEqual([]);
+    expect(secretColumns(['姓名', 'PIN', 'Opinion', '桌次'])).toEqual([1]);
+  });
+  it('審查回歸：尾端的空白欄不算；改過的列清成空白會說出來，不會悄悄少一個人', () => {
+    const wide = [['姓名', '桌次'], ['甲', '1', ...Array<string>(100_000).fill(' ')], ['乙']];
+    expect(tableWidth(wide)).toBe(2);
+    const table = [['姓名'], ['甲'], [''], ['乙']];
+    const m = guessMapping(table[0]!);
+    expect(buildRoster(table, m).problems).toEqual([]);
+    expect(buildRoster(table, m, [3]).problems).toMatchObject([{ line: 3, field: 'name' }]);
   });
   it('問題說得出是哪一格', () => {
     const r = buildRoster([['姓名', '身分類別', '到職日'], ['', '董事', '昨天']], guessMapping(['姓名', '身分類別', '到職日']));

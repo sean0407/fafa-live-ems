@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import {
   buildRoster, CATEGORY_LABELS, columnName, decodeText, findIdNumberColumns, guessMapping, parseCsv,
-  MAX_FILE_BYTES, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, setColumn, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
+  MAX_FILE_BYTES, secretColumns, tableWidth, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, setColumn, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
   type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Table,
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
@@ -22,7 +22,9 @@ interface Preview {
 interface Summary { added: number; updated: number; removed: number; total: number }
 
 /** touched：改過的列（檔案裡的列號），修好了也留在畫面上，不會打到一半就消失 */
-type MapStep = { at: 'map'; fileName: string; table: Table; mapping: Mapping; touched: number[] };
+type MapStep = { at: 'map'; fileName: string; table: Table; mapping: Mapping; touched: number[];
+  /** 選過「驗證碼」的欄：改成不匯入之後內容也不顯示 */ masked: number[];
+  /** 上傳後伺服器說分不出是誰的列（檔案本身沒有錯，畫面要自己列出來） */ flagged: number[] };
 type Step =
   | { at: 'pick' }
   | { at: 'blocked'; fileName: string; columns: string[] }
@@ -89,12 +91,12 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
       if (table.length < 2) { setFileError('這個檔案裡沒有名單。第一列要是標題，第二列開始才是人。'); return; }
       const idColumns = findIdNumberColumns(table);
       if (idColumns.length > 0) { setStep({ at: 'blocked', fileName: file.name, columns: idColumns.map((c) => c.label) }); return; }
-      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), touched: [] });
+      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), touched: [], masked: [], flagged: [] });
     });
   }
 
   function check(s: MapStep) {
-    const built = buildRoster(s.table, s.mapping);
+    const built = buildRoster(s.table, s.mapping, s.touched);
     if (built.rows.length === 0 || built.problems.length > 0) return; // 畫面上已經標出來，按鈕也按不下去
     void run(async () => {
       setStep({ at: 'uploading', fileName: s.fileName, sent: 0, total: built.rows.length });
@@ -195,7 +197,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
         </>
       )}
 
-      {step.at === 'preview' && <PreviewPane s={step} busy={busy} onChoices={(c) => rePreview(step, c)} onRemove={(remove) => setStep({ ...step, remove })} onApply={() => apply(step)} onCancel={() => cancel(step)} onFix={() => cancel(step, step.from)} onRefresh={() => rePreview(step, step.choices)} />}
+      {step.at === 'preview' && <PreviewPane s={step} busy={busy} onChoices={(c) => rePreview(step, c)} onRemove={(remove) => setStep({ ...step, remove })} onApply={() => apply(step)} onCancel={() => cancel(step)} onFix={() => cancel(step, { ...step.from, flagged: [...new Set([...step.preview.duplicates.flatMap((d) => d.rows), ...step.preview.codeClashes.filter((c) => c.rows.length + c.kept + (step.remove === true ? 0 : c.removable) > 1).flatMap((c) => c.rows)].map((n) => step.lines[n - 1] ?? n))].sort((a, b) => a - b) })} onRefresh={() => rePreview(step, step.choices)} />}
 
       {error && <p className="error" role="alert">{error}</p>}
     </section>
@@ -211,25 +213,26 @@ const SHOW = 100;
  * 檔案的內容直接攤成表格：每一欄上面選「這是什麼」，有問題的格子標紅、原地改。改的是這次匯入的內容，不會動到原本的檔案。
  */
 function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolean; onChange: (s: MapStep) => void; onGo: () => void; onBack: () => void }) {
-  const built = useMemo(() => buildRoster(s.table, s.mapping), [s.table, s.mapping]);
-  const conflict = verifyCodeConflict(s.mapping);
+  const built = useMemo(() => buildRoster(s.table, s.mapping, s.touched), [s.table, s.mapping, s.touched]);
   const header = s.table[0] ?? [];
-  const width = useMemo(() => s.table.reduce((w, r) => Math.max(w, r.length), 0), [s.table]);
+  const conflict = verifyCodeConflict(s.mapping, header);
+  const width = useMemo(() => tableWidth(s.table), [s.table]);
   const columns = Array.from({ length: width }, (_, c) => ({ c, field: ROSTER_FIELDS.find((f) => s.mapping[f] === c) ?? null }));
-  // 標題寫著驗證碼的那一欄，改成不匯入也不把內容顯示出來
-  const secret = useMemo(() => guessMapping(header).verifyCode, [header]);
-  const isSecret = (c: number) => c === secret || c === s.mapping.verifyCode;
+  // 標題寫著驗證碼或密碼的欄（可能不只一欄）、選過驗證碼的欄，改成不匯入也不把內容顯示出來
+  const secret = useMemo(() => secretColumns(header), [header]);
+  const isSecret = (c: number) => secret.includes(c) || c === s.mapping.verifyCode || (s.masked.includes(c) && !ROSTER_FIELDS.some((f) => s.mapping[f] === c));
 
   const byLine = new Map<number, RowProblem[]>();
   for (const p of built.problems) if (p.line > 0) byLine.set(p.line, [...(byLine.get(p.line) ?? []), p]);
   const whole = built.problems.filter((p) => p.line === 0);
   const bad = [...byLine.keys()].slice(0, SHOW);
-  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...s.touched])].sort((a, b) => a - b);
+  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...bad.flatMap((l) => byLine.get(l)!.flatMap((p) => p.other ?? [])), ...s.touched, ...s.flagged])].sort((a, b) => a - b);
   const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && s.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
 
   const write = (line: number, cells: (row: string[]) => string[], keep: boolean) => onChange({
     ...s, table: s.table.map((r, i) => (i === line - 1 ? cells(Array.from({ length: width }, (_, c) => r[c] ?? '')) : r)),
     touched: keep ? [...new Set([...s.touched, line])] : s.touched.filter((l) => l !== line),
+    flagged: keep ? s.flagged : s.flagged.filter((l) => l !== line),
   });
   return (
     <>
@@ -240,7 +243,8 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
       {s.mapping.name !== null && built.rows.length === 0 && !conflict && <p className="error" role="alert" style={{ margin: 0 }}>這個檔案裡沒有名單。</p>}
       <div data-testid={byLine.size > 0 ? 'row-problems' : undefined} className="stack">
         {byLine.size > 0 && <p className="warn" role="status" style={{ margin: 0 }}><strong>有 {built.problems.length - whole.length} 個問題，還沒有匯入任何資料。</strong>紅框的格子直接改{byLine.size > SHOW ? `；先列前 ${SHOW} 列，改好會接著出現` : ''}。</p>}
-        {byLine.size === 0 && s.touched.length > 0 && <p className="notice" role="status" style={{ margin: 0 }}>都改好了。</p>}
+        {byLine.size === 0 && s.flagged.length > 0 && <p className="warn" role="status" style={{ margin: 0 }} data-testid="flagged-rows">第 {s.flagged.join('、')} 列上傳後分不出是誰（編號或「姓名＋驗證碼」重複）。改好或按「不要」，再上傳一次。</p>}
+        {byLine.size === 0 && s.flagged.length === 0 && s.touched.length > 0 && <p className="notice" role="status" style={{ margin: 0 }}>都改好了。</p>}
         <div className="table-wrap" tabIndex={0} role="group" aria-label="檔案內容">
           <table className="sheet-edit">
             <thead><tr>
@@ -248,7 +252,7 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
               {columns.map(({ c, field }) => (
                 <th key={c} scope="col" data-off={field ? undefined : true}>
                   <span>{header[c]?.slice(0, 20) || `${columnName(c)} 欄`}</span>
-                  <select aria-label={`${columnName(c)} 欄是什麼`} value={field ?? ''} onChange={(e) => onChange({ ...s, touched: [], mapping: setColumn(s.mapping, c, (e.target.value || null) as RosterField | null) })}>
+                  <select aria-label={`${columnName(c)} 欄是什麼`} value={field ?? ''} onChange={(e) => { const f = (e.target.value || null) as RosterField | null; onChange({ ...s, mapping: setColumn(s.mapping, c, f), masked: f === 'verifyCode' ? [...s.masked, c] : s.masked }); }}>
                     <option value="">不匯入</option>
                     {ROSTER_FIELDS.map((f) => <option key={f} value={f}>{ROSTER_FIELD_LABELS[f]}</option>)}
                   </select>

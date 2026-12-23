@@ -4,6 +4,7 @@ import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
 import { RosterImport } from './RosterImport';
+import { StageDefs } from '@fafa/ui/stage-defs';
 import { ClaimNoteEditor, DrawRulesEditor, FontCheckCard, WinnerDisplayEditor } from './WinnerDisplay';
 import { LookEditor } from './Look';
 import { StageImagesPanel } from './StageImages';
@@ -319,6 +320,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           </section>
         </>}</div>
 
+        {/* 放在這裡、不放進會收起來的分頁：收起來時預覽就找不到 */}
+        <StageDefs />
         <div hidden={view !== 'show'}>
           <div className="seg" role="group" aria-label="節目">
             {([['prizes', '獎項'], ['quiz', '問答']] as const).map(([k, t]) => (

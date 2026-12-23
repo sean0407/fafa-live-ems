@@ -66,7 +66,7 @@ export function world() {
     ci: {
       fails: false,
       runs: [{ databaseId: 1, status: 'completed', conclusion: 'success', event: 'push', createdAt: '2027-01-01T00:00:00Z', headBranch: 'main', headSha: HEAD }],
-      jobs: ['型別與單元測試', '流程測試 1/2', '流程測試 2/2', '版面檢查'].map((name) => ({ name, conclusion: 'success' })),
+      jobs: ['型別與單元測試', '流程測試 1/4', '流程測試 2/4', '流程測試 3/4', '流程測試 4/4', '版面檢查'].map((name) => ({ name, conclusion: 'success' })),
       jobsOf: {} as Record<number, { name: string; conclusion: string }[]>,
     },
     stagingVersion: HEAD as string | null,

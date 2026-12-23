@@ -126,7 +126,7 @@ describe('部署正式環境', () => {
     ['紀錄的 commit 不是這一個', (x) => { x.ci.runs[0]!.headSha = `${HEAD.slice(0, 39)}0`; }, /沒有雲端測試的紀錄/],
     ['雲端測試還在跑', (x) => { x.ci.runs[0]!.status = 'in_progress'; }, /還沒跑完/],
     ['整次失敗，但四個工作都成功', (x) => { x.ci.runs[0]!.conclusion = 'failure'; }, /整體沒有成功/],
-    ['四個工作有一個沒過', (x) => { x.ci.jobs[2]!.conclusion = 'failure'; }, /沒有全過：流程測試 2\/2/],
+    ['六個工作有一個沒過', (x) => { x.ci.jobs[2]!.conclusion = 'failure'; }, /沒有全過：流程測試 2\/4/],
     ['四個工作少了一個', (x) => { x.ci.jobs.pop(); }, /沒有全過：版面檢查/],
     ['較新的一次沒過，舊的有過', (x) => { x.ci.runs.push({ ...x.ci.runs[0]!, databaseId: 2, conclusion: 'cancelled', createdAt: '2027-01-02T00:00:00Z' }); }, /整體沒有成功/],
     ['gh 查不到', (x) => { x.ci.fails = true; }, /gh 失敗/],

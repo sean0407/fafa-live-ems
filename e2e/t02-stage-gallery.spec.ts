@@ -194,6 +194,15 @@ test('舞台樣張・摸彩券：章蓋下去的整個過程都在票面裡（�
   }
 });
 
+test('審查回歸：舞台樣張・圓桌：抽中一位時，桌上的盤子會落下（動畫掛在真的有畫盤子的那一層）', async ({ page }) => {
+  await open(page, { theme: 'roundtable', state: 'draw-one' }, false);
+  const plate = await page.evaluate(() => {
+    const s = getComputedStyle(document.querySelector('.stage-sheet')!, '::before');
+    return { animation: s.animationName, drawn: s.backgroundImage.includes('radial-gradient') };
+  });
+  expect(plate).toEqual({ animation: 'plate-land', drawn: true });
+});
+
 /** 圖片實際畫出來的範圍（object-fit: contain 算出來的），和畫框比。 */
 const pictureBox = (page: Page) => page.getByTestId('stage-picture').evaluate((el) => {
   const img = el as HTMLImageElement;

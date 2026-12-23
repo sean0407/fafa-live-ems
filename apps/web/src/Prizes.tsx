@@ -129,7 +129,8 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
   const prizes = data?.prizes ?? [];
   const drag = useReorder(prizes.map((p) => p.id), reorder);
   const eligible = useEligible(eventId, draft?.rules ?? null, draft?.id ?? null, refresh);
-  const thisRound = draft ? Math.min(Number(draft.perDraw) || 1, Number(draft.quantity) || 1) : 0;
+  // 抽過幾位就只剩幾位：這一輪最多抽剩下的
+  const thisRound = draft ? Math.min(Number(draft.perDraw) || 1, Math.max(0, (Number(draft.quantity) || 1) - (prizes.find((p) => p.id === draft.id)?.drawn ?? 0))) : 0;
   return (
     <section className="card stack" data-testid="prizes-panel">
       <h2 style={{ margin: 0 }}>獎項（{prizes.length} 個）<Help label="獎項說明">活動當天從控台照這個順序抽，每個獎項可以分幾輪抽完。得獎者在按下「開始」的當下由系統抽出，沒有任何方式能事先指定。</Help></h2>
@@ -255,12 +256,12 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
             </label>
             {draft.rules.hiredOnOrBefore && <span className="muted">名單上沒有填到職日的人不符合這個條件。</span>}
             <p className="pool" role="status" data-testid="draft-eligible">
-              {eligible === null ? '有一輪抽獎還沒揭曉，先不顯示符合人數。' : eligible === undefined ? '符合資格的人數計算中…'
+              {eligible === null ? '有一輪抽獎還沒揭曉，先不顯示符合人數。' : eligible === undefined ? '符合資格的人數計算中…' : eligible === 'failed' ? '符合人數暫時算不出來，會自動再試。'
                 : <><span>現在符合資格 <strong>{eligible}</strong> 人</span>{eligible < thisRound && <span className="warn-text">比這一輪要抽的 {thisRound} 位少</span>}</>}
             </p>
           </fieldset>
           </div>
-          <PrizePreview key={draft.id ?? 'new'} look={look} eventName={eventName} eligible={eligible ?? null}
+          <PrizePreview key={draft.id ?? 'new'} look={look} eventName={eventName} eligible={typeof eligible === 'number' ? eligible : null}
             prize={{ name: draft.name, quantity: Number(draft.quantity), perDraw: Number(draft.perDraw), provider: draft.provider, animation: draft.animation, bonus: draft.kind === 'bonus', image: prizes.find((p) => p.id === draft.id)?.image ?? null }} />
           </div>
           <div className="row">

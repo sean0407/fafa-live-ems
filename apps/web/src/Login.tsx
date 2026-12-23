@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { authMessage, NETWORK_MESSAGE } from './auth-problem';
 import { supabase } from './supabase';
+import { rememberPlace } from './after-login';
 
 export function Login() {
   const [email, setEmail] = useState('');
@@ -12,6 +13,7 @@ export function Login() {
   async function send(e: FormEvent) {
     e.preventDefault();
     setBusy(true); setError('');
+    rememberPlace(location.hash);
     try {
       const sb = await supabase();
       const { error } = await sb.auth.signInWithOtp({

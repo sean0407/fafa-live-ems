@@ -620,7 +620,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .stage-sheet:has(> .stage-panel.draw[data-phase="spinning"][data-single]) .hall-spot { animation: hall-hop 1.5s step-end infinite; }
-  :where(.stage-frame)[data-theme="roundtable"] .stage-panel.draw[data-single][data-phase="revealed"]::before { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
+  :where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel.draw[data-single][data-phase="revealed"])::before { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
   :where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
 }
 @keyframes plate-land { from { transform: scale(.5); } to { transform: scale(1); } }

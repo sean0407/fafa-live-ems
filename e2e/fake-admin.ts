@@ -32,6 +32,7 @@ export interface FakeAdminOptions {
   /** 個資已經刪除 */
   purged?: boolean;
   /** 報到設定晚多久才讀到（毫秒） */
+  slowEligible?: number;
   slowCheckin?: number;
   /** 頁首讀到的狀態比伺服器舊（定時開放剛發生）：第一次讀到的 */
   staleStatus?: string;
@@ -78,6 +79,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test', app_metadata: {}, user_metadata: {}, created_at: '' } },
   });
+  let staged = 0;
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -91,7 +93,15 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (at === '/checkin' && o.slowCheckin) await new Promise((r) => setTimeout(r, o.slowCheckin));
     if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? v.attendees : [] }); }
     // 符合人數：勾越多條件越少（只求看得到數字跟著變）
+    if (at === '/prizes/eligible' && o.slowEligible) await new Promise((r) => setTimeout(r, o.slowEligible));
     if (at === '/prizes/eligible') { const { rules } = route.request().postDataJSON() as { rules: { categories: string[]; departments: string[] } }; return json({ pending: false, eligible: rules.categories.length + rules.departments.length > 0 ? 2 : people }); }
+    // 名單上傳後，伺服器說第 6 個人和名單上原有的人分不出來
+    if (at === '/imports') { staged = (route.request().postDataJSON() as { rows: number }).rows; return json({ batch: 'b1' }); }
+    if (at?.startsWith('/imports/b1')) {
+      if (!at.endsWith('/preview')) return json({ ok: true });
+      return json({ preview: { rosterVersion: 1, staged, expected: staged, duplicates: [], codeClashes: [{ rows: [6], kept: 1, removable: 0 }], added: staged, updated: 0, unchanged: 0, removable: 0, removableSample: [], kept: 0,
+        ask: [], askTotal: 0, trial: false, limit: 500, totalLimit: 550, currentTotal: people, walkIns: 0 } });
+    }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);
