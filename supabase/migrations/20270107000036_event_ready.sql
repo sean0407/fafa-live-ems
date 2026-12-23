@@ -14,6 +14,10 @@ language sql stable security definer set search_path = public, pg_temp as $$
     'questions', (select count(*) from public.questions q where q.event_id = e.id),
     'stations', (select count(*) from public.staff_links l where l.event_id = e.id and l.revoked_at is null),
     'selfCheckin', e.self_checkin,
+    -- 個資刪除後報到與名單都清空了，那時的 0 不是到場人數
+    'purged', e.purged_at is not null,
+    -- 還有幾筆離線紀錄要主辦決定
+    'reconcile', (select count(*) from public.reconcile_items r where r.event_id = e.id and r.status = 'open'),
     'rehearsing', exists (select 1 from public.events c where c.rehearsal_of = e.id),
     'rehearsed', exists (select 1 from public.audit_log a where a.org_id = e.org_id and a.event_id = e.id and a.action = 'rehearsal.start'))
   from public.events e where e.id = p_event and e.org_id = app.authorized_org()

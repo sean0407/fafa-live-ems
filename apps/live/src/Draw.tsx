@@ -43,7 +43,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   /** 伺服器時間的錨點（自動揭曉用）；離線時是 local */
   clock: ClockAnchor | 'local' | null;
   /** 伺服器說沒有權限了：外面的舞台縮圖也要收起來 */
-  onDenied?: () => void;
+  onDenied?: (no: boolean) => void;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState('');
@@ -54,6 +54,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   /** 最近一次動作，舞台有沒有換上去 */
   const [unsynced, setUnsynced] = useState(false);
   const [gone, setGone] = useState(false);
+  const refused = useRef(false);
   /** 正在確認要不要整輪取消的那一輪（記住是哪一輪：畫面換成別輪就收掉） */
   const [cancelling, setCancelling] = useState<string | null>(null);
   /** 整輪取消的原因（留在稽核紀錄）。預設「操作錯誤」：現場最常見，也不會多拖一步。 */
@@ -79,7 +80,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     if (!alive.current) return;
     setError(e.message);
     // 換不到憑證（登出了、被移出這家公司）和伺服器拒絕一樣：把面板收起來
-    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) { setGone(true); onDenied?.(); }
+    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) { refused.current = true; setGone(true); onDenied?.(true); }
   }, [onDenied]);
   /** 只用最後送出的那一次的回應：先送的比較晚回來時不會蓋掉新的 */
   const boardCall = useRef(0);
@@ -88,6 +89,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     try {
       const b = await post<Board>('board');
       if (!alive.current || mine !== boardCall.current) return b;
+      if (!refused.current) onDenied?.(false);
       setBoard(b);
       return b;
     } catch (e) {
@@ -96,7 +98,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
       if (!quiet || f.status === 401 || f.status === 403 || f instanceof FatalConnectError) fail(f);
       return null;
     }
-  }, [post, fail]);
+  }, [post, fail, onDenied]);
 
   // 抽獎的狀態一變（別台控台操作的也算；有人被作廢也算）就重讀獎項的剩餘數量與缺額
   const voidedNow = draw?.phase === 'revealed' ? draw.winners.filter((w) => w.v).length : 0;

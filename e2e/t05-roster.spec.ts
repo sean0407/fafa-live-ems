@@ -210,8 +210,8 @@ test('試用活動 20 人上限、修改與複製活動、開放報到（AC-PLT-
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
   await expect(page.getByRole('button', { name: '開放報到' })).toHaveCount(0);
-  await page.getByLabel('姓名', { exact: true }).fill('開放後才加的人');
   await openAdmin(page, 'roster');
+  await page.getByLabel('姓名', { exact: true }).fill('開放後才加的人');
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await expect(rowsOnPage(page)).toHaveCount(1);
 

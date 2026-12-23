@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { daysUntil, readiness, type ReadyFacts } from '../src/readiness.js';
 
-const EMPTY: ReadyFacts = { status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'off', rehearsing: false, rehearsed: false };
+const EMPTY: ReadyFacts = { status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'off', rehearsing: false, rehearsed: false, purged: false, reconcile: 0 };
 const todo = (f: Partial<ReadyFacts>, custom = false, clone = false) => readiness({ ...EMPTY, ...f }, custom, clone).filter((i) => i.state === 'todo').map((i) => i.key);
 
 describe('活動準備到哪裡', () => {
@@ -27,6 +27,12 @@ describe('活動準備到哪裡', () => {
     expect(todo({ status: 'checkin_open' })).not.toContain('rehearsal');
     expect(todo({ rehearsing: true })).not.toContain('rehearsal');
     expect(readiness(EMPTY, false, true).some((i) => i.key === 'rehearsal')).toBe(false);
+  });
+  it('結束之後只留有東西可以看的，不催不能再做的事（審查回歸）', () => {
+    const all = { status: 'ended', roster: 288, prizes: 3, stations: 1, rehearsed: true };
+    expect(readiness({ ...EMPTY, ...all }, false).map((i) => i.key)).toEqual(['roster', 'prizes', 'checkin']);
+    expect(readiness({ ...EMPTY, status: 'readonly', purged: true, prizes: 3, selfCheckin: 'static' }, false).map((i) => i.key)).toEqual(['prizes', 'checkin']);
+    expect(readiness({ ...EMPTY, ...all, rehearsing: true }, false).some((i) => i.key === 'rehearsal')).toBe(true);
   });
 });
 

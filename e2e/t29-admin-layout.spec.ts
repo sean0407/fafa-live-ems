@@ -38,7 +38,9 @@ test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外�
   const m = await page.evaluate(() => ({ h: innerHeight, scroll: document.documentElement.scrollHeight }));
   expect(m.scroll, '總覽不用捲').toBeLessThanOrEqual(m.h);
   // 沒去過的頁還沒讀資料
-  expect(fake.asked.filter((x) => ['/prizes', '/quizzes', '/checkin', '/winners', '/stage-images'].includes(x))).toEqual([]);
+  expect(fake.asked.filter((x) => ['/prizes', '/quizzes', '/checkin', '/winners', '/stage-images', '/reconcile'].includes(x))).toEqual([]);
+  // 審查回歸：總覽只拿數字，姓名與個人連結要打開名單才讀
+  expect(fake.asked).not.toContain('');
   await shot(page, 'home-1366');
 
   const to = { roster: 'roster-import', prizes: 'prizes-panel', quiz: 'quiz-panel', look: 'look-editor', checkin: 'station-links', rehearsal: 'rehearsal-panel' };
@@ -97,7 +99,11 @@ for (const [width, height] of [[320, 640], [375, 812], [1366, 768]] as const) {
       // 五格選單每一格都按得到
       for (const b of await page.locator('.adm-rail button').all()) { const box = (await b.boundingBox())!; expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44); }
       await shot(page, `full-${key}-${width}`);
-      if (key === 'home') await shot(page, `full-home-${width}-all`, true);
+      if (key === 'home') {
+        await shot(page, `full-home-${width}-all`, true);
+        // 審查回歸：名稱兩行、加上對帳提醒，電腦上還是不用捲
+        if (width >= 800) expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), '總覽不用捲').toBeLessThanOrEqual(0);
+      }
     }
     await page.getByTestId('nav-show').click();
     await page.getByTestId('seg-quiz').click();
@@ -123,6 +129,58 @@ for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const)
     await shot(page, `theme-${theme}`);
   });
 }
+
+test('審查回歸：上面的卡片晚一點才長出來，捲到的那一塊還在畫面裡；使用者自己捲就放手', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { people: 120, prizes: 5, stations: 4, slowCheckin: 700 });
+  await page.getByTestId('seat-rehearsal').click();
+  await expect(page.getByTestId('station-links')).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('rehearsal-panel').getByRole('heading')).toBeInViewport();
+  expect(await page.getByTestId('rehearsal-panel').evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, -5000);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('審查回歸：修改活動填到一半，換頁再回來還在', async ({ page }) => {
+  await open(page);
+  await openAdmin(page, 'settings');
+  await page.getByRole('button', { name: '修改活動' }).click();
+  await page.getByTestId('event-settings').getByLabel('修改活動的名稱').fill('改到一半的名稱');
+  await openAdmin(page, 'roster');
+  await openAdmin(page, 'settings');
+  await expect(page.getByTestId('event-settings').getByLabel('修改活動的名稱')).toHaveValue('改到一半的名稱');
+});
+
+test('審查回歸：結束後不催準備；個資刪掉後不說「0 人到場」；頁首的狀態跟著伺服器', async ({ browser }) => {
+  const at = async (o: FakeAdminOptions) => { const page = await browser.newPage({ viewport: { width: 1366, height: 768 } }); await open(page, o); return page; };
+  let page = await at({ people: 120, prizes: 5, status: 'ended' });
+  await expect(page.getByTestId('overview')).toContainText('96 人到場');
+  await expect(page.locator('.hub-seat:not([data-state="done"])')).toHaveCount(0);
+  await page.getByTestId('seat-roster').click();
+  await expect(page.getByTestId('roster-list')).toBeInViewport();
+  await page.close();
+
+  page = await at({ people: 0, prizes: 5, status: 'readonly', purged: true, open: 2 });
+  await expect(page.getByTestId('overview-core')).toHaveText('已結束');
+  await expect(page.getByTestId('overview')).not.toContainText('人到場');
+  await expect(page.getByTestId('seat-roster')).toHaveCount(0);
+  await expect(page.getByTestId('overview-reconcile')).toHaveCount(0);
+  await page.close();
+
+  page = await at({ people: 10, status: 'checkin_open', staleStatus: 'draft' });
+  await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
+  await page.close();
+
+  // 彩排用的分身沒有自己的設定：不放一頁空白的
+  page = await at({ people: 10, clone: true });
+  await expect(page.getByTestId('nav-settings')).toHaveCount(0);
+  await expect(page.getByTestId('rehearsal-banner')).toContainText('ABCD2345');
+  await page.close();
+});
 
 test('每一頁都沒有無障礙問題；只用鍵盤也換得了頁', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });

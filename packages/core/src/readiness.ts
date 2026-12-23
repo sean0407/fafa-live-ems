@@ -12,6 +12,10 @@ export interface ReadyFacts {
   /** 還能用的報到站連結 */
   stations: number;
   selfCheckin: 'off' | 'static' | 'dynamic';
+  /** 名單等個資已經刪除：人數都是 0，不能當成到場人數 */
+  purged: boolean;
+  /** 還有幾筆離線紀錄要主辦決定 */
+  reconcile: number;
   rehearsing: boolean;
   rehearsed: boolean;
 }
@@ -25,6 +29,7 @@ export interface ReadyItem { key: ReadyKey; state: ReadyState }
  * 六件事的狀態，照準備的順序。
  * 節目至少要有一樣：沒有獎項、有題目的活動只玩問答，不催獎項；反過來也一樣。外觀用預設的也能開場。
  * 彩排用的分身不必再彩排，沒有這一件。
+ * 結束之後不能再準備：只留有東西可以看的。
  */
 export function readiness(f: ReadyFacts, custom: boolean, rehearsalClone = false): ReadyItem[] {
   const items: ReadyItem[] = [
@@ -35,7 +40,8 @@ export function readiness(f: ReadyFacts, custom: boolean, rehearsalClone = false
     { key: 'checkin', state: f.stations > 0 || f.selfCheckin !== 'off' ? 'done' : 'todo' },
     { key: 'rehearsal', state: f.rehearsed || f.rehearsing ? 'done' : f.status === 'draft' ? 'todo' : 'extra' },
   ];
-  return rehearsalClone ? items.filter((i) => i.key !== 'rehearsal') : items;
+  const closed = f.status === 'ended' || f.status === 'readonly';
+  return items.filter((i) => (i.key === 'rehearsal' ? !rehearsalClone && (!closed || f.rehearsing) : !closed || i.state === 'done'));
 }
 
 /** 台北時間的今天到活動日還有幾天（當天是 0，過了是負的）。date 是 YYYY-MM-DD。 */

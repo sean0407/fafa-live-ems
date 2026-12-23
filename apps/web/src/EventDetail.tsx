@@ -33,7 +33,7 @@ export interface EventRow {
 interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; category: Category; source: 'import' | 'manual' | 'walk_in'; hasVerifyCode: boolean; link: string }
 interface Usage { trial: boolean; limit: number; roster: number; total: number }
 interface LastImport { batch: string; appliedAt: string; summary: { added: number; updated: number; removed: number }; canUndo: boolean }
-interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null; attendees: Attendee[]; search: string; look: Look; /** 這場活動現在的彩排分身 */ rehearsal?: string | null }
+interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null; /** 有沒有連名單一起給（總覽不拿姓名） */ listed: boolean; attendees: Attendee[]; search: string; look: Look; /** 這場活動現在的彩排分身 */ rehearsal?: string | null }
 
 export const STATUS_LABELS: Record<string, string> = { draft: '準備中', checkin_open: '已開放報到', live: '進行中', ended: '已結束', readonly: '已結束（只能查看）' };
 const SOURCE_LABELS = { import: '', manual: '個別新增', walk_in: '現場新增' } as const;
@@ -55,12 +55,12 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
   const [notice, setNotice] = useState('');
   // 匯入控台備份檔之後重讀對帳
   const [imported, setImported] = useState(0);
-  /** 還有幾筆離線紀錄要主辦決定（對帳那一塊讀到的） */
-  const [toReconcile, setToReconcile] = useState(0);
   /** 個資刪除後加一：拿著名單、得獎者的卡片整個重新載入，不留舊的姓名在畫面上 */
   const [purges, setPurges] = useState(0);
   const [query, setQuery] = useState('');
-  const [panel, setPanel] = useState<'none' | 'edit' | 'copy' | 'open' | 'undo' | 'rehearse' | 'rehearse-end'>('none');
+  const [panel, setPanel] = useState<'none' | 'open' | 'undo' | 'rehearse' | 'rehearse-end'>('none');
+  /** 修改、複製的表單另外記：換頁再回來，填到一半的還在 */
+  const [form, setForm] = useState<'none' | 'edit' | 'copy'>('none');
   const [allHere, setAllHere] = useState(true);
   // 從控台的「開啟對帳」連結進來的：直接到現場那一頁
   const [view, setView] = useState<EventView>(() => (window.location.hash === `#reconcile:${id}` ? 'live' : 'home'));
@@ -77,23 +77,29 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
     setView(to);
     setGoal(at);
   };
-  // 那一塊可能還在讀（有些卡片讀到資料才出現）：最多等 3 秒
+  // 那一塊可能還在讀（有些卡片讀到資料才出現），上面的卡片晚一點才長出來也會把它推走：
+  // 捲到之後看著它，位置不再變才放手；使用者自己捲或按了就不再動
   useEffect(() => {
     if (!goal) return;
     const until = Date.now() + 3000;
-    const find = () => {
+    let settled = 0;
+    let top = NaN;
+    const hold = () => {
       const el = page.current?.querySelector<HTMLElement>(`[data-testid="${goal}"]`);
-      if (!el && Date.now() < until) return;
-      clearInterval(timer);
-      setGoal(null);
-      if (!el) return;
-      el.scrollIntoView({ block: 'start' });
-      const head = el.querySelector<HTMLElement>('h2, h3') ?? el;
-      head.tabIndex = -1;
-      head.focus({ preventScroll: true });
+      if (el) {
+        const head = el.querySelector<HTMLElement>('h2, h3') ?? el;
+        if (document.activeElement !== head) { head.tabIndex = -1; head.focus({ preventScroll: true }); }
+        if (!(Math.abs(el.getBoundingClientRect().top - top) <= 1)) { el.scrollIntoView({ block: 'start' }); settled = Date.now(); }
+        top = el.getBoundingClientRect().top;
+        if (Date.now() - settled > 800) return setGoal(null);
+      }
+      if (Date.now() > until) setGoal(null);
     };
-    const timer = setInterval(find, 60);
-    return () => clearInterval(timer);
+    const timer = setInterval(hold, 60);
+    const mine = () => setGoal(null);
+    const kinds = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    for (const k of kinds) window.addEventListener(k, mine, { passive: true });
+    return () => { clearInterval(timer); for (const k of kinds) window.removeEventListener(k, mine); };
   }, [goal]);
   const { error, busy, run } = useAsync();
   // 搜尋打得快時，只留最後一次的結果
@@ -108,16 +114,21 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
 
   // 每重讀一次活動（匯入、復原、改名單之後都會）就加一：獎項區跟著重讀符合人數與部門、標籤的選項
   const [loads, setLoads] = useState(0);
+  // 名單有姓名與個人連結：去過「名單」那一頁才讀
+  const wantsRoster = useRef(false);
+  if (view === 'roster') wantsRoster.current = true;
   const load = useCallback((q = '') => run(async () => {
     const mine = ++latest.current;
     const edits = lookEdits.current;
     // 搜尋的字放在請求內容，不放網址（網址會留在存取紀錄）
-    const next = await api<Detail>(q ? `/events/${id}/search` : `/events/${id}`, q ? { method: 'POST', body: JSON.stringify({ q }) } : undefined);
+    const next = await api<Detail>(q ? `/events/${id}/search` : `/events/${id}${wantsRoster.current ? '' : '?roster=0'}`, q ? { method: 'POST', body: JSON.stringify({ q }) } : undefined);
     if (mine !== latest.current || !alive.current) return;
     setData((d) => (d && edits !== lookEdits.current ? { ...next, look: d.look } : next));
     setLoads((n) => n + 1);
   }), [id, run]);
   useEffect(() => { void load(); }, [load]);
+  const missing = view === 'roster' && data !== null && !data.listed;
+  useEffect(() => { if (missing) void load(); }, [missing, load]);
 
   // 最近一次匯入換了（別人又匯入了一次）：關掉還開著的復原確認，請主辦看過新的再決定
   const lastBatch = data?.lastImport?.batch ?? null;
@@ -190,20 +201,20 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
   );
 
   const consoleLink = <a className="btn primary" href={`/live/console/${id}`} target="_blank" rel="noopener">{rehearsing ? '開啟彩排控台' : '開啟控台'}</a>;
-  const seat = (key: ReadyKey) => { const to = SEAT_AT[key]; go(to.view, to.at, to.part); };
+  const seat = (key: ReadyKey) => { const to = SEAT_AT[key]; go(to.view, key === 'roster' && closed ? 'roster-list' : to.at, to.part); };
   /** 還沒去過的頁不載入 */
   const has = (key: string) => seen.current.has(key);
   return (
     <div className="adm">
       <EventRail view={view} onPick={(t) => go(t)} />
-      <div className="adm-body" ref={page}>
+      <div className="adm-body" data-view={view} ref={page}>
         <header className="adm-head" data-view={view}>
           <div className="row adm-tools">
             <button className="quiet" onClick={onBack}>← 回活動列表</button>
-            <button aria-pressed={view === 'settings'} data-testid="nav-settings" onClick={() => go('settings')}>活動設定</button>
+            {!rehearsing && <button aria-pressed={view === 'settings'} data-testid="nav-settings" onClick={() => go('settings')}>活動設定</button>}
           </div>
           <div className="adm-title">
-            <h1>{event.name}{rehearsing && <span className="tag" data-testid="rehearsal-tag">彩排</span>}</h1>
+            <h1 title={event.name}>{event.name}{rehearsing && <span className="tag" data-testid="rehearsal-tag">彩排</span>}</h1>
             <p>
               <span>{dayText(event.event_date)}{event.starts_at ? ` ${taipeiTime(event.starts_at)}` : ''}{closed ? '' : waitText(daysUntil(event.event_date, Date.now()))}</span>
               <span className="tag" data-testid="event-status">{STATUS_LABELS[event.status] ?? event.status}</span>
@@ -215,7 +226,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         </header>
         {rehearsing && (
           <section className="card stack rehearsal-banner" data-testid="rehearsal-banner">
-            <p style={{ margin: 0 }}><strong>這是彩排用的分身。</strong>名單、獎項、題庫、主視覺、舞台圖片是從正式活動複製來的；在這裡的報到、抽獎、問答都不會進正式紀錄。個人連結與活動 QR 也是彩排專用的，彩排結束就失效。</p>
+            <p style={{ margin: 0 }}><strong>這是彩排用的分身。</strong>名單、獎項、題庫、主視覺、舞台圖片是從正式活動複製來的；在這裡的報到、抽獎、問答都不會進正式紀錄。個人連結與活動 QR 也是彩排專用的，彩排結束就失效。活動代碼 {event.code}。</p>
             <div className="row">
               <button onClick={() => onOpen(event.rehearsal_of!)}>回正式活動</button>
               {panel !== 'rehearse-end' && <button onClick={() => setPanel('rehearse-end')}>結束彩排並清除…</button>}
@@ -228,11 +239,8 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
 
-        <div hidden={view !== 'home'}>
-          {view === 'home' && toReconcile > 0 && (
-            <div className="warn row" role="status" data-testid="overview-reconcile"><span>離線紀錄有 {toReconcile} 筆要你決定。</span><button onClick={() => go('live', 'reconcile-panel')}>去對帳</button></div>
-          )}
-          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} onSeat={seat} onWinners={() => go('live', 'winners-panel')} />}
+        <div className="adm-home" hidden={view !== 'home'}>
+          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} onSeat={seat} onWinners={() => go('live', 'winners-panel')} onReconcile={() => go('live', 'reconcile-panel')} status={event.status} onStale={reload} />}
         </div>
 
         <div hidden={view !== 'roster'}>{has('roster') && <>
@@ -264,7 +272,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
           )}
 
           {!closed && <AddAttendee eventId={id} onAdded={() => void load(query)} />}
-          <section className="card stack">
+          <section className="card stack" data-testid="roster-list">
             <h2 style={{ margin: 0 }}>名單（{usage.total} 人）</h2>
             <form role="search" className="row" onSubmit={(e) => { e.preventDefault(); void load(query); }}>
               <label style={{ flex: '1 1 200px' }}>搜尋姓名或員工編號
@@ -274,7 +282,8 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
               {data.search && <button type="button" style={{ alignSelf: 'end' }} onClick={() => { setQuery(''); void load(''); }}>清除</button>}
             </form>
             {data.search && <p className="muted" style={{ margin: 0 }}>「{data.search}」找到 {data.attendees.length} 位{data.attendees.length >= 200 ? '以上（只顯示前 200 位）' : ''}。</p>}
-            {!data.search && usage.total > data.attendees.length && <p className="muted" style={{ margin: 0 }}>只顯示前 {data.attendees.length} 位，其他人請用搜尋。</p>}
+            {data.listed && !data.search && usage.total > data.attendees.length && <p className="muted" style={{ margin: 0 }}>只顯示前 {data.attendees.length} 位，其他人請用搜尋。</p>}
+            {!data.listed && !error && <p className="muted" role="status" style={{ margin: 0 }}>名單讀取中⋯</p>}
             <div className="table-wrap">
               {/* 手機上左右捲著看，欄位才不會被擠成一行一個字 */}
               <table style={{ minWidth: 860 }}>
@@ -317,9 +326,9 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         </>}</div>
 
         <div hidden={view !== 'live'}>
-          {/* 要主辦決定的放最上面；一直都讀，總覽才能提醒 */}
-          <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} onOpenCount={setToReconcile} />
           {has('live') && <>
+            {/* 要主辦決定的放最上面 */}
+            <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} />
             {event.status === 'draft' && (
               <section className="card stack" data-testid="open-panel">
                 <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -383,10 +392,10 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
               <h2 style={{ margin: 0 }}>活動設定</h2>
               <p className="muted" style={{ margin: 0 }}>{event.event_date.slice(0, 10)}{event.starts_at ? ` ${taipeiTime(event.starts_at)} 開始` : ''}・活動代碼 {event.code}</p>
               <div className="row">
-                {!closed && <button onClick={() => setPanel(panel === 'edit' ? 'none' : 'edit')}>修改活動</button>}
-                <button onClick={() => setPanel(panel === 'copy' ? 'none' : 'copy')}>複製活動</button>
+                {!closed && <button onClick={() => setForm(form === 'edit' ? 'none' : 'edit')}>修改活動</button>}
+                <button onClick={() => setForm(form === 'copy' ? 'none' : 'copy')}>複製活動</button>
               </div>
-              {panel === 'edit' && (
+              {form === 'edit' && (
                 <EventForm
                   title="修改活動" submit="儲存" busy={busy} withTime
                   initial={{ name: event.name, date: event.event_date.slice(0, 10), time: taipeiTime(event.starts_at) }}
@@ -396,19 +405,20 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
                   askBefore={(v) => (!usage.trial && event.can_reschedule && event.paid_date && v.date > event.paid_date
                     ? `改期只有一次。改到 ${v.date} 之後，可以使用到 ${lastMinute(new Date(usableUntil(v.date)).toISOString())}（台北時間），之後不能再改期。`
                     : null)}
-                  onCancel={() => setPanel('none')}
+                  onCancel={() => setForm('none')}
                   onSubmit={(v, confirmed) => act(async () => {
                     const r = await api<{ extended?: boolean; opens?: 'moved' | 'cancelled' | null }>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify({ name: v.name, date: v.date, startsAt: v.time ? `${v.date}T${v.time}:00+08:00` : null, confirmReschedule: confirmed }) });
+                    setForm('none');
                     return `${r.extended ? '已改期，使用期限也一起延長了。' : '已儲存。'}${r.opens === 'moved' ? '自動開放報到的時間也跟著改了，請到報到設定確認。' : r.opens === 'cancelled' ? '改期後的自動開放時間已經過了，所以取消了；要自動開放請到報到設定重新設定。' : ''}`;
                   })}
                 />
               )}
-              {panel === 'copy' && (
+              {form === 'copy' && (
                 <EventForm
                   title="複製成新的活動" submit="複製" busy={busy}
                   hint="會帶走設定、獎項、題庫、主視覺與舞台圖片，不含名單與紀錄。新活動從試用開始。"
                   initial={{ name: `${event.name}（複製）`.slice(0, 100), date: event.event_date.slice(0, 10), time: '' }}
-                  onCancel={() => setPanel('none')}
+                  onCancel={() => setForm('none')}
                   onSubmit={(v) => run(async () => {
                     const r = await api<{ event: { id: string } }>(`/events/${id}/copy`, { method: 'POST', body: JSON.stringify({ name: v.name, date: v.date }) });
                     if (alive.current) onOpen(r.event.id);
@@ -417,7 +427,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
               )}
             </section>
           )}
-          {!rehearsing && <OrderPanel eventId={id} refreshKey={`${event.event_date}|${event.status}|${usage.roster}`} onActivated={reload} />}
+          {!rehearsing && <OrderPanel eventId={id} trial={event.trial} refreshKey={`${event.event_date}|${event.status}|${usage.roster}`} onActivated={reload} />}
           {!rehearsing && <DataPanel eventId={id} eventName={event.name} refreshKey={`${event.status}|${event.event_date}|${event.trial}|${usage.total}`}
             onDeleted={onBack} onPurged={() => { setPurges((n) => n + 1); reload(); }} />}
         </>}</div>

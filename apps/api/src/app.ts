@@ -1843,13 +1843,14 @@ orgScoped.get('/events/:id/ready', async (c) => {
   return c.json(row.v);
 });
 
-orgScoped.get('/events/:id', (c) => eventDetail(c, ''));
+// 名單有姓名與個人連結：打開「名單」那一頁才要（roster=0 就不給）
+orgScoped.get('/events/:id', (c) => eventDetail(c, '', c.req.query('roster') !== '0'));
 orgScoped.post('/events/:id/search', async (c) => {
   const body = (await jsonBody(c, 1024)) as { q?: unknown } | null;
   return eventDetail(c, typeof body?.q === 'string' ? body.q : '');
 });
 
-async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: string): Promise<Response> {
+async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: string, listed = true): Promise<Response> {
   const id = c.req.param('id') ?? '';
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const origin = new URL(c.req.url).origin;
@@ -1861,7 +1862,7 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
     if (!event) return null;
     const [usage] = await q<{ trial: boolean; roster_limit: number; roster: number; total: number }>('select * from app.roster_usage($1)', [id]);
     const [lastImport] = await q<{ batch: string; applied_at: string; summary: Record<string, number>; can_undo: boolean }>('select * from app.import_last($1)', [id]);
-    const rows = await q<{ id: string; short_id: number; name: string; employee_no: string | null; department: string | null; table_label: string | null; category: string; source: string; code_version: number; has_verify: boolean }>(
+    const rows = !listed ? [] : await q<{ id: string; short_id: number; name: string; employee_no: string | null; department: string | null; table_label: string | null; category: string; source: string; code_version: number; has_verify: boolean }>(
       `select id, short_id, name, employee_no, department, table_label, category, source, code_version,
               exists (select 1 from attendee_verify_codes v where v.attendee_id = attendees.id) as has_verify
        from attendees
@@ -1899,6 +1900,7 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
       appliedAt: result.lastImport.applied_at, summary: result.lastImport.summary, canUndo: result.lastImport.can_undo,
     },
     attendees,
+    listed,
     search,
     look: buildLook(id, result.look),
     // 這場活動現在的彩排分身（沒有就是 null）；自己是分身時，event.rehearsal_of 是正式活動的編號

@@ -1,5 +1,7 @@
 # 主題設計規格：控台、報到站、後台（T02d、T02e 照這份做）
 
+> 後來多了第四個主題「圓桌」（`roundtable`），現在是活動與後台的預設。下面的表只列前三個；圓桌的顏色以 `packages/core/src/theme.ts` 為準，造型在 `apps/web/src/admin.css`、`packages/ui`。
+
 T02a～c 已經做好的：活動的 `theme`（`newspaper` 號外、`broadcast` 轉播、`ticket` 摸彩券）、舞台、參加者手機頁、後台「主視覺」頁。
 這份寫剩下兩片的設計。長相以 `design/directions-v2.html` 的「後台 名單」「控台 抽獎」樣板為準，這裡只補樣板沒講的。
 
@@ -54,7 +56,7 @@ T02a～c 已經做好的：活動的 `theme`（`newspaper` 號外、`broadcast` 
 
 ## 2. 後台外觀（T02e）
 
-三選一放在設定裡，存在這台裝置：`localStorage['fafa.admin.theme']`，值是三個主題名之一，沒有或看不懂就 `ticket`。在 `apps/web/src/main.tsx` 畫第一個畫面之前就 `applyTheme(document.documentElement, theme, null, 'admin')`，不要先閃一下預設的樣子。**admin 模式不吃主辦主色**（後台跨活動，用主題自己的預設主色：號外 `#c4301b`、轉播 `#ffd60a`、摸彩券 `#0c5a47`），活動的主色只出現在「主視覺」頁的預覽裡。
+四選一放在活動列表的頂列，存在這台裝置：`localStorage['fafa.admin.theme']`，值是四個主題名之一，沒有或看不懂就 `roundtable`。在 `apps/web/src/main.tsx` 畫第一個畫面之前就 `applyTheme(document.documentElement, theme, null, 'admin')`，不要先閃一下預設的樣子。**admin 模式不吃主辦主色**（後台跨活動，用主題自己的預設主色：號外 `#c4301b`、轉播 `#ffd60a`、摸彩券 `#0c5a47`），活動的主色只出現在「主視覺」頁的預覽裡。
 
 | 變數（admin） | 號外 | 轉播（亮） | 摸彩券 |
 |---|---|---|---|

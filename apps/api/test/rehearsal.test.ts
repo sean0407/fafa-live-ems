@@ -269,17 +269,32 @@ describe('後台總覽：準備到哪裡', () => {
 
   it('照實數名單、獎項、題目、報到站；現場新增的人、加碼的獎項、停用的連結不算準備好；只有數字，沒有名字', async () => {
     const blank = (await api('POST', '/api/events', { name: '剛建立', date: '2027-01-22' })).json.event as { id: string };
-    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false });
+    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false, purged: false, reconcile: 0 });
 
     const ev = await makeEvent(6);
     const link = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '大門' })).json.link as { id: string };
     expect(await ready(ev.id)).toMatchObject({ roster: 6, prizes: 1, questions: 1, stations: 1 });
     await admin("update attendees set source = 'walk_in' where id = (select id from attendees where event_id = $1 limit 1)", [ev.id]);
-    await admin("update prizes set kind = 'bonus' where event_id = $1", [ev.id]);
+    await admin("update prizes set kind = 'bonus', auto_reveal = null where event_id = $1", [ev.id]);
     await admin('update staff_links set revoked_at = now() where id = $1', [link.id]);
     const res = await call('GET', `/api/events/${ev.id}/ready`, { user: owner, org: orgId });
     expect(res.json).toMatchObject({ roster: 5, prizes: 0, questions: 1, stations: 0 });
     expect(res.text).not.toContain('同仁');
+    // 要主辦決定的離線紀錄只算還沒決定的；個資刪掉之後，0 人不是到場人數
+    await admin("insert into reconcile_items (org_id, event_id, kind, key, status) values ($1, $2, 'chain_gap', 'a', 'open'), ($1, $2, 'chain_gap', 'b', 'kept')", [orgId, ev.id]);
+    expect(await ready(ev.id)).toMatchObject({ reconcile: 1, purged: false });
+    await admin('update events set purged_at = now() where id = $1', [ev.id]);
+    expect(await ready(ev.id)).toMatchObject({ purged: true });
+  });
+
+  it('活動頁只要設定時不給名單：沒有姓名、員工編號與個人連結；打開名單才給', async () => {
+    const ev = await makeEvent(3);
+    const light = await call('GET', `/api/events/${ev.id}?roster=0`, { user: owner, org: orgId });
+    expect(light.json).toMatchObject({ listed: false, attendees: [], usage: { roster: 3 } });
+    expect(light.text).not.toContain('同仁');
+    const full = await call('GET', `/api/events/${ev.id}`, { user: owner, org: orgId });
+    expect(full.json.listed).toBe(true);
+    expect(full.json.attendees).toHaveLength(3);
   });
 
   it('彩排中、彩排過都看得到；不能讀操作紀錄的成員也一樣；別家公司讀不到', async () => {

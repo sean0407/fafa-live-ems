@@ -34,7 +34,7 @@ export const lookChanged = (look: Look): boolean => look.theme !== DEFAULT_THEME
 
 /** 桌子中央：這場活動現在最重要的一句話。 */
 function core(f: ReadyFacts, left: number): { big: string; small?: string } {
-  if (f.status === 'ended' || f.status === 'readonly') return { big: '已結束', small: `${f.checkin.checkedIn} 人到場` };
+  if (f.status === 'ended' || f.status === 'readonly') return { big: '已結束', ...(f.purged ? {} : { small: `${f.checkin.checkedIn} 人到場` }) };
   if (f.status !== 'draft') return { big: `${f.checkin.checkedIn} 人`, small: `已報到，名單共 ${f.checkin.total} 人` };
   return left > 0 ? { big: `還差 ${left} 件` } : { big: '可以開場' };
 }
@@ -43,8 +43,10 @@ function core(f: ReadyFacts, left: number): { big: string; small?: string } {
  * 總覽：一張圓桌，中央是現在的進度與「開啟控台」，座位是要準備的六件事。
  * 紅圈是還沒好的；點座位就到那一塊。每次回到總覽都重讀，數字是現在的。
  */
-export function EventOverview({ id, look, clone, onSeat, onWinners }: {
-  id: string; look: Look; clone: boolean; onSeat: (key: ReadyKey) => void; onWinners: () => void;
+export function EventOverview({ id, look, clone, onSeat, onWinners, onReconcile, status, onStale }: {
+  id: string; look: Look; clone: boolean; onSeat: (key: ReadyKey) => void; onWinners: () => void; onReconcile: () => void;
+  /** 活動頁現在顯示的狀態；和伺服器不同（定時開放、別人結束了活動）就請它重讀 */
+  status: string; onStale: () => void;
 }) {
   const [facts, setFacts] = useState<ReadyFacts | null>(null);
   const [error, setError] = useState('');
@@ -64,12 +66,19 @@ export function EventOverview({ id, look, clone, onSeat, onWinners }: {
     return () => document.removeEventListener('visibilitychange', back);
   }, [load]);
 
+  const stale = facts !== null && facts.status !== status;
+  useEffect(() => { if (stale) onStale(); }, [stale, onStale]);
+
   const items: ReadyItem[] = facts ? readiness(facts, lookChanged(look), clone) : [];
   const left = items.filter((i) => i.state === 'todo').length;
   const say = facts && core(facts, left);
   const over = facts?.status === 'ended' || facts?.status === 'readonly';
   return (
-    <div className="hub" data-testid="overview" data-left={facts ? left : undefined} data-ready={facts ? 'yes' : 'no'}>
+    <div className="hub-page">
+    {!!facts?.reconcile && facts.status !== 'readonly' && (
+      <div className="warn row" role="status" data-testid="overview-reconcile"><span>離線紀錄有 {facts.reconcile} 筆要你決定。</span><button onClick={onReconcile}>去對帳</button></div>
+    )}
+    <div className="hub-room"><div className="hub" data-testid="overview" data-left={facts ? left : undefined} data-ready={facts ? 'yes' : 'no'}>
       <div className="hub-core">
         {say ? <strong data-testid="overview-core">{say.big}</strong> : <strong>{error ? '讀不到進度' : '讀取中⋯'}</strong>}
         {say?.small && <span>{say.small}</span>}
@@ -87,6 +96,7 @@ export function EventOverview({ id, look, clone, onSeat, onWinners }: {
           </button>
         );
       })}
+    </div></div>
     </div>
   );
 }

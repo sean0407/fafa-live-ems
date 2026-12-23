@@ -24,6 +24,12 @@ export interface FakeAdminOptions {
   name?: string; status?: string; people?: number; prizes?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
   /** 塞滿長文字 */
   long?: boolean;
+  /** 個資已經刪除 */
+  purged?: boolean;
+  /** 報到設定晚多久才讀到（毫秒） */
+  slowCheckin?: number;
+  /** 頁首讀到的狀態比伺服器舊（定時開放剛發生）：第一次讀到的 */
+  staleStatus?: string;
 }
 
 export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{ asked: string[] }> {
@@ -49,7 +55,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       attendees: Array.from({ length: Math.min(people, 200) }, (_, i) => ({ id: `a${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', table: `${i % 20}`, category: 'employee', source: 'import', hasVerifyCode: false, link: `https://example.test/a/ABCD2345#t=${i}` })),
     }),
     '/ready': () => ({
-      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: false, rehearsed: !!o.rehearsed,
+      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: false, rehearsed: !!o.rehearsed, purged: !!o.purged, reconcile: o.open ?? 0,
     }),
     '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
     '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),
@@ -64,13 +70,16 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test', app_metadata: {}, user_metadata: {}, created_at: '' } },
   });
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     const json = (v: unknown, code = 200) => route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
     if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: [org], invites: [] }); }
     if (path === '/api/events') return json({ events: [event] });
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
-    if (at !== null) asked.push(at);
+    if (at !== null) asked.push(at + url.search);
+    if (at === '/checkin' && o.slowCheckin) await new Promise((r) => setTimeout(r, o.slowCheckin));
+    if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? v.attendees : [] }); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);
   });

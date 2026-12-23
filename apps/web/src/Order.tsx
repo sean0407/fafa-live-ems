@@ -29,7 +29,7 @@ const addonNames = (keys: readonly string[]) => ADDONS.filter((a) => keys.includ
 /**
  * refreshKey：活動頁的日期、狀態、名單人數。這些變了就重新讀一次（期限、可選級距跟著變）。
  */
-export function OrderPanel({ eventId, refreshKey, onActivated }: { eventId: string; refreshKey: string; onActivated: () => void }) {
+export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventId: string; /** 活動頁現在當它是試用的 */ trial: boolean; refreshKey: string; onActivated: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [tier, setTier] = useState<TierKey | ''>('');
   const [addons, setAddons] = useState<AddonKey[]>([]);
@@ -41,14 +41,14 @@ export function OrderPanel({ eventId, refreshKey, onActivated }: { eventId: stri
   const { error, busy, run } = useAsync();
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const wasTrial = useRef<boolean | null>(null);
+  const wasTrial = useRef(trial);
 
   const fetchInfo = useCallback(async () => {
     const next = await api<Info>(`/events/${eventId}/order`);
     if (!alive.current) return;
     setInfo(next);
     // 平台剛確認收款：活動頁的上限與試用字樣跟著更新
-    if (wasTrial.current === true && !next.trial) onActivated();
+    if (wasTrial.current && !next.trial) onActivated();
     wasTrial.current = next.trial;
   }, [eventId, onActivated]);
   const load = useCallback(() => run(fetchInfo), [run, fetchInfo]);

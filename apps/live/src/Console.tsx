@@ -57,8 +57,10 @@ export function Console({ eventId }: { eventId: string }) {
   /** 確定不能用了（沒有權限、活動不見了、要重新登入、版本太舊）：操作區與離線區塊收起來。暫時連不上不算。 */
   const [fatal, setFatal] = useState(false);
   /** 抽獎或問答的請求被伺服器說沒有權限了：縮圖也收起來，不留得獎者 */
-  const [denied, setDenied] = useState(false);
-  const onDenied = useRef(() => setDenied(true));
+  // 哪一塊操作面板說沒有權限；那一塊重新開始後又讀得到，縮圖就跟著回來
+  const [denied, setDenied] = useState({ draw: false, quiz: false });
+  const onDrawDenied = useRef((no: boolean) => setDenied((d) => (d.draw === no ? d : { ...d, draw: no })));
+  const onQuizDenied = useRef((no: boolean) => setDenied((d) => (d.quiz === no ? d : { ...d, quiz: no })));
   /** 房間說現在是不是離線（null：還沒連上過） */
   const [roomOffline, setRoomOffline] = useState<boolean | null>(null);
   const [offNotice, setOffNotice] = useState('');
@@ -463,12 +465,12 @@ export function Console({ eventId }: { eventId: string }) {
   // 這台自己也載一次（和舞台同一套規則）：載不到就講明，不要看起來像已經投出去了
   const imageLoad = useImageLoad(scene === 'image' && image ? stageImageUrl(eventId, image) : null);
 
-  function pickScene(s: Scene, i: string | null = null) {
+  function pickScene(s: Scene, i: string | null = null, byHand = true) {
     // 這一次按的才算數：離線時換的、還在等著送的那個取消
     setResend(null);
     // 自己換的場景：操作區跟著換到用得到的面板（別人換的不跟，免得正在做的事被換掉）
     const follow = TAB_OF[s];
-    if (follow) showTab.current(follow);
+    if (follow && byHand) showTab.current(follow);
     if (status === 'online') {
       client.current?.send({ t: 'scene', s, ...(i ? { i } : {}) });
       if (unsent.current) { unsent.current = { scene: s, image: i }; void data.patch({ scene: s, image: i, sceneDirty: true }); }
@@ -479,7 +481,7 @@ export function Console({ eventId }: { eventId: string }) {
 
   // 離線時在這台準備、開始、揭曉一輪：大螢幕跟著換到抽獎（和線上由房間換的規則一樣，不用另外按一次）
   const toScene = useRef((s: Scene): void => { void s; });
-  toScene.current = (s) => { if (scene !== s) pickScene(s); };
+  toScene.current = (s) => { if (scene !== s) pickScene(s, null, false); };
   const offlineDraw = useRef((view: DrawView | null, base?: number) => {
     const was = drawNow.current;
     applyDraw.current(view, base);
@@ -507,14 +509,16 @@ export function Console({ eventId }: { eventId: string }) {
   // 個人問答只有房間有：離線進行但還連得上時，舞台停在目前的進度；連不上就收起來
   const stageQuiz = offlineHere && status !== 'online' ? null : quiz;
   const stageDrawNow = offlineHere ? stageLocal.draw : stageDraw;
+  // 和伺服器斷線、還沒切離線：不知道舞台現在怎樣，縮圖標成斷線前的畫面，不當成現在的
+  const stale = status !== 'online' && !offlineHere;
   const stageBox = (
     /* 舞台現在的畫面：縮圖給眼睛看，下面一行字說明現在是什麼 */
-    <div className="stage-mini" data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
+    <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
-      {!fatal && !denied && <StageLive eventId={eventId} look={eventLook} scene={stageNowShown.scene} image={stageNowShown.image ? stageImageUrl(eventId, stageNowShown.image) : null} offline={offlineHere} online={status === 'online'}
+      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={stageNowShown.scene} image={stageNowShown.image ? stageImageUrl(eventId, stageNowShown.image) : null} offline={offlineHere} online={status === 'online'}
         feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} getToken={getToken.current} />}
       <p className="stage-mini-note">
-        <span className="muted">目前舞台</span>
+        <span className="muted">{stale ? '斷線前的舞台' : '目前舞台'}</span>
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
         <strong data-testid="console-scene">{scene === 'image' ? shownImage?.name ?? '圖片' : scene ? SCENE_LABELS[scene] : '—'}</strong>
         {scene === 'image' && imageLoad === 'failed' && <span role="alert" data-testid="stage-mini-failed">圖片載不下來，舞台會停在待機</span>}
@@ -633,9 +637,9 @@ export function Console({ eventId }: { eventId: string }) {
             <fieldset className="plain" disabled={!mine || !!offline} data-testid="control-area" key={control?.epoch ?? -1}>
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
-                {!offline && <QuizConsole show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onDenied.current} />}
+                {!offline && <QuizConsole show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
                 {!offline && <DrawPanel show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
-                  epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} onDenied={onDenied.current} />}
+                  epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} onDenied={onDrawDenied.current} />}
               </fieldset>
             </fieldset>
           ))}

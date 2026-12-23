@@ -85,7 +85,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   /** drawing：有抽獎還沒揭曉 */
   eventId: string; online: boolean; drawing: boolean; view: QuizView | null; team: TeamView | null; skew: number; getToken: () => Promise<string>;
   /** 伺服器說沒有權限了：外面的舞台縮圖也要收起來 */
-  onDenied?: () => void;
+  onDenied?: (no: boolean) => void;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [pick, setPick] = useState('');
@@ -100,6 +100,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [gone, setGone] = useState(false);
+  const refused = useRef(false);
   const [confirm, setConfirm] = useState<null | 'void' | 'end'>(null);
   /** 這一次「開始」的編號：沒收到回應再按，用同一個編號，不會開第二場。換了題庫或選項就換編號。 */
   const request = useRef<{ id: string; key: string } | null>(null);
@@ -110,16 +111,17 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const fail = useCallback((e: Failure) => {
     if (!alive.current) return;
     setError(e.message);
-    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) { setGone(true); onDenied?.(); }
+    if (e.status === 401 || e.status === 403 || e instanceof FatalConnectError) { refused.current = true; setGone(true); onDenied?.(true); }
   }, [onDenied]);
   const load = useCallback(async () => {
     try {
       const b = await post<Board>('board');
       if (!alive.current) return;
+      if (!refused.current) onDenied?.(false);
       setBoard(b);
       setPick((p) => (p && b.quizzes.some((z) => z.id === p) ? p : b.quizzes.find((z) => z.count > 0)?.id ?? ''));
     } catch (e) { fail(e as Failure); }
-  }, [post, fail]);
+  }, [post, fail, onDenied]);
   const soloRunning = !!view && view.phase !== 'ended';
   const teamRunning = !!team && team.phase !== 'ended';
   const running = soloRunning || teamRunning;

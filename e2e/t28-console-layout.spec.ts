@@ -229,3 +229,29 @@ for (const width of [1366, 375]) {
     await expect(page.getByTestId('offline-backup-save')).toBeInViewport();
   });
 }
+
+test('審查回歸：斷線又還沒切離線時，縮圖標明是斷線前的畫面', async ({ page }) => {
+  const fake = await open(page);
+  await expect(page.getByTestId('stage-mini')).toContainText('目前舞台');
+  fake.drop();
+  await expect(page.getByTestId('stage-mini')).toContainText('斷線前的舞台');
+  await expect(page.getByTestId('stage-mini')).toHaveAttribute('data-stale', 'true');
+});
+
+test('審查回歸：離線自動揭曉只換大螢幕，不把操作者正在用的操作區換掉', async ({ page }) => {
+  await open(page, { autoReveal: 4 });
+  await page.getByTestId('work-gear').click();
+  await expect(page.getByTestId('offline-saved')).toBeVisible();
+  await page.getByTestId('offline-enter').click();
+  await page.getByText(/全部名單都算已到/).click();
+  await page.getByTestId('offline-confirm').click();
+  await page.getByTestId('work-draw').click();
+  const big = page.getByTestId('offline-area').getByTestId('draw-panel').locator('.next button.primary');
+  await big.click();
+  for (const label of ['開始抽', '確定開始']) { await expect(big).toContainText(label); await expect(big).toBeEnabled(); await big.click(); }
+  await page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' }).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+  await expect(page.getByTestId('board')).toBeVisible();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎', { timeout: 15_000 });
+  await expect(page.getByTestId('board')).toBeVisible();
+});

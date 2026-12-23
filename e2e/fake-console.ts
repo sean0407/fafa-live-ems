@@ -24,10 +24,10 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 }
 
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ stageLost?: boolean }
+export interface FakeOptions { theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -62,7 +62,11 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
   const welcome = () => send({ t: 'welcome', ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
+  let cut = false;
+  let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
+    if (cut) { void ws.close({ code: 1011 }); return; }
+    hangUp = () => void ws.close({ code: 1011 });
     send = (m) => { if ((m as { t: string }).t === 'draw') roomDraw = (m as { d: unknown }).d; ws.send(JSON.stringify(m)); };
     ws.onMessage((raw) => {
       const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
@@ -85,7 +89,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         look: { ...look, rules: null, claim: null },
         roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })),
         here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: [], images: [], syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
-        prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, round: 1 })),
+        prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, autoReveal: o.autoReveal ?? null, round: 1 })),
       };
       case 'offline/set':
         offline = body.on ? { since: new Date().toISOString(), source: body.source as string } : null;
@@ -134,5 +138,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
     return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);
   });
-  return { welcome };
+  /** 斷線，而且連不回來 */
+  const drop = () => { cut = true; hangUp(); };
+  return { welcome, drop };
 }
