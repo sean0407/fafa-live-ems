@@ -29,7 +29,7 @@ export function Log() {
     <>
       <div className="play-row">
         <button type="button" className="btn" data-testid="log-draw" aria-disabled={s.phase === 'spin'} onClick={() => draw()}>{s.phase === 'spin' ? '抽獎中' : '抽一位'}</button>
-        <button type="button" className="btn ghost" data-testid="log-redo" disabled={s.phase !== 'done'} onClick={() => draw(true)}>人不在場，重抽</button>
+        <button type="button" className="btn ghost" data-testid="log-redo" aria-disabled={s.phase !== 'done'} onClick={() => draw(true)}>人不在場，重抽</button>
       </div>
       <ol className="log" data-testid="log">
         {shown.length === 0 && <li className="empty">按「抽一位」，看紀錄怎麼留下來。</li>}

@@ -54,7 +54,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 </div></section>
 
 <section class="band pale" aria-labelledby="fair"><div class="wrap pair">
-<div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>動畫開始前就用亂數選好，揭曉之前，操作的人也看不到是誰。作廢、重抽都再記一筆，原本的改不掉。</p></div>
+<div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>動畫開始前就用亂數選好，揭曉前操作的人也看不到。作廢、重抽都再記一筆，原本的改不掉。</p></div>
 <div class="play" data-play="log">
 <ol class="log">
 <li><time>19:40</time><b>抽出頭獎 1 名</b><small>286 人參加</small></li>
@@ -74,16 +74,16 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 <div class="screen">${shot('stage-draw-newspaper', { alt: '同一個揭曉畫面換成「號外」風格' })}</div>
 <div class="screen">${shot('stage-draw-broadcast', { alt: '同一個揭曉畫面換成「轉播」風格' })}</div>
 </div>
-<p>四種風格，加上你們的 logo、主色和背景圖。大螢幕、手機、報到站一起換，不另外收費。</p>
 </div>
+<p class="after">也能放背景圖，都不另外收費。</p>
 </div></section>
 
 <section class="band net" aria-labelledby="offline"><div class="wrap">
 <h2 id="offline"><span>會場網路斷了，</span><span>照樣辦完</span></h2>
 <div class="play" data-play="offline">
-<p>斷線之後：</p>
 <ul class="works">${OFFLINE_SCOPE.map(([what, works]) => html`<li data-ok="${String(works)}"><b>${what}</b><span>${works ? '照樣能用' : '等網路恢復'}</span></li>`)}</ul>
 </div>
+<p class="after">活動前先存好資料，斷線時由你按「切換離線」。</p>
 </div></section>
 
 <section class="band pale" aria-labelledby="price"><div class="wrap">
@@ -93,7 +93,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Ht
 </div>
 <div class="terms">
 ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EARLY_BIRD_RATE * 10)} 折。</strong>加購不打折。</p>` : ''}
-<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人，或一年辦很多場，請與我們聯絡。${anyOpen ? '' : '目前還沒有開放線上下單的級距。'}</p>
+<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人或一年辦很多場，請洽詢。${anyOpen ? '' : '目前還沒有開放線上下單的級距。'}</p>
 </div>
 <details class="fold"><summary>看全部價格</summary>
 <table class="prices" data-testid="price-table">
@@ -116,16 +116,16 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <li><b>隔年 3 月 31 日</b><span>中獎清冊留到這天，方便報稅</span></li>
 </ol>
 </div>
-<p>想提早刪，組織的擁有者隨時可以刪。看得到名單的是你們組織的成員，和你發連結的報到站人員。<a href="/privacy">隱私權政策</a></p>
+<p>組織擁有者隨時能提早刪。名單只有你們組織的成員和報到站人員看得到；你開啟支援模式或委託我們時，還有我們的人員。<a href="/privacy">隱私權政策</a></p>
 </div></section>
 
 <section class="band pale" aria-labelledby="prepare"><div class="wrap">
 <h2 id="prepare">主辦要準備的事</h2>
 <ol class="steps">
 <li><b>匯入名單</b><span>用 Excel 範本，有錯會逐列告訴你</span></li>
-<li><b>設定獎項和題目</b><span>可以限定年資或部門才能抽</span></li>
+<li><b>設定獎項和題目</b><span>可以限定年資或部門</span></li>
 <li><b>印座位卡</b><span>不印也行，現場掃同一個 QR</span></li>
-<li><b>彩排一次</b><span>用另一份資料，不影響正式活動</span></li>
+<li><b>彩排一次</b><span>不影響正式活動</span></li>
 </ol>
 <p><a href="/guide">看完整的快速上手</a></p>
 </div></section>
@@ -138,7 +138,7 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <section class="end" aria-labelledby="try"><div class="wrap">
 <div class="disc"><div>
 <h2 id="try"><span>先用 20 個人</span><span>試一次</span></h2>
-<p>不用付費，功能都能用。大螢幕會標示「試用」，30 天後自動刪除。</p>
+<p>不用付費。大螢幕會標示「試用」，30 天後自動刪除。</p>
 <a class="btn" href="/app/">免費試用</a>
 </div></div>
 </div></section>`;

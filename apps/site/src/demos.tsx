@@ -22,11 +22,22 @@ const ME = { name: '林志強', dept: '業務部', table: '12' };
 const TOTAL = 300;
 const PRIZE = { id: 'p1', name: '頭獎 旅遊券', animation: 'slot' as const, image: null, quantity: 1, left: 1, kind: 'normal' as const, provider: null };
 type Scene = 'checkin' | 'draw' | 'quiz';
+/** 其他人的作答：答對的 128 人，剩下 58 人分給其他選項（依其他選項有幾個） */
+const OTHERS: Record<number, number[]> = { 1: [58], 2: [35, 23], 3: [27, 19, 12] };
+const ANSWERED = 186;
 const SCENES: [Scene, string][] = [['checkin', '報到'], ['draw', '抽獎'], ['quiz', '問答']];
 
 export function Show() {
   const { look, name } = useMine();
   const [scene, setScene] = useState<Scene>('checkin');
+  // 按下去之後那顆按鈕會換掉：焦點接到下一步，用鍵盤的人不必從頭再找
+  const root = useRef<HTMLDivElement>(null);
+  const want = useRef<string | null>(null);
+  useEffect(() => {
+    if (!want.current) return;
+    root.current?.querySelector<HTMLElement>(`[data-testid="${want.current}"]`)?.focus({ preventScroll: true });
+    want.current = null;
+  });
   // 報到
   const [who, setWho] = useState(0);
   const [here, setHere] = useState(false);
@@ -47,11 +58,12 @@ export function Show() {
   const draw: DrawView = phase === 'ready' ? { phase, prize: PRIZE, count: 1, eligible: arrived }
     : phase === 'spinning' ? { phase, prize: PRIZE, count: 1, id: `d${round}`, seq: round, round, sample: DEMO_ROSTER.map((x) => x.name) }
       : { phase, prize: { ...PRIZE, left: 0 }, count: 1, id: `d${round}`, seq: round, round, winners: [{ id: 'w1', n: ME.name, d: ME.dept }] };
-  // 其他人的作答是固定的假資料：答對的最多
-  const dist = q.options.map((_, i) => (i === q.answer ? 128 : 41 - i * 9) + (i === pick ? 1 : 0));
+  // 其他人的作答是固定的假資料；加起來和「已作答」的人數一樣
+  const rest = [...OTHERS[q.options.length - 1]!];
+  const dist = q.options.map((_, i) => (i === q.answer ? 128 : rest.shift()!) + (i === pick ? 1 : 0));
   const quiz: QuizView = {
     game: 'site', name: DEMO_QUIZ.name, total: DEMO_QUIZ.questions.length, step: at * 2, idx: at, round: at + 1, phase: open ? 'open' : 'reveal', end: q.limit * 1000,
-    count: 186 + (pick === null ? 0 : 1), phones: 212, q: { kind: q.kind, text: q.text, options: [...q.options], limit: q.limit, points: q.points, image: null },
+    count: ANSWERED + (pick === null ? 0 : 1), phones: 212, q: { kind: q.kind, text: q.text, options: [...q.options], limit: q.limit, points: q.points, image: null },
     ...(open ? {} : { answer: q.answer, dist }),
   };
 
@@ -72,7 +84,7 @@ export function Show() {
           <strong>報到</strong>
           <span className="pv-field">員工編號<i>A{String(1024 + who)}</i></span>
           <span className="pv-field">姓名<i>{guest.name}</i></span>
-          <button type="button" className="primary" data-testid="phone-checkin" onClick={() => setHere(true)}>報到</button>
+          <button type="button" className="primary" data-testid="phone-checkin" onClick={() => { want.current = 'show-next'; setHere(true); }}>報到</button>
         </div>
       )
   ) : scene === 'draw' ? (
@@ -84,7 +96,7 @@ export function Show() {
         <p className="prize-claim">九點半前到舞台左側領獎</p>
       </div>
     ) : <PhonePass name={ME.name} table={ME.table} scene={phase === 'spinning' ? '抽獎中，請看大螢幕。' : '等一下要抽獎，請看大螢幕。'} />
-  ) : pick === null && open ? <PhonePad look={look} idx={at} total={quiz.total} limit={q.limit} options={q.options} onPick={setPick} />
+  ) : pick === null && open ? <PhonePad look={look} idx={at} total={quiz.total} limit={q.limit} options={q.options} onPick={(i) => { want.current = 'show-next'; setPick(i); }} />
     : (
       <div className="card stack quiz-card">
         {pick !== null && <p style={{ margin: 0 }}>你選了 <strong>{optionLook(pick, look.theme).letter}　{q.options[pick]}</strong></p>}
@@ -99,16 +111,16 @@ export function Show() {
 
   /** 大螢幕下面那一顆：和控台一樣，永遠是下一步 */
   const next: [string, () => void] | null = scene === 'checkin'
-    ? (here ? ['換下一位', () => { setRecent([guest.name, ...recent].slice(0, 3)); setWho(who + 1); setHere(false); }] : null)
+    ? (here ? ['換下一位', () => { setRecent([guest.name, ...recent].slice(0, 3)); setWho(who + 1); setHere(false); want.current = 'phone-checkin'; }] : null)
     : scene === 'draw'
-      ? phase === 'ready' ? ['開始抽獎', () => setPhase('spinning')] : phase === 'spinning' ? ['揭曉', () => setPhase('revealed')] : ['再抽一次', () => { setRound(round + 1); setPhase('ready'); }]
+      ? phase === 'ready' ? ['開始抽獎', () => setPhase('spinning')] : phase === 'spinning' ? ['揭曉', () => setPhase('revealed')] : ['重看一次', () => { setRound(round + 1); setPhase('ready'); }]
       : open ? ['公布答案', () => setOpen(false)] : [at + 1 < quiz.total ? '下一題' : '重新開始', () => { setAt((at + 1) % quiz.total); setPick(null); setOpen(true); }];
   const tip = scene === 'checkin' ? (here ? '歡迎牆的人數和姓名跟著更新了。' : '按手機上的「報到」。')
     : scene === 'draw' ? { ready: '這一顆就是控台上的按鈕。', spinning: '還沒揭曉，手機不會先知道。', revealed: '大螢幕揭曉之後，手機才通知。示範固定抽中這支手機。' }[phase]
       : open && pick === null ? '在手機上選一個答案。' : open ? '送出了，換主持人公布。' : '答對而且越快，分數越高。';
 
   return (
-    <div className="demo" data-scene={scene}>
+    <div className="demo" data-scene={scene} ref={root}>
       <div className="tabs" role="group" aria-label="看哪一段">
         {SCENES.map(([k, t]) => <button key={k} type="button" aria-pressed={scene === k} data-testid={`show-${k}`} onClick={() => setScene(k)}>{t}</button>)}
       </div>
@@ -130,6 +142,7 @@ export function LookPicker() {
   const { look, name, theme, primary, logo } = useMine();
   const [problem, setProblem] = useState('');
   const file = useRef<HTMLInputElement>(null);
+  const chooser = useRef<HTMLButtonElement>(null);
   // 換掉或離開時放掉舊的圖
   useEffect(() => () => { if (logo) URL.revokeObjectURL(logo); }, [logo]);
   const choose = (f: File | undefined) => {
@@ -159,8 +172,8 @@ export function LookPicker() {
         <label className="line">活動名稱<input value={name} maxLength={40} onChange={(e) => setMine({ name: e.target.value })} data-testid="look-name" /></label>
         <div className="line"><span>公司 logo</span>
           <div className="play-row">
-            <button type="button" className="btn ghost" onClick={() => file.current?.click()}>{logo ? '換一張' : '選圖片'}</button>
-            {logo && <button type="button" className="btn ghost" onClick={() => { setMine({ logo: null }); if (file.current) file.current.value = ''; }}>拿掉</button>}
+            <button type="button" className="btn ghost" ref={chooser} onClick={() => file.current?.click()}>{logo ? '換一張' : '選圖片'}</button>
+            {logo && <button type="button" className="btn ghost" onClick={() => { setMine({ logo: null }); if (file.current) file.current.value = ''; chooser.current?.focus(); }}>拿掉</button>}
             <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => choose(e.target.files?.[0])} data-testid="look-logo" />
           </div>
           <small>圖片只留在你的瀏覽器，不會上傳。</small>

@@ -24,9 +24,9 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .top nav a:hover,.top nav a[aria-current]{text-decoration:underline}
 .btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 28px;border:2px solid var(--brand);border-radius:99px;font:700 18px/1.2 var(--hei);text-decoration:none;text-align:center;background:var(--brand);color:var(--on-brand);cursor:pointer;transition:transform .12s ease-out,background-color .15s}
 .btn.ghost{background:#fff;color:var(--brand)}
-.btn:disabled{border-color:var(--border);background:#fff;color:var(--muted);cursor:default}
-.btn:not(:disabled):active,.plate:active{transform:scale(.97)}
-@media (hover:hover){.btn:not(:disabled):hover{background:var(--text);border-color:var(--text);color:#fff}}
+.btn:is(:disabled,[aria-disabled=true]){border-color:var(--border);background:#fff;color:var(--muted);cursor:default}
+.btn:not(:disabled,[aria-disabled=true]):active,.plate:active{transform:scale(.97)}
+@media (hover:hover){.btn:not(:disabled,[aria-disabled=true]):hover{background:var(--text);border-color:var(--text);color:#fff}}
 
 .hero{background:var(--ground);color:var(--on-ground);overflow:hidden}
 .hero .wrap{display:grid;gap:28px;padding-top:clamp(20px,4vw,40px)}
@@ -57,6 +57,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .play legend{padding:0;font-weight:700}
 .hint{font-size:15px;color:var(--muted)}
 .ground .hint{color:var(--on-ground)}
+.after{margin:24px 0 0}
 .play-row{display:flex;flex-wrap:wrap;gap:12px}
 .screen{overflow:hidden;border:clamp(5px,.8vw,10px) solid var(--text);border-radius:clamp(14px,2vw,24px);background:var(--text)}
 .screen img,.three img{display:block;width:100%;height:auto}

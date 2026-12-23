@@ -34,7 +34,7 @@ test.beforeAll(async () => {
   await build({ root: resolve(root, 'apps/site'), configFile: resolve(root, 'apps/site/vite.config.ts'), logLevel: 'error', build: { outDir: out } });
   server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://x').pathname;
-const page = PAGES[path];
+    const page = PAGES[path];
     if (page) return void (async () => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(String(await page())); })();
     const file = path.startsWith('/play/') ? resolve(out, path.slice(6)) : resolve(root, 'apps/api/public', path.slice(1));
     try { const body = readFileSync(file); res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream'); res.end(body); } catch { res.statusCode = 404; res.end(); }
@@ -89,9 +89,15 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   await expect(log.nth(2)).toContainText(`作廢：${first}`);
   const second = (await plate.locator('b').textContent())!;
   expect(second, '不會再抽到作廢的人').not.toBe(first);
-  // 抽完 18 個人再抽，從頭開始，不會壞掉
-  for (let i = 0; i < 17; i += 1) { await plate.click(); await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 }); }
-  expect(names).toContain(await plate.locator('b').textContent());
+  // 審查回歸：18 個人抽完再按重抽，照樣留下作廢那一筆，並說明名單重新開始；原本的紀錄不會不見
+  for (let i = 0; i < 16; i += 1) { await plate.click(); await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 }); }
+  const last = (await plate.locator('b').textContent())!;
+  const kept = (await log.last().innerText());
+  await page.getByTestId('log-redo').click();
+  await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 });
+  await expect(log).toHaveText([/抽出頭獎|揭曉/, new RegExp(last), new RegExp(`作廢：${last}`), /示範名單重新開始/, /重抽頭獎 1 名.*17 人/, /揭曉/]);
+  expect(await log.nth(1).innerText()).toBe(kept);
+  expect(names.filter((n) => n !== last)).toContain(await plate.locator('b').textContent());
   // 都在這一頁裡算，沒有送出任何東西（往下捲才會載的圖和示範除外）
   expect(asked.slice(before).filter((x) => !/^GET \/(site|play|fonts)\//.test(x))).toEqual([]);
   expect(errors).toEqual([]);
@@ -178,6 +184,35 @@ test('外觀：換風格、主色、名稱、logo，上面的示範也一起換�
   expect(errors).toEqual([]);
 });
 
+test('審查回歸：只用鍵盤走完三段示範，按鈕換掉時焦點會接到下一步；公布後的人數加起來和作答人數一樣', async ({ page }) => {
+  await open(page);
+  await demos(page);
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName);
+  await page.getByTestId('phone-checkin').focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('show-next');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('phone-checkin');
+  await page.getByTestId('show-quiz').focus();
+  await page.keyboard.press('Enter');
+  const stage = page.locator('[data-play="show"] .stage-frame');
+  for (const [i, q] of DEMO_QUIZ.questions.entries()) {
+    await page.getByTestId('show-phone').locator('.quiz-button').first().focus();
+    await page.keyboard.press('Space');
+    await expect.poll(focused).toBe('show-next');
+    await page.keyboard.press('Enter');
+    const people = (await stage.locator('.quiz-dist').allInnerTexts()).map((t) => Number(/(\d+)\s*人/.exec(t)![1]));
+    expect(people, q.text).toHaveLength(q.options.length);
+    expect(people.reduce((a, b) => a + b, 0), `第 ${i + 1} 題的作答人數`).toBe(187);
+    await page.keyboard.press('Enter');
+  }
+  // 重抽還不能按的時候也留著焦點
+  await page.getByTestId('log-redo').focus();
+  await page.keyboard.press('Enter');
+  expect(await focused()).toBe('log-redo');
+  await expect(page.getByTestId('log').locator('li')).toHaveCount(1);
+});
+
 test('網路開關、價格、保存日期：和產品用的規則一致', async ({ page }) => {
   const { errors } = await open(page);
   const plug = page.getByTestId('offline-switch');
@@ -220,6 +255,11 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   const k = keepDates('2027-01-22')!;
   expect(k).toEqual({ event: '2027-01-22', usable: '2027-01-29', roster: '2027-04-22', winners: '2028-03-31' });
   await expect(page.getByTestId('keep').locator('time')).toHaveText(['2027/1/22', '2027/1/29', '2027/4/22', '2028/3/31']);
+  // 審查回歸：一個字一個字打年份，中途會先變成西元 2 年、20 年、202 年，畫面要停在上一個有效的日期
+  await page.getByTestId('keep-date').focus();
+  await page.keyboard.type('2028');
+  await expect(page.getByTestId('keep').locator('time').first()).toHaveText('2028/1/22');
+  await page.getByTestId('keep-date').fill('2027-01-22');
   await page.getByTestId('keep-date').fill('');
   await expect(page.getByTestId('keep').locator('time').first()).toHaveText('2027/1/22');
   await part(page, 'keep', 'keep-1280');
@@ -308,10 +348,16 @@ for (const width of [375, 1280]) {
       new PerformanceObserver((l) => { for (const e of l.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) if (!e.hadRecentInput) w.cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
       new PerformanceObserver((l) => { for (const e of l.getEntries()) w.lcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
     });
+    // 上面的示範還沒載好就跳到價格：扣住示範的檔案，到了價格才放行，換上去之後價格要還在畫面上
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    await page.route('**/play/assets/demos-*.js', async (r) => { await held; await r.continue(); });
     await open(page, width);
-    await page.waitForTimeout(500);
-    // 先不捲就跳到價格：上面的示範還沒載，載好之後價格要還在畫面上
     await page.getByRole('link', { name: '看價格' }).click();
+    // 一次在捲動途中放行（最容易停錯地方），一次等捲完才放行
+    if (width === 1280) await page.waitForTimeout(150); else await expect(page.locator('#price')).toBeInViewport();
+    await expect(page.locator('[data-play="look"]')).not.toHaveAttribute('data-on', '');
+    release();
     await expect(page.locator('[data-play="look"]')).toHaveAttribute('data-on', '');
     await page.waitForTimeout(800);
     await expect(page.locator('#price')).toBeInViewport();
@@ -329,7 +375,7 @@ test('載不到互動程式：每一段都還有文字和圖片，價格看得�
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${base}/`);
     await expect(page.locator('[data-on]')).toHaveCount(0);
-    for (const play of ['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']) expect((await page.locator(`[data-play="${play}"]`).innerText()).length, play).toBeGreaterThan(8);
+    for (const play of ['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']) expect((await page.locator(`[data-play="${play}"]`).innerText()).length + (await page.locator(`[data-play="${play}"] img[alt]`).count()) * 9, play).toBeGreaterThan(8);
     await expect(page.locator('[data-play="price"]')).toContainText('NT$6,800');
     await page.locator('.plate').click();
     await expect(page.locator('#show')).toBeInViewport();

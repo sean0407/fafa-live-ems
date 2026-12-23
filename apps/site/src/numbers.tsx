@@ -39,7 +39,7 @@ export function Price() {
         {q ? (
           <>
             <p className="total">{ntd(q.total)}</p>
-            <p>每場，含稅。報到、抽獎、問答都包含。</p>
+            <p>每場，含稅，功能全包。</p>
             <dl>
               <div><dt>{tier.label}</dt><dd>{ntd(q.base)}</dd></div>
               {q.discount && <div><dt>{DISCOUNT_LABELS[q.discount]}</dt><dd>−{ntd(q.base - q.sessionFee)}</dd></div>}

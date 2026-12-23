@@ -4,8 +4,9 @@ export interface KeepDates { /** 活動日 */ event: string; /** 最後一天還
 
 const add = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
-/** date：YYYY-MM-DD；不是日期時回 null。 */
+/** date：YYYY-MM-DD；不是日期、或年份還沒打完（日期欄逐字輸入 2027 時會先給 0002、0020、0202）時回 null。 */
 export function keepDates(date: string): KeepDates | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || add(date, 0) !== date) return null;
+  if (date < '2000' || date >= '2100') return null;
   return { event: date, usable: add(date, 7), roster: add(date, 90), winners: `${Number(date.slice(0, 4)) + 1}-03-31` };
 }

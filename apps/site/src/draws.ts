@@ -36,14 +36,20 @@ function random(n: number): number {
 export function draw(redo = false) {
   if (state.phase === 'spin') return;
   const before = state.phase === 'done' ? state.winner : null;
-  let log = state.log;
+  if (redo && !before) return;
+  const add: Entry[] = [];
+  if (redo) add.push(line(`作廢：${before!.name}`, '原因：不在場。原本那一筆還在'));
   let pool = DEMO_ROSTER.filter((p) => !used.has(p.employeeNo));
-  if (pool.length === 0) { used = new Set(); pool = [...DEMO_ROSTER]; log = []; redo = false; }
-  if (redo && before) log = [...log, line(`作廢：${before.name}`, '原因：不在場。原本那一筆還在'), line('重抽頭獎 1 名', `標明是補抽，${pool.length} 人參加`)];
-  else log = [...log, line('抽出頭獎 1 名', `${pool.length} 人參加，結果已經決定，還沒公布`)];
+  // 示範名單抽完了：說清楚是重新開始，原本的紀錄留著（剛作廢的那一位這次先不算）
+  if (pool.length === 0) {
+    used = new Set(redo ? [before!.employeeNo] : []);
+    pool = DEMO_ROSTER.filter((p) => !used.has(p.employeeNo));
+    add.push(line('示範名單重新開始', `${DEMO_ROSTER.length} 人都抽過了`));
+  }
+  add.push(redo ? line('重抽頭獎 1 名', `標明是補抽，${pool.length} 人參加`) : line('抽出頭獎 1 名', `${pool.length} 人參加，結果已經決定，還沒公布`));
   const winner = pool[random(pool.length)]!;
   used.add(winner.employeeNo);
   const seq = state.seq + 1;
-  set({ phase: 'spin', winner: null, log, seq });
+  set({ phase: 'spin', winner: null, log: [...state.log, ...add], seq });
   setTimeout(() => set({ phase: 'done', winner, log: [...state.log, line(`揭曉：${winner.name}`, winner.department)] }), matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : SPIN_MS);
 }

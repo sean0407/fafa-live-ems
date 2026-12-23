@@ -44,9 +44,16 @@ describe('官網（T20）', () => {
 
   it('首頁每一段示範都先輸出文字或圖片，程式載不到時不會空白', async () => {
     const page = await home();
-    const parts = page.split(/<div class="[^"]*" data-play="/).slice(1);
-    expect(parts.map((x) => x.slice(0, x.indexOf('"')))).toEqual(['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']);
-    for (const x of parts) expect(text(`<${x.slice(0, 1500)}`).trim().length, x.slice(0, 10)).toBeGreaterThan(8);
+    // 只取那一個區塊自己的內容（數巢狀的 div 找到結尾），後面區塊的字不算
+    const inside = (name: string) => {
+      const start = page.indexOf('>', page.indexOf(`data-play="${name}"`)) + 1;
+      let depth = 1;
+      for (const m of page.slice(start).matchAll(/<(\/?)div\b/g)) { depth += m[1] ? -1 : 1; if (depth === 0) return page.slice(start, start + m.index); }
+      throw new Error(`${name} 沒有結尾`);
+    };
+    const parts = [...page.matchAll(/data-play="(\w+)"/g)].map((m) => m[1]!);
+    expect(parts).toEqual(['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']);
+    for (const name of parts) expect(text(inside(name)).trim().length + (inside(name).match(/<img [^>]*alt="[^"]{8,}"/g) ?? []).length * 8, name).toBeGreaterThan(8);
     // 斷網時能用和不能用的，純文字版一項都不少
     for (const [what, works] of OFFLINE_SCOPE) expect(page).toContain(`<li data-ok="${works}"><b>${what}</b>`);
   });
