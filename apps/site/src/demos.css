@@ -43,6 +43,15 @@
 .problem { padding: 8px 16px; border-radius: 16px; background: #fff; color: var(--danger-text); }
 
 @media (max-width: 760px) { .picker-view .look-phone { zoom: .8; } }
+/* 手機上四種風格、六個顏色各排成一列，不留一個落單 */
+@media (max-width: 480px) {
+  .themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .themes legend { grid-column: 1 / -1; }
+  .themes span { padding: 0 4px; }
+  .colors { justify-content: space-between; gap: 3px; }
+  .colors legend { width: 100%; }
+  .colors label { width: 44px; height: 44px; }
+}
 @media (min-width: 760px) {
   .demo { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto auto 1fr auto; gap: 20px clamp(24px, 4vw, 56px); }
   .demo > * { grid-column: 1; }
@@ -51,6 +60,7 @@
 }
 @media (min-width: 900px) {
   .picker { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 64px); align-items: center; }
-  .picker-view { position: relative; padding: 0 60px 60px 0; }
-  .picker-view .look-phone { position: absolute; right: 0; bottom: 0; zoom: .62; }
+  /* 手機放旁邊，不疊在大螢幕上：四種風格的活動名稱位置都不一樣，疊著會蓋到字 */
+  .picker-view { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; }
+  .picker-view .look-phone { width: 300px; zoom: .52; }
 }

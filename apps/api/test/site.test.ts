@@ -118,6 +118,14 @@ describe('官網（T20）', () => {
     expect(text(pages['/guide'])).toContain('PIN 只擋住畫面，不是加密');
   });
 
+  it('官網時間軸的天數（core 的 keepDates）和資料庫實際刪除的規則一致', () => {
+    const sql = readdirSync(new URL('supabase/migrations/', root)).sort().map((f) => read(`supabase/migrations/${f}`)).join('\n');
+    const last = (name: string) => sql.slice(sql.lastIndexOf(`function app.${name}(`)).slice(0, 500);
+    expect(last('usable_until')).toMatch(/p_date \+ 8/); // 第 7 天結束＝第 8 天 00:00
+    expect(last('purge_due')).toMatch(/\+ 91/); // 第 90 天結束＝第 91 天 00:00
+    expect(last('winners_due')).toMatch(/4, 1|04-01/); // 3/31 結束＝4/1 00:00
+  });
+
   it('快速上手寫的按鈕，畫面上真的有（改了按鈕名稱會擋下來）', async () => {
     const guide = String(await guidePage());
     const src = ['apps/web/src', 'apps/live/src']

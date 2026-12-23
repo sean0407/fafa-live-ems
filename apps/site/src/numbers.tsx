@@ -47,7 +47,7 @@ export function Price() {
             </dl>
             <p>{open ? '可以線上下單。' : '這個人數目前要先洽詢。'}</p>
           </>
-        ) : <p className="total ask">超過 {SELF_ORDER_MAX.toLocaleString('en-US')} 人，請洽詢</p>}
+        ) : <p className="total ask"><span>超過 {SELF_ORDER_MAX.toLocaleString('en-US')} 人，</span><span>請洽詢</span></p>}
       </div>
     </div>
   );

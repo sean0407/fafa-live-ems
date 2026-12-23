@@ -154,6 +154,9 @@ test('外觀：換風格、主色、名稱、logo，上面的示範也一起換�
   for (const t of ['newspaper', 'broadcast', 'ticket', 'roundtable']) {
     await page.getByTestId(`look-${t}`).check();
     for (const f of [frames.nth(0), frames.nth(1), page.getByTestId('show-phone'), page.getByTestId('look-phone')]) await expect(f).toHaveAttribute('data-theme', t);
+    // 回歸：手機預覽不能疊在大螢幕上，會蓋到活動名稱
+    const [big, small] = [(await frames.nth(1).boundingBox())!, (await page.getByTestId('look-phone').boundingBox())!];
+    expect(small.x, `${t}：手機在大螢幕右邊`).toBeGreaterThanOrEqual(big.x + big.width);
     await part(page, 'look', `look-${t}-1280`);
   }
   await page.getByTestId('color-1c4fb8').check();
@@ -241,10 +244,12 @@ for (const width of [320, 375, 768, 1280, 1920]) {
           }).map((el) => (el.textContent ?? '').slice(0, 12)),
           // 圓的東西要是正圓：裡面的字太多會把它撐成橢圓
           oval: ['.plate', '.round', '.disc', '.disc > div'].filter((q) => { const b = document.querySelector(q)!.getBoundingClientRect(); return Math.abs(b.width - b.height) > 1; }),
+          // 手機上：四種風格、六個顏色各在同一列，不留一個落單
+          rows: ['.themes label', '.colors label'].filter((q) => new Set([...document.querySelectorAll(q)].map((el) => Math.round(el.getBoundingClientRect().top))).size > 1),
           small: all.filter((el) => el.matches('main :is(button, .btn, summary, input:not([type=file]), .themes label, .colors label)') && !el.matches('.addon input, .colors input')).filter((el) => { const b = el.getBoundingClientRect(); return b.height < 43.5 || b.width < 43.5; }).map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 10)}`),
         };
       });
-      expect(m, state).toEqual({ wide: 0, squeezed: [], oval: [], small: [] });
+      expect(m, state).toEqual({ wide: 0, squeezed: [], oval: [], rows: [], small: [] });
     };
     await check('一打開');
     // 看得到的字（收起來的問答、預覽畫面裡的字不算）

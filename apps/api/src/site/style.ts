@@ -97,7 +97,8 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .addon b{margin-left:auto;white-space:nowrap;font-family:var(--digits)}
 .price-out{display:grid;gap:10px;align-content:center;padding:clamp(26px,4vw,44px);border-radius:44px;background:var(--brand);color:var(--on-brand)}
 .total{font:900 clamp(44px,8vw,80px)/1.05 var(--digits);font-variant-numeric:tabular-nums}
-.total.ask{font:900 28px/1.3 var(--hei);text-wrap:balance}
+.total.ask{font:900 28px/1.3 var(--hei)}
+.total.ask span{display:inline-block}
 .price-out dl{margin:0;display:grid}
 .price-out dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;padding:8px 0;border-top:1px solid #ffffff66}
 .price-out dd{margin:0;font-family:var(--digits);font-variant-numeric:tabular-nums}
@@ -113,7 +114,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .when{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-weight:700}
 .when input{min-height:52px;padding:0 16px;border:2px solid var(--field);border-radius:18px;background:#fff;color:var(--text);font:600 18px/1 var(--hei);max-width:100%}
 .keep{list-style:none;margin:0;padding:0;display:grid;gap:0}
-.keep li{position:relative;display:grid;gap:2px;padding:0 0 28px 44px}
+.keep li{position:relative;display:grid;gap:2px;align-content:start;padding:0 0 28px 44px}
 .keep li::before{content:"";position:absolute;left:0;top:3px;width:24px;height:24px;border-radius:50%;background:var(--brand)}
 .keep li:not(:last-child)::after{content:"";position:absolute;left:10px;top:32px;bottom:3px;border-left:4px dotted var(--border)}
 .keep time{font:800 22px/1.3 var(--digits);font-variant-numeric:tabular-nums}
@@ -169,7 +170,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .pitch{padding-bottom:60px}
 .round{margin-bottom:-12%}
 }
-@media (max-width:480px){.disc{width:calc(100% + 72px);margin-inline:-36px}.disc>div{width:66%}.plug{gap:10px;padding-right:18px}.prices{font-size:16px}.prices td:last-child{padding-right:0}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
+@media (max-width:480px){.disc{width:calc(100% + 72px);margin-inline:-36px}.disc>div{width:66%}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
 @media (prefers-reduced-motion:no-preference){.round svg[data-phase=spin]{animation:turn 1.7s cubic-bezier(.3,.1,.1,1)}.plate[data-phase=done] b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li{animation:in .25s ease-out}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play *,.net{transition:none!important}}
 @keyframes turn{to{transform:rotate(360deg)}}
