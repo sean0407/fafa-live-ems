@@ -1,5 +1,6 @@
 import { html } from 'hono/html';
 import { LEGAL_DRAFT, page, type Html } from './layout.js';
+import type { Site } from './seo.js';
 
 // 法務頁草稿（AC-PLT-10）。內容照系統實際的做法寫；用詞與條款要等法務審閱（LEGAL_DRAFT）。
 // 保存天數、支援模式時間要和程式一致，改了程式要一起改這裡（測試會比對天數）。
@@ -10,7 +11,7 @@ export const BACKUP_DAYS = 7;
 const draft = () => (LEGAL_DRAFT ? html`<p class="draft" data-testid="legal-draft">草稿，待法務確認。這份內容還沒有生效，正式開放前會更新。</p>` : '');
 const operator = '營運方（登記名稱、統一編號與地址待補）';
 
-export function privacyPage(): Html {
+export function privacyPage(site?: Site): Html {
   const body = html`<article class="doc"><div class="wrap">
 <h1>隱私權政策</h1>
 ${draft()}
@@ -62,10 +63,10 @@ ${draft()}
 <h2>你的權利</h2>
 <p>依個人資料保護法，你可以請求查詢、閱覽、取得複本、補充、更正、停止處理與刪除。賓客請向主辦方提出；主辦方的帳號資料請向我們提出。</p>
 </div></article>`;
-  return page({ title: '隱私權政策｜發發互動', description: '發發互動怎麼蒐集、保存與刪除主辦方和賓客的資料。', path: '/privacy', body });
+  return page({ title: '隱私權政策｜發發互動', description: '發發互動怎麼蒐集、保存與刪除主辦方和賓客的資料。', path: '/privacy', body, site });
 }
 
-export function termsPage(): Html {
+export function termsPage(site?: Site): Html {
   const body = html`<article class="doc"><div class="wrap">
 <h1>服務條款</h1>
 ${draft()}
@@ -95,10 +96,10 @@ ${draft()}
 <h2>服務中斷與責任</h2>
 <p>責任範圍、賠償上限與爭議處理：<strong>待法務確認。</strong></p>
 </div></article>`;
-  return page({ title: '服務條款｜發發互動', description: '使用發發互動的約定：試用、付款、開通期限與雙方責任。', path: '/terms', body });
+  return page({ title: '服務條款｜發發互動', description: '使用發發互動的約定：試用、付款、開通期限與雙方責任。', path: '/terms', body, site });
 }
 
-export function dataProcessingPage(): Html {
+export function dataProcessingPage(site?: Site): Html {
   const body = html`<article class="doc"><div class="wrap">
 <h1>個資委託處理說明</h1>
 ${draft()}
@@ -119,5 +120,5 @@ ${draft()}
 <h2>主辦方的權利</h2>
 <p>隨時可以匯出、更正或刪除名單。需要簽署書面的委託契約時，請與我們聯絡。</p>
 </div></article>`;
-  return page({ title: '個資委託處理說明｜發發互動', description: '主辦方委託發發互動處理賓客名單的範圍、期限與承諾。', path: '/data-processing', body });
+  return page({ title: '個資委託處理說明｜發發互動', description: '主辦方委託發發互動處理賓客名單的範圍、期限與承諾。', path: '/data-processing', body, site });
 }

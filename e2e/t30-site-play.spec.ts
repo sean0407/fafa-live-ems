@@ -14,6 +14,7 @@ import { OFFLINE_SCOPE } from '../packages/core/src/offline-scope';
 import { expectMobileLayoutOk } from './helpers';
 import { guidePage } from '../apps/api/src/site/guide';
 import { homePage } from '../apps/api/src/site/home';
+import { notFoundPage } from '../apps/api/src/site/layout';
 import { dataProcessingPage, privacyPage, termsPage } from '../apps/api/src/site/legal';
 
 // 官網首頁的互動（改版計畫任務 8）：每一段都真的操作一次，並檢查各種寬度的版面。
@@ -24,8 +25,8 @@ const SHOTS = process.env.SHOTS;
 const root = fileURLToPath(new URL('..', import.meta.url));
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const PAGES: Record<string, () => unknown> = {
-  '/': () => homePage({ open: new Set(['t100', 't300']), now: Date.now() }),
-  '/guide': guidePage, '/terms': termsPage, '/privacy': privacyPage, '/data-processing': dataProcessingPage,
+  '/': () => homePage({ open: new Set(['t100', 't300']), now: Date.now(), site: { origin: base, index: true } }),
+  '/guide': guidePage, '/terms': termsPage, '/privacy': privacyPage, '/data-processing': dataProcessingPage, '/not-found': notFoundPage,
 };
 let server: Server;
 let base = '';
@@ -257,8 +258,12 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   expect(k).toEqual({ event: '2027-01-22', usable: '2027-01-29', roster: '2027-04-22', winners: '2028-03-31' });
   await expect(page.getByTestId('keep').locator('time')).toHaveText(['2027/1/22', '2027/1/29', '2027/4/22', '2028/3/31']);
   // 審查回歸：一個字一個字打年份，中途會先變成西元 2 年、20 年、202 年，畫面要停在上一個有效的日期
-  await page.getByTestId('keep-date').focus();
-  await page.keyboard.type('2028');
+  // （直接填途中的值：日期欄先年還是先月看電腦的語系，用打字的測不準）
+  for (const half of ['0002-01-22', '0020-01-22', '0202-01-22']) {
+    await page.getByTestId('keep-date').fill(half);
+    await expect(page.getByTestId('keep').locator('time'), half).toHaveText(['2027/1/22', '2027/1/29', '2027/4/22', '2028/3/31']);
+  }
+  await page.getByTestId('keep-date').fill('2028-01-22');
   await expect(page.getByTestId('keep').locator('time').first()).toHaveText('2028/1/22');
   await page.getByTestId('keep-date').fill('2027-01-22');
   await page.getByTestId('keep-date').fill('');
@@ -331,8 +336,8 @@ for (const width of [320, 375, 768, 1280, 1920]) {
   });
 }
 
-test('快速上手與法務頁：換成新的配色之後，各種寬度都不橫向捲動、無障礙沒有問題 @layout', async ({ page }) => {
-  for (const path of ['/guide', '/terms', '/privacy', '/data-processing']) for (const width of [320, 375, 1280]) {
+test('快速上手、法務頁與找不到的頁：換成新的配色之後，各種寬度都不橫向捲動、無障礙沒有問題 @layout', async ({ page }) => {
+  for (const path of ['/guide', '/terms', '/privacy', '/data-processing', '/not-found']) for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${base}${path}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} ${width}`).toBe(0);

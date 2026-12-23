@@ -24,6 +24,8 @@ import { getUser, type AuthUser } from './auth.js';
 import { queryOnce, withTx, type Query } from './db.js';
 import { guidePage } from './site/guide.js';
 import { homePage } from './site/home.js';
+import { notFoundPage, type Html } from './site/layout.js';
+import { robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from './site/seo.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { openTierCache } from './site/tiers.js';
 import { alertsView, sendTest } from './alerts.js';
@@ -3598,29 +3600,49 @@ const openTierKeys = (env: Env) => openTiers(async () => {
   return new Set(rows.filter((r) => r.open).flatMap((r) => tierOf(r.key)?.key ?? []));
 });
 const SITE_CACHE = { 'cache-control': 'no-cache' };
-app.get('/', async (c) => c.html(homePage({ open: await openTierKeys(c.env), now: Date.now() }), 200, SITE_CACHE));
-app.get('/guide', (c) => c.html(guidePage(), 200, SITE_CACHE));
-app.get('/terms', (c) => c.html(termsPage(), 200, SITE_CACHE));
-app.get('/privacy', (c) => c.html(privacyPage(), 200, SITE_CACHE));
-app.get('/data-processing', (c) => c.html(dataProcessingPage(), 200, SITE_CACHE));
+type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
+const NO_INDEX = { 'x-robots-tag': 'noindex' };
+const siteOf = (c: Ctx) => siteAt(c.req.url, c.env.SITE_ORIGIN);
+const sitePage = async (c: Ctx, make: (site: Site) => Html | Promise<Html>) => {
+  const site = siteOf(c);
+  return c.html(await make(site), 200, { ...SITE_CACHE, ...(site.index ? {} : NO_INDEX) });
+};
+app.get('/', (c) => sitePage(c, async (site) => homePage({ open: await openTierKeys(c.env), now: Date.now(), site })));
+app.get('/guide', (c) => sitePage(c, guidePage));
+app.get('/terms', (c) => sitePage(c, termsPage));
+app.get('/privacy', (c) => sitePage(c, privacyPage));
+app.get('/data-processing', (c) => sitePage(c, dataProcessingPage));
+// 結尾多一個斜線的是同一頁
+for (const p of SITE_PATHS) if (p !== '/') app.get(`${p}/`, (c) => c.redirect(p, 301));
+app.get('/robots.txt', (c) => c.text(robotsTxt(siteOf(c)), 200, SITE_CACHE));
+app.get('/sitemap.xml', (c, next) => {
+  const site = siteOf(c);
+  return site.index ? c.body(sitemapXml(site), 200, { ...SITE_CACHE, 'content-type': 'application/xml; charset=utf-8' }) : next();
+});
 
 // ---------------------------------------------------------------- 靜態檔
 const SPA_ROOTS = ['/app', '/live', '/a'];
+const unlisted = (res: Response) => { const out = new Response(res.body, res); out.headers.set('x-robots-tag', 'noindex'); return out; };
 
 app.all('*', async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
   const path = new URL(c.req.url).pathname;
   // 字型檔、官網圖片（design/ASSETS.md）與官網互動的分段檔很少換，內容變了檔名就變：讓瀏覽器留一個星期，不必每次開頁面都來問
-  if (res.status === 200 && /^\/(fonts\/[a-z0-9-]+\.woff2|site\/[a-z0-9-]+\.webp|play\/assets\/[\w-]+\.(?:js|css))$/.test(path)) {
+  if (res.status === 200 && /^\/(fonts\/[a-z0-9-]+\.woff2|site\/[a-z0-9-]+\.(?:webp|jpg)|play\/assets\/[\w-]+\.(?:js|css))$/.test(path)) {
     const cached = new Response(res.body, res);
     cached.headers.set('cache-control', 'public, max-age=604800');
     return cached;
   }
-  if (res.status !== 404) return res;
   const root = SPA_ROOTS.find((r) => path === r || path.startsWith(`${r}/`));
-  if (!root) return res;
+  // 後台、控台、賓客的頁面都不給搜尋引擎收錄
+  if (res.status !== 404) return root ? unlisted(res) : res;
+  if (!root) {
+    // 人打開的給看得懂的頁面；程式要的（圖片、API）維持原本的 404
+    if (!c.req.header('accept')?.includes('text/html') || path.startsWith('/api/')) return res;
+    return c.html(notFoundPage(), 404, { ...SITE_CACHE, ...NO_INDEX });
+  }
   // 要資料夾本身（/live/）而不是 /live/index.html：後者會被靜態檔服務轉址，網址就變了。
   const res2 = await c.env.ASSETS.fetch(new Request(new URL(`${root}/`, c.req.url), { headers: c.req.raw.headers }));
-  return new Response(res2.body, { status: res2.status, headers: res2.headers });
+  return unlisted(res2);
 });
 

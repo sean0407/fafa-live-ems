@@ -96,9 +96,35 @@ const SHOTS = {
   'phone-answer': { widths: [560], take: () => attendee({ ready: 'attendee-page', scene: 'quiz', quiz: { ...question, at: Date.now() - 4_000, end: Date.now() + 16_000, q: { kind: 'single', options: ['十年', '十五年', '二十年', '五年'], limit: 20, points: 'standard' } } }) },
 };
 
-/** 用瀏覽器縮圖並轉成 WebP（不必另外裝影像工具）。 */
-async function toWebp(page, png, width, quality) {
-  const { data, height } = await page.evaluate(async ({ src, width, quality }) => {
+/** 分享到 LINE、Facebook 時的預覽圖：官網首屏原樣，拿掉選單和按鈕。1200×630，用 JPEG（有些服務不吃 WebP）。 */
+async function share() {
+  const { homePage } = await live.server.ssrLoadModule(resolve(root, 'apps/api/src/site/home.ts'));
+  const page = await open(1200, 630, 1);
+  await page.route('https://share.invalid/**', async (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === '/') return r.fulfill({ contentType: 'text/html; charset=utf-8', body: String(await homePage({ open: new Set(), now: Date.now() })) });
+    return pathname.startsWith('/fonts/') ? r.fulfill({ path: resolve(root, `apps/api/public${pathname}`) }) : r.abort();
+  });
+  await page.goto('https://share.invalid/');
+  await page.addStyleTag({ content: SHARE_CSS });
+  await settle(page);
+  const png = await page.screenshot();
+  await page.context().close();
+  return png;
+}
+const SHARE_CSS = `
+  .skip, .top nav, .hero .go, .hero .plate span { display: none !important; }
+  .top { position: absolute; z-index: 1; left: 84px; top: 52px; background: none; } .top .wrap { padding: 0; }
+  .top .mark { font-size: 40px !important; white-space: nowrap; }
+  .hero { height: 630px; }
+  .hero .wrap { height: 630px; max-width: none; box-sizing: border-box; padding: 0 44px 0 64px !important; grid-template-columns: 1fr 560px !important; }
+  .hero .pitch { padding-top: 84px; } .hero h1 { font-size: 82px !important; } .hero .lead { font-size: 25px !important; }
+  .hero .round { width: 560px; max-width: none; margin: 0 !important; }
+`;
+
+/** 用瀏覽器縮圖並轉檔（不必另外裝影像工具）。 */
+async function encode(page, png, width, quality, type = 'image/webp') {
+  const { data, height } = await page.evaluate(async ({ src, width, quality, type }) => {
     const img = new Image();
     img.src = src;
     await img.decode();
@@ -108,8 +134,8 @@ async function toWebp(page, png, width, quality) {
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return { data: canvas.toDataURL('image/webp', quality).split(',')[1], height: canvas.height };
-  }, { src: `data:image/png;base64,${png.toString('base64')}`, width, quality });
+    return { data: canvas.toDataURL(type, quality).split(',')[1], height: canvas.height };
+  }, { src: `data:image/png;base64,${png.toString('base64')}`, width, quality, type });
   return { body: Buffer.from(data, 'base64'), height };
 }
 
@@ -152,7 +178,7 @@ for (const [name, { widths, take, quality = 0.82 }] of Object.entries(SHOTS)) {
   if (trial) writeFileSync(`${OUT}/${name}.png`, png);
   made[name] = [];
   for (const width of widths) {
-    let { body, height } = await toWebp(page, png, width, quality);
+    let { body, height } = await encode(page, png, width, quality);
     let file = `${name}-${width}-${createHash('sha256').update(body).digest('hex').slice(0, 8)}.webp`;
     for (const old of before.filter((f) => f.startsWith(`${name}-${width}-`))) {
       const kept = readFileSync(resolve(OUT, old));
@@ -164,6 +190,16 @@ for (const [name, { widths, take, quality = 0.82 }] of Object.entries(SHOTS)) {
     console.log(`${file}  ${width}×${height}  ${(body.length / 1024).toFixed(1)} KB`);
   }
 }
+const wide = await share();
+if (trial) writeFileSync(`${OUT}/share.png`, wide);
+let card = (await encode(page, wide, 1200, 0.86, 'image/jpeg')).body;
+let cardFile = `share-1200-${createHash('sha256').update(card).digest('hex').slice(0, 8)}.jpg`;
+for (const old of before.filter((f) => f.startsWith('share-1200-'))) {
+  const kept = readFileSync(resolve(OUT, old));
+  if (await sameAs(page, kept, card)) { cardFile = old; card = kept; break; }
+}
+writeFileSync(`${OUT}/${cardFile}`, card);
+console.log(`${cardFile}  1200×630  ${(card.length / 1024).toFixed(1)} KB`);
 console.log(`共 ${(total / 1024).toFixed(1)} KB`);
 await browser.close();
 await Promise.all([live.server.close(), phone.server.close()]);
@@ -174,8 +210,10 @@ if (!trial) {
 export const SHOTS = {
 ${rows.join('\n')}
 } as const;
+/** 分享到聊天軟體與社群時的預覽圖 */
+export const SHARE = { file: '${cardFile}', width: 1200, height: 630, alt: '發發互動：尾牙報到、抽獎、問答，一次辦好' } as const;
 `);
-  const used = new Set(Object.values(made).flat().map((f) => f.file));
+  const used = new Set([...Object.values(made).flat().map((f) => f.file), cardFile, 'icon.svg']);
   const old = readdirSync(OUT).filter((f) => !used.has(f));
   if (old.length) console.log(`用不到的舊檔，請刪掉：\n${old.map((f) => resolve(OUT, f)).join('\n')}`);
 }

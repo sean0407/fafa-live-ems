@@ -2,12 +2,16 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ADDONS, EARLY_BIRD_END, ntd, TIERS, type TierKey } from '@fafa/core';
+import { app } from '../src/app.js';
+import type { Env } from '../src/env.js';
 import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
 import { homePage } from '../src/site/home.js';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { openTierCache } from '../src/site/tiers.js';
-import { SHOTS } from '../src/site/shots.js';
+import { homeData, robotsTxt, siteAt, SITE_PATHS, sitemapXml, TRAINING_BOTS } from '../src/site/seo.js';
+import { SHARE, SHOTS } from '../src/site/shots.js';
+import { notFoundPage } from '../src/site/layout.js';
 import { BACKUP_DAYS, dataProcessingPage, privacyPage, termsPage } from '../src/site/legal.js';
 
 // T20（AC-PLT-10、AC-PLT-14）：官網與法務頁是伺服器輸出的完整 HTML。不需要資料庫。
@@ -148,7 +152,7 @@ describe('官網（T20）', () => {
     const dir = new URL('apps/api/public/site/', root);
     const files = Object.values(SHOTS).flat();
     // 資料夾裡的就是頁面用到的這些，沒有換下來忘了刪的
-    expect(readdirSync(dir).sort()).toEqual(files.map((f) => f.file).sort());
+    expect(readdirSync(dir).sort()).toEqual([...files.map((f) => f.file), SHARE.file, 'icon.svg'].sort());
     let total = 0;
     for (const { file, width, height } of files) {
       const body = readFileSync(new URL(file, dir));
@@ -162,7 +166,7 @@ describe('官網（T20）', () => {
     }
     expect(total).toBeLessThan(500 * 1024);
     const assets = read('design/ASSETS.md');
-    for (const name of Object.keys(SHOTS)) expect(assets, name).toContain(`\`${name}\``);
+    for (const name of [...Object.keys(SHOTS), 'share', 'icon.svg']) expect(assets, name).toContain(`\`${name}\``);
 
     const page = await home(['t100']);
     const imgs = [...page.matchAll(/<img [^>]*>/g)].map(([m]) => m!);
@@ -194,7 +198,7 @@ describe('官網（T20）', () => {
   it('標題用到的字，官網的小字型檔都有收（少一個字，那個字會變細）', async () => {
     const has = new Set(SITE_FONT_CHARS);
     const missing = new Set<string>();
-    for (const page of Object.values(await all())) {
+    for (const page of [...Object.values(await all()), String(await notFoundPage())]) {
       const parts = [
         ...page.matchAll(/<(h1|h2|h3)[ >][\s\S]*?<\/\1>/g),
         ...page.matchAll(/<(div|span|a) class="(?:big|stamp|q|mark)"[^>]*>[\s\S]*?<\/\1>/g),
@@ -205,5 +209,103 @@ describe('官網（T20）', () => {
       for (const [m] of parts) for (const ch of text(m!.replace(/<i>.*?<\/i>/g, '')).replace(/\s/g, '')) if (ch > '~' && !has.has(ch)) missing.add(ch);
     }
     expect([...missing].join('')).toBe('');
+  });
+});
+
+describe('搜尋引擎與分享預覽', () => {
+  const own = 'https://fafa.example';
+  const live = { origin: own, index: true };
+
+  it('只有法務頁審過、而且從正式網域打開時才給收錄；staging、別的網址、設定寫錯都不給', () => {
+    expect(siteAt(`${own}/guide`, own, false)).toEqual(live);
+    expect(siteAt(`${own}/guide`, own, true)).toEqual({ origin: own, index: false });
+    expect(siteAt('https://x.workers.dev/', own, false)).toEqual({ origin: own, index: false });
+    expect(siteAt('https://x.workers.dev/', undefined, false)).toEqual({ origin: 'https://x.workers.dev', index: false });
+    for (const bad of ['', 'fafa.example', 'http://fafa.example', `${own}/`, `${own}/x"><script>`]) expect(siteAt('https://x.workers.dev/', bad, false), bad).toEqual({ origin: 'https://x.workers.dev', index: false });
+  });
+
+  it('每一頁有自己的標題、描述、標準網址與分享圖；給收錄時才拿掉 noindex；圖片檔真的有，尺寸正確', async () => {
+    const pages = { '/': String(await homePage({ open: new Set<TierKey>(), now: 0, site: live })), '/guide': String(await guidePage(live)), '/terms': String(await termsPage(live)), '/privacy': String(await privacyPage(live)), '/data-processing': String(await dataProcessingPage(live)) };
+    expect(Object.keys(pages)).toEqual([...SITE_PATHS]);
+    const seen = { title: new Set<string>(), description: new Set<string>() };
+    for (const [path, page] of Object.entries(pages)) {
+      expect(page, path).not.toContain('noindex');
+      expect(page, path).toContain(`<link rel="canonical" href="${own}${path}">`);
+      expect(page, path).toContain(`<meta property="og:url" content="${own}${path}">`);
+      expect(page, path).toContain(`<meta property="og:image" content="${own}/site/${SHARE.file}">`);
+      const title = /<title>([^<]+)</.exec(page)![1]!;
+      const description = /<meta name="description" content="([^"]+)"/.exec(page)![1]!;
+      expect(page).toContain(`<meta property="og:title" content="${title}">`);
+      expect(description.length, path).toBeLessThanOrEqual(110);
+      seen.title.add(title); seen.description.add(description);
+    }
+    expect([seen.title.size, seen.description.size]).toEqual([5, 5]);
+    for (const word of ['尾牙', '春酒', '報到系統', '大螢幕抽獎', '問答遊戲']) expect(pages['/'].slice(0, pages['/'].indexOf('<style>')), word).toContain(word);
+    const jpg = readFileSync(new URL(`apps/api/public/site/${SHARE.file}`, root));
+    expect(jpg.length).toBeLessThan(200 * 1024);
+    const sof = jpg.indexOf(Buffer.from([0xff, 0xc0]));
+    expect([jpg.readUInt16BE(sof + 7), jpg.readUInt16BE(sof + 5)]).toEqual([1200, 630]);
+    expect(SHARE.file).toContain(createHash('sha256').update(jpg).digest('hex').slice(0, 8));
+    // 沒有設正式網域時（預設）照樣不收錄
+    expect(String(await guidePage(siteAt('https://x.workers.dev/guide', undefined, false)))).toContain('<meta name="robots" content="noindex">');
+  });
+
+  it('結構化資料和頁面上寫的一致，沒有評分與評論；寫在網頁裡不會提早結束標籤', async () => {
+    const page = String(await homePage({ open: new Set<TierKey>(), now: 0, site: live }));
+    const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(page)![1]!;
+    expect(raw).toBe(homeData(live));
+    expect(raw).not.toContain('<');
+    const app = JSON.parse(raw)['@graph'].find((x: { '@type': string }) => x['@type'] === 'SoftwareApplication');
+    expect(app.offers).toMatchObject({ priceCurrency: 'TWD', lowPrice: TIERS[0]!.price, highPrice: TIERS.at(-1)!.price, offerCount: TIERS.length });
+    for (const p of [app.offers.lowPrice, app.offers.highPrice]) expect(text(page)).toContain(ntd(p));
+    expect(raw).not.toMatch(/"(aggregateRating|review)"/);
+    // 其他頁沒有
+    expect(String(await guidePage(live))).not.toContain('ld+json');
+  });
+
+  it('robots.txt：可以抓、可以被搜尋與引用，只擋訓練用的；網站地圖等給收錄時才列', () => {
+    const txt = robotsTxt(live);
+    const groups = txt.split('\n\n').map((g) => g.split('\n').filter((l) => l && !l.startsWith('#')));
+    expect(groups[0]).toEqual(['User-agent: *', 'Allow: /']);
+    expect(groups[1]).toEqual([...TRAINING_BOTS.map((b) => `User-agent: ${b}`), 'Disallow: /']);
+    for (const search of ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'Googlebot', 'bingbot']) expect(txt).not.toContain(search);
+    expect(txt).toContain(`Sitemap: ${own}/sitemap.xml`);
+    expect(robotsTxt({ origin: own, index: false })).not.toContain('Sitemap');
+    expect([...sitemapXml(live).matchAll(/<loc>([^<]+)</g)].map(([, u]) => u)).toEqual(SITE_PATHS.map((p) => own + p));
+  });
+
+  it('找不到的頁：說得出原因、連得回首頁，不收錄', async () => {
+    const page = String(await notFoundPage());
+    expect(page).toContain('<meta name="robots" content="noindex">');
+    expect(page).toContain('href="/"');
+    expect(text(page)).toContain('找不到這一頁');
+  });
+
+  it('網址：後台、控台、賓客的頁面不收錄；多一個斜線會轉到同一頁；打錯時人看到說明、程式看到原本的 404', async () => {
+    const env = (site?: string) => ({
+      SUPABASE_URL: 'https://db.example', ...(site ? { SITE_ORIGIN: site } : {}),
+      ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/live/' ? new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }) : new Response('not found', { status: 404 })) },
+    }) as unknown as Env;
+    const get = (path: string, accept = 'text/html', site?: string) => app.request(`${own}${path}`, { headers: { accept } }, env(site));
+    for (const path of ['/live/', '/live/console/x', '/guide']) {
+      const r = await get(path);
+      expect([r.status, r.headers.get('x-robots-tag')], path).toEqual([200, 'noindex']);
+      expect(r.headers.get('content-security-policy'), path).toContain("script-src 'self'");
+    }
+    // 法務頁還是草稿：設了正式網域也不收錄、沒有網站地圖
+    expect((await get('/guide', 'text/html', own)).headers.get('x-robots-tag')).toBe('noindex');
+    expect((await get('/sitemap.xml', '*/*', own)).status).toBe(404);
+    const robots = await get('/robots.txt', '*/*', own);
+    expect([robots.status, await robots.text()]).toEqual([200, robotsTxt({ origin: own, index: false })]);
+    const moved = await get('/guide/');
+    expect([moved.status, moved.headers.get('location')]).toEqual([301, '/guide']);
+    const lost = await get('/no-such-page');
+    expect([lost.status, lost.headers.get('x-robots-tag')]).toEqual([404, 'noindex']);
+    expect(await lost.text()).toContain('找不到這一頁');
+    for (const [path, accept] of [['/no-such.webp', 'image/avif,image/webp'], ['/api/no-such', 'application/json']] as const) {
+      const r = await get(path, accept);
+      expect(r.status, path).not.toBe(200);
+      expect(await r.text(), path).not.toContain('<!doctype html>');
+    }
   });
 });

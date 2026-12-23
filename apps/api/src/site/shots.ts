@@ -8,3 +8,5 @@ export const SHOTS = {
   'phone-prize': [{ file: 'phone-prize-560-189b784a.webp', width: 560, height: 914 }],
   'phone-answer': [{ file: 'phone-answer-560-602dc1b4.webp', width: 560, height: 914 }],
 } as const;
+/** 分享到聊天軟體與社群時的預覽圖 */
+export const SHARE = { file: 'share-1200-38668ac4.jpg', width: 1200, height: 630, alt: '發發互動：尾牙報到、抽獎、問答，一次辦好' } as const;

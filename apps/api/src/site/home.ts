@@ -3,6 +3,7 @@ import { ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RA
 import { STAGE_IMAGE_LIMIT } from '@fafa/core/color';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { page, shot, type Html } from './layout.js';
+import type { Site } from './seo.js';
 
 // 官網首頁。看得懂的事用能操作的示範表達，文字只留標題和一句話；細節收在常見問題。
 // data-play 的區塊載入 /play/site.js（apps/site）之後會換成能操作的；這裡輸出的是載不到程式時看到的文字與圖片，內容要各自完整。
@@ -27,7 +28,7 @@ const seat = (i: number) => { const a = (i * Math.PI) / 6; return html`<circle c
 /** 首屏的圓桌。和 apps/site/src/hero.tsx 畫的一樣，換上能按的那一份時畫面不會跳。 */
 const table = html`<svg viewBox="0 0 400 400" aria-hidden="true" focusable="false">${Array.from({ length: 12 }, (_, i) => seat(i))}<circle cx="200" cy="200" r="146" class="cloth"/></svg>`;
 
-export function homePage(input: { open: ReadonlySet<TierKey>; now: number }): Html {
+export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?: Site }): Html {
   const early = input.now < EARLY_BIRD_END;
   const anyOpen = TIERS.some((t) => input.open.has(t.key));
   const body = html`
@@ -142,5 +143,9 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <a class="btn" href="/app/">免費試用</a>
 </div></div>
 </div></section>`;
-  return page({ title: '發發互動｜尾牙報到、抽獎、問答，一次辦好', description: '企業尾牙、春酒用的報到、抽獎、現場問答系統。賓客掃 QR 就能參加，不用裝 App；沒有網路也能辦完。20 人內免費試用。', path: '/', body, play: true });
+  return page({
+    title: '尾牙報到、抽獎、問答系統｜發發互動',
+    description: `尾牙、春酒用的報到系統、大螢幕抽獎和現場問答遊戲。賓客掃 QR 就能參加，不用裝 App；網路斷了也能辦完。每場 ${ntd(TIERS[0]!.price)} 起，20 人內免費試用。`,
+    path: '/', body, play: true, site: input.site,
+  });
 }

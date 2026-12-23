@@ -1,6 +1,7 @@
 import { html, raw } from 'hono/html';
 import { themeVars } from '@fafa/core/theme';
-import { SHOTS } from './shots.js';
+import { homeData, LEGAL_DRAFT, type Site } from './seo.js';
+import { SHARE, SHOTS } from './shots.js';
 import { SITE_CSS } from './style.js';
 
 // 官網與法務頁（T20，AC-PLT-10）：伺服器直接輸出完整的 HTML，不靠 JavaScript 也讀得到全部內容。
@@ -9,8 +10,7 @@ import { SITE_CSS } from './style.js';
 
 /** 對外的聯絡方式還沒決定時是 null，畫面照實說「還沒公布」。 */
 export const CONTACT: { label: string; href: string } | null = null;
-/** 法務頁經過審閱之前都標「草稿」；整個官網也先不給搜尋引擎收錄。 */
-export const LEGAL_DRAFT = true;
+export { LEGAL_DRAFT };
 
 export type Html = ReturnType<typeof html>;
 
@@ -26,7 +26,15 @@ export function shot(name: keyof typeof SHOTS, input: { alt: string; sizes?: str
   return html`<img src="/site/${file}"${files.length > 1 ? html` srcset="${files.map((f) => `/site/${f.file} ${f.width}w`).join(', ')}" sizes="${input.sizes ?? '100vw'}"` : ''} width="${width}" height="${height}" alt="${input.alt}" loading="lazy" decoding="async">`;
 }
 
-export function page(input: { title: string; description: string; path: string; body: Html; play?: boolean }): Html {
+/** 網址打錯、或那一頁已經換掉。 */
+export function notFoundPage(): Html {
+  return page({
+    title: '找不到這一頁｜發發互動', description: '網址可能打錯了，或是那一頁已經換掉。', path: '',
+    body: html`<div class="doc"><div class="wrap"><h1>這個座位沒有人</h1><p>找不到這一頁：網址可能打錯了，或是已經換掉。</p><p><a class="btn" href="/">回首頁</a></p><p>賓客要報到，請重新掃現場的 QR，或主辦單位給你的 QR。</p></div></div>`,
+  });
+}
+
+export function page(input: { title: string; description: string; path: string; body: Html; play?: boolean; site?: Site | undefined }): Html {
   const nav: [string, string][] = [['/#price', '價格'], ['/guide', '快速上手'], ['/app/', '登入']];
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
@@ -35,10 +43,23 @@ export function page(input: { title: string; description: string; path: string; 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${input.title}</title>
 <meta name="description" content="${input.description}">
-${LEGAL_DRAFT ? raw('<meta name="robots" content="noindex">') : ''}
-<link rel="icon" href="data:,">
+${input.site?.index ? '' : raw('<meta name="robots" content="noindex">')}
+${input.site ? html`<link rel="canonical" href="${input.site.origin}${input.path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="發發互動">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:url" content="${input.site.origin}${input.path}">
+<meta property="og:title" content="${input.title}">
+<meta property="og:description" content="${input.description}">
+<meta property="og:image" content="${input.site.origin}/site/${SHARE.file}">
+<meta property="og:image:width" content="${SHARE.width}">
+<meta property="og:image:height" content="${SHARE.height}">
+<meta property="og:image:alt" content="${SHARE.alt}">
+<meta name="twitter:card" content="summary_large_image">` : ''}
+<link rel="icon" href="/site/icon.svg" type="image/svg+xml">
 <style>:root{${raw(cssVars(themeVars('roundtable', null)))}}${raw(SITE_CSS)}</style>
 ${input.play ? raw('<script type="module" src="/play/site.js"></script>') : ''}
+${input.play && input.site ? raw(`<script type="application/ld+json">${homeData(input.site)}</script>`) : ''}
 </head>
 <body>
 <a class="skip" href="#main">跳到內容</a>
@@ -48,7 +69,7 @@ ${input.play ? raw('<script type="module" src="/play/site.js"></script>') : ''}
 </div></header>
 <main id="main">${input.body}</main>
 <footer class="foot"><div class="wrap">
-<p><strong>發發互動 FaFa Live</strong><br>企業活動的報到、抽獎、現場問答</p>
+<p><strong>發發互動 FaFa Live</strong><br>企業尾牙、春酒的報到系統、大螢幕抽獎、現場問答</p>
 <nav aria-label="頁尾"><a href="/terms">服務條款</a><a href="/privacy">隱私權政策</a><a href="/data-processing">個資委託處理說明</a><a href="/guide">快速上手</a></nav>
 <p>聯絡我們：${CONTACT ? html`<a href="${CONTACT.href}">${CONTACT.label}</a>` : '聯絡方式還沒公布，正式開放前會放在這裡。'}</p>
 </div></footer>

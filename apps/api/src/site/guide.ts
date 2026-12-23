@@ -1,10 +1,11 @@
 import { html } from 'hono/html';
 import { page, type Html } from './layout.js';
+import type { Site } from './seo.js';
 
 // 給客戶的快速上手（AC-OPS-05）。按鈕名稱照畫面抄，用「」框起來；畫面改了要一起改（測試會比對）。
 export const GUIDE_BUTTONS = ['寄驗證碼給我', '建立活動', '名單', '節目', '現場', '下載名單範本', '上傳並預覽', '確認匯入', '新增獎項', '領獎說明', '外觀', '儲存主題', '舞台圖片', '建立連結', '開始彩排', '開啟彩排控台', '開放報到', '舞台場景', '揭曉', '先不要自動揭曉', '各桌平均', '各部門平均', '頒獎給前幾名', '修改活動', '匯出中獎清冊', '提早刪除…', '清除這台裝置的資料…'] as const;
 
-export function guidePage(): Html {
+export function guidePage(site?: Site): Html {
   const body = html`<article class="doc"><div class="wrap">
 <h1>快速上手</h1>
 <p>第一次用，照這七步就能辦一場。建議至少提前一週開始，留時間彩排。</p>
@@ -59,5 +60,5 @@ export function guidePage(): Html {
 <h2>需要我們協助時</h2>
 <p>請提供活動名稱、發生時間和畫面截圖，不要附上賓客的姓名或員工編號。需要我們看名單時，由組織的擁有者開啟支援模式。</p>
 </div></article>`;
-  return page({ title: '快速上手｜發發互動', description: '從匯入名單到活動當天，七步辦好一場報到、抽獎、問答。', path: '/guide', body });
+  return page({ title: '快速上手｜發發互動', description: '從匯入名單到活動當天，七步辦好一場報到、抽獎、問答。', path: '/guide', body, site });
 }
