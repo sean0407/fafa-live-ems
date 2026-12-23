@@ -25,7 +25,7 @@
 .adm-title { flex: 1 1 280px; min-width: 0; display: grid; gap: 4px; }
 .adm-title h1 { margin: 0; font-size: clamp(26px, 4vw, 40px); line-height: 1.15; }
 .adm-title p { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-weight: 600; }
-[data-mode] .adm button.quiet { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 4px; padding-inline: 8px; }
+[data-mode] .adm button.quiet { border: 0; background: transparent; text-decoration: underline; text-underline-offset: 4px; padding-inline: 8px; min-width: 44px; }
 .adm-tools .quiet { margin-left: -8px; }
 [data-mode] .adm .adm-tools button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
 a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: var(--radius); font-weight: 700; text-decoration: none; }

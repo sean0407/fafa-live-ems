@@ -246,7 +246,9 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
   await expect(consolePage.getByTestId('console-phones'), '斷線時不留舊的人數').toHaveCount(0);
   await expect(card.getByTestId('offline-suggest')).toBeVisible({ timeout: 30_000 });
   await expect(card).toBeVisible();
+  await openTab(consolePage, 'draw');
   await expect(consolePage.getByTestId('control-area')).toBeVisible();
+  await openTab(consolePage, 'gear');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 4 人');
   // 切換離線（伺服器問不到，先記在這台）；連按兩個場景，重新整理後是最後按的那一個
   await card.getByTestId('offline-enter').click();
@@ -386,7 +388,10 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   await phone.setViewportSize({ width: 375, height: 700 });
   await expectMobileLayoutOk(phone);
   // 線上的抽獎與問答停用
-  await expect(consolePage.getByTestId('control-area')).toHaveJSProperty('disabled', true);
+  // （換成離線的面板：線上那一塊整個不在畫面上，不只是按不動）
+  await expect(consolePage.getByTestId('control-area')).toHaveCount(0);
+  await expect(consolePage.getByTestId('quiz-console')).toHaveCount(0);
+  await expect(consolePage.getByTestId('offline-area')).toHaveCount(1);
   await expect(consolePage.getByTestId('offline-hold')).toBeVisible();
   expect(await dbAdmin('select offline_source from events where id = $1', [eventId])).toEqual([{ offline_source: 'synced' }]);
   // 這一題照常截止並計分；之後停在這裡（沒有人能按下一題）

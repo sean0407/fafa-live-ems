@@ -211,13 +211,17 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await dbAdmin(`insert into prizes (org_id, event_id, name, quantity, per_draw, rules) values ($1, $2, '頭獎', 1, 1,
     '{"requireEligible":false,"categories":[],"departments":[],"tags":[],"hiredOnOrBefore":null,"requireCheckedIn":false,"excludeWinners":false}'::jsonb)`, [ev!.org_id, eventId]);
   const draw = consolePage.getByTestId('draw-panel');
+  await openTab(consolePage, 'draw');
   await draw.getByTestId('draw-reload').click();
   await draw.getByTestId('draw-prizes').getByRole('button').first().click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
+  await openTab(consolePage, 'quiz');
   await expect(picker.getByTestId('quiz-rank-hold')).toBeVisible();
   await expect(picker.getByRole('button', { name: '各桌平均' })).toBeDisabled();
+  await openTab(consolePage, 'draw');
   await draw.getByRole('button', { name: '揭曉', exact: true }).click();
+  await openTab(consolePage, 'quiz');
   await expect(picker.getByTestId('quiz-rank-hold')).toHaveCount(0);
 
   // 舞台正在公布得獎者：按「各桌平均」會切回問答；結束後也能叫出個人排行，再換回結束畫面

@@ -349,6 +349,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await expect(phone.getByTestId('attendee-prize').filter({ hasText: '董事長加碼' })).toHaveAttribute('data-state', 'claimed');
 
   // 回線後控台的線上面板：頭獎抽完了（離線抽的算在裡面）
+  await openTab(consolePage, 'draw');
   await expect(consolePage.getByTestId('control-area').getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ })).toContainText('已抽完');
   // 後台：得獎清冊有離線抽出的 36 筆；沒有對帳區塊
   await page.goto('/app/');

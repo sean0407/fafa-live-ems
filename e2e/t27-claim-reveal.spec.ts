@@ -442,6 +442,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await consolePage.getByRole('button', { name: '抽獎規則', exact: true }).click();
   await expect(stage.getByTestId('rules-list').locator('li').last()).toHaveText(NOTE);
 
+  await openTab(consolePage, 'draw');
   await start(consolePage, /頭獎/);
   await expect(consolePage.getByTestId('draw-auto')).toHaveAttribute('data-do', 'wait');
   await consolePage.waitForTimeout(1_500);

@@ -24,10 +24,14 @@ jobs:
         include:
           - name: 型別與單元測試
             run: npm run typecheck && npm run scan:secrets && npm run audit:deps && npm run test:unit
-          - name: 流程測試 1/2
-            run: npx playwright test --grep-invert @layout --shard=1/2
-          - name: 流程測試 2/2
-            run: npx playwright test --grep-invert @layout --shard=2/2
+          - name: 流程測試 1/4
+            run: npx playwright test --grep-invert @layout --shard=1/4
+          - name: 流程測試 2/4
+            run: npx playwright test --grep-invert @layout --shard=2/4
+          - name: 流程測試 3/4
+            run: npx playwright test --grep-invert @layout --shard=3/4
+          - name: 流程測試 4/4
+            run: npx playwright test --grep-invert @layout --shard=4/4
           - name: 版面檢查
             run: npm run test:layout
     steps:

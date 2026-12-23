@@ -114,6 +114,8 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
   // 解除配對：那台電腦停止顯示（回到配對畫面，換了一組新的碼）
   await consolePage.getByRole('button', { name: '歡迎牆' }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
+  // 換大螢幕的場景時，操作區會跟著換到用得到的面板：回到設備
+  await openTab(consolePage, 'gear');
   const at = Date.now();
   await pair.getByRole('button', { name: '解除配對' }).click();
   await pair.getByRole('button', { name: '確定解除' }).click();

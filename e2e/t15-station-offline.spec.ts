@@ -381,6 +381,7 @@ test('同步碼與同步檔：報到站離線記的報到，控台掃（貼上�
   await expect(consolePage.getByTestId('station-sync')).toHaveAttribute('data-here', '3');
   await expect(consolePage.getByTestId('station-sync-row')).toHaveAttribute('data-n', '3');
   // 移除一站
+  await openTab(consolePage, 'gear');
   await consolePage.getByTestId('station-sync-row').getByRole('button', { name: '移除' }).click();
   await consolePage.getByRole('button', { name: '確定移除' }).click();
   await expect(consolePage.getByTestId('station-sync')).toHaveAttribute('data-here', '1');

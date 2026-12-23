@@ -58,7 +58,8 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
     const res = await fetch(`/api/events/${eventId}/room-token`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ role: 'console', device: 'some-other-device-0001' }) });
     return ((await res.json()) as { token: string }).token;
   }, { eventId, token: await accessToken(pb) });
-  expect(await talk(pb, `/ws/r/${eventId}`, tk, [{ t: 'scene', s: 'blackout' }])).toEqual(['welcome', 'control', 'scene']);
+  // 控台一連上，房間就會去讀一次報到人數，讀好才送，會穿插在任何位置：不算進順序
+  expect((await talk(pb, `/ws/r/${eventId}`, tk, [{ t: 'scene', s: 'blackout' }])).filter((t) => t !== 'checkin.count')).toEqual(['welcome', 'control', 'scene']);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
   await expect(a.getByTestId('console-scene')).toHaveText('歡迎牆');
 

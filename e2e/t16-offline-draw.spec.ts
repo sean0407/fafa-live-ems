@@ -88,6 +88,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   };
   let stage = await reopen();
   const card = () => consolePage.getByTestId('offline-card');
+  await openTab(consolePage, 'gear');
   await card().getByTestId('offline-enter').click();
   await consolePage.getByText('已同步的報到（4 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
