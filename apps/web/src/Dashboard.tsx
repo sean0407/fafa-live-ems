@@ -111,7 +111,8 @@ export function Dashboard({ email }: { email: string }) {
 
   const org = me?.org ?? null;
   // 打開一場活動時：整頁給這場活動用（自己的選單與標題），帳號、組織、成員那些在活動列表
-  const inEvent = !!org && tab === 'events' && selected !== null;
+  // 直接打開活動網址、身分還在讀的時候也算：不要先閃一下活動列表的頂列。讀不到時要留著（才有登出）
+  const inEvent = (!!org || (me === undefined && !error)) && tab === 'events' && selected !== null;
   return (
     <main className={inEvent ? 'page page-event' : 'page'}>
       {!inEvent && <header className="row top-bar" style={{ justifyContent: 'space-between' }} data-testid="admin-top">

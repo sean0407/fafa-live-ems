@@ -243,12 +243,15 @@ test('驗證碼和備註對應到同一欄：說明原因、不能上傳，什�
   const upload = page.getByRole('button', { name: '上傳並預覽' });
   await openAdmin(page, 'roster');
   await expect(upload).toBeEnabled();
-  await page.getByLabel('備註在哪一欄').selectOption('1');
-  await expect(page.getByTestId('verify-conflict')).toContainText('「驗證碼」和「備註」對應到檔案的同一欄（B 欄）');
-  await expect(page.getByTestId('verify-conflict')).not.toContainText('TREE88');
+  // 一欄只能選一個意思：把驗證碼那一欄當成備註，等於兩個對到同一欄
+  await page.getByLabel('B 欄是什麼').selectOption({ label: '備註' });
+  await expect(page.getByTestId('verify-conflict')).toContainText('B 欄的標題是驗證碼或密碼，不能當成「備註」');
+  await expect(page.getByTestId('roster-import')).not.toContainText('TREE88');
+  expect(await page.getByTestId('roster-import').locator('input').evaluateAll((els) => els.map((x) => (x as HTMLInputElement).value))).not.toContain('TREE88');
   await expect(upload).toBeDisabled();
   expect(uploads).toEqual([]);
-  await page.getByLabel('備註在哪一欄').selectOption('2');
+  await page.getByLabel('B 欄是什麼').selectOption({ label: '驗證碼' });
+  await page.getByLabel('C 欄是什麼').selectOption({ label: '備註' });
   await expect(page.getByTestId('verify-conflict')).toHaveCount(0);
   await upload.click();
   await expect(page.getByTestId('preview-added')).toHaveText('1');

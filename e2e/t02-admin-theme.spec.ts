@@ -59,7 +59,8 @@ test('後台外觀：四選一存在這台裝置、重新整理還在；活動�
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await shot(page, `e-admin-${theme}-1280`);
-    await page.reload();
+    // 重新整理會留在這場活動，所以回到活動列表
+    await page.goto('/app/');
   }
 
   // 「?」說明：點一下開、再點一下關；Esc 關；滑鼠移上去開；320 寬也不超出畫面右邊

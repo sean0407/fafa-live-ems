@@ -63,7 +63,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
 
   // ---- 後台：領獎說明 ----
   const claim = page.getByTestId('claim-editor');
-  await openAdmin(page, 'prizes');
+  await openAdmin(page, 'rules');
   await expect(claim.getByTestId('claim-save')).toBeDisabled();
   await claim.getByTestId('claim-text').fill('字'.repeat(81));
   await expect(claim.getByTestId('claim-count')).toHaveText('81／80 字');
@@ -74,7 +74,8 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await expect(claim.getByTestId('claim-text')).toHaveValue(NOTE);
   expect((await dbAdmin("select settings->>'claim_note' as n from events where id = $1", [eventId]))[0]!.n).toBe(NOTE);
   // 舞台規則的預覽跟著換
-  await expect(page.getByTestId('rules-preview').locator('li').last()).toHaveText(NOTE);
+  await expect(page.getByTestId('preview-stage').getByTestId('rules-list').locator('li').last()).toHaveText(NOTE);
+  await expect(page.getByTestId('preview-claim')).toHaveText(NOTE);
 
   // ---- 後台：獎項的揭曉方式 ----
   await addPrize(page, { name: '頭獎', quantity: 9, auto: 3 });
@@ -90,9 +91,13 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
     await expectMobileLayoutOk(page);
     await page.getByTestId('prize-auto-reveal').scrollIntoViewIfNeeded();
     await shot(page, `t27-admin-prize-${width}`);
-    for (const id of ['prize-auto-reveal', 'claim-text', 'claim-save']) expect((await page.getByTestId(id).boundingBox())!.height, `${id} ${width}`).toBeGreaterThanOrEqual(44);
+    const tall = async (id: string) => expect((await page.getByTestId(id).boundingBox())!.height, `${id} ${width}`).toBeGreaterThanOrEqual(44);
+    await tall('prize-auto-reveal');
     await openAdmin(page, 'prizes');
     await page.getByTestId('prize-form').getByRole('button', { name: '取消' }).click();
+    await openAdmin(page, 'rules');
+    for (const id of ['claim-text', 'claim-save']) await tall(id);
+    await expectMobileLayoutOk(page);
     await claim.scrollIntoViewIfNeeded();
     await shot(page, `t27-admin-claim-${width}`);
   }
@@ -423,7 +428,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await createEvent(page, eventName);
   await addAttendee(page, { name: '王小明', employeeNo: 'E001' });
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
-  await openAdmin(page, 'prizes');
+  await openAdmin(page, 'rules');
   await page.getByTestId('claim-text').fill(NOTE);
   await page.getByTestId('claim-save').click();
   await expect(page.getByTestId('claim-editor').getByRole('status')).toHaveCount(0);

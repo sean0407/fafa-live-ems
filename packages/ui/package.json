@@ -12,6 +12,7 @@
     "./stage-quiz": "./src/StageQuiz.tsx",
     "./stage-defs": "./src/StageDefs.tsx",
     "./stage-hall": "./src/StageHall.tsx",
+    "./stage-rules": "./src/StageRules.tsx",
     "./stage-fit": "./src/stage-fit.ts",
     "./reel": "./src/reel.ts"
   },

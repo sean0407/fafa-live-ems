@@ -36,6 +36,7 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 /* 同一頁裡的兩個選項（節目：獎項、問答） */
 .seg { display: flex; gap: 8px; margin-bottom: 16px; }
 [data-mode] .adm .seg button { min-width: 112px; font-weight: 700; }
+@media (max-width: 480px) { [data-mode] .adm .seg button { flex: 1 1 auto; min-width: 0; padding-inline: 8px; } }
 [data-mode] .adm .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
 
 /* ===== 總覽的圓桌 ===== */
@@ -155,6 +156,25 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   .with-pv[data-only-wide] > .pv { display: grid; }
   .pv-peek, .pv-inline { display: none; }
   .question-list > li[data-now] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+}
+/* ===== 外觀：一個大預覽，點哪一塊就改哪一塊 ===== */
+.studio { display: grid; gap: 20px; align-items: start; min-width: 0; }
+.studio > * { min-width: 0; }
+.studio .look-preview { grid-template-columns: minmax(0, 1fr); }
+.studio .look-phone { width: 300px; margin-inline: auto; }
+.studio .theme-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.qr-sample { display: grid; place-items: center; width: 120px; aspect-ratio: 1; margin: 0 auto; border: 2px dashed currentColor; border-radius: 8px; font-size: 15px; }
+.look-preview[data-click] :is(.stage-frame, .look-phone) { cursor: pointer; }
+@media (hover: hover) {
+  .look-preview[data-click][data-part="main"] :is(.logo-chip, .stage-title, .pass):hover,
+  .look-preview[data-click][data-part="winner"] .draw-grid:hover,
+  .look-preview[data-click][data-part="rules"] :is(.rules-list > li, .prize-claim):hover { outline: 3px dashed currentColor; outline-offset: 4px; }
+}
+@media (max-width: 420px) { .studio .look-phone { zoom: .82; } }
+@media (max-width: 350px) { .studio .look-phone { zoom: .74; } }
+@media (min-width: 1100px) {
+  .studio { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px; }
+  .studio .look-preview { position: sticky; top: 16px; }
 }
 /* 符合人數：勾條件時一直看得到 */
 .pool { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--border); font-weight: 600; }

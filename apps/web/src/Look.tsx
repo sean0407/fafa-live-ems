@@ -1,15 +1,32 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { claimWebFont, lookColors, normalizeHex, showVars, THEME_LABELS, THEME_PRIMARY, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { IMAGE_ACCEPT, makeBackground, makeLogo } from './image';
 import { Help } from './Help';
 import { StageHall } from '@fafa/ui/stage-hall';
+import { StageDraw } from '@fafa/ui/stage-draw';
+import { StageRules } from '@fafa/ui/stage-rules';
+import { ClaimNoteEditor, DrawRulesEditor, WinnerDisplayEditor } from './WinnerDisplay';
 
-/** 主視覺設定與預覽（AC-PLT-09）。預覽用的樣式和舞台、參加者頁是同一套。 */
-export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
+export type LookPart = 'main' | 'winner' | 'rules';
+const PARTS: Record<LookPart, string> = { main: '主視覺', winner: '得獎者', rules: '規則與領獎' };
+/** 預覽用的得獎者：虛構的，跟名單無關。 */
+const SAMPLE = { id: 'sample', n: '歐陽志強', d: '業務部', e: '123' };
+const SAMPLE_PRIZE = { id: 'sample', name: '頭獎', animation: 'slot' as const, image: null, quantity: 1, left: 0, kind: 'normal' as const, provider: null };
+
+/**
+ * 外觀設定（AC-PLT-09、AC-DRW-12、AC-DRW-13）：一個大預覽，點哪一塊就改哪一塊。還沒儲存的也看得到。
+ * 預覽用的元件與樣式和舞台、參加者頁是同一套。
+ */
+export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part, onPart, active }: {
   eventId: string; eventName: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+  part: LookPart; onPart: (p: LookPart) => void; /** 正在看外觀這一頁 */ active: boolean;
 }) {
+  const [winner, setWinner] = useState(look.winner);
+  const [claim, setClaim] = useState(look.claim);
+  const [rules, setRules] = useState<string[] | null>(null);
+  const root = useRef<HTMLElement>(null);
   // 還沒儲存的主題與顏色也即時反映在預覽上
   const [theme, setTheme] = useState<Theme>(look.theme);
   const [picked, setPicked] = useState<string | null>(null);
@@ -69,10 +86,81 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
     });
   }
 
-  return (
-    <section className="card stack" data-testid="look-editor">
-      <h2 style={{ margin: 0 }}>主視覺 <Help label="主視覺說明">會套用到舞台、參加者的手機、控台與報到站。文字會自動換成看得清楚的顏色。</Help></h2>
+  /** 點預覽上的東西：跳到改它的那一欄。鍵盤用右邊的欄位就好，不必經過預覽。 */
+  function jump(e: MouseEvent<HTMLElement>) {
+    if (readOnly) return;
+    const el = e.target as Element;
+    const at = part === 'winner' ? '[data-testid="winner-show"]'
+      : part === 'rules' ? (el.closest('[data-edit="claim"]') || (look.rules === null && el.closest('.rules-list > li:last-child')) ? '[data-testid="claim-text"]' : '[data-testid="rules-editor"] input:checked')
+        : el.closest('.logo-chip') ? '[data-edit-logo]'
+          : look.bg && (el.classList.contains('stage-frame') || el.classList.contains('look-phone')) ? '[data-edit-bg]' : '[data-testid="theme-picker"] input:checked';
+    root.current?.querySelector<HTMLElement>(at)?.focus();
+  }
+  const sheet: ReactNode = part === 'main'
+    ? <StandbySheet name={eventName} logo={look.logo} hall={theme === 'roundtable'} testid="preview-panel" />
+    : (
+      <div className="stage-sheet">
+        {theme === 'roundtable' && <StageHall seated={0.7} />}
+        <div className="stage-top">
+          <div className="stage-top-left"><span className="stage-tab">{part === 'winner' ? '抽獎' : '規則'}</span><span className="stage-ev">{eventName}</span></div>
+          {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
+        </div>
+        {part === 'winner'
+          ? <StageDraw draw={{ phase: 'revealed', prize: SAMPLE_PRIZE, count: 1, id: 'sample', seq: 1, round: 1, winners: [SAMPLE] }} display={winner} />
+          : <StageRules lines={rules} />}
+      </div>
+    );
+  const phoneStyle = { ...frame(theme, 'system').style, ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) };
 
+  return (
+    <section ref={root} className="card stack" data-testid="look-editor">
+      <h2 style={{ margin: 0 }}>外觀 <Help label="外觀說明">{readOnly ? '' : '點預覽上的東西就能改。'}主視覺會套用到舞台、參加者的手機、控台與報到站，文字會自動換成看得清楚的顏色。</Help></h2>
+      <div className="seg" role="group" aria-label="要看哪一個畫面">
+        {(Object.keys(PARTS) as LookPart[]).map((p) => <button key={p} type="button" data-testid={`look-${p}`} aria-pressed={part === p} onClick={() => onPart(p)}>{PARTS[p]}</button>)}
+      </div>
+      <div className="studio">
+        {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
+        <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
+          <div className="stage-frame" data-testid="preview-stage" data-view={part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules'} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)}
+            style={{ ...frame(theme, fonts).style, ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
+            <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
+            {sheet}
+          </div>
+          {part !== 'winner' && (
+            // 和參加者手機頁同一份樣式（packages/ui 的 phone.css）
+            <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={phoneStyle}>
+              {part === 'main' ? (
+                <>
+                  <div className="look-band">
+                    {look.logo && <img className="logo-chip" src={look.logo} alt="" />}
+                    <p>{eventName}</p>
+                  </div>
+                  <div className="pass" data-checked="true">
+                    <div className="pass-a">
+                      <div className="pass-status"><p className="checked"><span aria-hidden="true">✓ </span>已報到</p></div>
+                      <p className="pass-name">王小明，你好</p>
+                    </div>
+                    <div className="pass-b">
+                      <p className="pass-label">桌次</p>
+                      <p className="big pass-table" style={{ '--u': '1.2' } as CSSProperties}>12</p>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="card stack prize-won">
+                  <p className="prize-hello">恭喜中獎</p>
+                  <p className="big prize-name">頭獎</p>
+                  <span className="qr-sample" aria-hidden="true">兌獎 QR</span>
+                  <p style={{ margin: 0 }}>{claim ? '領獎時請出示這個 QR。' : '請到領獎處出示這個 QR 領獎。'}</p>
+                  {claim && <p className="prize-claim" data-edit="claim" data-testid="preview-claim">{claim}</p>}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+      <div className="stack studio-form">
+      <div className="stack" hidden={part !== 'main'}>
       {!readOnly && (
         <>
           <fieldset className="theme-picker" data-testid="theme-picker" disabled={busy}>
@@ -113,13 +201,13 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
           <div className="fields">
             <div className="stack">
               <label>Logo（PNG、JPEG 或 WebP）
-                <input ref={logoInput} type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickLogo(e.target.files?.[0])} />
+                <input ref={logoInput} data-edit-logo type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickLogo(e.target.files?.[0])} />
               </label>
               {look.logo && <div className="row"><img className="thumb" src={look.logo} alt="目前的 logo" /><button disabled={busy} onClick={() => void remove('logo')}>移除 logo</button></div>}
             </div>
             <div className="stack">
               <label>背景圖（建議 1920×1080 的橫式圖）
-                <input ref={bgInput} type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickBackground(e.target.files?.[0])} />
+                <input ref={bgInput} data-edit-bg type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickBackground(e.target.files?.[0])} />
               </label>
               {look.bg && <div className="row"><img className="thumb" src={look.bgSmall ?? look.bg} alt="目前的背景圖" /><button disabled={busy} onClick={() => void remove('bg')}>移除背景圖</button></div>}
             </div>
@@ -129,36 +217,13 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged }: {
         </>
       )}
 
-      <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" role="group" aria-label="主視覺預覽">
-        <div>
-          <p className="muted" style={{ margin: '0 0 4px' }}>舞台</p>
-          <div className="stage-frame" data-testid="preview-stage" data-view="standby" data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)}
-            style={{ ...frame(theme, fonts).style, ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
-            <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
-            <StandbySheet name={eventName} logo={look.logo} hall={theme === 'roundtable'} testid="preview-panel" />
-          </div>
-          {fonts === 'system' && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }} data-testid="preview-font-note">這個預覽用電腦內建的字型；舞台上會用這個主題自己的字型。</p>}
-        </div>
-        <div>
-          <p className="muted" style={{ margin: '0 0 4px' }}>參加者的手機</p>
-          {/* 和參加者手機頁同一份樣式（packages/ui 的 phone.css）：報到完成的那張卡 */}
-          <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={{ ...frame(theme, 'system').style, ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) }}>
-            <div className="look-band">
-              {look.logo && <img className="logo-chip" src={look.logo} alt="" />}
-              <p>{eventName}</p>
-            </div>
-            <div className="pass" data-checked="true">
-              <div className="pass-a">
-                <div className="pass-status"><p className="checked"><span aria-hidden="true">✓ </span>已報到</p></div>
-                <p className="pass-name">王小明，你好</p>
-              </div>
-              <div className="pass-b">
-                <p className="pass-label">桌次</p>
-                <p className="big pass-table" style={{ '--u': '1.2' } as CSSProperties}>12</p>
-              </div>
-            </div>
-          </div>
-        </div>
+      </div>
+      <div hidden={part !== 'winner'}><WinnerDisplayEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setWinner} /></div>
+      <div className="stack" hidden={part !== 'rules'}>
+        <DrawRulesEditor eventId={eventId} look={look} claim={claim} active={active && part === 'rules'} readOnly={readOnly} onChanged={onChanged} onDraft={setRules} />
+        <ClaimNoteEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setClaim} />
+      </div>
+      </div>
       </div>
     </section>
   );

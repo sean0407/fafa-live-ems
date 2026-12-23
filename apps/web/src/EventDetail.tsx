@@ -5,8 +5,8 @@ import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
 import { RosterImport } from './RosterImport';
 import { StageDefs } from '@fafa/ui/stage-defs';
-import { ClaimNoteEditor, DrawRulesEditor, FontCheckCard, WinnerDisplayEditor } from './WinnerDisplay';
-import { LookEditor } from './Look';
+import { FontCheckCard } from './WinnerDisplay';
+import { LookEditor, type LookPart } from './Look';
 import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
 import { PrizesPanel } from './Prizes';
@@ -76,6 +76,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   const lastPart = useRef<'prizes' | 'quiz'>('prizes');
   if (tab === 'prizes' || tab === 'quiz') lastPart.current = tab;
   const part = lastPart.current;
+  /** 外觀頁正在看哪一個畫面 */
+  const [lookPart, setLookPart] = useState<LookPart>('main');
   // 去過的頁才載入，載入後一直留著（只是藏起來）：換頁再回來，填到一半的東西還在
   const seen = useRef(new Set<string>());
   seen.current.add(view === 'show' ? `show-${part}` : view);
@@ -330,8 +332,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           </div>
           <div hidden={part !== 'prizes'}>{has('show-prizes') && <>
             <PrizesPanel eventId={id} eventName={event.name} look={data.look} closed={closed} refresh={loads} />
-            <ClaimNoteEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
-            <DrawRulesEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
+            <div className="row"><button type="button" onClick={() => { setLookPart('rules'); go('look'); }}>抽獎規則與領獎說明</button></div>
           </>}</div>
           <div hidden={part !== 'quiz'}>{has('show-quiz') && (
             <QuizPanel key={`quiz-${purges}`} eventId={id} eventName={event.name} look={data.look} closed={closed} />
@@ -339,9 +340,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         </div>
 
         <div hidden={view !== 'look'}>{has('look') && <>
-          <LookEditor eventId={id} eventName={event.name} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
+          <LookEditor part={lookPart} onPart={setLookPart} active={view === 'look'} eventId={id} eventName={event.name} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
           <StageImagesPanel eventId={id} closed={closed} />
-          <WinnerDisplayEditor eventId={id} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
           <FontCheckCard eventId={id} theme={data.look.theme} />
         </>}</div>
 

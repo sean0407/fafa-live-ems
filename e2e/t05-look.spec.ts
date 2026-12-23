@@ -262,8 +262,8 @@ test('活動頁載入失敗可以重試或返回；晚回來的名單不會把�
   await loginAndCreateOrg(page);
   await createEvent(page, '載入測試');
   const eventId = await eventIdOf(page);
-  // 活動頁（GET）與名單搜尋（POST …/search，搜尋的字不放網址）
-  const detail = new RegExp(`/api/events/${eventId}(/search)?$`);
+  // 活動頁（GET，總覽先不拿名單）與名單搜尋（POST …/search，搜尋的字不放網址）
+  const detail = new RegExp(`/api/events/${eventId}(/search|\\?roster=0)?$`);
 
   // 名單的回應先扣住：這時候存主色，放行後畫面上還是新的主色
   let release!: () => void;

@@ -127,6 +127,7 @@ for (const width of [320, 375]) {
     await openAdmin(page, 'look');
     await pictures.getByRole('button', { name: '取消' }).click();
     // 舞台上的得獎者顯示與名單字型檢查（T11b）：選最長的格式、遮名，跑一次檢查
+    await openAdmin(page, 'winner');
     await page.getByTestId('winner-show').selectOption('name_dept_no');
     await page.getByTestId('winner-mask').check();
     await page.getByTestId('font-check-run').click();
@@ -137,7 +138,7 @@ for (const width of [320, 375]) {
     await openAdmin(page, 'look');
     await shot(page.getByTestId('font-check'), `layout-${width}-font-check`);
     // 舞台的抽獎規則（T11c）：自己寫、塞滿 8 行長句
-    await openAdmin(page, 'prizes');
+    await openAdmin(page, 'rules');
     await page.getByTestId('rules-mode-custom').check();
     await page.getByTestId('rules-text').fill(Array.from({ length: 8 }, (_, i) => `第${i + 1}條：得獎者請於活動結束前到服務台出示領獎QR並簽名`).join('\n'));
     await page.getByTestId('rules-editor').scrollIntoViewIfNeeded();

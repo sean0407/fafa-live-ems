@@ -116,8 +116,23 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(panel().getByTestId('draw-spinning')).toContainText('結果已經決定，還沒公布');
   await expect(area()).toHaveAttribute('data-records', '1');
   // 揭曉前控台看不到是誰
-  const consoleText = async () => consolePage.locator('main').innerText();
-  for (const n of NAMES) expect(await consoleText()).not.toContain(n);
+  // 左上的舞台縮圖和大螢幕一樣在轉名字（和結果無關）：縮圖以外都不能有名字，縮圖裡要還在轉、沒有得獎名單
+  const consoleText = () => consolePage.locator('main').evaluate((el) => {
+    const live = el.querySelector<HTMLElement>('[data-testid="stage-live"]')!;
+    live.style.display = 'none';
+    const text = (el as HTMLElement).innerText;
+    live.style.display = '';
+    return text;
+  });
+  const onlyRolling = async () => {
+    for (const n of NAMES) expect(await consoleText()).not.toContain(n);
+    const live = consolePage.getByTestId('stage-live');
+    await expect(live.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
+    await expect(live.getByTestId('draw-winner')).toHaveCount(0);
+    const seen = new Set<string>();
+    await expect.poll(async () => { seen.add(await live.locator('.reel.spinning').first().innerText()); return seen.size; }).toBeGreaterThan(1);
+  };
+  await onlyRolling();
   await expect(stage.getByTestId('stage-draw')).toBeVisible();
   for (const width of [320, 375]) {
     await consolePage.setViewportSize({ width, height: 700 });
@@ -136,7 +151,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(consolePage.getByTestId('console-offline')).toHaveText('離線');
   await expect(area()).toHaveAttribute('data-records', '1');
   await expect(panel().getByTestId('draw-spinning')).toBeVisible();
-  for (const n of NAMES) expect(await consoleText()).not.toContain(n);
+  await onlyRolling();
   expect(await localRecords(consolePage, eventId)).toEqual(before);
   await expect(stage.getByTestId('offline-mark')).toBeVisible();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'draw');

@@ -24,11 +24,12 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   await panel.getByRole('button', { name: '新增這個獎項' }).click();
   await expect(panel.getByTestId('prize-row')).toHaveCount(1);
 
-  // 規則：預設依獎項自動產生；按「依目前的獎項更新」拿到剛加的獎項
+  // 規則：預設依獎項自動產生；打開就是剛加的獎項，不用另外按更新
   const rules = page.getByTestId('rules-editor');
-  await rules.getByRole('button', { name: '依目前的獎項更新' }).click();
-  await expect(rules.getByTestId('rules-preview')).toContainText('不在現場也可能中獎。');
-  await expect(rules.getByTestId('rules-preview')).toContainText('每人最多中一個獎。');
+  await openAdmin(page, 'rules');
+  const preview = page.getByTestId('preview-stage').getByTestId('rules-list');
+  await expect(preview).toContainText('不在現場也可能中獎。');
+  await expect(preview).toContainText('每人最多中一個獎。');
   // 改成自己寫：從自動產生的開始改
   await rules.getByTestId('rules-mode-custom').check();
   await expect(rules.getByTestId('rules-text')).toHaveValue(/不在現場也可能中獎。/);

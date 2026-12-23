@@ -22,12 +22,13 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
 
   // 顯示格式：預設姓名＋部門；改成姓名＋末三碼、遮名，範例跟著變
   const card = page.getByTestId('winner-display');
-  await openAdmin(page, 'look');
+  const sample = page.getByTestId('preview-stage').locator('.draw-grid');
+  await openAdmin(page, 'winner');
   await expect(card.getByTestId('winner-show')).toHaveValue('name_dept');
-  await expect(card.getByTestId('winner-sample')).toHaveText('歐陽志強 業務部');
+  await expect(sample).toHaveText(/^歐陽志強\s*業務部$/);
   await card.getByTestId('winner-show').selectOption('name_no');
   await card.getByTestId('winner-mask').check();
-  await expect(card.getByTestId('winner-sample')).toHaveText('歐○○強 123');
+  await expect(sample).toHaveText(/^歐○○強\s*123$/);
   await expect(card.getByRole('status')).toHaveText('還沒儲存。');
   await card.getByRole('button', { name: '儲存' }).click();
   await expect(card.getByRole('status')).toHaveCount(0);
@@ -35,7 +36,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   // 重新整理後還在
   await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
-  await openAdmin(page, 'look');
+  await openAdmin(page, 'winner');
   await expect(page.getByTestId('winner-show')).toHaveValue('name_no');
   await expect(page.getByTestId('winner-mask')).toBeChecked();
 

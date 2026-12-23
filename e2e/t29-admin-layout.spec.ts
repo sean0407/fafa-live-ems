@@ -510,6 +510,16 @@ test('審查回歸：改了條件，舊的符合人數馬上收掉；算不出�
   await expect(pool).toContainText('2 人', { timeout: 10_000 });
 });
 
+test('打開活動的網址：身分還在讀時，不先閃一下活動列表的頂列', async ({ page }) => {
+  await fakeAdmin(page, FULL);
+  await page.route('**/api/me?*', async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.fallback(); });
+  await page.goto(`${base}/app/#event:${FAKE_ADMIN_EVENT}:prizes`);
+  await expect(page.getByText('載入中…')).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(page.getByTestId('admin-top')).toHaveCount(0);
+  await expect(page.getByTestId('prizes-panel')).toBeVisible();
+});
+
 test('審查回歸：沒登入時點活動連結，用登入信的連結登入後，回到那一頁', async ({ page }) => {
   await fakeAdmin(page, FULL);
   const hash = `#event:${FAKE_ADMIN_EVENT}:prizes`;
@@ -520,4 +530,96 @@ test('審查回歸：沒登入時點活動連結，用登入信的連結登入�
   // 只用一次：之後自己打開後台，照常在活動列表
   await page.goto(`${base}/`); await page.goto(`${base}/app/`);
   await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
+});
+
+for (const width of [320, 375, 1366] as const) {
+  test(`外觀（${width} 寬）：一個大預覽，點哪一塊就跳到改它的欄位；還沒存的也看得到`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await open(page, { ...FULL, people: 30, prizes: 3 });
+    await openAdmin(page, 'look');
+    const stage = page.getByTestId('preview-stage');
+    const check = async (name: string) => {
+      await expectMobileLayoutOk(page);
+      // 手機預覽裡的字沒有被擠成直排
+      const thin = await page.getByTestId('look-preview').evaluate((el) => Array.from(el.querySelectorAll('.look-phone p, .look-phone span')).filter((x) => {
+        const b = x.getBoundingClientRect();
+        return (x.textContent ?? '').trim().length > 3 && b.width > 0 && b.height > b.width * 2;
+      }).map((x) => x.textContent));
+      expect(thin, name).toEqual([]);
+      const f = (await stage.boundingBox())!;
+      expect(Math.abs(f.width / f.height - 16 / 9), `${name}：大螢幕是 16:9`).toBeLessThan(0.02);
+      expect((await worstTextContrast(stage)).ratio, name).toBeGreaterThanOrEqual(4.5);
+      await page.getByTestId('look-editor').scrollIntoViewIfNeeded();
+      await shot(page, `look-${name}-${width}`);
+      expect(await axeProblems(page), name).toEqual([]);
+    };
+    await check('main');
+    // 桌次的底色和盤子同色：四個角都要在圓裡，不然會露出一塊方的
+    const out = await page.getByTestId('preview-phone').evaluate((el) => {
+      const plate = el.querySelector('.pass-b')!, t = el.querySelector('.pass-table')!;
+      const p = plate.getBoundingClientRect(), b = t.getBoundingClientRect();
+      const k = p.width / (plate as HTMLElement).offsetWidth;
+      return Math.max(...[[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]].map(([x, y]) => Math.hypot(x! - p.left - p.width / 2, y! - p.top - p.height / 2))) - (p.width / 2 - 25 * k);
+    });
+    expect(out, '桌次的角落超出盤子').toBeLessThanOrEqual(0);
+    await stage.getByTestId('preview-panel').locator('.stage-title').click();
+    await expect(page.getByTestId('theme-picker').locator('input:checked')).toBeFocused();
+    if (width === 1366) {
+      // 預覽和欄位並排，一個畫面都看得到，不用捲動
+      await page.evaluate(() => scrollTo(0, 0));
+      await expect(stage).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('theme-picker')).toBeInViewport({ ratio: 1 });
+    }
+
+    await openAdmin(page, 'winner');
+    const name = stage.locator('.draw-grid');
+    await expect(name).toHaveText(/^歐陽志強\s*業務部$/);
+    await name.click();
+    await expect(page.getByTestId('winner-show')).toBeFocused();
+    await page.getByTestId('winner-show').selectOption('name_no');
+    await page.getByTestId('winner-mask').check();
+    await expect(name).toHaveText(/^歐○○強\s*123$/);
+    await check('winner');
+
+    await openAdmin(page, 'rules');
+    const lines = stage.getByTestId('rules-list').locator('li');
+    await expect(lines.first()).toBeVisible();
+    await lines.last().click();
+    await expect(page.getByTestId('claim-text')).toBeFocused();
+    const NOTE = '請到舞台左側服務台，九點半前領獎，逾時視同放棄並由主辦單位全權處理';
+    await page.getByTestId('claim-text').fill(NOTE);
+    await expect(lines.last()).toHaveText(NOTE);
+    await expect(page.getByTestId('preview-claim')).toHaveText(NOTE);
+    // 太長的還不能用：預覽留著上一個能用的
+    await page.getByTestId('claim-text').fill('字'.repeat(81));
+    await expect(lines.last()).toHaveText(NOTE);
+    await page.getByTestId('claim-text').fill(NOTE);
+    await page.getByTestId('preview-claim').click();
+    await expect(page.getByTestId('claim-text')).toBeFocused();
+    await lines.first().click();
+    await expect(page.getByTestId('rules-mode-auto')).toBeFocused();
+    await page.getByTestId('rules-mode-custom').check();
+    await page.getByTestId('rules-text').fill(Array.from({ length: 8 }, (_, i) => `第${i + 1}條：得獎者請於活動結束前到服務台出示領獎QR並簽名`).join('\n'));
+    await expect(lines).toHaveCount(8);
+    await check('rules');
+    // 換頁再回來，填到一半的還在
+    await openAdmin(page, 'home');
+    await openAdmin(page, 'rules');
+    await expect(page.getByTestId('rules-text')).toHaveValue(/第8條/);
+  });
+}
+
+test('外觀：獎項頁點「抽獎規則與領獎說明」直接到那一塊；每次打開都是最新的獎項', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await open(page, { ...FULL, people: 30, prizes: 3 });
+  await openAdmin(page, 'prizes');
+  await page.getByRole('button', { name: '抽獎規則與領獎說明' }).click();
+  await expect(page.getByTestId('rules-editor')).toBeVisible();
+  await expect(page.getByTestId('look-rules')).toHaveAttribute('aria-pressed', 'true');
+  const reads = () => fake.asked.filter((x) => x === '/prizes').length;
+  await expect(page.getByTestId('preview-stage').getByTestId('rules-list').locator('li').first()).toBeVisible();
+  const before = reads();
+  await openAdmin(page, 'prizes');
+  await openAdmin(page, 'rules');
+  await expect.poll(reads).toBeGreaterThan(before);
 });

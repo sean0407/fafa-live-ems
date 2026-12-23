@@ -1,32 +1,31 @@
 import { useEffect, useState } from 'react';
-import { autoDrawRules, CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeClaimNote, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, winnerLine, type Look, type PrizeRules, type RulePrize, type Theme, type WinnerShow } from '@fafa/core';
+import { autoDrawRules, CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeClaimNote, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, type Look, type PrizeRules, type RulePrize, type Theme, type WinnerShow } from '@fafa/core';
 import { checkChars, type FontCheck } from './font-check';
 import { api } from './supabase';
 import { useAsync } from './hooks';
 import { Help } from './Help';
 
-const SAMPLE = { n: '歐陽志強', d: '業務部', e: '123' };
 /** 顯示不出來的字畫面上是空白或方框，附上字碼才知道是哪個字（可以拿去查、或請對方確認）。 */
 const withCode = (ch: string) => `${ch}（U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}）`;
 
 /** 舞台上得獎者怎麼顯示（AC-DRW-12）：姓名、部門、員工編號末三碼，要不要遮名。控台一律看全名。 */
-export function WinnerDisplayEditor({ eventId, look, readOnly, onChanged }: {
-  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+export function WinnerDisplayEditor({ eventId, look, readOnly, onChanged, onDraft }: {
+  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void; /** 還沒存的也要在預覽上看得到 */ onDraft: (d: Look['winner']) => void;
 }) {
   const [show, setShow] = useState<WinnerShow>(look.winner.show);
   const [mask, setMask] = useState(look.winner.mask);
   const { error, busy, run } = useAsync();
   useEffect(() => { setShow(look.winner.show); setMask(look.winner.mask); }, [look.winner.show, look.winner.mask]);
   const dirty = show !== look.winner.show || mask !== look.winner.mask;
-  const line = winnerLine(SAMPLE, { show, mask });
+  useEffect(() => { onDraft({ show, mask }); }, [show, mask]);
 
   const save = () => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ winner: { show, mask } }) })).look);
   });
 
   return (
-    <section className="card stack" data-testid="winner-display">
-      <h2 style={{ margin: 0 }}>舞台上的得獎者 <Help label="得獎者顯示說明">只影響舞台。控台與匯出的清冊一律是全名。名單沒有員工編號的人，就不顯示末三碼。</Help></h2>
+    <section className="stack" data-testid="winner-display">
+      <h3 style={{ margin: 0 }}>舞台上的得獎者 <Help label="得獎者顯示說明">只影響舞台。控台與匯出的清冊一律是全名。名單沒有員工編號的人，就不顯示末三碼。</Help></h3>
       <div className="row">
         <label style={{ flex: '1 1 260px' }}>顯示
           <select value={show} disabled={busy || readOnly} onChange={(e) => setShow(e.target.value as WinnerShow)} data-testid="winner-show">
@@ -38,9 +37,6 @@ export function WinnerDisplayEditor({ eventId, look, readOnly, onChanged }: {
           遮名
         </label>
       </div>
-      <p className="winner-sample" data-testid="winner-sample" aria-label="舞台上看起來像這樣">
-        <strong>{line.name}</strong>{line.sub && <span className="muted"> {line.sub}</span>}
-      </p>
       {!readOnly && (
         <div className="row">
           <button className="primary" disabled={busy || !dirty} onClick={() => void save()}>儲存</button>
@@ -88,8 +84,8 @@ export function FontCheckCard({ eventId, theme }: { eventId: string; theme: Them
  * 領獎說明（AC-DRW-13）：去哪裡領、幾點前領，一行寫完，選填。
  * 顯示在舞台自動產生的「抽獎規則」最後一條，以及得獎者手機的兌獎 QR 下面。
  */
-export function ClaimNoteEditor({ eventId, look, readOnly, onChanged }: {
-  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+export function ClaimNoteEditor({ eventId, look, readOnly, onChanged, onDraft }: {
+  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void; onDraft: (claim: string | null) => void;
 }) {
   const [text, setText] = useState(look.claim ?? '');
   const { error, busy, run } = useAsync();
@@ -97,14 +93,16 @@ export function ClaimNoteEditor({ eventId, look, readOnly, onChanged }: {
   const cleaned = normalizeClaimNote(text);
   const chars = [...text.trim().replace(/\s+/g, ' ')].length;
   const dirty = (cleaned ?? null) !== look.claim;
+  // 太長的還不能用：預覽留著上一個能用的
+  useEffect(() => { if (cleaned !== undefined) onDraft(cleaned); }, [cleaned]);
 
   const save = () => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ claim: cleaned }) })).look);
   });
 
   return (
-    <section className="card stack" data-testid="claim-editor">
-      <h2 style={{ margin: 0 }}>領獎說明 <Help label="領獎說明的說明">會出現在兩個地方：舞台「抽獎規則」自動產生的最後一條，和得獎者手機的兌獎 QR 下面。舞台規則改成自己寫時，舞台只顯示你寫的那幾則。</Help></h2>
+    <section className="stack" data-testid="claim-editor">
+      <h3 style={{ margin: 0 }}>領獎說明 <Help label="領獎說明的說明">會出現在兩個地方：舞台「抽獎規則」自動產生的最後一條，和得獎者手機的兌獎 QR 下面。舞台規則改成自己寫時，舞台只顯示你寫的那幾則。</Help></h3>
       <label className="stack" style={{ gap: 4 }}>去哪裡領、幾點前領（選填，一行）
         <input value={text} disabled={busy || readOnly} onChange={(e) => setText(e.target.value)} placeholder="例如：請到舞台左側服務台，九點半前領獎" data-testid="claim-text" />
         <span className={cleaned === undefined ? 'error' : 'muted'} data-testid="claim-count">{chars}／{CLAIM_NOTE_MAX} 字{chars === 0 ? '・沒寫就用系統的說明' : ''}</span>
@@ -124,8 +122,9 @@ export function ClaimNoteEditor({ eventId, look, readOnly, onChanged }: {
  * 舞台「抽獎規則」畫面的文字（AC-DRW-13）：預設依獎項設定自動產生（要不要在場、能不能重複中獎、怎麼領獎），也可以自己寫。
  * 自動產生的文字跟著獎項變；自己寫的就固定用寫的。
  */
-export function DrawRulesEditor({ eventId, look, readOnly, onChanged }: {
-  eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
+export function DrawRulesEditor({ eventId, look, claim, active, readOnly, onChanged, onDraft }: {
+  eventId: string; look: Look; /** 領獎說明（還沒存的也算） */ claim: string | null; /** 正在看這一塊：每次打開都重讀獎項，自動產生的才是最新的 */ active: boolean;
+  readOnly: boolean; onChanged: (look: Look) => void; onDraft: (lines: string[] | null) => void;
 }) {
   const [prizes, setPrizes] = useState<RulePrize[] | null>(null);
   const [own, setOwn] = useState(look.rules !== null);
@@ -136,14 +135,18 @@ export function DrawRulesEditor({ eventId, look, readOnly, onChanged }: {
     const v = await api<{ prizes: { name: string; kind: string; rules: PrizeRules }[] }>(`/events/${eventId}/prizes`);
     setPrizes(v.prizes.filter((p) => p.kind === 'normal').map((p) => ({ name: p.name, here: p.rules.requireCheckedIn, once: p.rules.excludeWinners })));
   });
-  useEffect(() => { void reload(); }, [eventId]);
+  useEffect(() => { if (active) void reload(); }, [eventId, active]);
   useEffect(() => { setOwn(look.rules !== null); setText(look.rules ?? ''); }, [look.rules]);
-  const auto = prizes ? autoDrawRules(prizes, look.claim) : null;
+  const auto = prizes ? autoDrawRules(prizes, claim) : null;
   const cleaned = normalizeDrawRules(text);
   const lines = text.split(/\r?\n/).filter((l) => l.trim()).length;
   const chars = [...text.replace(/\s/g, '')].length;
   const bad = own && (cleaned === undefined || cleaned === null);
   const dirty = own ? (cleaned ?? null) !== look.rules : look.rules !== null;
+
+  // 預覽跟著打的字走；太長或太多行時留著上一個能用的
+  const shownLines = own ? (typeof cleaned === 'string' ? cleaned.split('\n') : cleaned === null ? [] : undefined) : auto;
+  useEffect(() => { if (shownLines !== undefined) onDraft(shownLines); }, [JSON.stringify(shownLines)]);
 
   const pick = (custom: boolean) => {
     setOwn(custom);
@@ -155,8 +158,8 @@ export function DrawRulesEditor({ eventId, look, readOnly, onChanged }: {
   });
 
   return (
-    <section className="card stack" data-testid="rules-editor">
-      <h2 style={{ margin: 0 }}>舞台的抽獎規則 <Help label="抽獎規則說明">控台按「抽獎規則」時舞台顯示這幾句。自動產生的會跟著獎項設定變；自己寫的就固定用寫的。</Help></h2>
+    <section className="stack" data-testid="rules-editor">
+      <h3 style={{ margin: 0 }}>抽獎規則 <Help label="抽獎規則說明">控台按「抽獎規則」時舞台顯示這幾句。自動產生的會跟著獎項設定變；自己寫的就固定用寫的。</Help></h3>
       <div className="row" role="radiogroup" aria-label="規則文字">
         <label className="check"><input type="radio" name={`rules-${eventId}`} checked={!own} disabled={busy || readOnly} onChange={() => pick(false)} data-testid="rules-mode-auto" />依獎項設定自動產生</label>
         <label className="check"><input type="radio" name={`rules-${eventId}`} checked={own} disabled={busy || readOnly} onChange={() => pick(true)} data-testid="rules-mode-custom" />自己寫</label>
@@ -166,19 +169,15 @@ export function DrawRulesEditor({ eventId, look, readOnly, onChanged }: {
           <textarea rows={6} value={text} disabled={busy || readOnly} onChange={(e) => setText(e.target.value)} data-testid="rules-text" />
           <span className={bad ? 'error' : 'muted'} data-testid="rules-count">{lines}／{DRAW_RULES_MAX_LINES} 行・{chars}／{DRAW_RULES_MAX_CHARS} 字{bad && cleaned === null ? '・請至少寫一則' : ''}</span>
         </label>
-      ) : (
-        <ol className="rules-preview" data-testid="rules-preview">
-          {auto ? auto.map((l, i) => <li key={i}>{l}</li>) : <li className="muted">讀取中…</li>}
-        </ol>
-      )}
+      ) : null}
       {!readOnly && (
         <div className="row">
           <button className="primary" disabled={busy || !dirty || bad} onClick={() => void save()} data-testid="rules-save">儲存</button>
-          {!own && <button disabled={load.busy} onClick={() => void reload()}>依目前的獎項更新</button>}
           {dirty && <span className="muted" role="status">還沒儲存。</span>}
         </div>
       )}
-      {(error || load.error) && <p className="error" role="alert">{error || load.error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {load.error && <div className="row"><p className="error" role="alert" style={{ margin: 0 }}>{load.error}</p><button disabled={load.busy} onClick={() => void reload()}>再試一次</button></div>}
     </section>
   );
 }

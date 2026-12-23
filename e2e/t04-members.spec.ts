@@ -75,7 +75,7 @@ test('邀請、接受、移除：被移除的人開著的控台與後台馬上�
 
   // 他開著的後台：下一個動作就被擋，回到沒有組織的畫面
   await member.getByRole('button', { name: '← 回活動列表' }).click();
-  await expect(member.getByRole('status')).toContainText('你已經不是這個組織的成員');
+  await expect(member.getByRole('status').filter({ hasText: '你已經不是這個組織的成員' })).toBeVisible();
   await expect(member.getByRole('heading', { name: '建立你的組織' })).toBeVisible();
 
   // 操作紀錄留下三件事

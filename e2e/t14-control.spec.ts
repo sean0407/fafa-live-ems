@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin, openTab } from './helpers';
 
 // T14：主控權（AC-OFF-07）。兩台電腦（兩個瀏覽器環境）各開一個控台。
 
@@ -65,6 +65,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
 
   // 主控開始一輪抽獎（還沒揭曉）；第二台看得到進度
   const draw = a.getByTestId('draw-panel');
+  await openTab(a, 'draw'); // 按「歡迎牆」時操作區換到了報到
   await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
@@ -93,6 +94,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
 
   // 新主控接著揭曉
   const drawB = b.getByTestId('draw-panel');
+  await openTab(b, 'draw');
   await drawB.getByRole('button', { name: '揭曉' }).click();
   await expect(drawB.getByTestId('draw-winners').locator('li')).toHaveCount(1);
   expect(await dbAdmin("select control_epoch from draw_actions where event_id = $1 and action = 'reveal'", [eventId])).toEqual([{ control_epoch: 2 }]);
