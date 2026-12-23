@@ -11,6 +11,7 @@ import { quote, TIERS } from '../packages/core/src/pricing';
 import { DEMO_QUIZ, DEMO_ROSTER } from '../packages/core/src/demo';
 import { keepDates } from '../packages/core/src/keep';
 import { OFFLINE_SCOPE } from '../packages/core/src/offline-scope';
+import { expectMobileLayoutOk } from './helpers';
 import { guidePage } from '../apps/api/src/site/guide';
 import { homePage } from '../apps/api/src/site/home';
 import { dataProcessingPage, privacyPage, termsPage } from '../apps/api/src/site/legal';
@@ -292,6 +293,7 @@ for (const width of [320, 375, 768, 1280, 1920]) {
       expect(m, state).toEqual({ wide: 0, squeezed: [], oval: [], rows: [], small: [] });
     };
     await check('一打開');
+    if (width < 500) await expectMobileLayoutOk(page);
     // 看得到的字（收起來的問答、預覽畫面裡的字不算）
     const words = await page.evaluate(() => {
       const main = document.querySelector('main')!;

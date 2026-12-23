@@ -130,9 +130,11 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .faq details p{padding:0 0 20px;max-width:42em}
 
 .end{background:var(--ground);color:var(--on-ground);overflow:hidden;padding-top:clamp(56px,8vw,100px)}
-.disc{width:min(100%,680px);margin:0 auto -9%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,var(--brand) 0 81%,#0000 81.4%);position:relative;display:grid;place-items:center}
-.disc::before{content:"";position:absolute;inset:0;border-radius:50%;border:clamp(24px,7.4vw,52px) dotted #fff}
-.disc>div{position:relative;width:62%;aspect-ratio:1;border-radius:50%;background:#fff;color:var(--text);display:grid;align-content:center;justify-items:center;gap:clamp(8px,1.6vw,16px);text-align:center;padding:4%}
+.disc{width:min(100%,680px);margin:0 auto -9%;aspect-ratio:1;border-radius:50%;position:relative;display:grid;place-items:center}
+.disc::before,.disc::after{content:"";position:absolute;inset:var(--spill,0);border-radius:50%}
+.disc::before{background:radial-gradient(closest-side,var(--brand) 0 81%,#0000 81.4%)}
+.disc::after{border:clamp(24px,7.4vw,52px) dotted #fff}
+.disc>div{position:relative;z-index:1;width:62%;aspect-ratio:1;border-radius:50%;background:#fff;color:var(--text);display:grid;align-content:center;justify-items:center;gap:clamp(8px,1.6vw,16px);text-align:center;padding:4%}
 .disc h2{font-size:clamp(21px,5.6vw,42px)}
 .disc p{font-size:clamp(14px,1.7vw,16px);line-height:1.55}
 
@@ -171,7 +173,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .pitch{padding-bottom:60px}
 .round{margin-bottom:-12%}
 }
-@media (max-width:480px){.disc{width:calc(100% + 72px);margin-inline:-36px}.disc>div{width:66%}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
+@media (max-width:480px){.disc{--spill:-36px;margin-block:36px calc(36px - 9%)}.disc>div{width:calc(66% + 47px)}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
 @media (prefers-reduced-motion:no-preference){.round svg[data-phase=spin]{animation:turn 1.7s cubic-bezier(.3,.1,.1,1)}.plate[data-phase=done] b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li{animation:in .25s ease-out}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play *,.net{transition:none!important}}
 @keyframes turn{to{transform:rotate(360deg)}}
