@@ -736,3 +736,14 @@ test('審查回歸：已結束的活動，預覽照實沒有 QR、手機不能�
   await expect(page.getByTestId('checkin-preview').getByTestId('stage-panel')).toHaveAttribute('data-qr', 'off');
   await expect(page.getByTestId('checkin-phone')).toContainText('活動已經結束');
 });
+
+test('成員與操作紀錄讀不到時：說得出原因、有重試的按鈕，不會一直寫載入中，也不會說沒有紀錄', async ({ page }) => {
+  await fakeAdmin(page, {});
+  await page.goto(`${base}/app/`);
+  for (const [tab, wrong] of [['成員', '載入中'], ['操作紀錄', '還沒有紀錄']] as const) {
+    await page.getByRole('button', { name: tab, exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByText(wrong)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '再試一次' })).toBeEnabled();
+  }
+});

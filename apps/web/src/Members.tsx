@@ -48,7 +48,9 @@ export function Members({ onLeft }: { onLeft: () => void }) {
     });
   }
 
-  if (!data) return <p className="muted">載入中…{error && <span className="error" role="alert"> {error}</span>}</p>;
+  if (!data) return error
+    ? <div className="stack"><p className="error" role="alert" style={{ margin: 0 }}>{error}</p><div className="row"><button onClick={() => void load()}>再試一次</button></div></div>
+    : <p className="muted" role="status">載入中…</p>;
   const owner = data.role === 'owner';
   const owners = data.members.filter((m) => m.role === 'owner').length;
 

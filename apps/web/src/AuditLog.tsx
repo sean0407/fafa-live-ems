@@ -8,13 +8,13 @@ const when = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: 
 
 /** 操作紀錄（AC-PLT-08）：誰、何時、對誰做了什麼，可匯出 CSV。只有擁有者看得到。 */
 export function AuditLog() {
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [entries, setEntries] = useState<Entry[] | null>(null);
   const [more, setMore] = useState(false);
   const { error, busy, run } = useAsync();
 
   const load = useCallback((before?: string) => run(async () => {
     const r = await api<{ entries: Entry[]; more: boolean }>(`/audit${before ? `?before=${before}` : ''}`);
-    setEntries((old) => (before ? [...old, ...r.entries] : r.entries));
+    setEntries((old) => (before ? [...(old ?? []), ...r.entries] : r.entries));
     setMore(r.more);
   }), [run]);
   useEffect(() => { void load(); }, [load]);
@@ -30,7 +30,7 @@ export function AuditLog() {
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {entries.length === 0 ? <p className="muted">{busy ? '載入中…' : '還沒有紀錄。'}</p> : (
+      {!entries ? (error && !busy ? <div className="row"><button onClick={() => void load()}>再試一次</button></div> : <p className="muted" role="status">載入中…</p>) : entries.length === 0 ? <p className="muted">還沒有紀錄。</p> : (
         <ul className="list">
           {entries.map((e) => (
             <li key={e.id} data-testid="audit-row">
@@ -42,7 +42,7 @@ export function AuditLog() {
           ))}
         </ul>
       )}
-      {more && <button disabled={busy} onClick={() => void load(entries[entries.length - 1]!.id)}>載入更多</button>}
+      {more && entries && <button disabled={busy} onClick={() => void load(entries[entries.length - 1]!.id)}>載入更多</button>}
     </section>
   );
 }
