@@ -167,6 +167,13 @@ export async function takeControl(consolePage: Page): Promise<void> {
   await expect(state).toHaveAttribute('data-holder', 'me');
 }
 
+/** 控台右邊的操作區一次只放一塊：先換到要用的那一塊（只有這台看得到，不會動到大螢幕）。 */
+export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'checkin' | 'claim' | 'gear'): Promise<void> {
+  const button = consolePage.getByTestId(`work-${tab}`);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-selected', 'true');
+}
+
 /**
  * 這一塊畫面有沒有哪裡真的用這個顏色畫了一塊（底色）：自己、裡面每個元素，以及它們的 ::before、::after 都算。
  * 主題不同，主辦主色出現的地方不一樣（摸彩券是整片底、號外是色帶、轉播是斜切色塊），所以不指定是哪個元素。

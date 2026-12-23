@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 // T14：舞台配對（AC-LIV-02）與彩排（AC-LIV-03）。
 
@@ -30,6 +30,7 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
   await consolePage.getByRole('button', { name: '歡迎牆' }).click();
 
   // 另一台電腦：沒有登入，直接開舞台網址
+  await openTab(consolePage, 'gear');
   await consolePage.getByTestId('pair-open').click();
   const url = (await consolePage.getByTestId('pair-url').textContent())!;
   expect(url).toContain(`/live/stage/${eventId}`);
@@ -164,7 +165,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await expect(stage.getByTestId('rehearsal-mark')).toHaveText('彩排');
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /頭獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   // 名單上 4 個人都算已報到，所以「要已報到」的獎項抽得到
   await expect(draw.getByTestId('draw-confirm')).toContainText('頭獎');
@@ -172,6 +173,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   await draw.getByRole('button', { name: '揭曉' }).click();
   await expect(draw.getByTestId('draw-winners').locator('li')).toHaveCount(1);
   // 問答也能試玩（AC-LIV-03）：場次記在分身，舞台照樣標示彩排
+  await openTab(consolePage, 'quiz');
   const quiz = consolePage.getByTestId('quiz-console');
   await quiz.scrollIntoViewIfNeeded();
   await expect(quiz.getByTestId('quiz-pick')).toContainText('彩排試玩題');

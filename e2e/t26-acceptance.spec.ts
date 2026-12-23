@@ -3,7 +3,7 @@ import jsQR from 'jsqr';
 import { DEFAULT_RULES } from '@fafa/core';
 import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
-import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl } from './helpers';
+import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab } from './helpers';
 
 // T26：驗收對照時發現「功能有、測試沒量到」的幾條，補上直接的斷言。
 
@@ -187,6 +187,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await expect(phone.getByRole('heading', { name: '臨時來賓，你好' })).toBeVisible();
 
   // 問答：來賓的手機出現選項，按了算數
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByRole('button', { name: '開始問答' }).click();
   await qc.getByTestId('quiz-main').click();
@@ -198,8 +199,9 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await expect.poll(async () => (await dbAdmin('select count(*)::int as n from quiz_answers a join attendees p on p.id = a.attendee_id where p.event_id = $1 and p.name = $2 and a.correct', [eventId, '臨時來賓']))[0]!.n, { timeout: 15_000 }).toBe(1);
 
   // 抽獎：到場的 2 位都抽中，來賓的手機收到中獎通知與兌獎 QR
+  await openTab(consolePage, 'draw');
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /普獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /普獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByRole('button', { name: '揭曉' }).click();
@@ -237,7 +239,7 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   for (const width of [320, 375]) {
     // 控台：每一塊都靠同一條左邊、一塊接一塊往下，不並排
     await consolePage.setViewportSize({ width, height: 480 });
-    const blocks = await consolePage.locator('main.page > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })));
+    const blocks = await consolePage.locator('main.con > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })));
     expect(blocks.length).toBeGreaterThan(3);
     for (const [i, b] of blocks.entries()) {
       expect(Math.abs(b.left - blocks[0]!.left), `第 ${i + 1} 塊的左邊`).toBeLessThanOrEqual(1);
@@ -252,6 +254,7 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
     expect(frame.width).toBeGreaterThan(width * 0.9);
 
     // 確認框（畫面只有 480 高，裝不下）：捲得到最後一顆按鈕
+    await openTab(consolePage, 'gear');
     await consolePage.getByTestId('offline-enter').click();
     await expectLastButtonReachable(consolePage, consolePage.getByRole('alertdialog', { name: '確認切換離線' }));
     await shot(consolePage, `t26-console-dialog-${width}`);

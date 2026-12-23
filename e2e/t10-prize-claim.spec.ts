@@ -61,7 +61,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /頭獎 旅遊券/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByRole('button', { name: '揭曉' })).toBeVisible();

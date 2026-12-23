@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab } from './helpers';
 
 // T15：離線報到站（AC-OFF-03）與同步碼、同步檔（AC-OFF-04）。
 
@@ -271,6 +271,7 @@ test('同步碼與同步檔：報到站離線記的報到，控台掃（貼上�
 
   const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
   await takeControl(consolePage);
+  await openTab(consolePage, 'gear');
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-ready')).toBeVisible({ timeout: 20_000 });
   // 連著線時不顯示（線上的報到以伺服器為準）

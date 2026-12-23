@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { rankTotals, teamPrimaryAction, TEAM_ADJUST_STEP } from '@fafa/core';
 import type { TeamPhase, TeamView } from '@fafa/protocol';
 import { OptionChip } from './QuizConsole';
@@ -13,7 +13,7 @@ export type TeamSend = (body: { cmd: 'next' | 'end' } | { cmd: 'score'; correct:
  * 控台的舞台模式問答（AC-QUZ-08）：題目出在大螢幕，各桌舉牌作答；
  * 公布答案後勾選答對的隊伍按「計分」，隨時可以替某一隊加減分。正解只有控台先看得到。
  */
-export function TeamPanel({ view, ready, busy, send }: { view: TeamView; ready: boolean; busy: boolean; send: TeamSend }) {
+export function TeamPanel({ view, ready, busy, send, note, head }: { view: TeamView; ready: boolean; busy: boolean; send: TeamSend; /** 放在主要按鈕下面的訊息 */ note?: ReactNode; /** 放在清單上面的標題 */ head?: ReactNode }) {
   const [picked, setPicked] = useState<number[]>(view.correct ?? []);
   const [confirmEnd, setConfirmEnd] = useState(false);
   // 換題、或計分之後：勾選改成伺服器記下的那一份
@@ -30,69 +30,75 @@ export function TeamPanel({ view, ready, busy, send }: { view: TeamView; ready: 
   const toggle = (i: number) => setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]));
 
   return (
-    <div className="stack" data-testid="team-now" data-phase={view.phase}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <strong>{view.name}・舞台模式{view.idx >= 0 ? `・第 ${view.idx + 1}／${view.total} 題` : `・共 ${view.total} 題`}</strong>
-        <span className="tag" data-testid="team-phase">{TEAM_PHASE_LABELS[view.phase]}</span>
+    <>
+      <div className="next" data-testid="team-now" data-phase={view.phase}>
+        <div className="row next-head">
+          <strong>{view.name}・舞台模式{view.idx >= 0 ? `・第 ${view.idx + 1}／${view.total} 題` : `・共 ${view.total} 題`}</strong>
+          <span className="tag" data-testid="team-phase">{TEAM_PHASE_LABELS[view.phase]}</span>
+        </div>
+        {changed ? (
+          // 改了勾選還沒重新計分：先決定要不要重新計分，才能往下（不然修改會不見）
+          <>
+            <button className="primary next-btn" disabled={!ready} onClick={() => void send({ cmd: 'score', correct: picked })} data-testid="team-rescore">重新計分</button>
+            <div className="row"><button disabled={busy} onClick={() => setPicked(view.correct ?? [])} data-testid="team-rescore-cancel">放棄修改</button></div>
+          </>
+        ) : (
+          <>
+            {main && main.cmd === 'score' && <button className="primary next-btn" disabled={!ready} onClick={() => void send({ cmd: 'score', correct: picked })} data-testid="team-main">計分</button>}
+            {main && main.cmd === 'next' && <button className="primary next-btn" disabled={!ready} onClick={() => void send({ cmd: 'next' })} data-testid="team-main">{main.label}</button>}
+            {view.phase !== 'ended' && view.phase !== 'final' && !confirmEnd && <div className="row"><button disabled={!ready} onClick={() => setConfirmEnd(true)}>結束問答</button></div>}
+          </>
+        )}
+        {confirmEnd && !changed && (
+          <div className="warn stack">
+            <span>現在結束「{view.name}」？還沒出的題目不會出。{view.totals.some((t) => t !== 0) ? '會先顯示總成績，再按一次「結束問答」。' : ''}</span>
+            <div className="row">
+              <button className="danger" disabled={busy} onClick={() => void send({ cmd: 'end' })}>確定結束</button>
+              <button disabled={busy} onClick={() => setConfirmEnd(false)}>先不要</button>
+            </div>
+          </div>
+        )}
+        {note}
       </div>
-      {q && (
-        <div className="stack" style={{ gap: 8 }}>
-          <p style={{ margin: 0, fontWeight: 700 }} data-testid="team-question">{q.text}</p>
-          <div className="quiz-opts">
-            {q.options.map((o, i) => (
-              <div key={i} className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-                <OptionChip i={i} text={o} />
-                {view.answer === i && <span className="tag" data-testid="team-answer">正解</span>}
-              </div>
+      <div className="side stack">
+        {head}
+        {q && (
+          <div className="stack" style={{ gap: 8 }}>
+            <p style={{ margin: 0, fontWeight: 700 }} data-testid="team-question">{q.text}</p>
+            <div className="quiz-opts">
+              {q.options.map((o, i) => (
+                <div key={i} className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                  <OptionChip i={i} text={o} />
+                  {view.answer === i && <span className="tag" data-testid="team-answer">正解</span>}
+                </div>
+              ))}
+            </div>
+            <span className="muted">{q.points === 'double' ? '答對 20 分（雙倍）' : q.points === 'none' ? '不計分' : '答對 10 分'}</span>
+          </div>
+        )}
+        {marking && <p style={{ margin: 0 }}>勾選答對的隊伍，再按「{view.phase === 'answer' ? '計分' : '重新計分'}」。</p>}
+        {view.phase !== 'lobby' && view.phase !== 'ended' && (
+          <ul className="team-list" data-testid="team-list">
+            {view.teams.map((name, i) => (
+              <li key={i} data-testid="team-row">
+                {marking ? (
+                  <label className="team-pick">
+                    <input type="checkbox" checked={picked.includes(i)} disabled={busy} onChange={() => toggle(i)} aria-label={`${name} 答對`} />
+                    <span className="team-name">{name}</span>
+                  </label>
+                ) : <span className="team-name">{name}</span>}
+                <span className="team-total" data-testid="team-total">{ranks.get(i)}・{view.totals[i]} 分</span>
+                {canAdjust && (
+                  <span className="team-adjust">
+                    <button type="button" disabled={!ready} onClick={() => void send({ cmd: 'adjust', team: i, delta: -TEAM_ADJUST_STEP })} aria-label={`${name} 減 ${TEAM_ADJUST_STEP} 分`}>−{TEAM_ADJUST_STEP}</button>
+                    <button type="button" disabled={!ready} onClick={() => void send({ cmd: 'adjust', team: i, delta: TEAM_ADJUST_STEP })} aria-label={`${name} 加 ${TEAM_ADJUST_STEP} 分`}>+{TEAM_ADJUST_STEP}</button>
+                  </span>
+                )}
+              </li>
             ))}
-          </div>
-          <span className="muted">{q.points === 'double' ? '答對 20 分（雙倍）' : q.points === 'none' ? '不計分' : '答對 10 分'}</span>
-        </div>
-      )}
-      {marking && <p style={{ margin: 0 }}>勾選答對的隊伍，再按「{view.phase === 'answer' ? '計分' : '重新計分'}」。</p>}
-      {view.phase !== 'lobby' && view.phase !== 'ended' && (
-        <ul className="team-list" data-testid="team-list">
-          {view.teams.map((name, i) => (
-            <li key={i} data-testid="team-row">
-              {marking ? (
-                <label className="team-pick">
-                  <input type="checkbox" checked={picked.includes(i)} disabled={busy} onChange={() => toggle(i)} aria-label={`${name} 答對`} />
-                  <span className="team-name">{name}</span>
-                </label>
-              ) : <span className="team-name">{name}</span>}
-              <span className="team-total" data-testid="team-total">{ranks.get(i)}・{view.totals[i]} 分</span>
-              {canAdjust && (
-                <span className="team-adjust">
-                  <button type="button" disabled={!ready} onClick={() => void send({ cmd: 'adjust', team: i, delta: -TEAM_ADJUST_STEP })} aria-label={`${name} 減 ${TEAM_ADJUST_STEP} 分`}>−{TEAM_ADJUST_STEP}</button>
-                  <button type="button" disabled={!ready} onClick={() => void send({ cmd: 'adjust', team: i, delta: TEAM_ADJUST_STEP })} aria-label={`${name} 加 ${TEAM_ADJUST_STEP} 分`}>+{TEAM_ADJUST_STEP}</button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {changed ? (
-        // 改了勾選還沒重新計分：先決定要不要重新計分，才能往下（不然修改會不見）
-        <div className="row">
-          <button className="primary" disabled={!ready} onClick={() => void send({ cmd: 'score', correct: picked })} data-testid="team-rescore">重新計分</button>
-          <button disabled={busy} onClick={() => setPicked(view.correct ?? [])} data-testid="team-rescore-cancel">放棄修改</button>
-        </div>
-      ) : (
-        <div className="row">
-          {main && main.cmd === 'score' && <button className="primary" disabled={!ready} onClick={() => void send({ cmd: 'score', correct: picked })} data-testid="team-main">計分</button>}
-          {main && main.cmd === 'next' && <button className="primary" disabled={!ready} onClick={() => void send({ cmd: 'next' })} data-testid="team-main">{main.label}</button>}
-          {view.phase !== 'ended' && view.phase !== 'final' && !confirmEnd && <button disabled={!ready} onClick={() => setConfirmEnd(true)}>結束問答</button>}
-        </div>
-      )}
-      {confirmEnd && !changed && (
-        <div className="warn stack">
-          <span>現在結束「{view.name}」？還沒出的題目不會出。{view.totals.some((t) => t !== 0) ? '會先顯示總成績，再按一次「結束問答」。' : ''}</span>
-          <div className="row">
-            <button className="danger" disabled={busy} onClick={() => void send({ cmd: 'end' })}>確定結束</button>
-            <button disabled={busy} onClick={() => setConfirmEnd(false)}>先不要</button>
-          </div>
-        </div>
-      )}
-    </div>
+          </ul>
+        )}
+      </div>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // AC-UXD-02 的自動版面檢查。新頁面都要加進來。 @layout
@@ -285,6 +285,7 @@ for (const width of [320, 375]) {
     await expect(phonePage.getByTestId('attendee-checkin')).toBeVisible();
     await expect(phonePage.getByTestId('seatmap')).toBeVisible();
     await expectMobileLayoutOk(phonePage);
+    await openTab(consolePage, 'checkin');
     await expect(consolePage.getByTestId('board-missing')).toBeVisible();
     await expectMobileLayoutOk(consolePage);
     await consolePage.getByRole('button', { name: '歡迎牆' }).click();
@@ -314,9 +315,10 @@ for (const width of [320, 375]) {
     await consolePage.reload();
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
     const drawPanel = consolePage.getByTestId('draw-panel');
+    await openTab(consolePage, 'draw');
     await expect(drawPanel.getByTestId('draw-prizes').locator('li')).toHaveCount(3);
     await expectMobileLayoutOk(consolePage);
-    await drawPanel.getByRole('button', { name: /第 1 獎/ }).click();
+    await drawPanel.getByTestId('draw-prizes').getByRole('button', { name: /第 1 獎/ }).click();
     await expect(stagePage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'ready');
     await expectMobileLayoutOk(consolePage);
     await expectMobileLayoutOk(stagePage);
@@ -443,21 +445,27 @@ for (const width of [320, 375]) {
     await fresh.close();
 
     // 離線進行時控台的操作區（T16）：備份、舞台模式問答、離線抽獎面板、領獎核銷（超長姓名與獎項名稱）
+    await openTab(consolePage, 'gear');
     await consolePage.getByTestId('offline-card').getByTestId('offline-enter').click();
     await consolePage.getByText(/全部名單都算已到/).click();
     await consolePage.getByTestId('offline-confirm').click();
     const offlineArea = consolePage.getByTestId('offline-area');
+    await openTab(consolePage, 'draw');
     await expect(offlineArea.getByTestId('draw-panel')).toBeVisible({ timeout: 20_000 });
     await expect(offlineArea.getByTestId('offline-backup')).toBeVisible();
+    await openTab(consolePage, 'quiz');
     await expect(offlineArea.getByTestId('offline-team')).toBeVisible();
     await expectMobileLayoutOk(consolePage);
+    await openTab(consolePage, 'claim');
     await offlineArea.getByTestId('offline-claim-q').fill('歐陽');
     // 切過去之後離線資料會再下載一次：下載完清單自己更新（審查回歸）
     await expect(offlineArea.getByTestId('offline-claim-rows').locator('li').first()).toBeVisible({ timeout: 20_000 });
     await offlineArea.getByTestId('offline-claims').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(consolePage);
+    await openTab(consolePage, 'draw');
     await offlineArea.getByTestId('draw-prizes').getByRole('button').first().scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(consolePage);
+    await openTab(consolePage, 'gear');
     await consolePage.getByTestId('offline-card').getByTestId('offline-leave').click();
     await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
     await expectMobileLayoutOk(consolePage);

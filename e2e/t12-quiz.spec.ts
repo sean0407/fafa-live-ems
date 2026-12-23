@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
 
@@ -140,6 +140,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   }
 
   // ---- 控台開始：舞台與手機進大廳 ----
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await expect(qc.getByTestId('quiz-pick')).toContainText('暖身題（2 題）');
   // 排行榜選前 10 名（預設前 5 名），後面才看得到 12 位並列

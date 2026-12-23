@@ -25,7 +25,7 @@ const QR_FETCH_TIMEOUT_MS = 8_000;
  * 歡迎牆上的活動 QR（自助報到）。動態 QR 每 30 秒換一次：伺服器說這一段還剩多久，到了就再拿。
  * 拿不到（斷線）時先把舊的收起來：過期的 QR 掃了也不能報到，不如不顯示。
  */
-function useSelfQr(eventId: string, active: boolean, token: () => Promise<string>): SelfQr | null {
+export function useSelfQr(eventId: string, active: boolean, token: () => Promise<string>): SelfQr | null {
   const [qr, setQr] = useState<SelfQr | null>(null);
   useEffect(() => {
     if (!active) { setQr(null); return; }
@@ -224,7 +224,7 @@ export function Stage({ eventId }: { eventId: string }) {
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} attrs={{ 'data-online': online, 'data-cut': cut }}>
+      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
@@ -247,8 +247,8 @@ export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
  * 全黑時沒有紙，只剩標示。還沒讀到這場活動的資料前，紙上先不放東西。
  */
-export function StageView({ look, name, settled, loaded, scene, view, offline, seated = 0, attrs, children }: {
-  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number;
+export function StageView({ look, name, settled, loaded, scene, view, offline, seated = 0, aside = false, attrs, children }: {
+  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
   attrs?: Record<`data-${string}`, string | boolean>; children?: ReactNode;
 }) {
   const dark = view === 'blackout';
@@ -268,7 +268,7 @@ export function StageView({ look, name, settled, loaded, scene, view, offline, s
       </div>
       {!dark && (
         <div className="stage-sheet">
-          {look.theme === 'roundtable' && loaded && view !== 'image' && <StageHall seated={seated} />}
+          {look.theme === 'roundtable' && loaded && view !== 'image' && <StageHall seated={seated} aside={aside} />}
           {/* 待機畫面的活動名稱是大標、logo 在票根上，刊頭就不重複 */}
           {/* 自訂圖片佔滿整張紙，沒有刊頭 */}
           {loaded && view !== 'image' && <StageTop tab={tab} name={view === 'standby' ? null : name} logo={view !== 'standby' && look.logo ? <img className="logo-chip" src={look.logo} alt="" data-testid="stage-logo" /> : null} />}
@@ -299,15 +299,18 @@ export function StagePicture({ src }: { src: string }) {
   return <img className="stage-picture" src={src} alt="" decoding="sync" data-testid="stage-picture" />;
 }
 
+/** 歡迎牆現在放不放活動 QR */
+export const showsQr = (qr: SelfQr | null) => !!qr?.url && qr.checkin === 'open';
+
 /** 歡迎牆：活動 QR（開放自助報到時）、已報到人數、剛報到的人。 */
 export function StageWelcome({ qr, feed, online }: { qr: SelfQr | null; feed: CheckinFeed | null; online: boolean }) {
-  const showQr = !!qr?.url && qr.checkin === 'open';
+  const showQr = showsQr(qr);
   return (
     <div className="stage-panel welcome" data-testid="stage-panel" data-qr={showQr ? 'on' : 'off'}>
       <div className="stage-card" data-band="報到" data-stub={showQr ? undefined : 'none'}>
         {showQr && (
-          <div className="card-stub welcome-qr" data-backdrop="--stub-bg" data-testid="welcome-qr" data-url={qr.url!}>
-            <Qr text={qr.url!} label="報到用的活動 QR" className="welcome-qr-code" />
+          <div className="card-stub welcome-qr" data-backdrop="--stub-bg" data-testid="welcome-qr" data-url={qr!.url!}>
+            <Qr text={qr!.url!} label="報到用的活動 QR" className="welcome-qr-code" />
             <p className="welcome-qr-text">手機掃這裡報到</p>
           </div>
         )}

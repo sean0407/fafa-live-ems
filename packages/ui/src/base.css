@@ -44,6 +44,7 @@ button {
 }
 button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 button:disabled { opacity: .5; cursor: default; }
+[data-mode] :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--primary); }
 input {
   min-height: 44px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border);
   width: 100%; max-width: 100%; background: var(--surface); color: var(--text);

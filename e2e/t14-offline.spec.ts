@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 // T14：離線就緒（AC-OFF-01）與切換離線（AC-OFF-02）。
 
@@ -79,6 +79,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   // 還沒開場：這台不是主控，不下載名單，也不是離線就緒
   const card = () => consolePage.getByTestId('offline-card');
+  await openTab(consolePage, 'gear');
   await expect(card().getByTestId('offline-not-ready')).toBeVisible();
   expect(await localData(consolePage, eventId)).toBeNull();
   await takeControl(consolePage);
@@ -114,6 +115,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   expect(await consolePage.evaluate(() => fetch('/api/health').then(() => 'ok', () => 'failed'))).toBe('failed');
   await expect(consolePage.getByRole('heading', { name: '控台' })).toBeVisible();
   // 剛打開：斷線還不到 10 秒，不急著建議切換離線
+  await openTab(consolePage, 'gear');
   expect(await card().getByTestId('offline-suggest').count()).toBe(0);
   await expect(consolePage.getByTestId('console-status')).not.toHaveText('已連線');
   await expect(consolePage.getByTestId('control-state')).toHaveAttribute('data-holder', 'me');
@@ -133,6 +135,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await context.clock.runFor(11_000);
   await expect(card().getByTestId('offline-suggest')).toBeVisible();
   // 看板說明沒有網路，不當成錯誤（登入憑證也過期了，登入套件要重試一陣子才放棄）
+  await openTab(consolePage, 'checkin');
   await expect(consolePage.getByTestId('board-offline')).toBeVisible({ timeout: 45_000 });
   await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"])')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
@@ -143,6 +146,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   // 這台電腦的時鐘調回現在（上面調快 3 天只是為了證明資料還在；伺服器不收「未來才開始」的離線）
   await context.clock.setSystemTime(new Date());
   // 切換離線：要確認，而且一定要選報到資料來源
+  await openTab(consolePage, 'gear');
   await card().getByTestId('offline-enter').click();
   const dialog = consolePage.getByRole('alertdialog', { name: '確認切換離線' });
   await expect(dialog).toContainText('請看大螢幕');
@@ -190,6 +194,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await context.clock.runFor(15_000);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 30_000 });
   await expect.poll(async () => (await dbAdmin('select offline_source from events where id = $1', [eventId]))[0]!.offline_source, { timeout: 15_000 }).toBe('all');
+  await openTab(consolePage, 'gear');
   await expect(card().getByTestId('offline-on')).not.toContainText('伺服器還不知道');
   await expect(consolePage.getByTestId('console-offline')).toBeVisible();
   await expect(consolePage.getByTestId('console-scene')).toHaveText('全黑');
@@ -220,6 +225,7 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const card = consolePage.getByTestId('offline-card');
+  await openTab(consolePage, 'gear');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 4 人');
   await expect(consolePage.getByTestId('control-state')).toHaveText('這台是主控');
 
@@ -279,6 +285,7 @@ test('瀏覽器不肯長期保存資料：控台明白警告，不顯示離線�
   await takeControl(consolePage);
   const card = consolePage.getByTestId('offline-card');
   // 資料存了，但不算就緒，而且講清楚為什麼
+  await openTab(consolePage, 'gear');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 4 人');
   await expect(card.getByTestId('offline-warn')).toContainText('不肯長期保存');
   await expect(card.getByTestId('offline-not-ready')).toBeVisible();
@@ -346,6 +353,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   await expect(phone.getByTestId('attendee-offline')).toHaveCount(0);
 
   // 問答開始，第 1 題作答中
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByRole('button', { name: '開始問答' }).click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'lobby');
@@ -356,6 +364,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
 
   // 切換離線（已同步的報到）
   const card = consolePage.getByTestId('offline-card');
+  await openTab(consolePage, 'gear');
   await card.getByTestId('offline-enter').click();
   await expect(consolePage.getByTestId('offline-confirm')).toBeDisabled();
   await consolePage.getByText('已同步的報到（2 人）').click();
@@ -395,12 +404,14 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0);
   await expect(phone.getByTestId('attendee-offline')).toHaveCount(0);
   await expect(consolePage.getByTestId('control-area')).toHaveJSProperty('disabled', false);
+  await openTab(consolePage, 'quiz');
   await expect(qc.getByTestId('quiz-main')).toBeEnabled();
   expect((await dbAdmin('select count(*)::int as n from quiz_answers a join quiz_games g on g.id = a.game_id where g.event_id = $1', [eventId]))[0]!.n).toBe(1);
   await qc.getByTestId('quiz-main').click();
   await expect.poll(async () => (await stage.getByTestId('stage-quiz').getAttribute('data-phase'))).not.toBe('closed');
 
   // 再切一次，這次選「全部名單都算已到」
+  await openTab(consolePage, 'gear');
   await card.getByTestId('offline-enter').click();
   await consolePage.getByText('全部名單都算已到（4 人）').click();
   await consolePage.getByTestId('offline-confirm').click();

@@ -1,0 +1,115 @@
+import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
+import { createServer, type ViteDevServer } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// 假的伺服器：讓控台不用後端就能操作（量版面、數點擊、拍截圖用）。
+// 抽獎與連線的真正行為由 t08、t09、t12～t16 對著真的伺服器測，這裡只求每個畫面都走得到。
+
+export const FAKE_EVENT = '11111111-2222-4333-8444-555555555555';
+const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+
+export async function serveConsole(): Promise<{ server: ViteDevServer; base: string }> {
+  const server = await createServer({
+    configFile: false, root: resolve('apps/live'), base: '/live/', publicDir: resolve('apps/api/public'), plugins: [react()], logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+  });
+  await server.listen();
+  const address = server.httpServer!.address();
+  if (!address || typeof address === 'string') throw new Error('控台頁的伺服器沒有開起來');
+  return { server, base: `http://127.0.0.1:${address.port}` };
+}
+
+interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
+export interface FakeOptions { theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number }
+
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<void> {
+  const people = o.people ?? 286;
+  const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
+  const name = o.eventName ?? '2027 春酒晚會';
+  const quantity = o.quantity ?? 1;
+  const prizes: FakePrize[] = (o.prizes ?? ['三獎 氣炸鍋', '二獎 雙人來回機票', '頭獎 旅遊券']).map((n, i) => ({ id: `p${i}`, name: n, kind: 'normal', animation: 'slot', image: null, provider: null, quantity, left: quantity, perDraw: Math.min(o.perDraw ?? 1, quantity), rounds: 0, next: Math.min(o.perDraw ?? 1, quantity), version: 1, vacant: 0, autoReveal: null }));
+  let scene = 'standby';
+  let image: string | undefined;
+  let seq = 0;
+  let draw: Record<string, unknown> | null = null;
+  let quiz: Record<string, unknown> | null = null;
+  let step = 0;
+  let epoch = o.holder === 'none' ? 0 : 1;
+  let holder = o.holder ?? 'me';
+  let send: (m: unknown) => void = () => undefined;
+  const cast = (p: FakePrize) => ({ id: p.id, name: p.name, animation: p.animation, image: null, quantity: p.quantity, left: p.left, kind: p.kind, provider: null });
+  const recent = Array.from({ length: 6 }, (_, i) => person(i).n.replace(/^(.).(.*)$/, '$1○$2'));
+  const toScene = (s: string, i?: string) => { scene = s; image = i; send({ t: 'scene', s, ...(i ? { i } : {}) }); };
+  const Q = { kind: 'single', text: '公司成立至今幾年？', options: ['十年', '十五年', '二十年', '五年'], limit: 20, points: 'standard', image: null };
+  const board = Array.from({ length: 5 }, (_, i) => ({ r: i + 1, n: person(i).n, s: 9800 - i * 420 }));
+  const showQuiz = (phase: string) => {
+    step += 1;
+    const on = phase !== 'lobby' && phase !== 'ended';
+    quiz = { game: 'g1', name: '公司小學堂', total: 5, step, phase, idx: on ? 0 : -1, round: 1, ...(on ? { q: Q } : {}), ...(phase === 'open' ? { end: Date.now() + 60_000, count: 86, phones: people } : {}), ...(phase === 'closed' ? { count: 240 } : {}),
+      ...(phase === 'reveal' ? { answer: 1, dist: [12, 180, 30, 18], count: 240 } : {}), ...(phase === 'board' || phase === 'podium' ? { board } : {}) };
+    send({ t: 'quiz', v: quiz });
+  };
+
+  await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
+    session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
+  });
+  await page.routeWebSocket(/\/ws\/r\//, (ws) => {
+    send = (m) => ws.send(JSON.stringify(m));
+    ws.onMessage((raw) => {
+      const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
+      if (m.t === 'hello') send({ t: 'welcome', now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw, drawLast: seq, quiz, team: null });
+      if (m.t === 'ping') send({ t: 'pong' });
+      if (m.t === 'scene') toScene(m.s!, m.i);
+    });
+  });
+  const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: `ref${i}`, image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));
+  const look = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: false, winner: { show: 'name_dept', mask: false } };
+  const api = (path: string, body: Record<string, unknown>): unknown => {
+    const p = prizes.find((x) => x.id === (body.prize as string));
+    switch (path) {
+      case 'control': return { epoch, holder, status: 'checkin', at: null, offline: null };
+      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline: null };
+      case 'connections': return { attendees: 231, partial: false };
+      case 'stage/images': return { images: pictures };
+      case 'stage/list': return { stages: [] };
+      case 'stage/board': return { rules: ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
+      case 'self-qr': return { mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30_000, checkin: 'open' };
+      case 'draw/board': return { epoch, status: 'checkin', pending: draw?.phase === 'spinning' ? draw.id : null, prizes };
+      case 'draw/select':
+        draw = p ? { phase: 'ready', prize: cast(p), count: Math.min(p.perDraw, p.left), eligible: Math.round(people * 0.8) } : null;
+        toScene(p ? 'draw' : 'standby');
+        send({ t: 'draw', d: draw, last: seq });
+        return { view: draw, stage: true, base: seq, version: 1 };
+      case 'draw/start':
+        seq += 1;
+        draw = { phase: 'spinning', prize: cast(p!), count: Math.min(p!.perDraw, p!.left), id: `d${seq}`, seq, round: p!.rounds + 1, sample: Array.from({ length: 24 }, (_, i) => person(i).n) };
+        send({ t: 'draw', d: draw });
+        return { view: draw, stage: true };
+      case 'draw/reveal': {
+        const now = prizes.find((x) => x.id === (draw!.prize as { id: string }).id)!;
+        const count = draw!.count as number;
+        now.left -= count; now.rounds += 1;
+        draw = { ...draw, phase: 'revealed', prize: cast(now), winners: Array.from({ length: count }, (_, i) => ({ id: `w${seq}-${i}`, ...person(seq * 5 + i) })) };
+        send({ t: 'draw', d: draw });
+        return { view: draw, stage: true, revealed: true };
+      }
+      case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
+      case 'quiz/board': return { epoch, status: 'checkin', tables: 24, depts: 3, games: [], quizzes: [{ id: 'z1', name: '公司小學堂', count: 5 }] };
+      case 'quiz/start': toScene('quiz'); showQuiz('lobby'); return {};
+      case 'quiz/command': showQuiz(({ lobby: 'open', open: 'closed', closed: 'reveal', reveal: 'board', board: 'podium', podium: 'ended' } as Record<string, string>)[quiz!.phase as string]!); return {};
+      default: return null;
+    }
+  };
+  await page.route(/\/api\//, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (v: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
+    if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
+    if (path.endsWith('/room-token')) return json({ token: `${b64({ x: 4102444800 })}.sig` });
+    if (path.startsWith('/api/look/')) return json({ name, look });
+    if (path.endsWith('/checkin/board')) return json({ total: people, checkedIn: Math.round(people * 0.8), missingTotal: 57, departments: [...new Set(['業務部', '研發一處', '財務部', person(0).d])].map((d) => ({ name: d, total: 60, checkedIn: 41 })), missing: Array.from({ length: 57 }, (_, i) => ({ name: person(i).n, employeeNo: `A${1000 + i}`, department: person(i).d, table: `第 ${(i % 24) + 1} 桌` })) });
+    const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
+    const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
+    return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);
+  });
+}

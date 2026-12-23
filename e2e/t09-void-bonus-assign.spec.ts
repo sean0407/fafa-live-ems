@@ -67,7 +67,7 @@ test('整輪取消 → 重新抽 → 揭曉後作廢一位 → 重抽補缺額�
   const cancelBodies: string[] = [];
   consolePage.on('response', (res) => { if (res.url().includes('/draw/cancel')) void res.text().then((t) => cancelBodies.push(t), () => undefined); });
 
-  await draw.getByRole('button', { name: /頭獎 旅遊券/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(stage).toHaveAttribute('data-phase', 'spinning');
@@ -155,7 +155,7 @@ test('整輪取消 → 重新抽 → 揭曉後作廢一位 → 重抽補缺額�
   await expect(stagePage.getByTestId('draw-winner').locator('span')).toHaveText(all[2]!.names);
 
   // 缺額補完：這個獎項抽完了；從「得獎者／作廢」看得到每一輪與作廢的標記
-  await expect(draw.getByRole('button', { name: /頭獎 旅遊券/ })).toContainText('已抽完');
+  await expect(draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ })).toContainText('已抽完');
   await expect(draw.getByTestId('draw-redraw')).toHaveCount(0);
   await draw.getByRole('button', { name: '得獎者／作廢' }).click();
   const history = draw.getByTestId('draw-history');
@@ -332,7 +332,7 @@ test('兩台控台：這一台開著「整輪取消」的確認時，另一台�
   await expect(other.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(other);
   const drawB = other.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /二獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /二獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByTestId('draw-cancel').click();

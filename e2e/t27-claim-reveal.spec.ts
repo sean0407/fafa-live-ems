@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 // 領獎說明（AC-DRW-13）、每個獎項的自動揭曉、舞台的作答進度條。
 
@@ -152,6 +152,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await expect(phone.getByTestId('prize-claim')).toHaveCount(0);
 
   // ---- 第 2 輪：按「先不要自動揭曉」，時間過了也不揭曉；重新整理還記得；自己按才揭曉 ----
+  await openTab(consolePage, 'draw');
   await start(consolePage, /頭獎/);
   await draw.getByRole('button', { name: '先不要自動揭曉' }).click();
   await expect(auto).toHaveAttribute('data-do', 'manual');
@@ -421,6 +422,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await addPrize(page, { name: '頭獎', quantity: 5, auto: 8 });
   await openCheckin(page);
   const { consolePage, stage } = await openConsole(context, page);
+  await openTab(consolePage, 'gear');
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 1 人');
   await card.getByTestId('offline-enter').click();
@@ -471,6 +473,7 @@ test('舞台的作答進度條：分母是連著的手機數，隨作答往前�
     await expect(phone.getByTestId('attendee-scene')).toHaveAttribute('data-scene', /.+/);
     phones.push(phone);
   }
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByRole('button', { name: '開始問答' }).click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'lobby');

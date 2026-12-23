@@ -74,7 +74,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
 
   // 抽完揭曉，再切回總覽：列出兩位
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /頭獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByRole('button', { name: '揭曉' }).click();

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab } from './helpers';
 
 // T17：整場離線演練（AC-OFF-09）與回線同步（AC-OFF-06）。
 // 2 台報到站離線報到 30 人 → 同步碼 → 控台離線抽 3 個獎（含一次重抽、一次加碼）→ 控台核銷 1 位 → 匯出備份
@@ -127,6 +127,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await takeControl(consolePage);
   const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stage.setViewportSize({ width: 1920, height: 1080 });
+  await openTab(consolePage, 'gear');
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-ready')).toBeVisible({ timeout: 30_000 });
 
@@ -164,6 +165,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await expect(sync).toHaveAttribute('data-here', '30');
 
   // ---- 抽 3 個獎：頭獎（作廢一位後重抽）、二獎、現場加碼 ----
+  await openTab(consolePage, 'draw');
   const area = consolePage.getByTestId('offline-area');
   const draw = area.getByTestId('draw-panel');
   await consolePage.getByRole('button', { name: '抽獎', exact: true }).click();
@@ -206,6 +208,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await expect(draw.getByTestId('draw-offline-tag')).toBeVisible();
 
   // ---- 控台核銷 1 位得獎者 ----
+  await openTab(consolePage, 'claim');
   const claims = area.getByTestId('offline-claims');
   await claims.getByTestId('offline-claim-q').fill('R01');
   const row = claims.getByTestId('offline-claim-rows').locator('li').filter({ hasText: '董事長加碼' });
@@ -224,6 +227,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
 
   // ---- 舞台問答 3 題（紅隊每題都答對）----
   await consolePage.getByRole('button', { name: '問答', exact: true }).click();
+  await openTab(consolePage, 'quiz');
   const team = area.getByTestId('offline-team');
   await team.getByTestId('offline-team-custom').check();
   await team.getByTestId('offline-team-names').fill('紅隊\n藍隊');
@@ -276,6 +280,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await context.setOffline(false);
   await phoneContext.setOffline(false);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 60_000 });
+  await openTab(consolePage, 'gear');
   await card.getByTestId('offline-leave').click();
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   const note = consolePage.getByTestId('offline-unsynced');

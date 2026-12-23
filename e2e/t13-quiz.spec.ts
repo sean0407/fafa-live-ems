@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
 
@@ -101,6 +101,7 @@ test('個人模式：重新整理、斷線、換手機都回到進度；頒獎�
   const cut: Cut = {};
   const p2 = await phone(browser, links[1]!, 375, cut);
 
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await expect(qc.getByTestId('quiz-top')).toHaveValue('5'); // 排行榜預設前 5 名
   await qc.getByRole('button', { name: '開始問答' }).click();
@@ -212,6 +213,7 @@ test('舞台模式：依桌次分隊、出題、公布、勾選答對的隊伍�
   await makeQuiz(page, '桌次賽', ['第一題：尾牙在晚上', '第二題：今年有抽獎']);
   const { consolePage, stagePage } = await openLive(page);
 
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByTestId('quiz-mode-stage').check();
   await expect(qc).toContainText('依桌次（名單上有 3 桌）');

@@ -188,7 +188,7 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
   const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : null, bg: params.get('bg') === '1' ? BG : null };
   return (
-    <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94}>
+    <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
       {shot.node(look)}
     </StageView>
   );

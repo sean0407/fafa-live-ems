@@ -25,17 +25,30 @@ const at = (cx: number, cy: number, i: number) => {
   return { cx: +(cx + 73 * Math.cos(a)).toFixed(1), cy: +(cy + 73 * Math.sin(a)).toFixed(1) };
 };
 
-/** seated：已報到的比例（0～1）。 */
-export const StageHall = memo(function StageHall({ seated }: { seated: number }) {
+const WIDTH = 1600;
+/** 一個圓。超出畫面右邊的部分直接不畫（不是畫了再遮住），在手機寬度的縮圖裡才不會跑出頁面。 */
+export function discPath(cx: number, cy: number, r: number): string | null {
+  if (cx - r >= WIDTH) return null;
+  if (cx + r <= WIDTH) return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+  const half = Math.sqrt(r * r - (WIDTH - cx) ** 2);
+  return `M${WIDTH} ${(cy - half).toFixed(1)}A${r} ${r} 0 ${cx < WIDTH ? 1 : 0} 0 ${WIDTH} ${(cy + half).toFixed(1)}z`;
+}
+function Disc({ cx, cy, r, className }: { cx: number; cy: number; r: number; className: string }) {
+  const d = discPath(cx, cy, r);
+  return d && <path d={d} className={className} />;
+}
+
+/** seated：已報到的比例（0～1）。aside：左邊放了活動 QR，桌子往右讓。 */
+export const StageHall = memo(function StageHall({ seated, aside = false }: { seated: number; aside?: boolean }) {
   const taken = seatsTaken(seated);
   return (
     <div className="stage-hall" aria-hidden="true" data-testid="stage-hall" data-taken={taken}>
       <svg viewBox="0 0 1600 900" focusable="false">
-        {HALL_TABLES.map(([x, y], t) => (
+        {HALL_TABLES.map(([left, y], t) => [aside ? left + 152 : left, y, t] as const).map(([x, y, t]) => (
           <g key={t}>
-            {Array.from({ length: SEATS }, (_, i) => <circle key={i} {...at(x, y, i)} r="11" className={order(t, i) < taken ? 'hall-seat on' : 'hall-seat'} />)}
-            <circle cx={x} cy={y} r="56" className="hall-cloth" />
-            <circle cx={x} cy={y} r="29" className="hall-plate" />
+            {Array.from({ length: SEATS }, (_, i) => <Disc key={i} {...at(x, y, i)} r={11} className={order(t, i) < taken ? 'hall-seat on' : 'hall-seat'} />)}
+            <Disc cx={x} cy={y} r={56} className="hall-cloth" />
+            <Disc cx={x} cy={y} r={29} className="hall-plate" />
           </g>
         ))}
       </svg>

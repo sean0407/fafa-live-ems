@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 // T21：參加者頁的體積、慢速網路、斷斷續續的連線（AC-SCL-03）。
 
@@ -109,6 +109,7 @@ test('慢速行動網路下 5 秒內可以操作；連線每幾秒斷一次仍�
     const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('button', { name: '開啟控台' }).click()]);
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
     await takeControl(consolePage);
+    await openTab(consolePage, 'quiz');
     const qc = consolePage.getByTestId('quiz-console');
     await qc.getByRole('button', { name: '開始問答' }).click();
     for (let q = 0; q < 3; q += 1) {

@@ -1,0 +1,154 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import type { ViteDevServer } from 'vite';
+import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
+import { expectMobileLayoutOk, openTab, worstTextContrast } from './helpers';
+
+// 控台的版面（改版計畫任務 C）：1366×768 的筆電上，抽完一個獎、玩完一題都不用捲動；手機寬度沒有東西跑出去。
+// 不用後端：伺服器由 fake-console.ts 假裝。設 SHOTS=資料夾 會存截圖。
+
+const SHOTS = process.env.SHOTS;
+let server: ViteDevServer;
+let base = '';
+test.beforeAll(async () => { ({ server, base } = await serveConsole()); if (SHOTS) mkdirSync(SHOTS, { recursive: true }); });
+test.afterAll(async () => { await server?.close(); });
+
+const shot = async (page: Page, name: string, fullPage = false) => { if (SHOTS) { await page.waitForTimeout(700); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage }); } };
+async function open(page: Page, o: FakeOptions = {}) {
+  await fakeConsole(page, o);
+  await page.goto(`${base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+}
+/** 整頁不用捲，而且主要按鈕整顆都在畫面裡 */
+async function expectNoScroll(page: Page, button: ReturnType<Page['locator']>, what: string) {
+  // 等到真的能按再量：獎項還在讀的時候，同一個位置放的是另一顆說明原因的按鈕
+  await expect(button, what).toBeEnabled();
+  const box = (await button.boundingBox())!;
+  const m = await page.evaluate(() => ({ h: innerHeight, scroll: document.documentElement.scrollHeight }));
+  expect(m.scroll, `${what}：整頁不用捲`).toBeLessThanOrEqual(m.h);
+  expect(box.y, `${what}：按鈕在畫面裡`).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height, `${what}：按鈕在畫面裡`).toBeLessThanOrEqual(m.h);
+}
+
+const LONG = '超長獎項名稱－雙人來回機票與五星級飯店住宿券（含稅），另加贈全家福攝影禮券一張';
+const long: FakeOptions = {
+  eventName: '歐陽國際整合行銷活動策劃股份有限公司二〇二七年度春酒晚會暨年度表揚大會', prizes: Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 獎：${LONG}`), quantity: 12, perDraw: 12, images: 4,
+  person: (i) => ({ n: `歐陽菲菲菲菲・Alexandria Montgomery-Wellington ${i + 1}`, d: '亞太區企業客戶暨策略夥伴發展事業群' }),
+};
+
+for (const [label, o] of [['一般', {}], ['長名稱與大量獎項', long]] as const) {
+  test(`1366×768 抽完一個獎不用捲動，每一步只有一顆大按鈕：${label}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await open(page, o);
+    const key = label === '一般' ? 'c' : 'cx';
+    const next = page.getByTestId('draw-panel').locator('.next');
+    const big = next.locator('button.primary');
+    await expect(big).toHaveCount(1);
+    await expectNoScroll(page, big, '準備');
+    await shot(page, `${key}-1-idle`);
+    await big.click();
+    await expect(page.getByTestId('draw-ready')).toBeVisible();
+    await expectNoScroll(page, big, '選好獎項');
+    await shot(page, `${key}-2-ready`);
+    await big.click();
+    await expect(page.getByTestId('draw-confirm')).toBeVisible();
+    await expectNoScroll(page, big, '確認');
+    await shot(page, `${key}-3-confirm`);
+    await big.click();
+    await expect(next.getByRole('button', { name: '揭曉' })).toBeVisible();
+    await expectNoScroll(page, big, '抽獎中');
+    await shot(page, `${key}-4-spin`);
+    await big.click();
+    await expect(page.getByTestId('draw-result')).toBeVisible();
+    // 剛揭曉時「下一步」先鎖一下：它就在「揭曉」原本的位置，連點兩下不能把得獎者換掉
+    await expect(big).toBeDisabled();
+    await expect(big).toBeEnabled();
+    await expectNoScroll(page, big, '揭曉');
+    await expect(page.locator('.stage-live').getByTestId('draw-winner').first()).toBeAttached();
+    await shot(page, `${key}-5-done`);
+  });
+}
+
+test('1366×768 玩完一題不用捲動；換面板不會動到大螢幕，方向鍵可以換', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page);
+  await expect(page.getByTestId('console-scene')).toHaveText('待機');
+  await page.getByTestId('work-draw').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('work-quiz')).toBeFocused();
+  await expect(page.getByTestId('quiz-console')).toBeVisible();
+  await expect(page.getByTestId('draw-panel')).toBeHidden();
+  await expect(page.getByTestId('console-scene')).toHaveText('待機');
+  await expectNoScroll(page, page.getByTestId('quiz-start'), '開始前');
+  await shot(page, 'c-q0');
+  await page.getByTestId('quiz-start').click();
+  const phases = ['大廳（還沒出題）', '作答中', '已截止', '公布答案', '排行榜', '頒獎台'];
+  for (const [i, phase] of phases.entries()) {
+    await expect(page.getByTestId('quiz-phase')).toHaveText(phase);
+    await expectNoScroll(page, page.getByTestId('quiz-console').locator('.next button.primary'), phase);
+    await shot(page, `c-q${i + 1}`);
+    if (phase === '作答中') { await expect(page.getByTestId('quiz-left')).toBeVisible(); }
+    if (i < phases.length - 1) await page.getByTestId('quiz-main').click();
+  }
+});
+
+test('自己換大螢幕的場景時，操作區跟著換到用得到的面板', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { images: 2 });
+  const scenes = page.locator('.con-scenes');
+  await scenes.getByRole('button', { name: '歡迎牆' }).click();
+  await expect(page.getByTestId('board-total')).toBeVisible();
+  await shot(page, 'c-checkin');
+  await scenes.getByRole('button', { name: '問答' }).click();
+  await expect(page.getByTestId('quiz-console')).toBeVisible();
+  await scenes.getByRole('button', { name: '待機' }).click();
+  await expect(page.getByTestId('quiz-console')).toBeVisible();
+  await scenes.getByRole('button', { name: '抽獎', exact: true }).click();
+  await expect(page.getByTestId('draw-panel')).toBeVisible();
+  await page.getByTestId('work-gear').click();
+  await expect(page.getByTestId('offline-card')).toBeVisible();
+  await shot(page, 'c-gear');
+});
+
+for (const width of [320, 375]) {
+  test(`${width} 寬：每個面板都沒有東西跑出畫面`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page, long);
+    const big = page.getByTestId('draw-panel').locator('.next button.primary');
+    await expectMobileLayoutOk(page);
+    await shot(page, `m${width}-1`, true);
+    for (let i = 0; i < 4; i++) { await big.click(); await expect(big).toBeEnabled(); await expectMobileLayoutOk(page); }
+    await expect(page.getByTestId('draw-result')).toBeVisible();
+    await shot(page, `m${width}-2`, true);
+    for (const t of ['quiz', 'checkin', 'gear']) {
+      await page.getByTestId(`work-${t}`).click();
+      await expectMobileLayoutOk(page);
+      await shot(page, `m${width}-${t}`, true);
+    }
+  });
+}
+
+test('四種主題：每個面板的字都看得清楚；縮圖裡抽一位時跳動的燈也在畫面裡', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket']) {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await open(page, { theme, prizes: theme === 'roundtable' ? [] : undefined });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const tab of ['draw', 'quiz', 'checkin'] as const) {
+      await openTab(page, tab);
+      const worst = await worstTextContrast(page.locator('main'));
+      expect(worst.ratio, `${theme} ${tab}：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
+    }
+    await openTab(page, 'draw');
+    await shot(page, `t-${theme}`);
+  }
+});
+
+test('375 寬抽一位：轉動時跳動的燈不會跑出畫面', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await open(page);
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  for (let i = 0; i < 3; i++) await big.click();
+  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+  for (let i = 0; i < 8; i++) { await expectMobileLayoutOk(page); await page.waitForTimeout(200); }
+});

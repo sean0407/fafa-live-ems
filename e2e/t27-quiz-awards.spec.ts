@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png`, fullPage: true }); };
 
@@ -47,6 +47,7 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await phone.goto(links[0]!);
   await expect(phone.getByTestId('attendee-scene')).toBeVisible();
 
+  await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   const main = qc.getByTestId('quiz-main');
   const stage = stagePage.getByTestId('stage-quiz');

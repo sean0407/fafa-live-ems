@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { offlineStageBoard, reconcileHref } from '@fafa/core';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { DrawPanel } from './Draw';
+import { WorkPanel, type WorkTab } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
 import { syncControl, type SyncResult } from './control-sync';
 import { livePost } from './token';
@@ -16,7 +17,7 @@ interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]
  * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
  * 這裡做的每件事都寫成這台的離線紀錄，回到線上後補傳。
  */
-export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, resetDraw, onStage, pausedGame }: {
+export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, resetDraw, onStage, pausedGame, tab, frame }: {
   eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
   draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void;
   /** 剛進來（切到離線、或離線中重開瀏覽器）：把抽獎畫面換成這台紀錄算出來的 */
@@ -25,6 +26,9 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
   onStage: (v: { draw: DrawView | null; team: TeamView | null; board: StageBoard | null }) => void;
   /** 切到離線時線上正在進行的問答（名稱）；沒有是 null */
   pausedGame: string | null;
+  tab: WorkTab;
+  /** 把這裡的面板放進控台的操作區（舞台縮圖與分頁由控台畫） */
+  frame: (panels: ReactNode) => ReactNode;
 }) {
   const now = useRef({ local, source, epoch });
   now.current = { local, source, epoch };
@@ -86,12 +90,14 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, res
         <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-stale-epoch">這台電腦有 {snap.stale} 筆離線紀錄是先前當主控時留下的（之後主控換過手），還沒補傳。那些已經揭曉的結果仍然算在名額與獎池裡；當時還沒揭曉的抽獎與沒結束的問答不能接著做，請取消後重來。</p>
       )}
       {pausedGame && (
-        <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-paused-game">線上的「{pausedGame}」問答進行到一半：離線時不能繼續（答案與分數在伺服器上）。回到線上後可以接著進行或結束；離線時可以在下面另外開一場舞台模式問答。</p>
+        <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-paused-game">線上的「{pausedGame}」問答進行到一半：離線時不能繼續（答案與分數在伺服器上）。回到線上後可以接著進行或結束；離線時可以在「問答」另外開一場舞台模式問答。</p>
       )}
+      {frame(ready && <>
+      <OfflineTeam show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
+      <DrawPanel show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" />
+      <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
+      </>)}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
-      {ready && <OfflineTeam call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
-      {ready && <DrawPanel eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" />}
-      {ready && <OfflineClaims call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
     </div>
   );
 }
@@ -154,7 +160,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
 }
 
 /** 離線的舞台模式問答（AC-OFF-08）：題目出在同一台電腦的舞台視窗，計分在這台。 */
-function OfflineTeam({ call, epoch, changed }: { call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+function OfflineTeam({ show, call, epoch, changed }: { show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
   const [from, setFrom] = useState<'tables' | 'custom'>('tables');
@@ -181,47 +187,51 @@ function OfflineTeam({ call, epoch, changed }: { call: <T>(path: string, body?: 
     const teams = from === 'custom' ? text.split('\n') : undefined;
     void run('team/start', { quiz: quiz.id, epoch, ...(teams ? { teams } : {}) });
   };
+  const heading = <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>問答（舞台模式）</h2><span className="tag offline-tag">離線產生</span></div>;
+  const problem = error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-team-error">{error}</p>;
   return (
-    <section className="card stack" data-testid="offline-team">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}>問答（舞台模式）</h2>
-        <span className="tag offline-tag">離線產生</span>
-      </div>
-      {view ? <TeamPanel view={view} ready={!busy} busy={busy} send={send} /> : (
+    <WorkPanel show={show} label="問答" testid="offline-team">
+      {view ? <TeamPanel view={view} ready={!busy} busy={busy} send={send} note={problem} head={heading} /> : (
         <>
-          <p className="muted" style={{ margin: 0 }}>離線時只能用舞台模式：題目出在大螢幕，各桌舉牌作答，在這裡勾選答對的隊伍。用手機作答的個人模式需要網路。</p>
-          {board?.last?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-team-ended">「{board.last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
-          {board && board.quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>這台電腦上沒有可以用的題庫。</p>}
-          {board && board.quizzes.length > 0 && (
-            <div className="stack">
-              <label>題庫
-                <select value={quiz?.id ?? ''} onChange={(e) => setPick(e.target.value)} disabled={busy} data-testid="offline-team-quiz">
-                  {board.quizzes.map((z) => <option key={z.id} value={z.id}>{z.name}（{z.questions} 題）</option>)}
-                </select>
-              </label>
-              <fieldset className="plain stack" style={{ gap: 6 }}>
-                <label className="check"><input type="radio" name="offline-team-from" checked={from === 'tables'} onChange={() => setFrom('tables')} /> 依桌次分隊（名單上有 {board.tables.length} 桌）</label>
-                <label className="check"><input type="radio" name="offline-team-from" checked={from === 'custom'} onChange={() => setFrom('custom')} data-testid="offline-team-custom" /> 自訂隊名</label>
-              </fieldset>
-              {from === 'custom' && (
-                <label>隊名（一行一隊，2 到 60 隊）
-                  <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} data-testid="offline-team-names" />
+          <div className="next">
+            {board && board.quizzes.length > 0
+              ? <button className="primary next-btn" disabled={busy} onClick={start} data-testid="offline-team-start">開始舞台模式問答</button>
+              : <button className="primary next-btn" disabled>{board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}</button>}
+            {problem}
+          </div>
+          <div className="side stack">
+            {heading}
+            <p className="muted" style={{ margin: 0 }}>離線時只能用舞台模式：題目出在大螢幕，各桌舉牌作答，在這裡勾選答對的隊伍。用手機作答的個人模式需要網路。</p>
+            {board?.last?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-team-ended">「{board.last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
+            {board && board.quizzes.length > 0 && (
+              <div className="stack">
+                <label>題庫
+                  <select value={quiz?.id ?? ''} onChange={(e) => setPick(e.target.value)} disabled={busy} data-testid="offline-team-quiz">
+                    {board.quizzes.map((z) => <option key={z.id} value={z.id}>{z.name}（{z.questions} 題）</option>)}
+                  </select>
                 </label>
-              )}
-              <div className="row"><button className="primary" disabled={busy} onClick={start} data-testid="offline-team-start">開始舞台模式問答</button></div>
-            </div>
-          )}
+                <fieldset className="plain stack" style={{ gap: 6 }}>
+                  <label className="check"><input type="radio" name="offline-team-from" checked={from === 'tables'} onChange={() => setFrom('tables')} /> 依桌次分隊（名單上有 {board.tables.length} 桌）</label>
+                  <label className="check"><input type="radio" name="offline-team-from" checked={from === 'custom'} onChange={() => setFrom('custom')} data-testid="offline-team-custom" /> 自訂隊名</label>
+                </fieldset>
+                {from === 'custom' && (
+                  <label>隊名（一行一隊，2 到 60 隊）
+                    <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} disabled={busy} data-testid="offline-team-names" />
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
         </>
       )}
-      {error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-team-error">{error}</p>}
-    </section>
+    </WorkPanel>
   );
 }
 
 const CLAIM_STATE: Record<ClaimRow['state'], string> = { won: '未領取', claimed: '已領取', void: '已作廢' };
 
 /** 離線領獎：用姓名或員工編號找得獎者，在控台標示已領取（AC-OFF-10）。 */
-function OfflineClaims({ call, epoch, changed }: { call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+function OfflineClaims({ show, call, epoch, changed }: { show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ rows: ClaimRow[]; more: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -241,34 +251,36 @@ function OfflineClaims({ call, epoch, changed }: { call: <T>(path: string, body?
     try { await call(path, body); await search(q.trim()); } catch (e) { setError((e as Error).message); await search(q.trim()); } finally { setBusy(false); }
   };
   return (
-    <section className="card stack" data-testid="offline-claims">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}>領獎核銷</h2>
-        <span className="tag offline-tag">離線產生</span>
+    <WorkPanel show={show} label="領獎" testid="offline-claims">
+      <div className="side stack">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0 }}>領獎核銷</h2>
+          <span className="tag offline-tag">離線產生</span>
+        </div>
+        <label>找得獎者（姓名、員工編號或部門）
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} autoComplete="off" data-testid="offline-claim-q" />
+        </label>
+        {found && found.rows.length === 0 && <p className="muted" style={{ margin: 0 }} data-testid="offline-claim-empty">{q.trim() ? '找不到已揭曉的得獎紀錄。' : '沒有還沒領取的獎。'}</p>}
+        {found && found.rows.length > 0 && (
+          <ul className="claim-rows" data-testid="offline-claim-rows">
+            {found.rows.map((r) => (
+              <li key={r.winner} data-state={r.state}>
+                <span className="claim-who"><strong>{r.name}</strong><span className="muted">{[r.employeeNo, r.department].filter(Boolean).join('・')}</span></span>
+                <span className="claim-prize">{r.prize}{r.offline && <span className="tag offline-tag">離線產生</span>}</span>
+                <span className="row">
+                  <span className="tag" data-testid="offline-claim-state">{CLAIM_STATE[r.state]}</span>
+                  {r.claimOffline && <span className="tag offline-tag" data-testid="offline-claim-here">{r.state === 'claimed' ? '離線核銷' : '離線取消領取'}</span>}
+                  {r.state === 'won' && <button className="primary" disabled={busy} onClick={() => void act('claim/mark', { winner: r.winner, epoch })}>標示已領取</button>}
+                  {r.state === 'claimed' && r.claim && <button disabled={busy} onClick={() => void act('claim/cancel', { winner: r.winner, claim: r.claim, epoch })}>取消領取</button>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {found?.more && <p className="muted" style={{ margin: 0 }}>只列出前 20 筆，請多打幾個字。</p>}
+        {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       </div>
-      <label>找得獎者（姓名、員工編號或部門）
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} autoComplete="off" data-testid="offline-claim-q" />
-      </label>
-      {found && found.rows.length === 0 && <p className="muted" style={{ margin: 0 }} data-testid="offline-claim-empty">{q.trim() ? '找不到已揭曉的得獎紀錄。' : '沒有還沒領取的獎。'}</p>}
-      {found && found.rows.length > 0 && (
-        <ul className="claim-rows" data-testid="offline-claim-rows">
-          {found.rows.map((r) => (
-            <li key={r.winner} data-state={r.state}>
-              <span className="claim-who"><strong>{r.name}</strong><span className="muted">{[r.employeeNo, r.department].filter(Boolean).join('・')}</span></span>
-              <span className="claim-prize">{r.prize}{r.offline && <span className="tag offline-tag">離線產生</span>}</span>
-              <span className="row">
-                <span className="tag" data-testid="offline-claim-state">{CLAIM_STATE[r.state]}</span>
-                {r.claimOffline && <span className="tag offline-tag" data-testid="offline-claim-here">{r.state === 'claimed' ? '離線核銷' : '離線取消領取'}</span>}
-                {r.state === 'won' && <button className="primary" disabled={busy} onClick={() => void act('claim/mark', { winner: r.winner, epoch })}>標示已領取</button>}
-                {r.state === 'claimed' && r.claim && <button disabled={busy} onClick={() => void act('claim/cancel', { winner: r.winner, claim: r.claim, epoch })}>取消領取</button>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {found?.more && <p className="muted" style={{ margin: 0 }}>只列出前 20 筆，請多打幾個字。</p>}
-      {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
-    </section>
+    </WorkPanel>
   );
 }
 

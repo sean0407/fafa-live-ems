@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, takeControl, worstTextContrast } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, openTab, takeControl, worstTextContrast } from './helpers';
 
 // T02d：控台與報到站整頁跟著活動的主題（design/theme-spec.md 第 1 節）。
 // 設 SHOTS=資料夾 會把截圖存下來（控台 1280 與 375、報到站 320 與 375），存完要逐張看過。
@@ -76,10 +76,13 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
     await expect(pressed).toHaveCSS('background-color',
       `rgb(${parseInt(nowBg.slice(1, 3), 16)}, ${parseInt(nowBg.slice(3, 5), 16)}, ${parseInt(nowBg.slice(5, 7), 16)})`);
     // 控台會自己更新離線資料，這時按鈕短暫停用、字淡掉（「更新中…」），算不出對比：等更新完再量，標準不變
-    await expect(async () => {
-      const worstConsole = await worstTextContrast(consolePage.locator('main'));
-      expect(worstConsole.ratio, `控台 ${theme}：${JSON.stringify(worstConsole)}`).toBeGreaterThanOrEqual(4.5);
-    }).toPass({ timeout: 15_000 });
+    for (const tab of ['draw', 'quiz', 'gear', 'checkin'] as const) {
+      await openTab(consolePage, tab);
+      await expect(async () => {
+        const worstConsole = await worstTextContrast(consolePage.locator('main'));
+        expect(worstConsole.ratio, `控台 ${theme} ${tab}：${JSON.stringify(worstConsole)}`).toBeGreaterThanOrEqual(4.5);
+      }).toPass({ timeout: 15_000 });
+    }
     await shot(consolePage, `d-console-${theme}-1280`);
     await consolePage.setViewportSize({ width: 375, height: 800 });
     await expectMobileLayoutOk(consolePage);

@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab } from './helpers';
 
 // 舞台圖片（AC-LIV-01）：後台上傳 → 控台一鍵切換 → 舞台 1 秒內顯示；刪掉後舞台回待機；沒有網路時也能切。
 // SHOTS=<資料夾> 時存截圖。
@@ -277,6 +277,7 @@ test('審查回歸：離線時換的場景，回線補送 —— 等主控確認
   const status = consolePage.getByTestId('console-status');
   await expect(status).toHaveText('已連線');
   await takeControl(consolePage);
+  await openTab(consolePage, 'gear');
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 1 人');
   const disconnect = async () => {
@@ -352,6 +353,7 @@ test('沒有網路時：圖片存在這台電腦，控台照樣能切，同一�
     cut.push(() => void ws.close());
   });
   const { consolePage, stage } = await openLive(context, page);
+  await openTab(consolePage, 'gear');
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 1 人');
   // 開場之後才加的圖也會存到這台電腦（不必等一分鐘一次的更新）
@@ -399,6 +401,7 @@ test('沒有網路時：圖片存在這台電腦，控台照樣能切，同一�
   await context.setOffline(false);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 60_000 });
   await expect(card.getByTestId('offline-on')).not.toContainText('伺服器還不知道', { timeout: 20_000 });
+  await openTab(consolePage, 'gear');
   await card.getByTestId('offline-leave').click();
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0, { timeout: 30_000 });

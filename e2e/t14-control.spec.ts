@@ -62,7 +62,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
 
   // 主控開始一輪抽獎（還沒揭曉）；第二台看得到進度
   const draw = a.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /頭獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByTestId('draw-spinning')).toBeVisible();

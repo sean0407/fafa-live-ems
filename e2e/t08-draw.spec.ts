@@ -122,7 +122,7 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
 
   // 選獎項：舞台切到抽獎畫面，顯示獎項與符合人數
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /頭獎 旅遊券/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ }).click();
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'draw');
   await expect(stagePage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'ready');
   await expect(stagePage.getByTestId('draw-prize')).toHaveText('頭獎 旅遊券');
@@ -185,8 +185,8 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   expect(all).toHaveLength(3);
   expect(new Set(all).size).toBe(3);
   await expect(stagePage.getByTestId('draw-winner').locator('span')).toHaveText([all[2]!]);
-  await expect(again.getByRole('button', { name: /頭獎 旅遊券/ })).toContainText('已抽完');
-  await expect(again.getByRole('button', { name: /頭獎 旅遊券/ })).toBeDisabled();
+  await expect(again.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ })).toContainText('已抽完');
+  await expect(again.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ })).toBeDisabled();
 
   // 收起抽獎畫面後切回待機
   await again.getByRole('button', { name: '收起抽獎畫面' }).click();
@@ -353,7 +353,7 @@ test('控台按了開始但沒收到回應（伺服器其實已經抽了）：�
     await route.abort();
   });
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByRole('button', { name: /二獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /二獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   // 即時連線告訴控台已經在抽了
@@ -408,7 +408,7 @@ test('確認框開著時別台控台換了獎項：確認框收掉，不會抽�
   const { organizer, eventId, consolePage, addPrize, draw, page } = await openConsole(browser, { name: '甲獎', quantity: 5, perDraw: 5 });
   await addPrize({ name: '乙獎', quantity: 1, perDraw: 1 });
   await draw.getByTestId('draw-reload').click();
-  await draw.getByRole('button', { name: /甲獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /甲獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await expect(draw.getByTestId('draw-confirm')).toContainText('甲獎');
   await expect(draw.getByTestId('draw-confirm')).toContainText('5');
@@ -417,7 +417,7 @@ test('確認框開著時別台控台換了獎項：確認框收掉，不會抽�
   const second = await organizer.newPage();
   await second.goto(consolePage.url());
   await expect(second.getByTestId('console-status')).toHaveText('已連線');
-  await second.getByTestId('draw-panel').getByRole('button', { name: /乙獎/ }).click();
+  await second.getByTestId('draw-panel').getByTestId('draw-prizes').getByRole('button', { name: /乙獎/ }).click();
   await expect(draw.getByTestId('draw-confirm')).toHaveCount(0);
   await expect(draw.getByRole('alert')).toContainText('剛剛變了');
   await expect(draw.getByTestId('draw-ready')).toContainText('乙獎');
@@ -425,7 +425,7 @@ test('確認框開著時別台控台換了獎項：確認框收掉，不會抽�
   await second.close();
 
   // 回到甲獎，打開確認框（抽 5 位）；這時名單上有一個人被改成不參加抽獎
-  await draw.getByRole('button', { name: /甲獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /甲獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await expect(draw.getByTestId('draw-confirm')).toContainText('5');
   await dbAdmin("update attendees set lottery_eligible = false where event_id = $1 and name = '王小明'", [eventId]);
@@ -452,7 +452,7 @@ test('晚到的舊回應不會把已揭曉退回轉動中；舞台沒收到時�
     const json = await res.json() as Record<string, unknown>;
     await route.fulfill({ response: res, json: fake ? { ...json, stage: false } : json });
   });
-  await draw.getByRole('button', { name: /三獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /三獎/ }).click();
   await expect(draw.getByTestId('draw-synced')).toHaveText('舞台還沒有顯示這個獎項。');
   await expect(draw.getByRole('alert')).toContainText('舞台沒有收到');
   fake = false;
@@ -485,16 +485,16 @@ test('晚到的舊回應不會把已揭曉退回轉動中；舞台沒收到時�
   expect(await drawCount(eventId)).toBe(1);
 
   // 後台新增獎項：控台按「重新讀取」就看得到
-  await expect(draw.getByRole('button', { name: /四獎/ })).toHaveCount(0);
+  await expect(draw.getByTestId('draw-prizes').getByRole('button', { name: /四獎/ })).toHaveCount(0);
   await addPrize({ name: '四獎', quantity: 1, perDraw: 1 });
   await draw.getByTestId('draw-reload').click();
-  await expect(draw.getByRole('button', { name: /四獎/ })).toBeVisible();
+  await expect(draw.getByTestId('draw-prizes').getByRole('button', { name: /四獎/ })).toBeVisible();
 });
 
 test('伺服器一直不回應：十幾秒後按鈕解鎖並說明，再按一次揭曉成功；控台的登入失效後面板收起來', async ({ browser }) => {
   test.setTimeout(90_000);
   const { eventId, consolePage, draw } = await openConsole(browser, { name: '五獎', quantity: 2, perDraw: 1 });
-  await draw.getByRole('button', { name: /五獎/ }).click();
+  await draw.getByTestId('draw-prizes').getByRole('button', { name: /五獎/ }).click();
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByTestId('draw-spinning')).toBeVisible();

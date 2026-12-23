@@ -4,6 +4,7 @@ import { keepVoids, type DrawPrize, type DrawView } from '@fafa/protocol';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
 import { MANUAL_TEXT, UNSAVED_TEXT, useAutoReveal } from './auto-reveal';
+import { WorkPanel } from './Work';
 import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
 
 interface BoardPrize extends DrawPrize { perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal?: number | null }
@@ -15,6 +16,12 @@ type Failure = Error & { status?: number; code?: string };
 /** 操作者在確認框裡看到、按下「確定開始」時要一模一樣的那一份。 */
 interface Confirming { prize: string; name: string; count: number; version: number; redraw: boolean }
 
+/** 剩下的名額都是作廢空出來的：這一輪只能是重抽 */
+const onlyRedraw = (p: BoardPrize) => p.vacant > 0 && p.left - p.vacant <= 0;
+
+/** 揭曉之後多久才能按下一步（擋連點兩下） */
+const JUST_REVEALED_MS = 1200;
+
 /** 獎項的剩餘數量多久自己重讀一次（別台控台、後台的修改都會反映進來）。 */
 const BOARD_REFRESH_MS = 15_000;
 
@@ -25,7 +32,9 @@ const BOARD_REFRESH_MS = 15_000;
  * 獎項設了自動揭曉時，由主控的這台倒數，到了送出和按「揭曉」一樣的請求；隨時可以提早按，或停下來改成手動。
  * 揭曉之後才能作廢某一位、重抽補缺額（AC-DRW-05）。另有現場加碼（AC-DRW-06）與指定頒獎（AC-DRW-07）。
  */
-export function DrawPanel({ eventId, online, draw, onDraw, getToken, local, epoch, clock }: {
+export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local, epoch, clock }: {
+  /** 操作區現在是不是抽獎；不是的話只是藏起來，自動揭曉照樣倒數 */
+  show: boolean;
   eventId: string; online: boolean; draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void; getToken: () => Promise<string>;
   /** 離線進行：請求不送伺服器，改由這台電腦處理（回應的形狀一樣）。這時抽出的結果標示「離線產生」，沒有指定頒獎。 */
   local?: <T>(path: string, body?: unknown) => Promise<T>;
@@ -277,154 +286,174 @@ export function DrawPanel({ eventId, online, draw, onDraw, getToken, local, epoc
   const { step: auto, unsaved, stop: stopAuto, sending } = useAutoReveal({
     eventId, draw, epoch, clock, unsynced, online, idle: !busy && !gone && board !== null, reveal: (id, still) => void reveal(id, still),
   });
+  // 剛揭曉的一秒多，下一步的按鈕先不能按：它就在「揭曉」原本的位置，連點兩下會把剛出現的得獎者換掉
+  const revealedId = draw?.phase === 'revealed' ? draw.id : null;
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    if (revealedId === null) return;
+    const t = setTimeout(() => setSettled(revealedId), JUST_REVEALED_MS);
+    return () => clearTimeout(t);
+  }, [revealedId]);
+  const hold = disabled || (revealedId !== null && settled !== revealedId);
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
   const contest = draw?.prize.kind === 'contest';
   const assigned = draw?.prize.kind === 'assigned' || contest;
+  // 下一個要抽的獎：清單上的順序，這個獎後面第一個還有名額的；後面都抽完了就從頭找
+  const at = draw ? board?.prizes.findIndex((p) => p.id === draw.prize.id) ?? -1 : -1;
+  const nextPrize = board && !closed ? [...board.prizes.slice(at + 1), ...board.prizes.slice(0, at + 1)].find((p) => p.left > 0 && p.id !== draw?.prize.id) ?? null : null;
+  const nextButton = (primary: boolean) => (nextPrize
+    ? <button className={primary ? 'primary' : undefined} disabled={hold} onClick={() => select(nextPrize.id, onlyRedraw(nextPrize))} data-testid="draw-next">
+        <span className="next-what">{draw ? '下一個獎' : '準備抽'}</span><span className="next-name">{nextPrize.name}</span>
+      </button>
+    : null);
+  /** 還沒選獎項時，大按鈕按不下去的原因 */
+  const idleWhy = !board ? '讀取獎項中⋯' : board.status === 'draft' ? '開放報到後才能抽獎' : closed ? '活動已經結束' : board.prizes.length === 0 ? '還沒有獎項' : '獎項都抽完了';
+  /** 這個獎還有名額（含作廢空出來的）：先把它抽完，「下一個獎」就不是主要按鈕 */
+  const again = !!boardPrize && !assigned && boardPrize.left > 0;
   return (
-    <section className="card stack" data-testid="draw-panel" data-phase={spinning ? 'spinning' : draw?.phase ?? 'none'}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}>抽獎{local && <span className="tag offline-tag" data-testid="draw-offline-tag">離線產生</span>}</h2>
-        {!gone && <button disabled={disabled} onClick={() => { void loadBoard(); if (historyPrize) void loadHistory(historyPrize); }} data-testid="draw-reload">重新讀取</button>}
-      </div>
+    <WorkPanel show={show} label="抽獎" testid="draw-panel" phase={spinning ? 'spinning' : draw?.phase ?? 'none'}>
       {/* 沒有權限了：只留下說明，不再顯示獎項與名單 */}
-      {gone ? <p className="error" role="alert" style={{ margin: 0 }}>{error || '沒有權限操作這場活動的抽獎。'}</p> : <>
-      {local && <p className="muted" style={{ margin: 0 }} data-testid="draw-offline-note">離線進行：用這台電腦上的名單與同一套規則抽獎，結果記在這台並標示「離線產生」，回到線上後補傳。</p>}
-      {!board && !error && <p className="muted" style={{ margin: 0 }}>讀取獎項中⋯</p>}
-      {board?.status === 'draft' && <p className="muted" style={{ margin: 0 }}>開放報到之後才能抽獎。</p>}
-      {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項，請先到後台的活動頁新增。</p>}
-
-      {spinning ? (
-        <div className="warn stack" data-testid="draw-spinning">
-          <span>{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪，抽 {draw.count} 位：</> : '有一輪抽獎'}<strong>結果已經決定，還沒公布。</strong>這台電腦現在也看不到是誰。</span>
-          {cancelling === pendingId ? (
-            <div className="stack" data-testid="draw-cancel-confirm">
-              <span>要取消{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪</> : '這一輪'}嗎？這一輪的結果會作廢（沒有人看過名單），名額與人都回到獎池，之後可以重新抽。取消會留在紀錄裡。</span>
-              <label>取消的原因（會留在稽核紀錄）
-                <select value={cancelReason} disabled={busy} onChange={(e) => setCancelReason(e.target.value as CancelReason)}>
-                  {CANCEL_REASONS.map((r) => <option key={r} value={r}>{CANCEL_REASON_LABELS[r]}</option>)}
-                </select>
-              </label>
-              <div className="row">
-                <button className="primary" disabled={disabled} onClick={() => void cancelRound(cancelling)}>確定取消這一輪</button>
-                <button disabled={busy} onClick={() => setCancelling(null)}>不取消</button>
-              </div>
-            </div>
-          ) : (
-            <>
-              {auto.do !== 'none' && (
-                <div className="row" data-testid="draw-auto" data-do={auto.do}>
-                  {auto.do === 'wait' ? <><span><strong className="draw-auto-left" data-testid="draw-auto-left">{auto.left}</strong> 秒後自動揭曉</span><button disabled={gone} onClick={() => stopAuto(pendingId)}>先不要自動揭曉</button></>
-                    : <span role="status">{auto.do === 'reveal' || busy ? '揭曉中⋯' : unsaved ? UNSAVED_TEXT : MANUAL_TEXT[auto.why]}</span>}
-                </div>
-              )}
-              <div className="row">
-                {/* 自己按了就停下倒數：不管這次有沒有成功，都不會再自動送一次 */}
-                <button className="primary" disabled={disabled} onClick={() => { sending(pendingId); void reveal(pendingId); }}>揭曉</button>
-                {/* 正在決定要不要取消時不能自己揭曉：打開確認框就停下倒數 */}
-                <button disabled={disabled} onClick={() => { stopAuto(pendingId); setCancelReason('mistake'); setCancelling(pendingId); }} data-testid="draw-cancel">整輪取消</button>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
-        <>
-          {board && board.prizes.length > 0 && (
-            <ul className="draw-prizes" data-testid="draw-prizes">
-              {board.prizes.map((p) => {
-                const current = draw !== null && draw.prize.id === p.id;
-                // 剩下的名額都是作廢空出來的：這一輪只能是重抽
-                const onlyRedraw = p.vacant > 0 && p.left - p.vacant <= 0;
-                return (
-                  <li key={p.id}>
-                    <button aria-pressed={current} disabled={disabled || p.left <= 0 || closed} onClick={() => select(p.id, onlyRedraw)}>
-                      <strong>{p.kind === 'bonus' && <span className="draw-tag">加碼</span>}{p.name}</strong>
-                      <span>{p.left <= 0 ? '已抽完' : onlyRedraw ? `缺額 ${Math.min(p.vacant, p.left)} 位，待重抽` : `剩 ${p.left - p.vacant}／${p.quantity} 個，每次抽 ${p.perDraw} 位`}</span>
-                    </button>
-                    {(p.rounds > 0 || (p.vacant > 0 && !onlyRedraw)) && (
-                      <div className="row draw-prize-more">
-                        {p.vacant > 0 && !onlyRedraw && p.left > 0 && <button className="draw-small" disabled={disabled || closed} onClick={() => select(p.id, true)}>重抽缺額 {Math.min(p.vacant, p.left)} 位</button>}
-                        {p.rounds > 0 && <button className="draw-small" disabled={disabled} onClick={() => void showWinners(p)}>得獎者／作廢</button>}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {board && !closed && (
-            tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => void addBonus(v)} onCancel={() => setTool(null)} />
-              : tool === 'assign' ? <AssignForm disabled={disabled} error={error} search={searchPeople} onSubmit={(v) => void assign(v)} onCancel={() => setTool(null)} />
-                : (
-                  <div className="row">
-                    <button disabled={disabled} onClick={() => openTool('bonus')} data-testid="draw-bonus-open">現場加碼</button>
-                    {!local && <button disabled={disabled} onClick={() => openTool('assign')} data-testid="draw-assign-open">指定頒獎</button>}
-                  </div>
-                )
-          )}
-          {history && (
-            <div className="draw-form stack" data-testid="draw-history">
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <strong>「{history.name}」已揭曉的得獎者</strong>
-                <button className="draw-small" onClick={() => setHistory(null)}>關閉</button>
-              </div>
-              {history.rounds.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有揭曉過。</p>}
-              {history.rounds.map((r) => (
-                <div className="stack" key={r.id}>
-                  <span className="muted">第 {r.round} 輪{r.redraw ? '（重抽）' : ''}</span>
-                  <WinnerList winners={r.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
-                </div>
-              ))}
-            </div>
-          )}
-          {draw?.phase === 'ready' && (
-            confirming ? (
-              <div className="warn stack" data-testid="draw-confirm">
-                <span>要開始{confirming.redraw ? '重抽' : '抽'}「{confirming.name}」，這一輪{confirming.redraw ? '補' : '抽'} <strong>{confirming.count}</strong> 位。<strong>按下去結果就決定了。</strong>{boardPrize?.autoReveal ? `開始後 ${boardPrize.autoReveal} 秒會自動揭曉。` : ''}要更正只能整輪取消，或揭曉後作廢。</span>
+      {gone ? <div className="next"><p className="error" role="alert" style={{ margin: 0 }}>{error || '沒有權限操作這場活動的抽獎。'}</p></div> : <>
+      <div className="next">
+        {spinning ? (
+          <div className="stack" data-testid="draw-spinning">
+            {cancelling === pendingId ? (
+              <div className="warn stack" data-testid="draw-cancel-confirm">
+                <span>要取消{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪</> : '這一輪'}嗎？這一輪的結果會作廢（沒有人看過名單），名額與人都回到獎池，之後可以重新抽。取消會留在紀錄裡。</span>
+                <label>取消的原因（會留在稽核紀錄）
+                  <select value={cancelReason} disabled={busy} onChange={(e) => setCancelReason(e.target.value as CancelReason)}>
+                    {CANCEL_REASONS.map((r) => <option key={r} value={r}>{CANCEL_REASON_LABELS[r]}</option>)}
+                  </select>
+                </label>
                 <div className="row">
-                  <button className="primary" disabled={disabled} onClick={() => void start()}>確定開始</button>
-                  <button disabled={busy} onClick={() => setConfirming(null)}>先不要</button>
+                  <button className="primary" disabled={disabled} onClick={() => void cancelRound(cancelling)}>確定取消這一輪</button>
+                  <button disabled={busy} onClick={() => setCancelling(null)}>不取消</button>
                 </div>
               </div>
             ) : (
-              <div className="stack" data-testid="draw-ready">
-                <p style={{ margin: 0 }}>{draw.redraw && <span className="draw-tag">重抽</span>}{draw.prize.kind === 'bonus' && <span className="draw-tag">加碼</span>}「{draw.prize.name}」：現在符合資格 <strong>{draw.eligible}</strong> 人，這一輪{draw.redraw ? '補' : '抽'} <strong>{draw.count}</strong> 位。<span data-testid="draw-synced">{unsynced ? '舞台還沒有顯示這個獎項。' : '舞台已經顯示這個獎項。'}</span></p>
-                <div className="row">
-                  <button className="primary" disabled={disabled || draw.count < 1} onClick={ask}>{draw.redraw ? '開始重抽' : '開始抽獎'}</button>
-                  <button disabled={disabled} onClick={() => select(null)}>收起抽獎畫面</button>
-                </div>
-                {draw.count < 1 && (!draw.redraw && boardPrize && boardPrize.vacant > 0 && boardPrize.left > 0 ? (
-                  <div className="stack">
-                    <p className="error" style={{ margin: 0 }}>這個獎項剩下的名額是作廢空出來的，要用重抽來補。</p>
-                    <div className="row"><button className="primary" disabled={disabled} onClick={() => select(draw.prize.id, true)}>重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button></div>
+              <>
+                {/* 自己按了就停下倒數：不管這次有沒有成功，都不會再自動送一次 */}
+                <button className="primary next-btn" disabled={disabled} onClick={() => { sending(pendingId); void reveal(pendingId); }}>揭曉</button>
+                {auto.do !== 'none' && (
+                  <div className="row" data-testid="draw-auto" data-do={auto.do}>
+                    {auto.do === 'wait' ? <><span><strong className="draw-auto-left" data-testid="draw-auto-left">{auto.left}</strong> 秒後自動揭曉</span><button disabled={gone} onClick={() => stopAuto(pendingId)}>先不要自動揭曉</button></>
+                      : <span role="status">{auto.do === 'reveal' || busy ? '揭曉中⋯' : unsaved ? UNSAVED_TEXT : MANUAL_TEXT[auto.why]}</span>}
                   </div>
-                ) : <p className="error" style={{ margin: 0 }}>現在沒有符合資格的人可以抽。請確認報到人數與這個獎項的資格設定。</p>)}
-              </div>
-            )
-          )}
-          {draw?.phase === 'revealed' && (
-            <div className="stack" data-testid="draw-result">
-              <p style={{ margin: 0 }}>
-                {assigned ? <><span className="draw-tag">{contest ? '問答頒獎' : '指定頒獎'}</span>「{draw.prize.name}」頒給：</>
-                  : <>{draw.redraw && <span className="draw-tag">重抽</span>}「{draw.prize.name}」第 {draw.round} 輪的得獎者（{draw.winners.length - voidedNow} 位{voidedNow > 0 ? `，另有 ${voidedNow} 位已作廢` : ''}）：</>}
-              </p>
-              <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+                )}
+                <div className="row">
+                  <span className="next-note">{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪，抽 {draw.count} 位：</> : '有一輪抽獎'}<strong>結果已經決定，還沒公布。</strong>這台電腦現在也看不到是誰。</span>
+                  {/* 正在決定要不要取消時不能自己揭曉：打開確認框就停下倒數 */}
+                  <button disabled={disabled} onClick={() => { stopAuto(pendingId); setCancelReason('mistake'); setCancelling(pendingId); }} data-testid="draw-cancel">整輪取消</button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : draw?.phase === 'ready' ? (
+          confirming ? (
+            <div className="warn stack" data-testid="draw-confirm">
+              <span>要開始{confirming.redraw ? '重抽' : '抽'}「{confirming.name}」，這一輪{confirming.redraw ? '補' : '抽'} <strong>{confirming.count}</strong> 位。<strong>按下去結果就決定了。</strong>{boardPrize?.autoReveal ? `開始後 ${boardPrize.autoReveal} 秒會自動揭曉。` : ''}要更正只能整輪取消，或揭曉後作廢。</span>
+              <button className="primary next-btn" disabled={disabled} onClick={() => void start()}>確定開始</button>
+              <div className="row"><button disabled={busy} onClick={() => setConfirming(null)}>先不要</button></div>
+            </div>
+          ) : (
+            <div className="stack" data-testid="draw-ready">
+              <button className="primary next-btn" disabled={disabled || draw.count < 1} onClick={ask}>{draw.redraw ? '開始重抽' : '開始抽獎'}</button>
               <div className="row">
-                {!assigned && boardPrize && boardPrize.vacant > 0 && boardPrize.left > 0 && (
-                  <button className="primary" disabled={disabled} onClick={() => select(draw.prize.id, true)} data-testid="draw-redraw">重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button>
-                )}
-                {!assigned && boardPrize && boardPrize.left - boardPrize.vacant > 0 && (
-                  <button className={boardPrize.vacant > 0 ? undefined : 'primary'} disabled={disabled} onClick={() => select(draw.prize.id)}>這個獎項再抽一輪（剩 {boardPrize.left - boardPrize.vacant} 個）</button>
-                )}
+                <span className="next-note">{draw.redraw && <span className="draw-tag">重抽</span>}{draw.prize.kind === 'bonus' && <span className="draw-tag">加碼</span>}「{draw.prize.name}」：現在符合資格 <strong>{draw.eligible}</strong> 人，這一輪{draw.redraw ? '補' : '抽'} <strong>{draw.count}</strong> 位。<span data-testid="draw-synced">{unsynced ? '舞台還沒有顯示這個獎項。' : '舞台已經顯示這個獎項。'}</span></span>
                 <button disabled={disabled} onClick={() => select(null)}>收起抽獎畫面</button>
               </div>
+              {draw.count < 1 && (!draw.redraw && boardPrize && boardPrize.vacant > 0 && boardPrize.left > 0 ? (
+                <div className="stack">
+                  <p className="error" style={{ margin: 0 }}>這個獎項剩下的名額是作廢空出來的，要用重抽來補。</p>
+                  <div className="row"><button className="primary" disabled={disabled} onClick={() => select(draw.prize.id, true)}>重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button></div>
+                </div>
+              ) : <p className="error" style={{ margin: 0 }}>現在沒有符合資格的人可以抽。請確認報到人數與這個獎項的資格設定。</p>)}
             </div>
-          )}
-        </>
-      )}
-      {error && tool === null && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
-      {resend && <div className="row"><button disabled={disabled} onClick={() => void resend()}>重送到舞台</button></div>}
+          )
+        ) : draw?.phase === 'revealed' ? (
+          <div className="next-pair">
+            {!assigned && boardPrize && boardPrize.vacant > 0 && boardPrize.left > 0 && (
+              <button className="primary" disabled={hold} onClick={() => select(draw.prize.id, true)} data-testid="draw-redraw">重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button>
+            )}
+            {!assigned && boardPrize && boardPrize.left - boardPrize.vacant > 0 && (
+              <button className={boardPrize.vacant > 0 ? undefined : 'primary'} disabled={hold} onClick={() => select(draw.prize.id)}>這個獎項再抽一輪（剩 {boardPrize.left - boardPrize.vacant} 個）</button>
+            )}
+            {nextButton(!again)}
+            <button disabled={hold} onClick={() => select(null)}>收起抽獎畫面</button>
+          </div>
+        ) : nextButton(true) ?? <button className="primary next-btn" disabled>{idleWhy}</button>}
+        {/* 出錯與重送和大按鈕放在一起：操作的人眼睛就在這裡 */}
+        {error && tool === null && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+        {resend && <div className="row"><button disabled={disabled} onClick={() => void resend()}>重送到舞台</button></div>}
+      </div>
+      <div className="side stack">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0 }}>獎項{local && <span className="tag offline-tag" data-testid="draw-offline-tag">離線產生</span>}</h2>
+          <button className="draw-small" disabled={disabled} onClick={() => { void loadBoard(); if (historyPrize) void loadHistory(historyPrize); }} data-testid="draw-reload">重新讀取</button>
+        </div>
+        {local && <p className="muted" style={{ margin: 0 }} data-testid="draw-offline-note">離線進行：用這台電腦上的名單與同一套規則抽獎，結果記在這台並標示「離線產生」，回到線上後補傳。</p>}
+        {!board && !error && <p className="muted" style={{ margin: 0 }}>讀取獎項中⋯</p>}
+        {board?.status === 'draft' && <p className="muted" style={{ margin: 0 }}>開放報到之後才能抽獎。</p>}
+        {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項，請先到後台的活動頁新增。</p>}
+        {!spinning && draw?.phase === 'revealed' && (
+          <div className="stack" data-testid="draw-result">
+            <p style={{ margin: 0 }}>
+              {assigned ? <><span className="draw-tag">{contest ? '問答頒獎' : '指定頒獎'}</span>「{draw.prize.name}」頒給：</>
+                : <>{draw.redraw && <span className="draw-tag">重抽</span>}「{draw.prize.name}」第 {draw.round} 輪的得獎者（{draw.winners.length - voidedNow} 位{voidedNow > 0 ? `，另有 ${voidedNow} 位已作廢` : ''}）：</>}
+            </p>
+            <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+          </div>
+        )}
+        {!spinning && board && board.prizes.length > 0 && (
+          <ul className="draw-prizes" data-testid="draw-prizes">
+            {board.prizes.map((p) => {
+              const current = draw !== null && draw.prize.id === p.id;
+              const only = onlyRedraw(p);
+              return (
+                <li key={p.id}>
+                  <button aria-pressed={current} disabled={disabled || p.left <= 0 || closed} onClick={() => select(p.id, only)}>
+                    <strong>{p.kind === 'bonus' && <span className="draw-tag">加碼</span>}{p.name}</strong>
+                    <span>{p.left <= 0 ? '已抽完' : only ? `缺額 ${Math.min(p.vacant, p.left)} 位，待重抽` : `剩 ${p.left - p.vacant}／${p.quantity} 個，每次抽 ${p.perDraw} 位`}</span>
+                  </button>
+                  {(p.rounds > 0 || (p.vacant > 0 && !only)) && (
+                    <div className="row draw-prize-more">
+                      {p.vacant > 0 && !only && p.left > 0 && <button className="draw-small" disabled={disabled || closed} onClick={() => select(p.id, true)}>重抽缺額 {Math.min(p.vacant, p.left)} 位</button>}
+                      {p.rounds > 0 && <button className="draw-small" disabled={disabled} onClick={() => void showWinners(p)}>得獎者／作廢</button>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {!spinning && history && (
+          <div className="draw-form stack" data-testid="draw-history">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>「{history.name}」已揭曉的得獎者</strong>
+              <button className="draw-small" onClick={() => setHistory(null)}>關閉</button>
+            </div>
+            {history.rounds.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有揭曉過。</p>}
+            {history.rounds.map((r) => (
+              <div className="stack" key={r.id}>
+                <span className="muted">第 {r.round} 輪{r.redraw ? '（重抽）' : ''}</span>
+                <WinnerList winners={r.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+              </div>
+            ))}
+          </div>
+        )}
+        {!spinning && board && !closed && (
+          tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => void addBonus(v)} onCancel={() => setTool(null)} />
+            : tool === 'assign' ? <AssignForm disabled={disabled} error={error} search={searchPeople} onSubmit={(v) => void assign(v)} onCancel={() => setTool(null)} />
+              : (
+                <div className="row">
+                  <button disabled={disabled} onClick={() => openTool('bonus')} data-testid="draw-bonus-open">現場加碼</button>
+                  {!local && <button disabled={disabled} onClick={() => openTool('assign')} data-testid="draw-assign-open">指定頒獎</button>}
+                </div>
+              )
+        )}
+      </div>
       </>}
-    </section>
+    </WorkPanel>
   );
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab } from './helpers';
 
 // T16：離線抽獎（AC-OFF-05）、離線的舞台模式問答（AC-OFF-08）、備份與控台核銷領獎（AC-OFF-10）。
 
@@ -64,6 +64,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   // 伺服器會等各場的房間最多 5 秒，測試要等得比它久
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 15_000 });
   await takeControl(consolePage);
+  await openTab(consolePage, 'gear');
   await expect(consolePage.getByTestId('offline-card').getByTestId('offline-ready')).toBeVisible({ timeout: 20_000 });
   await expect(consolePage.getByTestId('offline-card').getByTestId('offline-saved')).toContainText('名單 6 人、已報到 4 人');
   // 開一次舞台（主視覺記在這台電腦）
@@ -93,6 +94,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   const area = () => consolePage.getByTestId('offline-area');
   const panel = () => consolePage.getByTestId('draw-panel');
   await expect(area()).toBeVisible();
+  await openTab(consolePage, 'draw');
   await expect(consolePage.getByTestId('offline-hold')).toContainText('離線產生');
   await expect(panel().getByTestId('draw-offline-tag')).toHaveText('離線產生');
   // 離線時沒有指定頒獎
@@ -183,6 +185,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(backup().getByTestId('offline-backup-remind')).toBeVisible();
 
   // ---- 控台核銷領獎 ----
+  await openTab(consolePage, 'claim');
   const claims = consolePage.getByTestId('offline-claims');
   await claims.getByTestId('offline-claim-q').fill(drawn.winners[0]!.n);
   const row = claims.getByTestId('offline-claim-rows').locator('li');
@@ -198,6 +201,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   // ---- 舞台模式問答全程離線 ----
   await consolePage.getByRole('button', { name: '問答', exact: true }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'quiz');
+  await openTab(consolePage, 'quiz');
   const team = consolePage.getByTestId('offline-team');
   await team.getByTestId('offline-team-custom').check();
   await team.getByTestId('offline-team-names').fill('紅隊\n藍隊');
@@ -250,6 +254,7 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   await online.getByTestId('draw-confirm').getByRole('button', { name: '確定開始' }).click();
   await online.getByRole('button', { name: '揭曉' }).click();
   await expect(online.getByTestId('draw-result')).toBeVisible();
+  await openTab(consolePage, 'gear');
   await consolePage.getByTestId('offline-card').getByTestId('offline-enter').click();
   await consolePage.getByText('已同步的報到（4 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
@@ -263,6 +268,7 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   await second.goto(`/live/console/${eventId}`);
   await expect(second.getByTestId('offline-area')).toHaveAttribute('data-records', '0');
   await consolePage.getByRole('button', { name: '抽獎', exact: true }).click();
+  await openTab(consolePage, 'draw');
   await area.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   await area.getByRole('button', { name: '開始抽獎' }).click();
   await area.getByTestId('draw-confirm').getByRole('button', { name: '確定開始' }).click();
