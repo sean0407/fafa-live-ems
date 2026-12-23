@@ -197,7 +197,7 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
 
   // 後台：已抽過的獎項不能刪
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await openAdmin(page, 'prizes');
   await expect(page.getByTestId('prize-row')).toContainText('已抽出 3 位');
@@ -571,7 +571,7 @@ test('後台：別人先改了同一個獎項，後存的不會蓋掉；名單�
 
   // 規則裡留著一個名單上已經沒有的部門（名單現在完全沒有部門）：表單仍然看得到，可以取消
   await dbAdmin(`update prizes set rules = jsonb_set(rules, '{departments}', '["已經裁撤的部門"]'), version = version + 1 where event_id = $1`, [eventId]);
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await openAdmin(page, 'prizes');
   await expect(panel.getByTestId('prize-eligible')).toContainText('0');

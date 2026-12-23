@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { CATEGORY_LABELS, daysUntil, usableUntil, type Category, type Look, type ReadyKey } from '@fafa/core';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
@@ -50,7 +50,15 @@ const taipeiTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('en-GB', { ...TAIPEI, hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 const taipeiDateTime = (iso: string) => new Date(iso).toLocaleString('zh-TW', { ...TAIPEI, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => void; onOpen: (id: string) => void }) {
+/** 網址上的分頁和畫面的對應：獎項和問答都在「節目」裡 */
+const tabOf = (view: EventView, part: 'prizes' | 'quiz'): AdminTab => (view === 'show' ? part : view);
+
+export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
+  id: string;
+  /** 現在在哪一頁（記在網址，由外層管） */
+  tab: AdminTab; onTab: (tab: AdminTab) => void;
+  onBack: () => void; onOpen: (id: string) => void;
+}) {
   const [data, setData] = useState<Detail | null>(null);
   const [notice, setNotice] = useState('');
   // 匯入控台備份檔之後重讀對帳
@@ -62,9 +70,11 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
   /** 修改、複製的表單另外記：換頁再回來，填到一半的還在 */
   const [form, setForm] = useState<'none' | 'edit' | 'copy'>('none');
   const [allHere, setAllHere] = useState(true);
-  // 從控台的「開啟對帳」連結進來的：直接到現場那一頁
-  const [view, setView] = useState<EventView>(() => (window.location.hash === `#reconcile:${id}` ? 'live' : 'home'));
-  const [part, setPart] = useState<'prizes' | 'quiz'>('prizes');
+  const view: EventView = tab === 'prizes' || tab === 'quiz' ? 'show' : tab;
+  // 從別頁回到「節目」時，還在上次看的那一個
+  const lastPart = useRef<'prizes' | 'quiz'>('prizes');
+  if (tab === 'prizes' || tab === 'quiz') lastPart.current = tab;
+  const part = lastPart.current;
   // 去過的頁才載入，載入後一直留著（只是藏起來）：換頁再回來，填到一半的東西還在
   const seen = useRef(new Set<string>());
   seen.current.add(view === 'show' ? `show-${part}` : view);
@@ -72,11 +82,18 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
   const [goal, setGoal] = useState<string | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const go = (to: EventView, at: string | null = null, showPart?: 'prizes' | 'quiz') => {
-    if (to !== view) { setPanel('none'); setNotice(''); window.scrollTo(0, 0); }
-    if (showPart) setPart(showPart);
-    setView(to);
+    onTab(tabOf(to, showPart ?? part));
     setGoal(at);
   };
+  // 換了頁（按選單或瀏覽器的上一頁）：打開一半的確認收起來，從頂端看起
+  const shown = useRef(view);
+  useLayoutEffect(() => {
+    if (shown.current === view) return;
+    shown.current = view;
+    setPanel('none');
+    setNotice('');
+    window.scrollTo(0, 0);
+  }, [view]);
   // 那一塊可能還在讀（有些卡片讀到資料才出現），上面的卡片晚一點才長出來也會把它推走：
   // 捲到之後看著它，位置不再變才放手；使用者自己捲或按了就不再動
   useEffect(() => {
@@ -240,7 +257,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         {notice && <p className="notice" role="status">{notice}</p>}
 
         <div className="adm-home" hidden={view !== 'home'}>
-          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} onSeat={seat} onWinners={() => go('live', 'winners-panel')} onReconcile={() => go('live', 'reconcile-panel')} status={event.status} onStale={reload} />}
+          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} rehearsal={data.rehearsal ?? null} onSeat={seat} onWinners={() => go('live', 'winners-panel')} onReconcile={() => go('live', 'reconcile-panel')} status={event.status} onStale={reload} />}
         </div>
 
         <div hidden={view !== 'roster'}>{has('roster') && <>
@@ -305,7 +322,7 @@ export function EventDetail({ id, onBack, onOpen }: { id: string; onBack: () => 
         <div hidden={view !== 'show'}>
           <div className="seg" role="group" aria-label="節目">
             {([['prizes', '獎項'], ['quiz', '問答']] as const).map(([k, t]) => (
-              <button key={k} data-testid={`seg-${k}`} aria-pressed={part === k} onClick={() => setPart(k)}>{t}</button>
+              <button key={k} data-testid={`seg-${k}`} aria-pressed={part === k} onClick={() => go('show', null, k)}>{t}</button>
             ))}
           </div>
           <div hidden={part !== 'prizes'}>{has('show-prizes') && <>

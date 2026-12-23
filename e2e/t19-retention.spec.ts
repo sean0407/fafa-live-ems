@@ -12,7 +12,7 @@ test('保存期限與提早刪除：先列出會刪什麼，再打活動名稱�
   await createEvent(page, LONG);
   const [ev] = await dbAdmin('select id from events where name = $1 order by created_at desc limit 1', [LONG]) as { id: string }[];
   await dbAdmin("update events set activated_at = now(), attendee_limit = 300, usable_until = now() + interval '30 days', event_date = '2027-01-22' where id = $1", [ev!.id]);
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('listitem').filter({ hasText: LONG }).getByRole('button', { name: '管理' }).click();
   await addAttendee(page, { name: '王小明', employeeNo: 'E001' });
 
@@ -55,7 +55,7 @@ test('試用活動：到期前 7 天列表與活動頁都提醒；提早刪除�
   await createEvent(page, name);
   const [ev] = await dbAdmin('select id from events where name = $1', [name]) as { id: string }[];
   await dbAdmin("update events set created_at = now() - interval '25 days' where id = $1", [ev!.id]);
-  await page.reload();
+  await page.goto('/app/');
   await expect(page.getByRole('listitem').filter({ hasText: name }).getByTestId('trial-delete-soon')).toBeVisible();
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '管理' }).click();
   // 一打開就提醒，不用自己找到「活動設定」

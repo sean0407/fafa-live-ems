@@ -46,7 +46,7 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 .adm-body .warn { margin-bottom: 16px; }
 [data-mode] .adm .hub-core :is(button, .hub-open) { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 26px; background: var(--primary-text); color: var(--primary); font-weight: 800; font-size: 18px; text-decoration: none; }
 /* 結束後最常要的是得獎清冊：控台退成框線 */
-[data-mode] .adm .hub-core button + .hub-open { background: transparent; color: var(--primary-text); box-shadow: inset 0 0 0 2px currentColor; }
+[data-mode] .adm .hub-core :is(button, .hub-open) + .hub-open { background: transparent; color: var(--primary-text); box-shadow: inset 0 0 0 2px currentColor; }
 [data-mode] .adm .hub-seat {
   aspect-ratio: 1; min-width: 0; padding: 12px; border: 0; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 2px;
   background: var(--side); color: var(--on-side); text-align: center; transition: transform .18s cubic-bezier(.2, .8, .3, 1);
@@ -77,6 +77,8 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   .hub { display: block; position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; margin-inline: auto; }
   .hub-core { position: absolute; inset: 25%; border-radius: 50%; padding: 12px; }
   .hub-core strong { font-size: clamp(30px, 9.4cqmin, 50px); }
+  /* 有兩顆按鈕時字會被擠到圓的上緣，那裡比較窄 */
+  .hub-core:has(.hub-open + .hub-open, button + .hub-open) strong { font-size: clamp(26px, 7.4cqmin, 44px); }
   .hub-seat b { font-size: clamp(20px, 5cqmin, 26px); }
   .hub-seat > span:last-child { font-size: clamp(14px, 3.1cqmin, 16px); }
   [data-mode] .adm .hub-seat { position: absolute; width: 24%; left: calc(50% + 38% * var(--x)); top: calc(50% + 38% * var(--y)); translate: -50% -50%; }
@@ -89,3 +91,27 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   [data-mode] .adm .adm-title p button.quiet { padding-inline: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .adm-rail button, .hub-seat { transition: none; } }
+
+/* ===== 活動列表 ===== */
+[data-testid="admin-top"] + .row { margin-top: 12px; }
+.ev-page { display: grid; gap: var(--space); }
+.ev-page > .card { margin: 0; }
+.ev-page h2, .ev-page h3 { margin: 0; }
+.ev-new { display: grid; gap: 12px; align-items: end; }
+.ev-new label, .ev-new input { min-width: 0; }
+.ev-demo { gap: 8px; }
+.ev-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ev-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 14px; padding: 12px; border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.2); }
+.ev-date { width: 64px; height: 64px; display: grid; place-content: center; text-align: center; border-radius: 50%; background: var(--primary); color: var(--primary-text); font-size: 13px; font-weight: 700; line-height: 1.2; }
+.ev-date b { font-family: var(--f-head); font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
+[data-theme]:not([data-theme="roundtable"]) .ev-date { border-radius: var(--radius); }
+.ev-card[data-past] .ev-date { background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--border); }
+.ev-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ev-bit { white-space: nowrap; }
+.ev-text strong { font-size: 18px; line-height: 1.35; }
+.ev-card > button { grid-column: 1 / -1; }
+@media (min-width: 560px) {
+  .ev-card { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ev-card > button { grid-column: auto; min-width: 96px; }
+}
+@media (min-width: 800px) { .ev-new { grid-template-columns: minmax(0, 1fr) 200px auto; } }

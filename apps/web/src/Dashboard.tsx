@@ -1,15 +1,16 @@
 import { ADMIN_THEME_LABELS, ADMIN_THEMES, adminTheme, setAdminTheme } from './admin-theme';
 import { Help } from './Help';
 import { normalizeTheme } from '@fafa/core/color';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, MEMBERSHIP_EVENT, setCurrentOrg, supabase } from './supabase';
 import { useAsync } from './hooks';
+import './admin.css';
 import { Members } from './Members';
 import { AuditLog } from './AuditLog';
 import { EventDetail, STATUS_LABELS, type EventRow } from './EventDetail';
 import { trialDeleteText } from './DataPanel';
 import { trialDeleteSoon } from './trial';
-import { reconcileTarget } from '@fafa/core';
+import { adminHash, adminPlace, daysUntil, type AdminPlace } from '@fafa/core';
 
 interface Org { id: string; name: string; role: 'owner' | 'member' }
 interface PendingInvite { id: string; orgName: string; expiresAt: string }
@@ -21,7 +22,21 @@ export function Dashboard({ email }: { email: string }) {
   const [me, setMe] = useState<Me | undefined>(undefined);
   const [tab, setTab] = useState<Tab>('events');
   // 控台的「開啟對帳」連結（/app/#reconcile:<活動>）：直接打開那場活動的對帳區
-  const [selected, setSelected] = useState<string | null>(() => reconcileTarget(location.hash));
+  // 開著哪場活動的哪一頁也記在網址：重新整理、上一頁都回到同一頁
+  const [place, setPlace] = useState<AdminPlace | null>(() => adminPlace(location.hash));
+  const selected = place?.id ?? null;
+  const visit = useCallback((to: AdminPlace | null, replace = false) => {
+    const url = to ? adminHash(to) : location.pathname + location.search;
+    if (location.hash !== (to ? url : '')) history[replace ? 'replaceState' : 'pushState'](null, '', url);
+    setPlace(to);
+  }, []);
+  /** 離開活動（換組織、不再是成員）：上一頁也不該回到那裡，所以換掉這一筆 */
+  const setSelected = useCallback((_: null) => visit(null, true), [visit]);
+  useEffect(() => {
+    const onPop = () => { const to = adminPlace(location.hash); setPlace(to); if (to) setTab('events'); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [notice, setNotice] = useState('');
   const { error, busy, run } = useAsync();
 
@@ -48,7 +63,7 @@ export function Dashboard({ email }: { email: string }) {
     };
     window.addEventListener(MEMBERSHIP_EVENT, onLost);
     return () => window.removeEventListener(MEMBERSHIP_EVENT, onLost);
-  }, [load]);
+  }, [load, setSelected]);
 
   function switchOrg(id: string) {
     // 先把畫面收掉再換：讀到新組織之前，不會有舊組織的按鈕把請求送到新組織
@@ -86,7 +101,7 @@ export function Dashboard({ email }: { email: string }) {
   }
 
   /** 活動建立完成要打開它：如果這期間已經換了組織，就不要動現在的畫面。 */
-  const openIn = (gen: number) => (id: string) => { if (gen === generation.current) setSelected(id); };
+  const openIn = (gen: number) => (id: string) => { if (gen === generation.current) visit({ id, tab: 'home' }); };
 
   const org = me?.org ?? null;
   // 打開一場活動時：整頁給這場活動用（自己的選單與標題），帳號、組織、成員那些在活動列表
@@ -136,7 +151,7 @@ export function Dashboard({ email }: { email: string }) {
           </div>}
           {/* key：換組織時整個重來，不會留著上一個組織的畫面 */}
           <div key={org.id}>
-            {tab === 'events' && (selected ? <EventDetail key={selected} id={selected} onBack={() => setSelected(null)} onOpen={openIn(generation.current)} /> : <Events onOpen={openIn(generation.current)} />)}
+            {tab === 'events' && (selected ? <EventDetail key={selected} id={selected} tab={place!.tab} onTab={(t) => visit({ id: selected, tab: t })} onBack={() => visit(null)} onOpen={openIn(generation.current)} /> : <Events onOpen={openIn(generation.current)} />)}
             {tab === 'members' && <Members onLeft={() => { setCurrentOrg(null); setTab('events'); setNotice(`已離開「${org.name}」。`); void load(); }} />}
             {tab === 'audit' && org.role === 'owner' && <AuditLog />}
           </div>
@@ -168,11 +183,14 @@ function CreateOrg({ onCreated }: { onCreated: () => void }) {
   );
 }
 
+/** 這場活動辦完了沒：結束的、過期只能看的、活動日已經過了的 */
+const isPast = (ev: EventRow, now: number) => ev.status === 'ended' || ev.status === 'readonly' || daysUntil(ev.event_date, now) < 0;
+
 function Events({ onOpen }: { onOpen: (id: string) => void }) {
-  const [events, setEvents] = useState<EventRow[]>([]);
+  const [events, setEvents] = useState<EventRow[] | null>(null);
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
-  const { error, run } = useAsync();
+  const { error, busy, run } = useAsync();
   const load = useCallback(() => run(async () => setEvents((await api<{ events: EventRow[] }>('/events')).events)), [run]);
   useEffect(() => { void load(); }, [load]);
 
@@ -183,30 +201,52 @@ function Events({ onOpen }: { onOpen: (id: string) => void }) {
       onOpen(event.id);
     });
   }
+  const demo = () => run(async () => { onOpen((await api<{ event: { id: string } }>('/events/demo', { method: 'POST' })).event.id); });
 
+  const now = Date.now();
+  // 最近要辦的排最前面；辦完的另外放，最近辦完的在前（伺服器給的就是新的在前）
+  const next = (events ?? []).filter((e) => !isPast(e, now)).reverse();
+  const past = (events ?? []).filter((e) => isPast(e, now));
+  const cards = (list: EventRow[]) => (
+    <ul className="ev-list">
+      {list.map((ev) => {
+        const [, month, day] = ev.event_date.slice(0, 10).split('-');
+        const days = daysUntil(ev.event_date, now);
+        return (
+          <li key={ev.id} className="ev-card" data-past={isPast(ev, now) || undefined}>
+            <span className="ev-date" aria-hidden="true"><b>{Number(day)}</b>{Number(month)} 月</span>
+            <span className="ev-text">
+              <strong>{ev.name}</strong>
+              <span><span className="sr-only">{ev.event_date.slice(0, 10)}・</span>{[STATUS_LABELS[ev.status] ?? ev.status, ...(isPast(ev, now) ? [] : [days === 0 ? '就是今天' : `還有 ${days} 天`]), ...(ev.trial ? ['試用'] : [])].map((t, i) => <Fragment key={t}>{i > 0 && '・'}<span className="ev-bit">{t}</span></Fragment>)}</span>
+              {ev.trial_delete_at && trialDeleteSoon(ev.trial_delete_at, now) && <span className="warn-text" data-testid="trial-delete-soon">{trialDeleteText(ev.trial_delete_at)}</span>}
+            </span>
+            <button aria-label={`管理：${ev.name}`} onClick={() => onOpen(ev.id)}>管理</button>
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
-    <>
+    <div className="ev-page">
       <form className="card stack" onSubmit={submit}>
         <h2>建立活動</h2>
-        <label>活動名稱<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>活動日期<input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <button className="primary">建立活動</button>
+        <div className="ev-new">
+          <label>活動名稱<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label>活動日期<input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <button className="primary" disabled={busy}>建立活動</button>
+        </div>
+        <div className="row ev-demo">
+          <button type="button" disabled={busy} data-testid="demo-event" onClick={() => void demo()}>放一份示範資料</button>
+          <Help label="示範資料說明">建一場示範活動：18 位虛構的同仁、3 個獎項、3 題問答，彩排也開好了，馬上可以試抽。不影響你自己的活動。</Help>
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
-      <section className="card">
+      <section className="card stack">
         <h2>我的活動</h2>
-        {events.length === 0 ? <p className="muted">還沒有活動。</p> : (
-          <ul className="stack" style={{ listStyle: 'none', padding: 0 }}>
-            {events.map((ev) => (
-              <li key={ev.id} className="row" style={{ justifyContent: 'space-between' }}>
-                <span>{ev.name}<br /><span className="muted">{ev.event_date.slice(0, 10)}・{STATUS_LABELS[ev.status] ?? ev.status}{ev.trial ? '・試用' : ''}</span>{ev.trial_delete_at && trialDeleteSoon(ev.trial_delete_at, Date.now()) && <><br /><span className="warn-text" data-testid="trial-delete-soon">{trialDeleteText(ev.trial_delete_at)}</span></>}</span>
-                <button onClick={() => onOpen(ev.id)}>管理</button>
-              </li>
-            ))}
-          </ul>
-        )}
+        {events === null ? (!error && <p className="muted" role="status">讀取中⋯</p>) : events.length === 0 ? <p className="muted">還沒有活動。</p> : next.length > 0 && cards(next)}
+        {past.length > 0 && <><h3>辦完的</h3>{cards(past)}</>}
       </section>
-    </>
+    </div>
   );
 }
 

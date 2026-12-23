@@ -309,3 +309,28 @@ describe('後台總覽：準備到哪裡', () => {
     expect((await call('GET', `/api/events/${ev.id}/ready`, { user: other, org: orgId })).status).toBe(403);
   });
 });
+
+describe('放一份示範資料', () => {
+  it('一次建好名單、獎項、題目，彩排也開好、人都算已報到；是試用活動，到期前還沒到活動日', async () => {
+    const res = await api('POST', '/api/events/demo');
+    expect(res.status, res.text).toBe(201);
+    const id = res.json.event.id as string;
+    const ready = (await api('GET', `/api/events/${id}/ready`)).json;
+    expect(ready).toMatchObject({ status: 'draft', roster: 18, prizes: 3, questions: 3, rehearsing: true, checkin: { checkedIn: 0, total: 18 } });
+    const detail = (await api('GET', `/api/events/${id}`)).json;
+    expect(detail.event).toMatchObject({ name: '示範活動', trial: true });
+    expect(new Date(detail.event.trial_delete_at as string).getTime()).toBeLessThan(Date.parse(detail.event.event_date as string));
+    expect((await api('GET', `/api/events/${detail.rehearsal}/ready`)).json).toMatchObject({ checkin: { checkedIn: 18, total: 18 }, prizes: 3 });
+    // 照名單、照抽的順序
+    expect((await admin<{ n: string }>("select employee_no as n from attendees where event_id = $1 order by short_id limit 2", [id])).map((r) => r.n)).toEqual(['D001', 'D002']);
+    expect(((await api('GET', `/api/events/${id}/prizes`)).json.prizes as { name: string }[]).map((p) => p.name)).toEqual(['三獎 咖啡機', '二獎 平板電腦', '頭獎 雙人機票']);
+  });
+
+  it('要登入而且是組織的人；別家公司看不到', async () => {
+    expect((await call('POST', '/api/events/demo')).status).toBe(401);
+    expect((await call('POST', '/api/events/demo', { user: other, org: orgId })).status).toBeGreaterThanOrEqual(400);
+    const id = (await api('POST', '/api/events/demo')).json.event.id as string;
+    expect((await call('GET', `/api/events/${id}`, { user: other, org: otherOrg })).status).toBe(404);
+  });
+});
+

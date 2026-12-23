@@ -200,7 +200,7 @@ test('現場加碼：從按下「現場加碼」到舞台公布得獎者不到 3
   expect(await dbAdmin("select kind, provider, quantity from prizes where event_id = $1", [eventId])).toEqual([{ kind: 'bonus', provider: '董事長', quantity: 2 }]);
   expect(await dbAdmin("select rules->'prize'->>'kind' as kind from draws where event_id = $1", [eventId])).toEqual([{ kind: 'bonus' }]);
   await expect(draw.getByTestId('draw-prizes').locator('li').first()).toContainText('加碼');
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await openAdmin(page, 'prizes');
   await expect(page.getByTestId('prize-row')).toContainText('董事長加碼紅包');
@@ -312,7 +312,7 @@ test('加碼的回應沒回來：提醒先看清單，照原內容重送不會�
   await expectStageFits(stagePage, '加碼公告（長名稱、長提供者）');
 
   // 後台替這個加碼獎項補上圖片，控台再選它：公告還是放得下
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await openAdmin(page, 'prizes');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^上傳圖片：/ }).click()]);

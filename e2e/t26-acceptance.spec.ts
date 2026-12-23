@@ -26,7 +26,7 @@ function big5(text: string): Buffer {
 
 /** 重新整理後回到活動清單：再點進唯一的那一場 */
 async function reopenEvent(page: Page): Promise<void> {
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await expect(page.getByTestId('event-status')).toBeVisible();
 }

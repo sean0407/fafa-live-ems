@@ -407,7 +407,7 @@ for (const width of [320, 375]) {
     await expectMobileLayoutOk(consolePage);
     await expectMobileLayoutOk(stagePage);
     // 後台的獎項清單多了一個標示「加碼」的獎項
-    await page.reload();
+    await page.goto('/app/');
     await page.getByRole('button', { name: '管理' }).click();
     await openAdmin(page, 'prizes');
     await expect(page.getByTestId('prize-bonus')).toBeVisible();

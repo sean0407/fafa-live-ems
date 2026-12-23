@@ -33,7 +33,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   await expect(card.getByRole('status')).toHaveCount(0);
   expect((await dbAdmin("select settings->'winner' as w from events where id = $1", [eventId]))[0]!.w).toEqual({ show: 'name_no', mask: true });
   // 重新整理後還在
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await openAdmin(page, 'look');
   await expect(page.getByTestId('winner-show')).toHaveValue('name_no');

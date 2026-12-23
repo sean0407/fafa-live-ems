@@ -178,7 +178,7 @@ test('試用活動 20 人上限、修改與複製活動、開放報到（AC-PLT-
   await page.getByRole('form', { name: '修改活動' }).getByRole('button', { name: '儲存', exact: true }).click();
   await expect(page.getByRole('heading', { name: '改名後的尾牙' })).toBeVisible();
   await expect(page.getByText('2027-02-05 18:30 開始')).toBeVisible();
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   await expect(page.getByText('2027-02-05 18:30 開始')).toBeVisible();
 

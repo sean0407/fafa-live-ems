@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
-  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, deployBlockReason, imageSize, MAX_SHARDS,
+  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
   maskName, normalizeHex, publicLook, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
@@ -1744,6 +1744,28 @@ orgScoped.post('/events', async (c) => {
     );
     await q("select app.audit_write('event.create', $1, '{}')", [row!.id]);
     return row!;
+  });
+  return c.json({ event }, 201);
+});
+
+/**
+ * 放一份示範資料：一次建好名單、獎項、題目，並開好彩排（名單上的人都算已報到），馬上可以試抽。
+ * 和自己建立的活動一樣是試用活動，資料走同一套檢查與資料庫函式；全部在同一筆交易裡，不會只建一半。
+ */
+orgScoped.post('/events/demo', async (c) => {
+  const org = c.get('org');
+  const date = new Date(Date.now() + 8 * 3600_000 + DEMO_DAYS_AHEAD * 86_400_000).toISOString().slice(0, 10);
+  const event = await withTx(c.env, dbCtx(c), async (q) => {
+    const [row] = await q<{ id: string }>('insert into events (org_id, code, name, event_date) values ($1, $2, $3, $4) returning id', [org.id, randomEventCode(), DEMO_NAME, date]);
+    const id = row!.id;
+    await q("select app.audit_write('event.create', $1, '{\"demo\": true}')", [id]);
+    const people = DEMO_ROSTER.map((p) => ({ employee_no: p.employeeNo, name: p.name, department: p.department, table_label: p.table, category: 'employee', lottery_eligible: true, tags: [] }));
+    await q("select app.add_attendee($1, r, 'manual') from jsonb_array_elements($2::jsonb) with ordinality as x(r, n) order by n", [id, JSON.stringify(people)]);
+    for (const p of DEMO_PRIZES) await q('select app.prize_save($1, null, $2, $3, $4, null, null, $5, $6::jsonb, null)', [id, p.name, p.quantity, p.perDraw, p.animation, JSON.stringify(p.rules)]);
+    const [quiz] = await q<{ id: string }>('select app.quiz_save($1, null, $2, null) as id', [id, DEMO_QUIZ.name]);
+    await q('select app.quiz_set_questions($1, $2, $3::jsonb, 1)', [id, quiz!.id, JSON.stringify(DEMO_QUIZ.questions)]);
+    await q('select app.rehearsal_start($1, $2, true)', [id, randomEventCode()]);
+    return { id };
   });
   return c.json({ event }, 201);
 });

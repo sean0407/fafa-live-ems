@@ -258,7 +258,7 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await expect(panel.getByTestId('quiz-award-ask')).toHaveText('頒給 5 位');
 
   // 後台的得獎清冊
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   const winners = page.getByTestId('winners-panel');
   await openAdmin(page, 'live');

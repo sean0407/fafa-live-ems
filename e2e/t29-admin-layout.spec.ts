@@ -18,7 +18,7 @@ const shot = async (page: Page, name: string, fullPage = false) => { if (SHOTS) 
 async function open(page: Page, o: FakeAdminOptions = {}) {
   const fake = await fakeAdmin(page, o);
   await page.goto(`${base}/app/`);
-  await page.getByRole('button', { name: '管理', exact: true }).click();
+  await page.getByRole('button', { name: '管理' }).click();
   await expect(page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
   return fake;
 }
@@ -27,6 +27,11 @@ const FULL: FakeAdminOptions = {
   name: '歐陽國際整合行銷活動策劃股份有限公司二〇二七年度春酒晚會暨年度表揚大會',
 };
 const PAGES = ['home', 'roster', 'show', 'look', 'live'] as const;
+
+async function axeProblems(page: Page): Promise<string[]> {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  return r.violations.map((v) => `${v.id}：${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('、')}`);
+}
 
 test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外觀不算在內', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -120,7 +125,7 @@ for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const)
     await fakeAdmin(page, { people: 120, stations: 1 });
     await page.goto(`${base}/app/`);
     await page.getByTestId('admin-theme').selectOption(theme);
-    await page.getByRole('button', { name: '管理', exact: true }).click();
+    await page.getByRole('button', { name: '管理' }).click();
     await expect(page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
     for (const area of [page.locator('.adm-rail'), page.getByTestId('overview'), page.locator('.adm-head')]) {
       const worst = await worstTextContrast(area);
@@ -129,6 +134,55 @@ for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const)
     await shot(page, `theme-${theme}`);
   });
 }
+
+test('每一頁有自己的網址：重新整理、上一頁都回到同一頁；回列表後網址也乾淨', async ({ page }) => {
+  await open(page, { people: 10, prizes: 2, questions: 2 });
+  await expect(page).toHaveURL(new RegExp(`#event:${FAKE_ADMIN_EVENT}$`));
+  await openAdmin(page, 'quiz');
+  await expect(page).toHaveURL(/:quiz$/);
+  await page.reload();
+  await expect(page.getByTestId('quiz-panel')).toBeVisible();
+  await openAdmin(page, 'roster');
+  await page.goBack();
+  await expect(page.getByTestId('seg-quiz')).toHaveAttribute('aria-pressed', 'true');
+  // 從別頁回到「節目」，還是上次看的問答
+  await page.getByTestId('nav-look').click();
+  await page.getByTestId('nav-show').click();
+  await expect(page.getByTestId('seg-quiz')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '← 回活動列表' }).click();
+  await expect(page).toHaveURL(/\/app\/$/);
+  await page.goBack();
+  await expect(page.getByTestId('seg-quiz')).toHaveAttribute('aria-pressed', 'true');
+});
+
+for (const width of [320, 375, 1366] as const) {
+  test(`活動列表在 ${width} 寬：最近的在前、辦完的另外放；一鍵示範資料直接到彩排控台`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await fakeAdmin(page, { ...FULL, others: 12, rehearsing: true, status: 'draft' });
+    await page.goto(`${base}/app/`);
+    await expect(page.locator('.ev-card').first()).toContainText('還有 5 天');
+    await expect(page.locator('.ev-card[data-past]').first()).toContainText('已結束');
+    await expectMobileLayoutOk(page);
+    await shot(page, `list-${width}`, true);
+    await page.getByTestId('demo-event').click();
+    await expect(page.getByRole('link', { name: '開啟彩排控台' })).toBeInViewport();
+    await expect(page.getByRole('link', { name: '開啟彩排控台' })).toHaveAttribute('href', /99999999/);
+    await expectMobileLayoutOk(page);
+    await shot(page, `demo-${width}`, true);
+  });
+}
+
+test('沒有活動時：示範資料的按鈕看得到，連不上時說得出原因', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await fakeAdmin(page, { empty: true });
+  await page.goto(`${base}/app/`);
+  await expect(page.getByText('還沒有活動。')).toBeVisible();
+  await expect(page.getByTestId('demo-event')).toBeInViewport();
+  await shot(page, 'list-empty');
+  await page.route('**/api/events/demo', (r) => r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } }));
+  await page.getByTestId('demo-event').click();
+  await expect(page.getByRole('alert')).toContainText('系統忙碌中');
+});
 
 test('審查回歸：上面的卡片晚一點才長出來，捲到的那一塊還在畫面裡；使用者自己捲就放手', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -182,14 +236,20 @@ test('審查回歸：結束後不催準備；個資刪掉後不說「0 人到場
   await page.close();
 });
 
+test('活動列表沒有無障礙問題', async ({ page }) => {
+  await fakeAdmin(page, { ...FULL, others: 5 });
+  await page.goto(`${base}/app/`);
+  await expect(page.locator('.ev-card').first()).toBeVisible();
+  expect(await axeProblems(page)).toEqual([]);
+});
+
 test('每一頁都沒有無障礙問題；只用鍵盤也換得了頁', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page, FULL);
   for (const tab of ['home', 'roster', 'prizes', 'quiz', 'look', 'live', 'settings'] as const) {
     await openAdmin(page, tab);
     await page.waitForLoadState('networkidle');
-    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-    expect(r.violations.map((v) => `${tab}｜${v.id}：${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('、')}`)).toEqual([]);
+    expect(await axeProblems(page), tab).toEqual([]);
   }
   await page.getByTestId('nav-home').focus();
   await page.keyboard.press('Tab');

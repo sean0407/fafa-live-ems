@@ -8,7 +8,7 @@ const LONG_ORG = '歐陽國際整合行銷活動策劃股份有限公司台北�
 
 /** 重新整理後回到活動列表，再打開這場活動 */
 async function reopen(page: Page, name: string): Promise<void> {
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '管理' }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
 }

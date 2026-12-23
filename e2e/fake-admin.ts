@@ -22,6 +22,11 @@ export async function serveAdmin(): Promise<{ server: ViteDevServer; base: strin
 
 export interface FakeAdminOptions {
   name?: string; status?: string; people?: number; prizes?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
+  /** 列表上另外有幾場（一半辦完了） */
+  others?: number;
+  /** 一場活動都沒有 */
+  empty?: boolean;
+  rehearsing?: boolean;
   /** 塞滿長文字 */
   long?: boolean;
   /** 個資已經刪除 */
@@ -48,14 +53,18 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
   const status = o.status ?? 'draft';
   const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
+  const others = Array.from({ length: o.others ?? 0 }, (_, i) => ({
+    ...event, id: `22222222-2222-4333-8444-${String(i).padStart(12, '0')}`, name: i % 3 ? `第 ${i + 1} 場 部門聚餐` : `${LONG}二〇二七年度春酒晚會暨年度表揚大會`, status: i % 2 ? 'ended' : 'draft',
+    event_date: new Date(Date.now() + 8 * 3600_000 + (i % 2 ? -7 * i : 5 + 9 * i) * 86_400_000).toISOString().slice(0, 10), trial_delete_at: i === 0 ? new Date(Date.now() + 3 * 86_400_000).toISOString() : null,
+  }));
   const issue = (i: number) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: new Date().toISOString(), decidedAt: null, device: 'abcd1234', seq: i, affected: 0, claimed: 0, detail: {}, cancels: null, winner: null, draw: null, people: [] });
   const answers: Record<string, () => unknown> = {
     '': () => ({
-      event, usage: { trial: true, limit: 20, roster: people, total: people }, lastImport: null, search: '', look, rehearsal: null,
+      event, usage: { trial: true, limit: 20, roster: people, total: people }, lastImport: null, search: '', look, rehearsal: o.rehearsing ? '99999999-2222-4333-8444-555555555555' : null,
       attendees: Array.from({ length: Math.min(people, 200) }, (_, i) => ({ id: `a${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', table: `${i % 20}`, category: 'employee', source: 'import', hasVerifyCode: false, link: `https://example.test/a/ABCD2345#t=${i}` })),
     }),
     '/ready': () => ({
-      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: false, rehearsed: !!o.rehearsed, purged: !!o.purged, reconcile: o.open ?? 0,
+      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: !!o.rehearsing, rehearsed: !!o.rehearsed, purged: !!o.purged, reconcile: o.open ?? 0,
     }),
     '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
     '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),
@@ -75,7 +84,8 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     const json = (v: unknown, code = 200) => route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
     if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: [org], invites: [] }); }
-    if (path === '/api/events') return json({ events: [event] });
+    if (path === '/api/events') return json({ events: o.empty ? [] : [event, ...others].sort((a, b) => b.event_date.localeCompare(a.event_date)) });
+    if (path === '/api/events/demo' && route.request().method() === 'POST') return json({ event: { id: FAKE_ADMIN_EVENT } }, 201);
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
     if (at !== null) asked.push(at + url.search);
     if (at === '/checkin' && o.slowCheckin) await new Promise((r) => setTimeout(r, o.slowCheckin));

@@ -43,8 +43,8 @@ function core(f: ReadyFacts, left: number): { big: string; small?: string } {
  * 總覽：一張圓桌，中央是現在的進度與「開啟控台」，座位是要準備的六件事。
  * 紅圈是還沒好的；點座位就到那一塊。每次回到總覽都重讀，數字是現在的。
  */
-export function EventOverview({ id, look, clone, onSeat, onWinners, onReconcile, status, onStale }: {
-  id: string; look: Look; clone: boolean; onSeat: (key: ReadyKey) => void; onWinners: () => void; onReconcile: () => void;
+export function EventOverview({ id, look, clone, rehearsal, onSeat, onWinners, onReconcile, status, onStale }: {
+  id: string; look: Look; clone: boolean; /** 正在彩排的分身 */ rehearsal: string | null; onSeat: (key: ReadyKey) => void; onWinners: () => void; onReconcile: () => void;
   /** 活動頁現在顯示的狀態；和伺服器不同（定時開放、別人結束了活動）就請它重讀 */
   status: string; onStale: () => void;
 }) {
@@ -84,6 +84,8 @@ export function EventOverview({ id, look, clone, onSeat, onWinners, onReconcile,
         {say?.small && <span>{say.small}</span>}
         {error && !facts && <button onClick={() => void load()}>再試一次</button>}
         {over && <button onClick={onWinners}>看得獎清冊</button>}
+        {/* 還在準備、正在彩排：最常要開的是彩排控台 */}
+        {rehearsal && facts?.status === 'draft' && <a className="hub-open" href={`/live/console/${rehearsal}`} target="_blank" rel="noopener">開啟彩排控台</a>}
         <a className="hub-open" href={`/live/console/${id}`} target="_blank" rel="noopener">{clone ? '開啟彩排控台' : '開啟控台'}</a>
       </div>
       {items.map((item, i) => {

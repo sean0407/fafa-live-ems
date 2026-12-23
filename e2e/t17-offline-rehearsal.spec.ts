@@ -351,7 +351,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   // 回線後控台的線上面板：頭獎抽完了（離線抽的算在裡面）
   await expect(consolePage.getByTestId('control-area').getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ })).toContainText('已抽完');
   // 後台：得獎清冊有離線抽出的 36 筆；沒有對帳區塊
-  await page.reload();
+  await page.goto('/app/');
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '管理' }).click();
   await openAdmin(page, 'live');
   await expect(page.getByTestId('winners-summary')).toContainText('已揭曉 36 筆');
