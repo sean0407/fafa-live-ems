@@ -184,9 +184,9 @@ test('沒有活動時：示範資料的按鈕看得到，連不上時說得出�
   await expect(page.getByRole('alert')).toContainText('系統忙碌中');
 });
 
-test('審查回歸：上面的卡片晚一點才長出來，捲到的那一塊還在畫面裡；使用者自己捲就放手', async ({ page }) => {
+for (const slow of ['slowReconcile', 'slowCheckin'] as const) test(`審查回歸：${slow === 'slowReconcile' ? '上面的卡片' : '要去的那一塊'}晚一點才長出來，捲到的那一塊還在畫面裡；使用者自己捲就放手`, async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await open(page, { people: 120, prizes: 5, stations: 4, open: 6, slowReconcile: 700 });
+  await open(page, { people: 120, prizes: 5, stations: 4, open: 6, [slow]: 700 });
   await page.getByTestId('seat-checkin').click();
   await expect(page.getByTestId('self-options')).toBeVisible();
   await expect(page.getByTestId('reconcile-panel')).toBeVisible();
@@ -659,6 +659,9 @@ for (const width of [320, 375, 1366] as const) {
     await expect(wall.getByTestId('welcome-recent')).toContainText('王○明');
     await page.getByTestId('names-full').check();
     await expect(wall.getByTestId('welcome-recent')).toContainText('王小明');
+    // 審查回歸：示範姓名時，人數還是真的（這場 0 人報到）
+    await expect(wall.getByTestId('welcome-count')).toHaveText(/已報到\s*0\s*／\s*120 位/);
+    await expect(page.getByTestId('checkin-preview')).toContainText('姓名和桌次是虛構的');
     // 剛報到的姓名不壓到旁邊的桌子
     const clear = await page.getByTestId('checkin-preview').evaluate((el) => {
       const names = Array.from(el.querySelectorAll('.welcome-recent li'), (x) => x.getBoundingClientRect().right);
@@ -709,4 +712,23 @@ test('現場：正在彩排的分身沒有「彩排」；網址指到那裡也�
   await expect(page.getByTestId('seg-rehearsal')).toHaveCount(0);
   await page.goto(`${base}/app/#event:${FAKE_ADMIN_EVENT}:rehearsal`);
   await expect(page.getByTestId('self-options')).toBeVisible();
+});
+
+for (const width of [320, 375] as const) {
+  test(`現場（${width} 寬）：開放報到之前的設定、已經結束的活動`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await open(page, { ...FULL, people: 120, status: 'draft', long: true });
+    await openAdmin(page, 'live');
+    await expect(page.getByLabel('自動開放報到的時間（台北時間，選填）')).toBeVisible();
+    await expectMobileLayoutOk(page);
+    if (SHOTS) await page.getByTestId('checkin-panel').screenshot({ path: `${SHOTS}/live-draft-${width}.png` });
+    expect(await axeProblems(page)).toEqual([]);
+  });
+}
+
+test('審查回歸：已結束的活動，預覽照實沒有 QR、手機不能報到', async ({ page }) => {
+  await open(page, { ...FULL, people: 120, status: 'ended' });
+  await openAdmin(page, 'live');
+  await expect(page.getByTestId('checkin-preview').getByTestId('stage-panel')).toHaveAttribute('data-qr', 'off');
+  await expect(page.getByTestId('checkin-phone')).toContainText('活動已經結束');
 });

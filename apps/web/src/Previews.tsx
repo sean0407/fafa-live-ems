@@ -12,12 +12,12 @@ import { api } from './supabase';
 
 const colors = (look: Look) => ({ ...showVars(look.theme, look.custom ? look.primary : null), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
 
-function StageBox({ look, eventName, tab, view, label, children }: { look: Look; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome'; label: string; children: ReactNode }) {
+function StageBox({ look, eventName, tab, view, label, seated = 0.7, aside = false, children }: { look: Look; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome'; label: string; /** 宴會廳坐了幾成 */ seated?: number; /** 左邊有 QR：桌子往右讓，和真的舞台一樣 */ aside?: boolean; children: ReactNode }) {
   return (
     <div className="stage-frame pv-stage" role="img" aria-label={label} data-theme={look.theme} data-fonts={claimWebFont(look.theme) ? 'web' : 'system'} data-view={view} data-bg={look.bg ? '' : undefined}
       style={{ ...colors(look), ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
       <div className="stage-sheet">
-        {look.theme === 'roundtable' && <StageHall seated={0.7} />}
+        {look.theme === 'roundtable' && <StageHall seated={seated} aside={aside} />}
         <div className="stage-top">
           <div className="stage-top-left"><span className="stage-tab">{tab}</span><span className="stage-ev">{eventName}</span></div>
           {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
@@ -214,23 +214,25 @@ export type WelcomeNames = 'off' | 'masked' | 'full';
 const GUESTS = ['歐陽志強', '李小華', '王小明'];
 
 /** 賓客會看到什麼：歡迎牆和手機。跟著還沒儲存的選擇走；名字是虛構的。 */
-export function CheckinPreview({ look, eventName, link, mode, names, counts, seatmap }: {
-  look: Look; eventName: string; link: string; mode: SelfMode; names: WelcomeNames; counts: { checkedIn: number; total: number }; seatmap: string | null;
+export function CheckinPreview({ look, eventName, link, mode, names, counts, seatmap, closed }: {
+  /** 活動已經結束：大螢幕沒有 QR、手機不能再報到 */ closed: boolean; look: Look; eventName: string; link: string; mode: SelfMode; names: WelcomeNames; counts: { checkedIn: number; total: number }; seatmap: string | null;
 }) {
-  // 人數是真的；要示範姓名時，至少要有這幾位
-  const n = names === 'off' ? counts.checkedIn : Math.max(counts.checkedIn, GUESTS.length);
+  // 人數是真的，只有姓名和桌次是示意
+  const n = counts.checkedIn;
+  const qr = mode !== 'off' && !closed;
   const recent = names === 'off' ? [] : names === 'masked' ? GUESTS.map(maskName) : GUESTS;
   return (
     <div className="pv-pair" data-testid="checkin-preview">
-      <StageBox look={look} eventName={eventName} tab="報到" view="welcome" label={`大螢幕的歡迎牆：${mode === 'off' ? '沒有 QR' : '有報到用的 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
-        <StageWelcome qr={{ url: mode === 'off' ? null : link, checkin: 'open' }} feed={{ n, total: Math.max(counts.total, n), recent }} online />
+      <StageBox look={look} eventName={eventName} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
+        <StageWelcome qr={{ url: qr ? link : null, checkin: closed ? 'closed' : 'open' }} feed={{ n, total: counts.total, recent }} online />
       </StageBox>
       {/* 和參加者手機頁同一份樣式（packages/ui 的 phone.css） */}
-      <div className="look-phone att" role="img" aria-label={mode === 'static' ? '賓客的手機：填員工編號和姓名就能報到' : mode === 'dynamic' ? '賓客的手機：要先掃現場大螢幕' : '賓客的手機：請到報到站出示 QR'} data-testid="checkin-phone" data-mode={mode} data-theme={look.theme} data-fonts="system"
+      <div className="look-phone att" role="img" aria-label={closed ? '賓客的手機：活動已經結束' : mode === 'static' ? '賓客的手機：填員工編號和姓名就能報到' : mode === 'dynamic' ? '賓客的手機：要先掃現場大螢幕' : '賓客的手機：請到報到站出示 QR'} data-testid="checkin-phone" data-mode={mode} data-theme={look.theme} data-fonts="system"
         style={{ ...colors(look), ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) }}>
         <div className="look-band">{look.logo && <img className="logo-chip" src={look.logo} alt="" />}<p>{eventName}</p></div>
-        {mode === 'static' ? (
+        {mode === 'static' && !closed ? (
           <div className="card stack">
+            <strong>報到</strong>
             <span className="pv-field">員工編號<i /></span>
             <span className="pv-field">姓名<i /></span>
             <span className="pv-go">報到</span>
@@ -238,7 +240,7 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
         ) : (
           <div className="pass">
             <div className="pass-a">
-              <div className="pass-status"><p style={{ margin: 0 }}>{mode === 'dynamic' ? '到會場後，用手機的相機掃描大螢幕上的 QR 就能報到。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p></div>
+              <div className="pass-status"><p style={{ margin: 0 }}>{closed ? '活動已經結束，謝謝參與。領獎請洽現場工作人員。' : mode === 'dynamic' ? '到會場後，用手機的相機掃描大螢幕上的 QR 就能報到。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p></div>
               <p className="pass-name">王小明，你好</p>
             </div>
             <div className="pass-b"><p className="pass-label">桌次</p><p className="big pass-table" style={{ '--u': '1.2' } as CSSProperties}>12</p></div>
@@ -246,6 +248,7 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
           </div>
         )}
       </div>
+      <p className="muted" style={{ margin: 0 }}>示意，姓名和桌次是虛構的。</p>
     </div>
   );
 }

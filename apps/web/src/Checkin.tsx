@@ -92,12 +92,14 @@ export function CheckinPanel({ eventId, eventName, status, total, closed, look, 
         {!closed && (
           <form className="row checkin-form" aria-label="報到設定" onSubmit={save}>
             {draft && (
+              <div className="field-help">
               <label>
                 <span>自動開放報到的時間（台北時間，選填）</span>
                 <input type="datetime-local" value={opensAt} aria-describedby="opens-help" onChange={(e) => { dirty.current = true; setOpensAt(e.target.value); }} />
               </label>
+              <Help label="自動開放說明"><span id="opens-help">到了這個時間，報到站會自動開始受理。不設定的話，要自己按上面的「開放報到」。</span></Help>
+              </div>
             )}
-            {draft && <Help label="自動開放說明"><span id="opens-help">到了這個時間，報到站會自動開始受理。不設定的話，要自己按上面的「開放報到」。</span></Help>}
             <label className="check"><input type="checkbox" checked={walkIn} onChange={(e) => { dirty.current = true; setWalkIn(e.target.checked); }} />現場新增的來賓可以參加抽獎</label>
             <button className="primary" disabled={busy}>儲存報到設定</button>
           </form>
@@ -118,7 +120,8 @@ const MODES: [SelfMode, string, string][] = [
   ['dynamic', '動態 QR', '每 30 秒換一次，要在現場掃大螢幕'],
   ['off', '不開放', '由報到站掃座位卡'],
 ];
-const NAMES: [WelcomeNames, string][] = [['off', '只有人數'], ['masked', '王○明'], ['full', '王小明']];
+/** 第三欄：報讀軟體唸的（只唸「王○明」聽不出是遮字） */
+const NAMES: [WelcomeNames, string, string][] = [['off', '只有人數', '只有人數'], ['masked', '王○明', '姓名遮住中間的字（王○明）'], ['full', '王小明', '完整姓名（王小明）']];
 
 /** 自助報到、歡迎牆、座位圖（T07，AC-CHK-04、06）。 */
 function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, closed, look, onLookChanged, onChanged }: {
@@ -157,7 +160,7 @@ function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, c
     <section className="card stack" data-testid="self-options">
       <h2 style={{ margin: 0 }}>自助報到與歡迎牆 <Help label="自助報到說明">參加者輸入員工編號＋姓名，或先掃過座位卡的人按「我到了」。名單上有人設了驗證碼時，驗證碼可以代替其中一項。連續輸錯 5 次要等 1 分鐘。動態 QR 截圖超過 1 分鐘就不能用。</Help></h2>
       <div className="studio">
-      <CheckinPreview look={look} eventName={eventName} link={link} mode={mode} names={names} counts={counts} seatmap={seatmap} />
+      <CheckinPreview look={look} eventName={eventName} link={link} mode={mode} names={names} counts={counts} seatmap={seatmap} closed={closed} />
       <div className="stack studio-form">
       <form className="stack" aria-label="自助報到與歡迎牆設定" onSubmit={save}>
         <fieldset className="picks" disabled={closed || busy}>
@@ -168,8 +171,8 @@ function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, c
         </fieldset>
         <fieldset className="picks" data-inline disabled={closed || busy}>
           <legend>歡迎牆上剛報到的人</legend>
-          {NAMES.map(([k, t]) => (
-            <label key={k} className="pick"><input type="radio" name={`names-${eventId}`} data-testid={`names-${k}`} checked={names === k} onChange={() => { dirty.current = true; setNotice(''); setNames(k); }} /><b>{t}</b></label>
+          {NAMES.map(([k, t, say]) => (
+            <label key={k} className="pick"><input type="radio" name={`names-${eventId}`} aria-label={say} data-testid={`names-${k}`} checked={names === k} onChange={() => { dirty.current = true; setNotice(''); setNames(k); }} /><b>{t}</b></label>
           ))}
         </fieldset>
         {!closed && <div className="row"><button className="primary" disabled={busy}>儲存自助報到設定</button>{changed && <span className="muted">還沒儲存。</span>}</div>}

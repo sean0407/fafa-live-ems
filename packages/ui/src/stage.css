@@ -500,9 +500,6 @@
 :where(.stage-frame)[data-theme="roundtable"] .welcome-count > span { display: inline-block; white-space: nowrap; }
 :where(.stage-frame)[data-theme="roundtable"] .welcome-count strong { font-size: 8cqw; color: var(--on-ground); }
 :where(.stage-frame)[data-theme="roundtable"] .welcome-recent { max-height: 11.2cqw; }
-/* 有 QR 時字在 QR 右邊：不壓到宴會廳的桌子 */
-:where(.stage-frame)[data-theme="roundtable"] .stage-panel.welcome .stage-card:not([data-stub]) .welcome-main { max-width: 21.5cqw; }
-:where(.stage-frame)[data-theme="roundtable"] .stage-panel.welcome .stage-card:not([data-stub]) .welcome-recent { max-height: 19.2cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .welcome-recent li { height: 3.2cqw; font-size: 1.9cqw; border: 0; border-radius: 99cqw; line-height: 3.2cqw; background: var(--card); color: var(--on-card); }
 
 /* 抽一位、轉動中：名字在左邊換，燈在桌子之間跳 */

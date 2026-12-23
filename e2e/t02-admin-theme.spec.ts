@@ -67,7 +67,7 @@ test('後台外觀：四選一存在這台裝置、重新整理還在；活動�
   await page.setViewportSize({ width: 320, height: 720 });
   const help = page.getByRole('button', { name: '外觀說明' });
   await help.click();
-  const tip = page.getByTestId('help-tip');
+  const tip = page.locator('.help').filter({ has: page.getByRole('button', { name: '外觀說明' }) }).getByTestId('help-tip');
   await expect(tip).toBeVisible();
   await expect(help).toHaveAttribute('aria-expanded', 'true');
   const box = (await tip.boundingBox())!;

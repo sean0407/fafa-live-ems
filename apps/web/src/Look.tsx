@@ -223,7 +223,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       </div>
       <div hidden={part !== 'winner'}><WinnerDisplayEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setWinner} /></div>
       <div className="stack" hidden={part !== 'rules'}>
-        <DrawRulesEditor eventId={eventId} look={look} claim={claim} active={active && part === 'rules'} readOnly={readOnly} onChanged={onChanged} onDraft={(lines, own) => { setRules(lines); setOwnRules(own); }} />
+        <DrawRulesEditor eventId={eventId} look={look} claim={claim} active={active && part === 'rules'} readOnly={readOnly} onChanged={onChanged} onDraft={(lines, own) => { if (lines) setRules(lines); setOwnRules(own); }} />
         <ClaimNoteEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setClaim} />
       </div>
       </div>
