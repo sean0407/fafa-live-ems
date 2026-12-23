@@ -3,6 +3,8 @@ import { api, download, upload } from './supabase';
 import { IMAGE_ACCEPT, makeSeatmap } from './image';
 import type { Look } from '@fafa/core';
 import { useAsync } from './hooks';
+import { Help } from './Help';
+import { CheckinPreview, type SelfMode, type WelcomeNames } from './Previews';
 import { Qr } from './Qr';
 
 interface StationInfo { id: string; name: string; lastSeenAt: string }
@@ -12,8 +14,6 @@ interface Summary {
   counts: { checkedIn: number; total: number }; links: LinkInfo[];
   code: string; selfCheckin: SelfMode; welcomeNames: WelcomeNames;
 }
-type SelfMode = 'off' | 'static' | 'dynamic';
-type WelcomeNames = 'off' | 'masked' | 'full';
 interface NewLink { id: string; label: string; url: string; pin: string }
 interface Group { key: string | null; count: number }
 
@@ -26,8 +26,8 @@ const fromTaipeiInput = (v: string) => (v ? `${v}:00+08:00` : null);
  * 報到（T06）：開放時間、報到站連結與 PIN、座位卡、個人連結與報到明細匯出、重新產生個人 QR。
  * status、total 是活動頁目前顯示的狀態與名單人數；這裡讀到的不一樣（例如定時開放剛發生）或個人 QR 重新產生後，用 onStatusChanged 請活動頁重讀。
  */
-export function CheckinPanel({ eventId, status, total, closed, seatmap, onLookChanged, onStatusChanged }: {
-  eventId: string; status: string; total: number; closed: boolean; seatmap: string | null; onLookChanged: (look: Look) => void; onStatusChanged: () => void;
+export function CheckinPanel({ eventId, eventName, status, total, closed, look, onLookChanged, onStatusChanged }: {
+  eventId: string; eventName: string; status: string; total: number; closed: boolean; look: Look; onLookChanged: (look: Look) => void; onStatusChanged: () => void;
 }) {
   const [data, setData] = useState<Summary | null>(null);
   const [opensAt, setOpensAt] = useState('');
@@ -82,47 +82,47 @@ export function CheckinPanel({ eventId, status, total, closed, seatmap, onLookCh
     <>
       <section className="card stack" data-testid="checkin-panel">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0 }}>報到</h2>
-          <button disabled={busy} onClick={() => void load()}>重新整理</button>
+          <h2 style={{ margin: 0 }} data-testid="checkin-counts">已報到 <strong>{data.counts.checkedIn}</strong>／{data.counts.total} 人</h2>
+          <div className="row">
+            <button disabled={busy} onClick={() => void load()}>重新整理</button>
+            <button disabled={busy} onClick={() => void run(() => download(`/events/${eventId}/checkins/export`, '報到明細.csv'))}>匯出報到明細</button>
+          </div>
         </div>
-        <p style={{ margin: 0 }} data-testid="checkin-counts">已報到 <strong>{data.counts.checkedIn}</strong>／{data.counts.total} 人</p>
-        {draft
-          ? <p className="muted" style={{ margin: 0 }}>還沒開放報到。開放之前，報到站掃碼會顯示「活動還沒開放報到」。</p>
-          : data.openedAt && <p className="muted" style={{ margin: 0 }}>{when(data.openedAt)} 開放報到。</p>}
+        {!draft && data.openedAt && <p className="muted" style={{ margin: 0 }}>{when(data.openedAt)} 開放報到。</p>}
         {!closed && (
-          <form className="stack" aria-label="報到設定" onSubmit={save}>
+          <form className="row checkin-form" aria-label="報到設定" onSubmit={save}>
             {draft && (
-              <label>自動開放報到的時間（台北時間，選填）
-                <input type="datetime-local" value={opensAt} onChange={(e) => { dirty.current = true; setOpensAt(e.target.value); }} />
-                <span className="muted">到了這個時間，報到站會自動開始受理。不設定的話，要自己按上面的「開放報到」。</span>
+              <label>
+                <span>自動開放報到的時間（台北時間，選填）</span>
+                <input type="datetime-local" value={opensAt} aria-describedby="opens-help" onChange={(e) => { dirty.current = true; setOpensAt(e.target.value); }} />
               </label>
             )}
+            {draft && <Help label="自動開放說明"><span id="opens-help">到了這個時間，報到站會自動開始受理。不設定的話，要自己按上面的「開放報到」。</span></Help>}
             <label className="check"><input type="checkbox" checked={walkIn} onChange={(e) => { dirty.current = true; setWalkIn(e.target.checked); }} />現場新增的來賓可以參加抽獎</label>
-            <div className="row"><button className="primary" disabled={busy}>儲存報到設定</button></div>
+            <button className="primary" disabled={busy}>儲存報到設定</button>
           </form>
         )}
-        <div className="row">
-          <button disabled={busy} onClick={() => void run(() => download(`/events/${eventId}/checkins/export`, '報到明細.csv'))}>匯出報到明細</button>
-        </div>
         {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
         {notice && <p className="notice" role="status" style={{ margin: 0 }}>{notice}</p>}
       </section>
-      <SelfCheckinOptions eventId={eventId} code={data.code} self={data.selfCheckin} welcome={data.welcomeNames} closed={closed} seatmap={seatmap} onLookChanged={onLookChanged} onChanged={load} />
+      <SelfCheckinOptions eventId={eventId} eventName={eventName} code={data.code} self={data.selfCheckin} welcome={data.welcomeNames} counts={data.counts} closed={closed} look={look} onLookChanged={onLookChanged} onChanged={load} />
       <StationLinks eventId={eventId} links={data.links} closed={closed} onChanged={load} />
       <CodesAndCards eventId={eventId} closed={closed} onRegenerated={onStatusChanged} />
     </>
   );
 }
 
-const SELF_HELP: Record<SelfMode, string> = {
-  off: '參加者只能到報到站，由工作人員掃座位卡上的個人 QR。',
-  static: '大螢幕的歡迎牆顯示一個固定的 QR；也可以印在海報或邀請函上。知道員工編號和姓名（或驗證碼）的人，不在現場也能報到。',
-  dynamic: '歡迎牆上的 QR 每 30 秒換一次，一定要在現場用手機掃大螢幕才能報到；截圖超過 1 分鐘就不能用。',
-};
+/** 三種報到方式：名稱、和別種不一樣的地方（不看會選錯的那一句） */
+const MODES: [SelfMode, string, string][] = [
+  ['static', '固定 QR', '可以印在海報上；不在現場也能報到'],
+  ['dynamic', '動態 QR', '每 30 秒換一次，要在現場掃大螢幕'],
+  ['off', '不開放', '由報到站掃座位卡'],
+];
+const NAMES: [WelcomeNames, string][] = [['off', '只有人數'], ['masked', '王○明'], ['full', '王小明']];
 
 /** 自助報到、歡迎牆、座位圖（T07，AC-CHK-04、06）。 */
-function SelfCheckinOptions({ eventId, code, self, welcome, closed, seatmap, onLookChanged, onChanged }: {
-  eventId: string; code: string; self: SelfMode; welcome: WelcomeNames; closed: boolean; seatmap: string | null;
+function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, closed, look, onLookChanged, onChanged }: {
+  eventId: string; eventName: string; code: string; self: SelfMode; welcome: WelcomeNames; counts: Summary['counts']; closed: boolean; look: Look;
   onLookChanged: (look: Look) => void; onChanged: () => Promise<void>;
 }) {
   const [mode, setMode] = useState(self);
@@ -132,7 +132,9 @@ function SelfCheckinOptions({ eventId, code, self, welcome, closed, seatmap, onL
   const fileInput = useRef<HTMLInputElement>(null);
   const { error, busy, run } = useAsync();
   useEffect(() => { if (!dirty.current) { setMode(self); setNames(welcome); } }, [self, welcome]);
+  const seatmap = look.seatmap;
   const link = `${location.origin}/a/${code}?openExternalBrowser=1`;
+  const changed = mode !== self || names !== welcome;
 
   function save(e: FormEvent) {
     e.preventDefault();
@@ -153,24 +155,24 @@ function SelfCheckinOptions({ eventId, code, self, welcome, closed, seatmap, onL
 
   return (
     <section className="card stack" data-testid="self-options">
-      <h2 style={{ margin: 0 }}>自助報到與歡迎牆</h2>
+      <h2 style={{ margin: 0 }}>自助報到與歡迎牆 <Help label="自助報到說明">參加者輸入員工編號＋姓名，或先掃過座位卡的人按「我到了」。名單上有人設了驗證碼時，驗證碼可以代替其中一項。連續輸錯 5 次要等 1 分鐘。動態 QR 截圖超過 1 分鐘就不能用。</Help></h2>
+      <div className="studio">
+      <CheckinPreview look={look} eventName={eventName} link={link} mode={mode} names={names} counts={counts} seatmap={seatmap} />
+      <div className="stack studio-form">
       <form className="stack" aria-label="自助報到與歡迎牆設定" onSubmit={save}>
-        <label>參加者自己用手機報到
-          <select value={mode} disabled={closed || busy} onChange={(e) => { dirty.current = true; setMode(e.target.value as SelfMode); }}>
-            <option value="off">不開放</option>
-            <option value="static">開放（固定 QR）</option>
-            <option value="dynamic">開放（動態 QR，要在現場掃大螢幕）</option>
-          </select>
-          <span className="muted">{SELF_HELP[mode]}{mode !== 'off' && '報到方式：輸入員工編號＋姓名，或先掃過座位卡的人按「我到了」。名單上有人設了驗證碼時，驗證碼可以代替員工編號或姓名。連續輸錯 5 次會暫停 1 分鐘。'}</span>
-        </label>
-        <label>歡迎牆顯示剛報到的人
-          <select value={names} disabled={closed || busy} onChange={(e) => { dirty.current = true; setNames(e.target.value as WelcomeNames); }}>
-            <option value="off">不顯示姓名（只顯示人數）</option>
-            <option value="masked">顯示，中間的字遮起來（王○明）</option>
-            <option value="full">顯示全名</option>
-          </select>
-        </label>
-        {!closed && <div className="row"><button className="primary" disabled={busy}>儲存自助報到設定</button></div>}
+        <fieldset className="picks" disabled={closed || busy}>
+          <legend>參加者自己用手機報到</legend>
+          {MODES.map(([k, t, why]) => (
+            <label key={k} className="pick"><input type="radio" name={`self-${eventId}`} data-testid={`self-${k}`} checked={mode === k} onChange={() => { dirty.current = true; setNotice(''); setMode(k); }} /><b>{t}</b><span>{why}</span></label>
+          ))}
+        </fieldset>
+        <fieldset className="picks" data-inline disabled={closed || busy}>
+          <legend>歡迎牆上剛報到的人</legend>
+          {NAMES.map(([k, t]) => (
+            <label key={k} className="pick"><input type="radio" name={`names-${eventId}`} data-testid={`names-${k}`} checked={names === k} onChange={() => { dirty.current = true; setNotice(''); setNames(k); }} /><b>{t}</b></label>
+          ))}
+        </fieldset>
+        {!closed && <div className="row"><button className="primary" disabled={busy}>儲存自助報到設定</button>{changed && <span className="muted">還沒儲存。</span>}</div>}
       </form>
       {self === 'static' && (
         <div className="row" data-testid="self-link">
@@ -182,7 +184,7 @@ function SelfCheckinOptions({ eventId, code, self, welcome, closed, seatmap, onL
         </div>
       )}
       <div className="stack">
-        <label>座位圖（選填；參加者的手機會顯示在桌次下面）
+        <label>座位圖（選填，手機上顯示在桌次下面）
           <input ref={fileInput} type="file" accept={IMAGE_ACCEPT} disabled={closed || busy} onChange={(e) => pick(e.target.files?.[0])} />
         </label>
         {seatmap && (
@@ -194,6 +196,8 @@ function SelfCheckinOptions({ eventId, code, self, welcome, closed, seatmap, onL
       </div>
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {notice && <p className="notice" role="status" style={{ margin: 0 }}>{notice}</p>}
+      </div>
+      </div>
     </section>
   );
 }
@@ -220,10 +224,7 @@ function StationLinks({ eventId, links, closed, onChanged }: { eventId: string; 
 
   return (
     <section className="card stack" data-testid="station-links">
-      <h2 style={{ margin: 0 }}>報到站</h2>
-      <p className="muted" style={{ margin: 0 }}>
-        工作人員用手機打開連結、輸入 PIN 就能報到，不必有帳號。一個連結可以給好幾支手機用；建議每個入口各建一個，匯出的報到明細會標示是哪一站。
-      </p>
+      <h2 style={{ margin: 0 }}>報到站 <Help label="報到站說明">工作人員用手機打開連結、輸入 PIN 就能報到，不必有帳號。一個連結可以給好幾支手機用；建議每個入口各建一個，匯出的報到明細會標示是哪一站。</Help></h2>
       {!closed && (
         <form className="row" aria-label="建立報到站連結" onSubmit={create}>
           <label style={{ flex: '1 1 200px' }}>站別名稱
@@ -326,8 +327,7 @@ function CodesAndCards({ eventId, closed, onRegenerated }: { eventId: string; cl
 
   return (
     <section className="card stack" data-testid="codes-panel">
-      <h2 style={{ margin: 0 }}>個人 QR 與座位卡</h2>
-      <p className="muted" style={{ margin: 0 }}>每位參加者有自己的 QR：到場時給報到站掃，之後用同一個 QR 進入互動頁。可以印成座位卡，或匯出連結自己用 Email、LINE 發。</p>
+      <h2 style={{ margin: 0 }}>個人 QR 與座位卡 <Help label="個人 QR 說明">每位參加者有自己的 QR：到場時給報到站掃，之後用同一個 QR 進入互動頁。可以印成座位卡，或匯出連結自己用 Email、LINE 發。</Help></h2>
       <div className="row">
         <label style={{ flex: '0 1 200px' }}>座位卡分批方式
           <select value={by} onChange={(e) => { latest.current += 1; setBy(e.target.value as 'table' | 'department'); setGroups(null); }}>

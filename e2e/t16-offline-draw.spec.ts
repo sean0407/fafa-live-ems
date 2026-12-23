@@ -116,12 +116,12 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(panel().getByTestId('draw-spinning')).toContainText('結果已經決定，還沒公布');
   await expect(area()).toHaveAttribute('data-records', '1');
   // 揭曉前控台看不到是誰
-  // 左上的舞台縮圖和大螢幕一樣在轉名字（和結果無關）：縮圖以外都不能有名字，縮圖裡要還在轉、沒有得獎名單
+  // 左上的舞台縮圖和大螢幕一樣在轉名字（和結果無關）：除了正在轉的那一格都不能有名字，縮圖要還在轉、沒有得獎名單
   const consoleText = () => consolePage.locator('main').evaluate((el) => {
-    const live = el.querySelector<HTMLElement>('[data-testid="stage-live"]')!;
-    live.style.display = 'none';
+    const reels = Array.from(el.querySelectorAll<HTMLElement>('[data-testid="stage-live"] .reel.spinning'));
+    for (const r of reels) r.style.display = 'none';
     const text = (el as HTMLElement).innerText;
-    live.style.display = '';
+    for (const r of reels) r.style.display = '';
     return text;
   });
   const onlyRolling = async () => {

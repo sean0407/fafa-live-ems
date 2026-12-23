@@ -8,6 +8,8 @@
     "./stage.css": "./src/stage.css",
     "./phone.css": "./src/phone.css",
     "./qr": "./src/qr.ts",
+    "./qr-code": "./src/QrCode.tsx",
+    "./stage-welcome": "./src/StageWelcome.tsx",
     "./stage-draw": "./src/StageDraw.tsx",
     "./stage-quiz": "./src/StageQuiz.tsx",
     "./stage-defs": "./src/StageDefs.tsx",

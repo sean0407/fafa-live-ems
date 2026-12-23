@@ -48,7 +48,7 @@ test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外�
   expect(fake.asked).not.toContain('');
   await shot(page, 'home-1366');
 
-  const to = { roster: 'roster-import', prizes: 'prizes-panel', quiz: 'quiz-panel', look: 'look-editor', checkin: 'station-links', rehearsal: 'rehearsal-panel' };
+  const to = { roster: 'roster-import', prizes: 'prizes-panel', quiz: 'quiz-panel', look: 'look-editor', checkin: 'self-options', rehearsal: 'rehearsal-panel' };
   for (const [key, panel] of Object.entries(to)) {
     await page.getByTestId('nav-home').click();
     await page.getByTestId(`seat-${key}`).click();
@@ -186,12 +186,13 @@ test('沒有活動時：示範資料的按鈕看得到，連不上時說得出�
 
 test('審查回歸：上面的卡片晚一點才長出來，捲到的那一塊還在畫面裡；使用者自己捲就放手', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await open(page, { people: 120, prizes: 5, stations: 4, slowCheckin: 700 });
-  await page.getByTestId('seat-rehearsal').click();
-  await expect(page.getByTestId('station-links')).toBeVisible();
+  await open(page, { people: 120, prizes: 5, stations: 4, open: 6, slowReconcile: 700 });
+  await page.getByTestId('seat-checkin').click();
+  await expect(page.getByTestId('self-options')).toBeVisible();
+  await expect(page.getByTestId('reconcile-panel')).toBeVisible();
   await page.waitForTimeout(400);
-  await expect(page.getByTestId('rehearsal-panel').getByRole('heading')).toBeInViewport();
-  expect(await page.getByTestId('rehearsal-panel').evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await expect(page.getByTestId('self-options').getByRole('heading')).toBeInViewport();
+  expect(await page.getByTestId('self-options').evaluate((el) => el.contains(document.activeElement))).toBe(true);
   await page.mouse.move(700, 400);
   await page.mouse.wheel(0, -5000);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
@@ -319,7 +320,7 @@ for (const width of [320, 375, 1366] as const) {
     await openAdmin(page, 'prizes');
     const rows = page.getByTestId('prize-row');
     const names = () => rows.evaluateAll((els) => els.slice().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((el) => (el as HTMLElement).dataset.id));
-    expect(await names()).toEqual(['p0', 'p1', 'p2', 'p3']);
+    await expect.poll(names).toEqual(['p0', 'p1', 'p2', 'p3']);
     // 把第一個拖到第二個下面：放開才存，存完順序不變
     await rows.first().scrollIntoViewIfNeeded();
     const grip = (await rows.nth(0).getByTestId('grip').boundingBox())!;
@@ -601,6 +602,14 @@ for (const width of [320, 375, 1366] as const) {
     await page.getByTestId('rules-mode-custom').check();
     await page.getByTestId('rules-text').fill(Array.from({ length: 8 }, (_, i) => `第${i + 1}條：得獎者請於活動結束前到服務台出示領獎QR並簽名`).join('\n'));
     await expect(lines).toHaveCount(8);
+    // 審查回歸：照畫面上現在選的跳（還沒儲存）。自己寫的：每一行都到文字框
+    await lines.last().click();
+    await expect(page.getByTestId('rules-text')).toBeFocused();
+    // 審查回歸：全部刪掉還不能存，預覽留著上一個能用的
+    const typed = await page.getByTestId('rules-text').inputValue();
+    await page.getByTestId('rules-text').fill('');
+    await expect(lines).toHaveCount(8);
+    await page.getByTestId('rules-text').fill(typed);
     await check('rules');
     // 換頁再回來，填到一半的還在
     await openAdmin(page, 'home');
@@ -614,7 +623,9 @@ test('外觀：獎項頁點「抽獎規則與領獎說明」直接到那一塊�
   const fake = await open(page, { ...FULL, people: 30, prizes: 3 });
   await openAdmin(page, 'prizes');
   await page.getByRole('button', { name: '抽獎規則與領獎說明' }).click();
-  await expect(page.getByTestId('rules-editor')).toBeVisible();
+  // 審查回歸：直接到那一塊，焦點也過去，不是停在頁面頂端
+  await expect(page.getByTestId('rules-editor')).toBeInViewport();
+  await expect.poll(() => page.getByTestId('rules-editor').evaluate((el) => el.contains(document.activeElement))).toBe(true);
   await expect(page.getByTestId('look-rules')).toHaveAttribute('aria-pressed', 'true');
   const reads = () => fake.asked.filter((x) => x === '/prizes').length;
   await expect(page.getByTestId('preview-stage').getByTestId('rules-list').locator('li').first()).toBeVisible();
@@ -622,4 +633,80 @@ test('外觀：獎項頁點「抽獎規則與領獎說明」直接到那一塊�
   await openAdmin(page, 'prizes');
   await openAdmin(page, 'rules');
   await expect.poll(reads).toBeGreaterThan(before);
+});
+
+for (const width of [320, 375, 1366] as const) {
+  test(`現場（${width} 寬）：切換報到方式，旁邊的大螢幕和手機就是賓客會看到的；報到、彩排、結果分開`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    const fake = await open(page, { ...FULL, people: 120, stations: 3, winners: 40, open: 0, long: true });
+    await openAdmin(page, 'live');
+    const phone = page.getByTestId('checkin-phone');
+    const wall = page.getByTestId('checkin-preview').getByTestId('stage-panel');
+    const check = async (name: string) => {
+      await expectMobileLayoutOk(page);
+      if (SHOTS && (name === 'static' || name === 'dynamic')) await page.getByTestId('self-options').screenshot({ path: `${SHOTS}/live-${name}-${width}.png` });
+      else await shot(page, `live-${name}-${width}`);
+      expect(await axeProblems(page), name).toEqual([]);
+    };
+    // 沒去過的塊還沒讀資料
+    expect(fake.asked).not.toContain('/winners');
+    await expect(page.getByTestId('self-static')).toBeChecked();
+    await page.getByTestId('self-options').scrollIntoViewIfNeeded();
+    await expect(wall.getByTestId('welcome-qr')).toBeVisible();
+    await expect(wall.getByTestId('welcome-recent')).toHaveCount(0);
+    await check('static');
+    await page.getByTestId('names-masked').check();
+    await expect(wall.getByTestId('welcome-recent')).toContainText('王○明');
+    await page.getByTestId('names-full').check();
+    await expect(wall.getByTestId('welcome-recent')).toContainText('王小明');
+    // 剛報到的姓名不壓到旁邊的桌子
+    const clear = await page.getByTestId('checkin-preview').evaluate((el) => {
+      const names = Array.from(el.querySelectorAll('.welcome-recent li'), (x) => x.getBoundingClientRect().right);
+      return Math.min(...Array.from(el.querySelectorAll('.hall-seat'), (x) => x.getBoundingClientRect().left)) - Math.max(...names);
+    });
+    expect(clear, '姓名壓到桌子').toBeGreaterThanOrEqual(0);
+    await page.getByTestId('self-dynamic').check();
+    await expect(phone).toContainText('掃描大螢幕上的 QR 就能報到');
+    await page.getByTestId('self-options').scrollIntoViewIfNeeded();
+    await check('dynamic');
+    // 鍵盤也能換
+    await page.getByTestId('self-dynamic').press('ArrowDown');
+    await expect(page.getByTestId('self-off')).toBeChecked();
+    await expect(wall).toHaveAttribute('data-qr', 'off');
+    await expect(phone).toContainText('請到報到站出示座位卡上的 QR');
+    if (width === 1366) {
+      // 選項和兩個預覽一起看得到，不用捲動
+      await page.getByTestId('self-options').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      for (const box of [wall, phone, page.getByTestId('self-static').locator('..'), page.getByTestId('names-full').locator('..')]) await expect(box).toBeInViewport({ ratio: 0.95 });
+    }
+
+    await openAdmin(page, 'rehearsal');
+    await expect(page.getByTestId('rehearsal-panel')).toBeVisible();
+    await expect(page.getByTestId('self-options')).toBeHidden();
+    await check('rehearsal');
+
+    await openAdmin(page, 'results');
+    await expect(page.getByTestId('winners-all')).toHaveText('全部 40');
+    await page.getByTestId('winners-void').click();
+    await expect(page.getByTestId('winner-row')).toHaveCount(8);
+    for (const r of await page.getByTestId('winner-row').all()) await expect(r).toHaveAttribute('data-state', 'void');
+    await check('results');
+    // 重新整理還在同一塊；換回報到，還沒儲存的選擇在離開頁面前都留著
+    await page.reload();
+    await expect(page.getByTestId('winners-panel')).toBeVisible();
+    await openAdmin(page, 'live');
+    await page.getByTestId('self-off').check();
+    await openAdmin(page, 'home');
+    await openAdmin(page, 'live');
+    await expect(page.getByTestId('self-off')).toBeChecked();
+  });
+}
+
+test('現場：正在彩排的分身沒有「彩排」；網址指到那裡也會到報到', async ({ page }) => {
+  await open(page, { people: 30, clone: true });
+  await openAdmin(page, 'live');
+  await expect(page.getByTestId('seg-results')).toBeVisible();
+  await expect(page.getByTestId('seg-rehearsal')).toHaveCount(0);
+  await page.goto(`${base}/app/#event:${FAKE_ADMIN_EVENT}:rehearsal`);
+  await expect(page.getByTestId('self-options')).toBeVisible();
 });

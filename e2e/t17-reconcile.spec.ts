@@ -90,6 +90,7 @@ test('對帳：沒有事項時不佔版面 → 有事項時逐筆說明 → 保�
 
   // 匯入控台備份檔的入口：不是備份檔的檔案講清楚不收（真的備份檔的入帳由 API 測試）
   const imp = page.getByTestId('control-import');
+  await openAdmin(page, 'results');
   await imp.locator('summary').click();
   await imp.getByTestId('control-import-file').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
   await expect(imp.getByRole('alert')).toContainText('這不是控台的備份檔');

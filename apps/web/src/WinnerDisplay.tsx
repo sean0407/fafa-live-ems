@@ -124,7 +124,7 @@ export function ClaimNoteEditor({ eventId, look, readOnly, onChanged, onDraft }:
  */
 export function DrawRulesEditor({ eventId, look, claim, active, readOnly, onChanged, onDraft }: {
   eventId: string; look: Look; /** 領獎說明（還沒存的也算） */ claim: string | null; /** 正在看這一塊：每次打開都重讀獎項，自動產生的才是最新的 */ active: boolean;
-  readOnly: boolean; onChanged: (look: Look) => void; onDraft: (lines: string[] | null) => void;
+  readOnly: boolean; onChanged: (look: Look) => void; onDraft: (lines: string[], own: boolean) => void;
 }) {
   const [prizes, setPrizes] = useState<RulePrize[] | null>(null);
   const [own, setOwn] = useState(look.rules !== null);
@@ -145,8 +145,8 @@ export function DrawRulesEditor({ eventId, look, claim, active, readOnly, onChan
   const dirty = own ? (cleaned ?? null) !== look.rules : look.rules !== null;
 
   // 預覽跟著打的字走；太長或太多行時留著上一個能用的
-  const shownLines = own ? (typeof cleaned === 'string' ? cleaned.split('\n') : cleaned === null ? [] : undefined) : auto;
-  useEffect(() => { if (shownLines !== undefined) onDraft(shownLines); }, [JSON.stringify(shownLines)]);
+  const shownLines = own ? (typeof cleaned === 'string' ? cleaned.split('\n') : undefined) : auto ?? undefined;
+  useEffect(() => { if (shownLines !== undefined) onDraft(shownLines, own); }, [JSON.stringify(shownLines), own]);
 
   const pick = (custom: boolean) => {
     setOwn(custom);

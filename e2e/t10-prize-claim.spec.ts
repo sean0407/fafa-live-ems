@@ -195,14 +195,14 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
 
   // 後台的得獎清冊：看得到領取狀態；匯出兩份檔案
   const winnersPanel = page.getByTestId('winners-panel');
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'results');
   await winnersPanel.getByRole('button', { name: '重新整理' }).click();
-  await expect(winnersPanel.getByTestId('winners-summary')).toContainText('已領取 1、未領取 0、已作廢 0');
+  for (const [id, text] of [['claimed', '已領取 1'], ['won', '未領取 0'], ['void', '已作廢 0']]) await expect(winnersPanel.getByTestId(`winners-${id}`)).toHaveText(text!);
   await expect(winnersPanel.getByTestId('winner-row')).toContainText(winnerName);
   await expect(winnersPanel.getByTestId('winner-row')).toContainText('已領取');
   await winnersPanel.scrollIntoViewIfNeeded();
   await shot(page, 't10-admin-winners');
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'results');
   const [d1] = await Promise.all([page.waitForEvent('download'), winnersPanel.getByRole('button', { name: '匯出中獎清冊' }).click()]);
   const roster = await readFile((await d1.path())!, 'utf8');
   const [head, line] = roster.replace(/^﻿/, '').split('\r\n');

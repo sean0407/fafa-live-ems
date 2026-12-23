@@ -154,8 +154,8 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   expect((await dbAdmin("select method from checkin_events where event_id = $1 and kind = 'checkin' order by seq", [eventId])).map((r) => r.method)).toEqual(['self', 'self', 'qr']);
 
   // 主辦改成不顯示姓名：歡迎牆馬上只剩人數；關閉自助報到：QR 收起來，手機的表單換成請到報到站
-  await page.getByLabel('歡迎牆顯示剛報到的人').selectOption('off');
-  await page.getByLabel('參加者自己用手機報到').selectOption('off');
+  await page.getByTestId('names-off').check();
+  await page.getByTestId('self-off').check();
   await page.getByTestId('self-options').getByRole('button', { name: '儲存自助報到設定' }).click();
   await expect(page.getByTestId('self-options').getByRole('status')).toHaveText('已儲存。');
   await expect(stagePage.getByTestId('welcome-recent')).toHaveCount(0, { timeout: 3000 });
@@ -216,7 +216,7 @@ test('動態 QR：歡迎牆上的 QR 帶短碼；掃了才看得到表單並能�
   const rows = await page.getByTestId('attendee-row').allTextContents();
   await openAdmin(page, 'live');
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
-  await page.getByLabel('參加者自己用手機報到').selectOption('dynamic');
+  await page.getByTestId('self-dynamic').check();
   await page.getByTestId('self-options').getByRole('button', { name: '儲存自助報到設定' }).click();
   await expect(page.getByTestId('self-options').getByRole('status')).toHaveText('已儲存。');
   // 動態 QR 只在大螢幕上，後台不提供可以印的固定連結
@@ -338,7 +338,7 @@ test('歡迎牆原本顯示全名、主辦在沒有人連線時改成不顯示�
   const eventLink = (await page.getByTestId('self-link').getByRole('link').getAttribute('href'))!;
   const code = /\/a\/([a-z0-9]+)/.exec(eventLink)![1]!;
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
-  await page.getByLabel('歡迎牆顯示剛報到的人').selectOption('full');
+  await page.getByTestId('names-full').check();
   await page.getByTestId('self-options').getByRole('button', { name: '儲存自助報到設定' }).click();
   await expect(page.getByTestId('self-options').getByRole('status')).toHaveText('已儲存。');
   await openCheckin(page);
@@ -362,7 +362,7 @@ test('歡迎牆原本顯示全名、主辦在沒有人連線時改成不顯示�
 
   // 沒有任何控台或舞台連著時，主辦改成不顯示姓名
   await openAdmin(page, 'live');
-  await page.getByLabel('歡迎牆顯示剛報到的人').selectOption('off');
+  await page.getByTestId('names-off').check();
   await page.getByTestId('self-options').getByRole('button', { name: '儲存自助報到設定' }).click();
   await expect(page.getByTestId('self-options').getByRole('status')).toHaveText('已儲存。');
   const later = await listen(2000);

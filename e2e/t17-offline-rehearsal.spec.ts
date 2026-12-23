@@ -354,8 +354,8 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   // 後台：得獎清冊有離線抽出的 36 筆；沒有對帳區塊
   await page.goto('/app/');
   await page.getByRole('listitem').filter({ hasText: name }).getByRole('button', { name: '管理' }).click();
-  await openAdmin(page, 'live');
-  await expect(page.getByTestId('winners-summary')).toContainText('已揭曉 36 筆');
+  await openAdmin(page, 'results');
+  await expect(page.getByTestId('winners-all')).toHaveText('全部 36');
   await expect(page.getByTestId('reconcile-panel')).toHaveAttribute('data-open', '0');
   for (const c of [a.ctx, b.ctx, phoneContext, context]) await c.close();
 });

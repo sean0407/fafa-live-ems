@@ -173,9 +173,34 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 @media (max-width: 420px) { .studio .look-phone { zoom: .82; } }
 @media (max-width: 350px) { .studio .look-phone { zoom: .74; } }
 @media (min-width: 1100px) {
-  .studio { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px; }
+  .studio:not([data-single]) { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px; }
+  /* 大螢幕加手機要一起放得進 768 高的畫面 */
+  .studio .look-phone { zoom: .72; }
   .studio .look-preview { position: sticky; top: 16px; }
 }
+/* ===== 現場：選項旁邊就是賓客看到的畫面 ===== */
+.pv-pair { display: grid; gap: 12px; min-width: 0; }
+.pv-pair .look-phone { width: 300px; margin-inline: auto; }
+.pv-field { display: grid; gap: 4px; font-size: 15px; }
+.pv-field i { height: 44px; border: 1px solid var(--mute-card); border-radius: 12px; }
+.pv-go { display: grid; place-items: center; min-height: 52px; border-radius: 26px; background: var(--brand); color: var(--on-brand); font-weight: 700; }
+.pv-pair .seatmap img { width: 100%; max-height: 120px; object-fit: contain; }
+.picks { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.picks legend { padding: 0; margin-bottom: 8px; font-weight: 700; }
+.picks[data-inline] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pick { position: relative; display: grid; align-content: center; gap: 2px; min-height: 48px; padding: 8px 14px; border: 1px solid var(--primary-edge); border-radius: 14px; background: var(--surface); cursor: pointer; }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.pick span { font-size: 15px; }
+.pick:has(input:checked) { background: var(--primary); color: var(--primary-text); }
+.pick:has(input:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }
+.picks:disabled .pick { cursor: default; }
+.checkin-form { align-items: end; gap: 12px 16px; }
+.checkin-form .check { align-self: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-mode] .adm .chips button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+@media (max-width: 420px) { .pv-pair .look-phone { zoom: .82; } }
+@media (max-width: 350px) { .pv-pair .look-phone { zoom: .74; } }
+@media (min-width: 1100px) { .studio .pv-pair { position: sticky; top: 16px; } }
 /* 符合人數：勾條件時一直看得到 */
 .pool { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--border); font-weight: 600; }
 .pool strong { font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }

@@ -83,8 +83,8 @@ const FEED = { n: 128, total: 300, recent: people(9).map((p) => p.n.replace(/^(.
 export const STATES: Record<string, Shot> = {
   'standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} cut={false} /> },
   'standby-long': { view: 'standby', name: LONG_EVENT, node: (look) => <StageStandby name={LONG_EVENT} logo={look.logo} cut /> },
-  'welcome-qr': { view: 'welcome', node: () => <StageWelcome qr={{ mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30000, checkin: 'open' }} feed={FEED} online /> },
-  'welcome-noqr': { view: 'welcome', node: () => <StageWelcome qr={{ mode: 'off', url: null, refreshMs: 30000, checkin: 'open' }} feed={{ n: 0, total: 300, recent: [] }} online /> },
+  'welcome-qr': { view: 'welcome', node: () => <StageWelcome qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} feed={FEED} online /> },
+  'welcome-noqr': { view: 'welcome', node: () => <StageWelcome qr={{ url: null, checkin: 'open' }} feed={{ n: 0, total: 300, recent: [] }} online /> },
   'draw-ready': draw({ phase: 'ready', prize: prize(), count: 1, eligible: 286 }),
   'draw-ready-bonus': draw({ phase: 'ready', prize: prize({ kind: 'bonus', name: '董事長加碼紅包 現金三萬六千元整（含稅）與特休一天', provider: '董事長暨全體經營團隊', image: PHOTO }), count: 12, eligible: 240 }),
   'draw-spin-1': draw({ phase: 'spinning', prize: prize(), count: 1, id: 'd1', seq: 1, round: 1, sample: people(12).map((p) => p.n) }),

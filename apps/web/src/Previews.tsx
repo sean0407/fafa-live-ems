@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { claimWebFont, DEMO_ROSTER, showVars, TRUE_FALSE, type Look, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
+import { claimWebFont, DEMO_ROSTER, maskName, showVars, TRUE_FALSE, type Look, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
 import { blendsIn, isLongOption, optionLook } from '@fafa/core/quiz-look';
 import type { DrawView, QuizView } from '@fafa/protocol';
 import { StageDraw } from '@fafa/ui/stage-draw';
+import { StageWelcome } from '@fafa/ui/stage-welcome';
 import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { api } from './supabase';
@@ -11,7 +12,7 @@ import { api } from './supabase';
 
 const colors = (look: Look) => ({ ...showVars(look.theme, look.custom ? look.primary : null), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
 
-function StageBox({ look, eventName, tab, view, label, children }: { look: Look; eventName: string; tab: string; view: 'draw' | 'quiz'; label: string; children: ReactNode }) {
+function StageBox({ look, eventName, tab, view, label, children }: { look: Look; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome'; label: string; children: ReactNode }) {
   return (
     <div className="stage-frame pv-stage" role="img" aria-label={label} data-theme={look.theme} data-fonts={claimWebFont(look.theme) ? 'web' : 'system'} data-view={view} data-bg={look.bg ? '' : undefined}
       style={{ ...colors(look), ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
@@ -206,4 +207,45 @@ export function useReorder(ids: string[], onDrop: (ids: string[]) => void) {
     item: (id: string) => ({ 'data-id': id, 'data-dragging': drag?.id === id || undefined, style: { order: order.indexOf(id) } }),
     grip: (id: string) => <span className="grip" aria-hidden="true" data-testid="grip" title="拖動換順序" onPointerDown={(e) => start(id, e)} />,
   };
+}
+
+export type SelfMode = 'off' | 'static' | 'dynamic';
+export type WelcomeNames = 'off' | 'masked' | 'full';
+const GUESTS = ['歐陽志強', '李小華', '王小明'];
+
+/** 賓客會看到什麼：歡迎牆和手機。跟著還沒儲存的選擇走；名字是虛構的。 */
+export function CheckinPreview({ look, eventName, link, mode, names, counts, seatmap }: {
+  look: Look; eventName: string; link: string; mode: SelfMode; names: WelcomeNames; counts: { checkedIn: number; total: number }; seatmap: string | null;
+}) {
+  // 人數是真的；要示範姓名時，至少要有這幾位
+  const n = names === 'off' ? counts.checkedIn : Math.max(counts.checkedIn, GUESTS.length);
+  const recent = names === 'off' ? [] : names === 'masked' ? GUESTS.map(maskName) : GUESTS;
+  return (
+    <div className="pv-pair" data-testid="checkin-preview">
+      <StageBox look={look} eventName={eventName} tab="報到" view="welcome" label={`大螢幕的歡迎牆：${mode === 'off' ? '沒有 QR' : '有報到用的 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
+        <StageWelcome qr={{ url: mode === 'off' ? null : link, checkin: 'open' }} feed={{ n, total: Math.max(counts.total, n), recent }} online />
+      </StageBox>
+      {/* 和參加者手機頁同一份樣式（packages/ui 的 phone.css） */}
+      <div className="look-phone att" role="img" aria-label={mode === 'static' ? '賓客的手機：填員工編號和姓名就能報到' : mode === 'dynamic' ? '賓客的手機：要先掃現場大螢幕' : '賓客的手機：請到報到站出示 QR'} data-testid="checkin-phone" data-mode={mode} data-theme={look.theme} data-fonts="system"
+        style={{ ...colors(look), ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) }}>
+        <div className="look-band">{look.logo && <img className="logo-chip" src={look.logo} alt="" />}<p>{eventName}</p></div>
+        {mode === 'static' ? (
+          <div className="card stack">
+            <span className="pv-field">員工編號<i /></span>
+            <span className="pv-field">姓名<i /></span>
+            <span className="pv-go">報到</span>
+          </div>
+        ) : (
+          <div className="pass">
+            <div className="pass-a">
+              <div className="pass-status"><p style={{ margin: 0 }}>{mode === 'dynamic' ? '到會場後，用手機的相機掃描大螢幕上的 QR 就能報到。' : '還沒報到，請到報到站出示座位卡上的 QR。'}</p></div>
+              <p className="pass-name">王小明，你好</p>
+            </div>
+            <div className="pass-b"><p className="pass-label">桌次</p><p className="big pass-table" style={{ '--u': '1.2' } as CSSProperties}>12</p></div>
+            {seatmap && <span className="seatmap"><img src={seatmap} alt="" /></span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

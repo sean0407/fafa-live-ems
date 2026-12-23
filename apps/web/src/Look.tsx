@@ -26,6 +26,8 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const [winner, setWinner] = useState(look.winner);
   const [claim, setClaim] = useState(look.claim);
   const [rules, setRules] = useState<string[] | null>(null);
+  /** 規則是自己寫的（照畫面上現在選的，不是照存起來的） */
+  const [ownRules, setOwnRules] = useState(look.rules !== null);
   const root = useRef<HTMLElement>(null);
   // 還沒儲存的主題與顏色也即時反映在預覽上
   const [theme, setTheme] = useState<Theme>(look.theme);
@@ -91,7 +93,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
     if (readOnly) return;
     const el = e.target as Element;
     const at = part === 'winner' ? '[data-testid="winner-show"]'
-      : part === 'rules' ? (el.closest('[data-edit="claim"]') || (look.rules === null && el.closest('.rules-list > li:last-child')) ? '[data-testid="claim-text"]' : '[data-testid="rules-editor"] input:checked')
+      : part === 'rules' ? (el.closest('[data-edit="claim"]') || (!ownRules && el.closest('.rules-list > li:last-child')) ? '[data-testid="claim-text"]' : ownRules ? '[data-testid="rules-text"]' : '[data-testid="rules-editor"] input:checked')
         : el.closest('.logo-chip') ? '[data-edit-logo]'
           : look.bg && (el.classList.contains('stage-frame') || el.classList.contains('look-phone')) ? '[data-edit-bg]' : '[data-testid="theme-picker"] input:checked';
     root.current?.querySelector<HTMLElement>(at)?.focus();
@@ -118,7 +120,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       <div className="seg" role="group" aria-label="要看哪一個畫面">
         {(Object.keys(PARTS) as LookPart[]).map((p) => <button key={p} type="button" data-testid={`look-${p}`} aria-pressed={part === p} onClick={() => onPart(p)}>{PARTS[p]}</button>)}
       </div>
-      <div className="studio">
+      <div className="studio" data-single={readOnly && part === 'main' ? '' : undefined}>
         {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
         <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
           <div className="stage-frame" data-testid="preview-stage" data-view={part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules'} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)}
@@ -126,6 +128,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
           </div>
+          {fonts === 'system' && <p className="muted" style={{ margin: 0, fontSize: 15 }} data-testid="preview-font-note">預覽用電腦內建的字型；舞台會用這個主題自己的字型。</p>}
           {part !== 'winner' && (
             // 和參加者手機頁同一份樣式（packages/ui 的 phone.css）
             <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={phoneStyle}>
@@ -220,7 +223,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       </div>
       <div hidden={part !== 'winner'}><WinnerDisplayEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setWinner} /></div>
       <div className="stack" hidden={part !== 'rules'}>
-        <DrawRulesEditor eventId={eventId} look={look} claim={claim} active={active && part === 'rules'} readOnly={readOnly} onChanged={onChanged} onDraft={setRules} />
+        <DrawRulesEditor eventId={eventId} look={look} claim={claim} active={active && part === 'rules'} readOnly={readOnly} onChanged={onChanged} onDraft={(lines, own) => { setRules(lines); setOwnRules(own); }} />
         <ClaimNoteEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setClaim} />
       </div>
       </div>

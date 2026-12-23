@@ -266,6 +266,7 @@ for (const width of [320, 375]) {
     await broken.close();
 
     // 自助報到與歡迎牆（T07）：後台設定與活動 QR、座位圖；手機的報到表單與錯誤訊息；已有身分的手機；控台看板；舞台歡迎牆
+    await openAdmin(page, 'live');
     await page.getByLabel(/^座位圖/).setInputFiles({ name: 'seats.png', mimeType: 'image/png', buffer: Buffer.from(makePng(900, 1400, (x, y) => [x % 256, y % 256, 60])) });
     await expect(page.getByAltText('目前的座位圖')).toBeVisible();
     await openAdmin(page, 'live');
@@ -416,7 +417,7 @@ for (const width of [320, 375]) {
     await expectMobileLayoutOk(page);
     // 中獎通知、領獎、得獎清冊（T10）：後台的得獎清冊、報到站的領獎分頁（結果卡片、名單、取消確認）、手機的中獎卡片與兌獎 QR
     const winnersPanel = page.getByTestId('winners-panel');
-    await openAdmin(page, 'live');
+    await openAdmin(page, 'results');
     await winnersPanel.scrollIntoViewIfNeeded();
     await expect(winnersPanel.getByTestId('winner-row').first()).toBeVisible();
     await expectMobileLayoutOk(page);

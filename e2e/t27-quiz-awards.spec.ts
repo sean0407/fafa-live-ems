@@ -265,7 +265,7 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   await page.goto('/app/');
   await page.getByRole('button', { name: '管理' }).click();
   const winners = page.getByTestId('winners-panel');
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'results');
   await expect(winners.getByTestId('winner-row').first()).toContainText('競賽');
 
   await phoneCtx.close();

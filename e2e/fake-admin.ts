@@ -33,7 +33,11 @@ export interface FakeAdminOptions {
   purged?: boolean;
   /** 報到設定晚多久才讀到（毫秒） */
   slowEligible?: number;
-  slowCheckin?: number;
+  slowReconcile?: number;
+  /** 揭曉過幾位得獎者（每三位一位已領、每五位一位作廢） */
+  winners?: number;
+  /** 歡迎牆與座位圖已經設好 */
+  seatmap?: string;
   /** 頁首讀到的狀態比伺服器舊（定時開放剛發生）：第一次讀到的 */
   staleStatus?: string;
 }
@@ -51,7 +55,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     animation: 'slot', rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, image: null, drawn: 0, rounds: 0, eligible: people, version: 1, kind: 'normal', autoReveal: null,
   }));
   const quizzes = o.questions ? [{ id: 'z1', name: o.long ? `${LONG}小學堂` : '公司小學堂', version: 1, questions: Array.from({ length: o.questions }, (_, i) => ({ id: `q${i}`, kind: 'single', text: `第 ${i + 1} 題：公司成立至今幾年？`, options: ['十年', '十五年'], answer: 0, limit: 20, points: 'standard', image: null })) }] : [];
-  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
+  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: o.seatmap ?? null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
   const status = o.status ?? 'draft';
   const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
   const others = Array.from({ length: o.others ?? 0 }, (_, i) => ({
@@ -72,7 +76,10 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/quizzes': () => ({ quizzes }),
     '/quiz-games': () => ({ games: [] }),
     '/stage-images': () => ({ images: [] }),
-    '/winners': () => ({ rows: [] }),
+    '/winners': () => ({ rows: Array.from({ length: o.winners ?? 0 }, (_, i) => {
+      const state = i % 5 === 4 ? 'void' : i % 3 === 0 ? 'claimed' : 'won';
+      return { id: `w${i}`, prize: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）` : `第 ${i + 1} 獎`, round: 1, method: '抽獎', name: o.long ? `Alexandria Montgomery-Featherstonehaugh ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', state, status: { void: '已作廢', claimed: '已領取', won: '未領取' }[state], claimedAt: state === 'claimed' ? new Date().toISOString() : null, station: null };
+    }) }),
     '/reconcile': () => ({ items: Array.from({ length: o.open ?? 0 }, (_, i) => issue(i)) }),
     '/roster/chars': () => ({ chars: '林小明' }),
   };
@@ -90,7 +97,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (path === '/api/events/demo' && route.request().method() === 'POST') return json({ event: { id: FAKE_ADMIN_EVENT } }, 201);
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
     if (at !== null) asked.push(at + url.search);
-    if (at === '/checkin' && o.slowCheckin) await new Promise((r) => setTimeout(r, o.slowCheckin));
+    if (at === '/reconcile' && o.slowReconcile) await new Promise((r) => setTimeout(r, o.slowReconcile));
     if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? v.attendees : [] }); }
     // 符合人數：勾越多條件越少（只求看得到數字跟著變）
     if (at === '/prizes/eligible' && o.slowEligible) await new Promise((r) => setTimeout(r, o.slowEligible));

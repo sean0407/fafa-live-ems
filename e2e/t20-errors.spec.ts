@@ -146,7 +146,7 @@ test('常見錯誤逐一觸發：訊息都說發生什麼事與該怎麼做（AC
 
   await test.step('⑤ QR 已過期（動態 QR 的截圖或舊的）', async () => {
     await openAdmin(page, 'live');
-    await page.getByLabel('參加者自己用手機報到').selectOption('dynamic');
+    await page.getByTestId('self-dynamic').check();
     await page.getByRole('button', { name: '儲存自助報到設定' }).click();
     await expect.poll(async () => (await dbAdmin('select self_checkin from events where id = $1', [eventId]))[0]!.self_checkin).toBe('dynamic');
     const phone = await phoneOn(browser, `${eventLink}#k=1700000000-abcdefghijklmnop`);

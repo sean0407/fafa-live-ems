@@ -143,7 +143,7 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
 test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束彩排一鍵清除，正式紀錄是空的（AC-LIV-03）', async ({ browser }) => {
   const { organizer, page, eventId } = await setup(browser, `彩排 ${Date.now()}`);
   const rehearsal = page.getByTestId('rehearsal-panel');
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'rehearsal');
   await expect(rehearsal).toContainText('結果不進正式紀錄');
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 700 });
@@ -155,7 +155,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   const quizId = (await dbAdmin('insert into quizzes (org_id, event_id, name, position) values ($1, $2, $3, 1) returning id', [org, eventId, '彩排試玩題']))[0]!.id as string;
   await dbAdmin(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
     values ($1, $2, $3, 1, 'single', '彩排第一題？', '["甲","乙"]', 0, 20, 'standard')`, [org, eventId, quizId]);
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'rehearsal');
   await rehearsal.getByRole('button', { name: '開始彩排' }).click();
   await expect(rehearsal.getByTestId('rehearsal-on')).toBeVisible();
   const clone = (await dbAdmin('select id from events where rehearsal_of = $1', [eventId]))[0]!.id as string;
@@ -237,12 +237,12 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   }), id);
   await expect.poll(() => saved(clone), { timeout: 20_000 }).toBe(true);
   // 結束彩排：要確認；清除後彩排的控台與舞台停止，正式紀錄是空的
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'rehearsal');
   await page.getByTestId('rehearsal-panel').getByRole('button', { name: '結束彩排並清除…' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('全部清除');
   await page.getByRole('button', { name: '確定結束彩排並清除' }).click();
   await expect(page.getByRole('status')).toContainText('彩排結束了');
-  await openAdmin(page, 'live');
+  await openAdmin(page, 'rehearsal');
   await expect(page.getByTestId('rehearsal-panel').getByRole('button', { name: '開始彩排' })).toBeVisible();
   // 審查回歸：這個瀏覽器存的彩排名單副本也清掉了
   expect(await saved(clone)).toBe(false);

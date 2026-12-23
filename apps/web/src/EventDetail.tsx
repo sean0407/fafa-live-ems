@@ -5,6 +5,7 @@ import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
 import { RosterImport } from './RosterImport';
 import { StageDefs } from '@fafa/ui/stage-defs';
+import { Help } from './Help';
 import { FontCheckCard } from './WinnerDisplay';
 import { LookEditor, type LookPart } from './Look';
 import { StageImagesPanel } from './StageImages';
@@ -40,9 +41,14 @@ export const STATUS_LABELS: Record<string, string> = { draft: '準備中', check
 const SOURCE_LABELS = { import: '', manual: '個別新增', walk_in: '現場新增' } as const;
 const TAIPEI = { timeZone: 'Asia/Taipei' } as const;
 /** 按總覽的座位要到哪一頁、哪一塊 */
-const SEAT_AT: Record<ReadyKey, { view: EventView; part?: 'prizes' | 'quiz'; at: string }> = {
+type ShowPart = 'prizes' | 'quiz';
+/** 「現場」的三塊：報到、彩排、結果 */
+type LivePart = 'live' | 'rehearsal' | 'results';
+const LIVE_PARTS: [LivePart, string][] = [['live', '報到'], ['rehearsal', '彩排'], ['results', '結果']];
+const isLive = (tab: AdminTab): tab is LivePart => tab === 'live' || tab === 'rehearsal' || tab === 'results';
+const SEAT_AT: Record<ReadyKey, { view: EventView; part?: ShowPart | LivePart; at: string }> = {
   roster: { view: 'roster', at: 'roster-import' }, prizes: { view: 'show', part: 'prizes', at: 'prizes-panel' }, quiz: { view: 'show', part: 'quiz', at: 'quiz-panel' },
-  look: { view: 'look', at: 'look-editor' }, checkin: { view: 'live', at: 'station-links' }, rehearsal: { view: 'live', at: 'rehearsal-panel' },
+  look: { view: 'look', at: 'look-editor' }, checkin: { view: 'live', part: 'live', at: 'self-options' }, rehearsal: { view: 'live', part: 'rehearsal', at: 'rehearsal-panel' },
 };
 const dayText = (date: string) => { const [, m, d] = date.slice(0, 10).split('-'); return `${Number(m)} 月 ${Number(d)} 日`; };
 const waitText = (days: number) => (days > 0 ? `，還有 ${days} 天` : days === 0 ? '，就是今天' : '');
@@ -51,8 +57,6 @@ const taipeiTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('en-GB', { ...TAIPEI, hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 const taipeiDateTime = (iso: string) => new Date(iso).toLocaleString('zh-TW', { ...TAIPEI, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
-/** 網址上的分頁和畫面的對應：獎項和問答都在「節目」裡 */
-const tabOf = (view: EventView, part: 'prizes' | 'quiz'): AdminTab => (view === 'show' ? part : view);
 
 export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   id: string;
@@ -71,21 +75,27 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   /** 修改、複製的表單另外記：換頁再回來，填到一半的還在 */
   const [form, setForm] = useState<'none' | 'edit' | 'copy'>('none');
   const [allHere, setAllHere] = useState(true);
-  const view: EventView = tab === 'prizes' || tab === 'quiz' ? 'show' : tab;
+  // 網址上的分頁和畫面的對應：獎項和問答都在「節目」裡，報到、彩排、結果都在「現場」裡
+  const view: EventView = tab === 'prizes' || tab === 'quiz' ? 'show' : isLive(tab) ? 'live' : tab;
   // 從別頁回到「節目」時，還在上次看的那一個
-  const lastPart = useRef<'prizes' | 'quiz'>('prizes');
+  const lastPart = useRef<ShowPart>('prizes');
+  const lastLive = useRef<LivePart>('live');
+  if (isLive(tab)) lastLive.current = tab;
   if (tab === 'prizes' || tab === 'quiz') lastPart.current = tab;
   const part = lastPart.current;
+  // 正在彩排的分身不能再彩排；已結束的活動不能再開彩排，但還留著的分身要能結束並清除
+  const canRehearse = !!data && !data.event.rehearsal_of && (!(data.event.status === 'ended' || data.event.status === 'readonly') || !!data.rehearsal);
+  const livePart: LivePart = lastLive.current === 'rehearsal' && data && !canRehearse ? 'live' : lastLive.current;
   /** 外觀頁正在看哪一個畫面 */
   const [lookPart, setLookPart] = useState<LookPart>('main');
   // 去過的頁才載入，載入後一直留著（只是藏起來）：換頁再回來，填到一半的東西還在
   const seen = useRef(new Set<string>());
-  seen.current.add(view === 'show' ? `show-${part}` : view);
+  seen.current.add(view === 'show' ? `show-${part}` : view === 'live' ? livePart : view);
   /** 換頁之後要捲到、並把焦點放到的那一塊 */
   const [goal, setGoal] = useState<string | null>(null);
   const page = useRef<HTMLDivElement>(null);
-  const go = (to: EventView, at: string | null = null, showPart?: 'prizes' | 'quiz') => {
-    onTab(tabOf(to, showPart ?? part));
+  const go = (to: EventView, at: string | null = null, sub?: ShowPart | LivePart) => {
+    onTab(sub ?? (to === 'show' ? part : to === 'live' ? livePart : to));
     setGoal(at);
   };
   // 換了頁（按選單或瀏覽器的上一頁）：打開一半的確認收起來，從頂端看起
@@ -260,7 +270,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         {notice && <p className="notice" role="status">{notice}</p>}
 
         <div className="adm-home" hidden={view !== 'home'}>
-          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} rehearsal={data.rehearsal ?? null} onSeat={seat} onWinners={() => go('live', 'winners-panel')} onReconcile={() => go('live', 'reconcile-panel')} status={event.status} onStale={reload} />}
+          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} rehearsal={data.rehearsal ?? null} onSeat={seat} onWinners={() => go('live', 'winners-panel', 'results')} onReconcile={() => go('live', 'reconcile-panel', 'live')} status={event.status} onStale={reload} />}
         </div>
 
         <div hidden={view !== 'roster'}>{has('roster') && <>
@@ -332,7 +342,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           </div>
           <div hidden={part !== 'prizes'}>{has('show-prizes') && <>
             <PrizesPanel eventId={id} eventName={event.name} look={data.look} closed={closed} refresh={loads} />
-            <div className="row"><button type="button" onClick={() => { setLookPart('rules'); go('look'); }}>抽獎規則與領獎說明</button></div>
+            <div className="row"><button type="button" onClick={() => { setLookPart('rules'); go('look', 'rules-editor'); }}>抽獎規則與領獎說明</button></div>
           </>}</div>
           <div hidden={part !== 'quiz'}>{has('show-quiz') && (
             <QuizPanel key={`quiz-${purges}`} eventId={id} eventName={event.name} look={data.look} closed={closed} />
@@ -346,9 +356,14 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         </>}</div>
 
         <div hidden={view !== 'live'}>
-          {has('live') && <>
-            {/* 要主辦決定的放最上面 */}
-            <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} />
+          {/* 要主辦決定的放最上面，看哪一塊都看得到 */}
+          {(has('live') || has('rehearsal') || has('results')) && <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} />}
+          <div className="seg" role="group" aria-label="現場">
+            {LIVE_PARTS.filter(([k]) => k !== 'rehearsal' || canRehearse).map(([k, t]) => (
+              <button key={k} data-testid={`seg-${k}`} aria-pressed={livePart === k} onClick={() => go('live', null, k)}>{t}</button>
+            ))}
+          </div>
+          <div hidden={livePart !== 'live'}>{has('live') && <>
             {event.status === 'draft' && (
               <section className="card stack" data-testid="open-panel">
                 <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -366,15 +381,16 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                 )}
               </section>
             )}
-            <CheckinPanel key={`checkin-${purges}`} eventId={id} status={event.status} total={usage.total} closed={closed} seatmap={data.look.seatmap}
+            <CheckinPanel key={`checkin-${purges}`} eventId={id} status={event.status} eventName={event.name} total={usage.total} closed={closed} look={data.look}
               onLookChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} onStatusChanged={reload} />
-            {/* 已結束的活動不能再開彩排；但還留著的彩排分身要能結束並清除 */}
-            {!rehearsing && (!closed || !!data.rehearsal) && (
+          </>}</div>
+          <div hidden={livePart !== 'rehearsal'}>
+            {has('rehearsal') && canRehearse && (
               <section className="card stack" data-testid="rehearsal-panel">
-                <h3 style={{ margin: 0 }}>彩排</h3>
+                <h2 style={{ margin: 0 }}>彩排 <Help label="彩排說明">彩排在另外複製出來的分身上進行：用真的名單、獎項、題庫，怎麼試都不會動到正式紀錄。舞台會標示「彩排」，結束時一鍵清除。</Help></h2>
                 {data.rehearsal ? (
                   <>
-                    <p style={{ margin: 0 }} data-testid="rehearsal-on">彩排進行中。彩排用的是這場活動的分身，怎麼試都不會動到正式紀錄；舞台會標示「彩排」。</p>
+                    <p style={{ margin: 0 }} data-testid="rehearsal-on">彩排進行中，不會動到正式紀錄。</p>
                     <div className="row">
                       <a className="btn primary" href={`/live/console/${data.rehearsal}`} target="_blank" rel="noopener">開啟彩排控台</a>
                       <button onClick={() => onOpen(data.rehearsal!)}>彩排的報到與名單</button>
@@ -384,13 +400,13 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                   </>
                 ) : (
                   <>
-                    <p className="muted" style={{ margin: 0 }}>用真的名單、獎項、題庫試抽、試玩一次。彩排在另外複製出來的分身上進行，結果不進正式紀錄，結束時一鍵清除。</p>
-                    <label className="row" style={{ gap: 8 }}>
+                    <p style={{ margin: 0 }}>用真的名單、獎項、題庫走一次，結果不進正式紀錄。</p>
+                    <label className="check">
                       <input type="checkbox" checked={allHere} onChange={(e) => setAllHere(e.target.checked)} />
-                      <span>名單上的人都先算已報到（可以直接試抽；不勾就自己試報到）</span>
+                      <span>名單上的人都先算已報到，直接試抽</span>
                     </label>
                     <div className="row">
-                      <button disabled={busy} onClick={() => void act(async () => {
+                      <button className="primary" disabled={busy} onClick={() => void act(async () => {
                         await api(`/events/${id}/rehearsal`, { method: 'POST', body: JSON.stringify({ allHere }) });
                         return '彩排開始了：請按「開啟彩排控台」。';
                       })}>開始彩排</button>
@@ -399,11 +415,11 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                 )}
               </section>
             )}
+          </div>
+          <div hidden={livePart !== 'results'}>{has('results') && <>
             <WinnersPanel key={`winners-${purges}`} eventId={id} />
-          </>}
-          {has('live') && (
             <ControlImport eventId={id} closed={event.status === 'readonly'} onDone={() => setImported((n) => n + 1)} />
-          )}
+          </>}</div>
         </div>
 
         <div hidden={view !== 'settings'}>{has('settings') && <>

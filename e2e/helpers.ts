@@ -91,7 +91,7 @@ export async function createEvent(page: Page, name: string): Promise<string> {
   return page.url();
 }
 
-export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'look' | 'winner' | 'rules' | 'live' | 'settings';
+export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'look' | 'winner' | 'rules' | 'live' | 'rehearsal' | 'results' | 'settings';
 /** 後台活動頁：換到某一頁（已經在那一頁就不動）。獎項和問答都在「節目」裡。 */
 export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
   const press = async (id: string, now: string) => {
@@ -104,6 +104,11 @@ export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
   if (tab === 'look' || tab === 'winner' || tab === 'rules') {
     await press('nav-look', 'aria-current');
     return press(`look-${tab === 'look' ? 'main' : tab}`, 'aria-pressed');
+  }
+  // 現場頁一次看一塊：報到、彩排、結果
+  if (tab === 'live' || tab === 'rehearsal' || tab === 'results') {
+    await press('nav-live', 'aria-current');
+    return press(`seg-${tab}`, 'aria-pressed');
   }
   const part = tab === 'prizes' || tab === 'quiz';
   await press(`nav-${part ? 'show' : tab}`, 'aria-current');
