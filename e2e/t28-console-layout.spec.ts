@@ -273,3 +273,26 @@ test('審查回歸：離線自動揭曉只換大螢幕，不把操作者正在�
   await expect(page.getByTestId('console-scene')).toHaveText('抽獎', { timeout: 15_000 });
   await expect(page.getByTestId('board')).toBeVisible();
 });
+
+for (const width of [320, 375, 768, 1366] as const) {
+  test(`打開控台時畫面不會跳來跳去（${width} 寬）：狀態一個一個出來，不把按鈕往下推`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await page.addInitScript(() => {
+      const w = window as unknown as { moved: { by: number; what: string }[] };
+      w.moved = [];
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean; sources: { node: Element | null }[] }[]) {
+          if (!e.hadRecentInput) w.moved.push({ by: e.value, what: e.sources.map((s) => (s.node as HTMLElement | null)?.className ?? s.node?.nodeName ?? '').join('、') });
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    await fakeConsole(page);
+    await page.goto(`${base}/live/console/${FAKE_EVENT}`);
+    await expect(page.getByTestId('console-ready')).toBeVisible();
+    await expect(page.locator('.con-event')).toBeVisible();
+    await expect(page.getByTestId('draw-next')).toBeVisible();
+    await page.waitForTimeout(500);
+    const moved = await page.evaluate(() => (window as unknown as { moved: { by: number; what: string }[] }).moved);
+    expect(moved.reduce((n, m) => n + m.by, 0), JSON.stringify(moved)).toBeLessThanOrEqual(0.1);
+  });
+}

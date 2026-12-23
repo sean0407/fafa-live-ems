@@ -67,6 +67,13 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .con-top h1 { margin: 0; font-size: 24px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .con-event { font-size: 17px; font-weight: 600; font-family: var(--f-hei); overflow-wrap: anywhere; min-width: 0; }
 .con-lights { flex: 1 1 auto; }
+/* 手機與平板：標題、狀態、按鈕各佔固定的一列。狀態是一個一個讀到的，先留好位置，才不會每多一個就把下面往下推 */
+@media (max-width: 999px) {
+  .con-top > h1, .con-top > .con-lights { flex: 1 0 100%; }
+  .con-top > h1 { min-height: 1.5em; }
+  .con-lights { min-height: 30px; }
+}
+@media (max-width: 479px) { .con-lights { min-height: 62px; align-content: start; } }
 .con-alert { justify-content: space-between; }
 .con-alert > span { flex: 1 1 260px; min-width: 0; }
 /* 要備份時：手機上捲到哪裡都看得到 */
