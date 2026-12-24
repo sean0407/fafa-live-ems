@@ -48,7 +48,7 @@ export function StageImagesPanel({ eventId, closed }: { eventId: string; closed:
   const list = images ?? [];
   return (
     <section className="card stack" data-testid="stage-images">
-      <h2 style={{ margin: 0 }}>舞台圖片（{list.length}／{STAGE_IMAGE_LIMIT}） <Help label="舞台圖片說明">贊助商、菜單、節目表這類圖片。活動當天在控台的「舞台場景」按一下就會放上大螢幕，整張都看得到，不會裁切。賓客的手機不會顯示。</Help></h2>
+      <h2 style={{ margin: 0 }}>舞台圖片（{list.length}／{STAGE_IMAGE_LIMIT}） <Help label="舞台圖片說明">贊助商、菜單、節目表這類圖片。活動當天在控台的「大螢幕放」按一下就會放上大螢幕，整張都看得到，不會裁切。賓客的手機不會顯示。</Help></h2>
       {images && list.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有圖片。</p>}
       {list.length > 0 && (
         <ul className="prize-list" data-testid="stage-image-list">

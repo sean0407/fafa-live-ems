@@ -266,7 +266,7 @@ function AdminLook() {
           {ADMIN_THEMES.map((t) => <option key={t} value={t}>{ADMIN_THEME_LABELS[t]}</option>)}
         </select>
       </label>
-      <Help label="外觀說明">只換後台在這台裝置上的樣子，不影響其他人。舞台、手機、控台用的是每場活動自己的主題（在活動的「主視覺」設定）。</Help>
+      <Help label="外觀說明">只換後台在這台裝置上的樣子，不影響其他人。舞台、手機、控台用的是每場活動自己的主題（在活動的「外觀」設定）。</Help>
     </span>
   );
 }

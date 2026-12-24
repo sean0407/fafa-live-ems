@@ -627,7 +627,7 @@ describe('排程這一側（資料庫真的連不上）', () => {
       }
       expect(texts()).toHaveLength(1);
       expect(texts()[0]).toContain('定時開放報到的排程失敗');
-      expect(texts()[0]).toContain('請主辦到活動頁按「開放報到」');
+      expect(texts()[0]).toContain('請主辦到後台「現場」的「報到」按「開放報到」');
       expect(texts()[0]).not.toContain('活動到期轉成唯讀');
     } finally { db.close(); }
   }, 20_000);

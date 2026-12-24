@@ -402,7 +402,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
         {local && <p className="muted" style={{ margin: 0 }} data-testid="draw-offline-note">離線進行：用這台電腦上的名單與同一套規則抽獎，結果記在這台並標示「離線產生」，回到線上後補傳。</p>}
         {!board && !error && <p className="muted" style={{ margin: 0 }}>讀取獎項中⋯</p>}
         {board?.status === 'draft' && <p className="muted" style={{ margin: 0 }}>開放報到之後才能抽獎。</p>}
-        {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項，請先到後台的活動頁新增。</p>}
+        {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項，請先到後台的「節目」新增。</p>}
         {!spinning && draw?.phase === 'revealed' && (
           <div className="stack" data-testid="draw-result">
             <p style={{ margin: 0 }}>
