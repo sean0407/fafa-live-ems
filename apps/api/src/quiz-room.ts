@@ -3,7 +3,7 @@
  * 每個角色看得到什麼、截止時怎麼把收到的答案算成分數、排行榜與每個人的結果。
  */
 import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
-import type { QuizBoardRow, QuizGroupRow, QuizResult, QuizView, TeamView } from '@fafa/protocol';
+import type { QuizBoardRow, QuizGroupRow, QuizResult, QuizTook, QuizView, TeamView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
 
 /** 開始時抄下來的一題（含正解）。 */
@@ -36,6 +36,8 @@ export interface RoomQuiz {
   endSynced?: boolean;
   /** 截止時有幾片沒收到答案（那幾片的人這題沒有分數，控台要看得到） */
   missing?: number;
+  /** 這一題截止到排行榜算好，各段花多久 */
+  took?: QuizTook;
   /** 排行榜列前幾名（5 或 10，開始時控台選的） */
   top?: number;
   /** 控台選的舞台排行（個人、各桌平均、各部門平均）與平均分；問答往下走或作廢題目就清掉，回到原本的畫面 */
@@ -118,6 +120,7 @@ export function quizView(rq: RoomQuiz, eventId: string, who: QuizAudience, count
   if (f.end !== undefined) v.end = f.end;
   if (f.podium) v.podium = f.podium;
   if (who === 'console' && rq.missing && f.phase !== 'ended') v.missing = rq.missing;
+  if (who === 'console' && rq.took && f.phase === 'closed') v.took = rq.took;
   const q = f.idx >= 0 ? rq.questions[f.idx] : undefined;
   if (q && f.phase !== 'podium' && f.phase !== 'ended') {
     if (who === 'attendee') {

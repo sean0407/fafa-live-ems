@@ -136,6 +136,15 @@ describe('有分片的答案沒收到（審查回歸）', () => {
   });
 });
 
+describe('截止到排行榜的計時', () => {
+  it('只有控台、只在截止那一刻看得到；舞台與手機、公布答案之後都沒有', () => {
+    const took = { late: 5, collect: 80, slowest: 70, tries: 1, record: 300, standings: 200, total: 585 };
+    expect(quizView({ ...at('closed'), took }, 'ev', 'console').took).toEqual(took);
+    expect(quizView({ ...at('reveal'), took }, 'ev', 'console').took).toBeUndefined();
+    for (const who of ['stage', 'attendee'] as const) expect(quizView({ ...at('closed'), took }, 'ev', who).took).toBeUndefined();
+  });
+});
+
 describe('提前結束（審查回歸）', () => {
   it('房間最後的截止時間比分片知道的早：超過新截止加寬限的答案不算', () => {
     const q = questions[0]!;

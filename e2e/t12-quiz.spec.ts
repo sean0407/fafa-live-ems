@@ -123,6 +123,11 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await page.getByRole('button', { name: '確定開放報到' }).click();
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+  // 掛好再重新整理，才收得到這一條連線的每一則
+  const consoleFrames: string[] = [];
+  consolePage.on('websocket', (ws) => ws.on('framereceived', (f) => consoleFrames.push(String(f.payload))));
+  await consolePage.reload();
+  await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stagePage.setViewportSize({ width: 1920, height: 1080 });
@@ -186,6 +191,12 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
 
   // 時間到 → 收答案計分 → 截止；公布答案
   await expect(qc.getByTestId('quiz-phase')).toHaveText('已截止', SLOW);
+  // 截止到排行榜算好，各段花多久：控台收得到（查偶爾變慢用），手機收不到
+  const took = consoleFrames.map((x) => /"took":(\{[^}]*\})/.exec(x)?.[1]).filter((x) => x !== undefined).map((x) => JSON.parse(x) as Record<string, number>);
+  expect(took.length).toBeGreaterThan(0);
+  expect(took[0]).toMatchObject({ tries: 1 });
+  expect(took[0]!.total).toBe(took[0]!.late! + took[0]!.collect! + took[0]!.record! + took[0]!.standings!);
+  expect(frames.some((x) => x.includes('"took"'))).toBe(false);
   // AC-UXD-06 ⑩：作答時間已過，說清楚接下來做什麼
   await expect(phones[4]!.getByText('時間到，這一題你沒有作答。請看大螢幕，等下一題。')).toBeVisible();
   const answers = await dbAdmin('select a.choice, a.correct, a.points from quiz_answers a join quiz_games g on g.id = a.game_id where g.event_id = $1 order by a.correct desc, a.points desc', [eventId]);

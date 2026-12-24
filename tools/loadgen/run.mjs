@@ -560,6 +560,8 @@ try {
         rec.boardReadyMs = closed.wall + consoleOffset - (closed.v.end + GRACE_MS);
         rec.serverCount = closed.v.count ?? 0;
         rec.missing = closed.v.missing ?? 0;
+        // 伺服器自己量的各段毫秒數：late 晚開始、collect 收答案、record 寫資料庫、standings 算排名
+        rec.took = closed.v.took ?? null;
         // 截止後立刻公布答案、立刻進排行榜
         const reveal = quizWatch.wait('console', ofGame((v) => v.idx === idx && v.phase === 'reveal'), 10000);
         await cmd('next');

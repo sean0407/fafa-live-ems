@@ -81,6 +81,10 @@ describe('問答報告（AC-SCL-01 審查）', () => {
     expect(s.board.show.within2s).toBe(0.5);
     expect(s.board.show.missing).toBe(1);
     expect(s.perQuestion[0]).toMatchObject({ boardReadyMs: 2500, boardShowMs: 300 });
+    // 伺服器量的各段時間照樣寫進報告；舊版伺服器沒有就是 null
+    const took = { late: 3, collect: 90, slowest: 80, tries: 1, record: 400, standings: 300, total: 793 };
+    expect(quizStats({ planned: 1, phones: 100, perQuestion: [rec(0, { took })] }).perQuestion[0].took).toEqual(took);
+    expect(s.perQuestion[0].took).toBeNull();
   });
 
   it('沒有送出任何答案時接受率是 0，不是 NaN', () => {

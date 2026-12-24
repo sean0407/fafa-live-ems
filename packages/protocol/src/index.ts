@@ -105,6 +105,8 @@ export interface QuizView {
   board?: QuizBoardRow[];
   /** 只給控台：這一題截止時有幾片沒收到答案（那些人這題沒有分數） */
   missing?: number;
+  /** 只給控台、只在截止那一刻：從時間到到排行榜算好，每一段花多久（毫秒），查偶爾變慢用 */
+  took?: QuizTook;
   /** 頒獎台：要揭曉的名次（由第 3 名往第 1 名）與已經揭曉了幾個 */
   podium?: { tiers: number[]; shown: number };
   /** 頒獎台：前 3 名並列太多、舞台放不下的人數（完整名次看匯出） */
@@ -116,6 +118,19 @@ export interface QuizView {
   by?: 'person' | 'table' | 'dept';
   groups?: QuizGroupRow[];
   groupsMore?: { n: number; tied: number };
+}
+/** 截止到排行榜算好，各段花的毫秒數。沒有個資。 */
+export interface QuizTook {
+  /** 該收答案的時間到了，過多久才真的開始 */
+  late: number;
+  /** 向每一片收答案（重試等待也算在內）、其中最慢的一片、試了幾次 */
+  collect: number;
+  slowest: number;
+  tries: number;
+  /** 成績寫進資料庫、算出排名 */
+  record: number;
+  standings: number;
+  total: number;
 }
 /** 舞台模式問答的階段（流程見 packages/core 的 team-quiz.ts）。 */
 export type TeamPhase = 'lobby' | 'question' | 'answer' | 'scores' | 'final' | 'ended';

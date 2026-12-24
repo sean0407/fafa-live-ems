@@ -100,6 +100,7 @@ export function quizStats({ planned, phones, perQuestion }) {
       ok: q.outcomes.ok ?? 0, okInTime: q.okInTime ?? 0, serverCount: q.serverCount ?? null, missing: q.missing ?? 0,
       boardReadyMs: q.boardReadyMs == null ? null : Math.round(q.boardReadyMs),
       boardShowMs: q.boardShowMs == null ? null : Math.round(q.boardShowMs),
+      took: q.took ?? null,
     })),
   };
 }

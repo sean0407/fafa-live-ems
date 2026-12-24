@@ -118,9 +118,8 @@ export class EventRoom extends DurableObject<Env> {
   /** 問答的指令、計時、收答案一律排隊一個一個做（中間有等資料庫或分片，不能交錯） */
   private quizChain: Promise<unknown> = Promise.resolve();
   private countTimer: ReturnType<typeof setTimeout> | null = null;
-  private collectTries = 0;
   /** 這一題已經收到的分片：重試時只向還沒回的分片要 */
-  private collected: { round: number; rows: Map<number, AnswerRow[]> } | null = null;
+  private collected: { round: number; rows: Map<number, AnswerRow[]>; tries: number; since: number; slowest: number } | null = null;
   /** 截止時算好的累計（公布答案時直接用，不必再讀一次資料庫） */
   private lastStandings: { game: string; idx: number; st: Standings } | null = null;
   /** 排行榜每重算一次（計分、作廢）加一：比它早開始讀的資料庫結果不能蓋掉新的 */
@@ -960,6 +959,7 @@ export class EventRoom extends DurableObject<Env> {
         if (ticked.phase === 'open' && rq.flow.phase !== 'open') {
           rq.dist = undefined;
           rq.missing = undefined;
+          rq.took = undefined;
           this.collected = null;
           for (const [k, [r]] of Object.entries(state.quizCounts ?? {})) if (r < ticked.round) delete state.quizCounts![k];
         }
@@ -971,7 +971,7 @@ export class EventRoom extends DurableObject<Env> {
         return;
       }
       const due = flowDueAt(rq.flow);
-      if (rq.flow.phase === 'closing' && due !== null && now >= due) await this.collectAndScore(state, rq);
+      if (rq.flow.phase === 'closing' && due !== null && now >= due) await this.collectAndScore(state, rq, due);
       else if (rq.flow.phase === 'ended' && !rq.endSynced) await this.endQuiz(state);
     });
   }
@@ -980,27 +980,33 @@ export class EventRoom extends DurableObject<Env> {
    * 截止：向每一片收這一題的答案，算分寫進資料庫，排行榜算好之後才進「截止」。
    * 有分片沒回應就等一下再向那幾片要（已經收到的留著）；試了幾次還是沒有，就用收到的先算，控台會看到少了幾片。
    */
-  private async collectAndScore(state: RoomState, rq: RoomQuiz): Promise<void> {
+  private async collectAndScore(state: RoomState, rq: RoomQuiz, due: number): Promise<void> {
     const f = rq.flow;
     const q = rq.questions[f.idx]!;
-    if (this.collected?.round !== f.round) this.collected = { round: f.round, rows: new Map() };
-    const got = this.collected.rows;
+    if (this.collected?.round !== f.round) this.collected = { round: f.round, rows: new Map(), tries: 0, since: Date.now(), slowest: 0 };
+    const c = this.collected;
+    const got = c.rows;
+    const asked = Date.now();
+    c.slowest = 0;
     const ask = (state.shards ?? []).filter((i) => !got.has(i));
     const results = await Promise.allSettled(ask.map((i) => {
       const stub = this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${state.eventId}:${i}`), { locationHint: 'apac' });
-      return withTimeout(stub.collect(state.eventId, i, f.round), FANOUT_TIMEOUT_MS, '分片沒有回應');
+      return withTimeout(stub.collect(state.eventId, i, f.round), FANOUT_TIMEOUT_MS, '分片沒有回應').finally(() => { c.slowest = Math.max(c.slowest, Date.now() - asked); });
     }));
     results.forEach((r, k) => { if (r.status === 'fulfilled') got.set(ask[k]!, r.value); });
     const missing = (state.shards ?? []).filter((i) => !got.has(i)).length;
-    this.collectTries += 1;
-    if (missing > 0 && this.collectTries < COLLECT_TRIES) {
+    c.tries += 1;
+    if (missing > 0 && c.tries < COLLECT_TRIES) {
       await this.ctx.storage.setAlarm(Date.now() + QUIZ_RETRY_MS);
       return;
     }
     if (missing > 0) this.logQuiz('collect_partial', new Error(`${missing} 片沒有回應`));
+    const collectedAt = Date.now();
+    let recordedAt = collectedAt;
     try {
       const scored = scoreAnswers([...got.values()].flat(), q, f.at!, f.end!);
       rq.dist = await this.db<number[]>('select app.quiz_record($1, $2, $3, $4::jsonb) as v', [state.eventId, rq.game, f.idx, JSON.stringify(scored)]);
+      recordedAt = Date.now();
       const st = await this.db<Standings>('select app.quiz_standings($1, $2, $3) as v', [state.eventId, rq.game, f.idx]);
       rq.board = boardOf(st, rq.top);
       ({ rows: rq.podium, more: rq.podiumMore } = podiumOf(st));
@@ -1011,7 +1017,10 @@ export class EventRoom extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(Date.now() + QUIZ_RETRY_MS);
       return;
     }
-    this.collectTries = 0;
+    const done = Date.now();
+    rq.took = { late: c.since - due, collect: collectedAt - c.since, slowest: c.slowest, tries: c.tries, record: recordedAt - collectedAt, standings: done - recordedAt, total: done - due };
+    // 正式活動也留一筆：只有數字，沒有姓名
+    console.log(JSON.stringify({ at: 'quiz_closed', event: state.eventId, idx: f.idx, shards: (state.shards ?? []).length, answers: got.size > 0 ? [...got.values()].reduce((n, r) => n + r.length, 0) : 0, ...rq.took }));
     this.collected = null;
     rq.missing = missing > 0 ? missing : undefined;
     rq.flow = closeFlow(rq.flow);
