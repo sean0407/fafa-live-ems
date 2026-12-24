@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADDONS, EARLY_BIRD_END, ntd, quote, tierFor, TIERS, usableUntil, type TierKey } from '../src/index.js';
+import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, ntd, quote, tierFor, TIERS, usableUntil, type TierKey } from '../src/index.js';
 
 // AC-PLT-04：每個級距的邊界人數、加購、折扣組合、早鳥截止前後一分鐘。
 
@@ -87,5 +87,17 @@ describe('使用期限', () => {
 
   it('金額顯示', () => {
     expect(ntd(58800)).toBe('NT$58,800');
+  });
+
+  // 2026-12-24 定案的工作範圍寫死在這裡：官網、條款、下單頁都照它說，改之前要先問過
+  it('加購各做什麼：代客設定只管活動前；遠端顧場不含匯入名單、由主辦操作；到場控台由我們操作', () => {
+    expect(ADDON_SCOPE.map((r) => [r.task, r.by.setup, r.by.remote, r.by.onsite])).toEqual([
+      ['匯入名單，設好獎項與題目', true, false, false],
+      ['活動前彩排一次', false, '視訊', true],
+      ['入席前 1 小時確認設備連線', false, '線上', '到場'],
+      ['活動中待命，排除問題', false, '線上', '到場'],
+      ['操作控台的人', false, '你', '我們'],
+      ['散場後確認中獎清冊', false, true, true],
+    ]);
   });
 });

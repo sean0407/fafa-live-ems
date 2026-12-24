@@ -135,8 +135,15 @@ describe('官網（T20）', () => {
     const terms = text(pages['/terms']);
     for (const say of ['已經匯款的全額退還', '不退款，但可以免費改期一次', '還沒開放報到時改', '原本活動日的一年後']) expect(terms).toContain(say);
     // 加購的人力服務（2026-12-24）：條款逐項寫出做什麼、不做什麼
-    for (const a of ADDONS) expect(terms).toContain(a.short === '到場控台' ? '到場控台人員' : a.short);
-    for (const say of ['我們的人員不到現場', '以活動進行 3 小時估算', '下單前先確認檔期', '得獎爭議的決定', '只能以電話協助']) expect(terms).toContain(say);
+    const item = (name: string) => { const at = pages['/terms']!.indexOf(`<li><strong>${name}：</strong>`); expect(at, name).toBeGreaterThan(0); return pages['/terms']!.slice(at, pages['/terms']!.indexOf('</li>', at)); };
+    // 審查回歸：對照表勾了的工作，條款那一項也要寫到（到場控台原本只寫了操作與彩排）
+    for (const say of ['匯入名單', '設定獎項與題目', '不含活動當天的支援']) expect(item('代客設定')).toContain(say);
+    for (const say of ['不到現場', '彩排一次', '入席前 1 小時', '排除問題', '中獎清冊']) expect(item('當晚遠端顧場')).toContain(say);
+    for (const say of ['操作控台', '彩排一次', '入席前 1 小時', '排除問題', '中獎清冊', '交通費另計']) expect(item('到場控台人員')).toContain(say);
+    // 審查回歸：遠端接手控台會讓現場那台的斷網備援停用，要先講
+    expect(item('當晚遠端顧場')).toContain('斷網備援也會停用');
+    for (const say of ['以活動進行 3 小時估算', '下單前先確認檔期', '得獎爭議的決定', '只能以電話協助', '看得到組織裡所有活動']) expect(terms).toContain(say);
+    expect(terms).not.toContain('得獎清冊');
     // 快速上手也要寫 PIN 不是加密（AC-OFF-03）
     expect(text(pages['/guide'])).toContain('PIN 只擋住畫面，不是加密');
   });

@@ -26,17 +26,17 @@ export const ADDONS: readonly Addon[] = [
   { key: 'remote', price: 6000, label: '當晚遠端顧場（含一次遠端彩排）', short: '遠端顧場',
     note: '你操作，我們在線上陪同：活動前視訊彩排一次，當天從入席前 1 小時待命到散場後半小時。不到現場。' },
   { key: 'onsite', price: 15000, label: '到場控台人員（含彩排，交通另計）', short: '到場控台',
-    note: '我們派人到會場操作控台，活動前彩排一次。交通費另計；不含主持，也不帶投影與網路設備。' },
+    note: '我們派人到會場操作控台，活動前彩排一次，當天從入席前 1 小時到散場後半小時。交通費另計；不含主持，也不帶電腦、投影與網路設備。' },
 ];
 
 /** 三種人力服務各做什麼（官網對照表）。true＝有，false＝沒有，文字＝怎麼做。 */
 export const ADDON_SCOPE: readonly { task: string; by: Record<AddonKey, boolean | string> }[] = [
   { task: '匯入名單，設好獎項與題目', by: { setup: true, remote: false, onsite: false } },
   { task: '活動前彩排一次', by: { setup: false, remote: '視訊', onsite: true } },
-  { task: '入席前 1 小時檢查設備', by: { setup: false, remote: '線上', onsite: '到場' } },
+  { task: '入席前 1 小時確認設備連線', by: { setup: false, remote: '線上', onsite: '到場' } },
   { task: '活動中待命，排除問題', by: { setup: false, remote: '線上', onsite: '到場' } },
   { task: '操作控台的人', by: { setup: false, remote: '你', onsite: '我們' } },
-  { task: '散場後確認得獎清冊', by: { setup: false, remote: true, onsite: true } },
+  { task: '散場後確認中獎清冊', by: { setup: false, remote: true, onsite: true } },
 ];
 
 /** 早鳥 8 折：在這個時間「之前」建立的訂單（2027-03-31 23:59:59 台北時間以前）。 */

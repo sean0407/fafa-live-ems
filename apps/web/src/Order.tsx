@@ -206,6 +206,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
           </fieldset>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend><strong>加購</strong>（由我們的人員提供服務，下單前請先確認檔期）</legend>
+            <span className="muted">以活動進行 3 小時估算。我們的人員要由你加入組織才能協助。</span>
             {ADDONS.map((a) => (
               <div key={a.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <label style={{ ...CHOICE, minWidth: 0 }} data-testid="addon-choice">
