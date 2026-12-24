@@ -68,7 +68,7 @@ class Wall {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     this.el.width = Math.round(w * this.d); this.el.height = Math.round(h * this.d);
     this.gl.viewport(0, 0, this.el.width, this.el.height);
-    this.cell = Math.max(2, Math.round((w < 700 ? 2.5 : Math.max(4, w / 300)) * this.d));
+    this.cell = Math.max(2, Math.round((w < 700 ? 2.5 : Math.max(5, w / 280)) * this.d));
     this.cols = this.el.width / this.cell; this.rows = this.el.height / this.cell;
     for (const s of this.src) { s.c.width = Math.ceil(this.cols); s.c.height = Math.ceil(this.rows); }
   }

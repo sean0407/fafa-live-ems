@@ -28,7 +28,7 @@ export const damp = (a: number, b: number, speed: number, dt: number) => a + (b 
 
 /**
  * 一直畫，但是：分頁在背景、場景被蓋住時停；減少動態時只在有變化後畫一小段；
- * 連續 24 張都慢於 45 毫秒（非常慢的算四張）就叫 slow 降一級，降到底還慢就改成有變化才畫、直接跳到結果（顯示卡不夠力的電腦，捲動和按鈕不能跟著卡）。
+ * 連續 24 張都慢於 45 毫秒（慢於 90 的算四張，慢於 400 的算十二張）就叫 slow 降一級，降到底還慢就改成有變化才畫、直接跳到結果（顯示卡不夠力的電腦，捲動和按鈕不能跟著卡）。
  */
 export function ticker(frame: (dt: number, now: number) => void, setup: Setup, slow: (level: number) => boolean) {
   let on = false;
@@ -44,8 +44,15 @@ export function ticker(frame: (dt: number, now: number) => void, setup: Setup, s
     const gap = now - last;
     last = now;
     frame(Math.min(0.05, Math.max(0.001, gap / 1000)), now);
-    late = gap > 45 && gap < 1000 ? late + (gap > 90 ? 4 : 1) : 0;
-    if (late >= 24 && !setup.still) { late = 0; if (!slow((level += 1))) { setup.still = true; heavy = true; until = now + 300; } }
+    // 一張要畫一秒以上的電腦也算（停下來再開始時 last 會重設，不會把休息的時間算進來）
+    late = gap > 45 ? late + (gap > 400 ? 12 : gap > 90 ? 4 : 1) : 0;
+    if (late >= 24 && !heavy) {
+      late = 0;
+      // 本來就不做動畫的（減少動態）沒有等級可降，直接改成只畫兩三張
+      // 慢成這樣（用處理器硬畫）降一級也救不回來，直接降到底
+      if (!setup.still && gap > 150 && level === 0) slow((level += 1));
+      if (setup.still || !slow((level += 1))) { setup.still = true; heavy = true; until = now + 300; }
+    }
     next();
   };
   const next = () => {

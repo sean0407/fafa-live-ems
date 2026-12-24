@@ -109,9 +109,10 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   expect(errors).toEqual([]);
 });
 
-// 只看規則，一開始就用減少動態打開：一次抽 18 個人，場景一直動的話很慢
+// 只看規則：場景的檔案擋掉、用減少動態打開。場景跟不跟得上由下面「場景」的測試負責
 test('審查回歸：18 個人抽完再按重抽，照樣留下作廢那一筆，並說明名單重新開始；原本的紀錄不會不見', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/play/assets/hall-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export {}' }));
   const { errors } = await open(page);
   const plate = page.getByTestId('hero-draw');
   const won = page.getByTestId('hero-won');
@@ -296,6 +297,8 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
 
 for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
   test(`版面 ${style} ${width}：不橫向捲動、字不擠成直排、按鈕夠大、無障礙沒有問題、文字不多 @layout`, async ({ page }) => {
+    // 雲端沒有顯示卡，3D 用軟體畫比較慢：只放寬時間
+    test.setTimeout(150_000);
     const { errors } = await open(page, width, 800, style);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/first-${style}-${width}.png` });
     await demos(page);
