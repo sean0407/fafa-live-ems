@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLook, contrast, DEFAULT_THEME, lookColors, normalizeHex, normalizeTheme, publicLook, THEME_PRIMARY, THEMES } from '../src/color';
-import { MIN_TEXT_CONTRAST, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
+import { MIN_TEXT_CONTRAST, popColor, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
 import { applyTheme, claimWebFont, resetWebFontClaim, THEME_FONTS, themeFontUrls } from '../src/theme-apply';
 import { OPTION_PALETTES, optionLook } from '../src/quiz-look';
 
@@ -29,7 +29,7 @@ describe('主題名稱', () => {
   it('主辦沒選主色時用這個主題的預設主色；選了就用選的', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     for (const t of THEMES) {
-      expect(buildLook(id, { theme: t })).toMatchObject({ primary: THEME_PRIMARY[t], custom: false });
+      expect(buildLook(id, { theme: t, flat: true })).toMatchObject({ primary: THEME_PRIMARY[t], custom: false });
       expect(buildLook(id, { theme: t, primary: '#123456' })).toMatchObject({ primary: '#123456', custom: true });
       expect(lookColors(null, t).primary).toBe(THEME_PRIMARY[t]);
       expect(normalizeHex(THEME_PRIMARY[t])).toBe(THEME_PRIMARY[t]);
@@ -171,6 +171,22 @@ describe('字型檔（U129 選 a）', () => {
     expect(claimWebFont('broadcast')).toBe(true);
     expect(claimWebFont('newspaper')).toBe(false);
     resetWebFontClaim();
+  });
+  it('摸彩箱的大字是宋體：和號外同一個檔；離線資料兩種都存（演不動退回平面版時用黑體）', () => {
+    resetWebFontClaim();
+    expect(claimWebFont('ticket', 'box')).toBe(true);
+    expect(claimWebFont('newspaper')).toBe(true);
+    expect(claimWebFont('ticket')).toBe(false);
+    resetWebFontClaim();
+    expect(themeFontUrls('ticket', 'box')).toEqual(['/fonts/fafa-serif-900.woff2', ...themeFontUrls('ticket')]);
+    expect(themeFontUrls('roundtable', 'hall')).toEqual(themeFontUrls('roundtable'));
+    expect(themeFontUrls('broadcast', 'wall')).toEqual(themeFontUrls('broadcast'));
+  });
+  it('場景底色上的大標：任何主色都看得清楚（大字的對比 3 以上）', () => {
+    for (const theme of THEMES) for (let n = 0; n < 4096; n += 7) {
+      const c = `#${n.toString(16).padStart(3, '0').replace(/./g, '$&$&')}`;
+      expect(contrast(popColor(theme, c), themeVars(theme, c, 'tool')['--ground']!), `${theme} ${c}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('每個主題剛好一個中文字型檔（控台會存起來，離線時舞台也有）；圓桌與摸彩券的只給舞台用', () => {

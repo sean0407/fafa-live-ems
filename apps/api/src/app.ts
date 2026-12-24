@@ -1217,7 +1217,7 @@ app.post('/api/live/:eventId/team/command', async (c) => {
 
 // ---------------------------------------------------------------- 主視覺（公開）
 // 主色、logo、背景圖會投在大螢幕上，不是機密：舞台與參加者手機用活動編號就能讀，不必登入。
-type LookRow = { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; claim?: unknown } | null;
+type LookRow = { theme?: unknown; flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; claim?: unknown } | null;
 
 /** 公開的主視覺端點每次沒命中快取都要讀資料庫：同一個來源太頻繁就請它稍等（門檻和換憑證一樣，各算各的）。 */
 async function lookAllowed(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<boolean> {
@@ -2100,12 +2100,14 @@ async function lookOf(q: Query, eventId: string) {
 orgScoped.put('/events/:id/look', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; winner?: unknown; rules?: unknown; claim?: unknown };
+  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; winner?: unknown; rules?: unknown; claim?: unknown };
   const setTheme = body.theme !== undefined;
+  const setFlat = body.flat !== undefined;
+  if (setFlat && typeof body.flat !== 'boolean') return err(RULE_ERRORS.bad_scene![0], 400, 'bad_scene');
   const setWinner = body.winner !== undefined;
   const setRules = body.rules !== undefined;
   const setClaim = body.claim !== undefined;
-  const setColor = body.primary !== undefined || (!setTheme && !setWinner && !setRules && !setClaim);
+  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setWinner && !setRules && !setClaim);
   // 抽獎規則：null 或空白表示改回自動產生
   const rules = setRules ? normalizeDrawRules(body.rules) : null;
   if (setRules && rules === undefined) return err(RULE_ERRORS.bad_draw_rules![0], 400, 'bad_draw_rules');
@@ -2121,6 +2123,7 @@ orgScoped.put('/events/:id/look', async (c) => {
   if (setTheme && !theme) return err(RULE_ERRORS.bad_theme![0], 400, 'bad_theme');
   const look = await withTx(c.env, dbCtx(c), async (q) => {
     if (setTheme) await q('select app.set_event_theme($1, $2)', [id, theme]);
+    if (setFlat) await q('select app.set_stage_flat($1, $2)', [id, body.flat]);
     if (setColor) await q('select app.set_event_color($1, $2)', [id, primary]);
     if (setWinner) await q('select app.set_winner_display($1, $2, $3)', [id, show, w.mask]);
     if (setRules) await q('select app.set_draw_rules($1, $2)', [id, rules]);

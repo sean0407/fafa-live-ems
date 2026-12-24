@@ -23,6 +23,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   bad_theme: ['沒有這個主題，請從圓桌、號外、轉播、摸彩券選一種。', 400],
   bad_winner_display: ['得獎者顯示方式不正確，請重新整理後再選一次。', 400],
   bad_draw_rules: [`抽獎規則最多 ${DRAW_RULES_MAX_LINES} 行、${DRAW_RULES_MAX_CHARS} 個字，請刪短一點。`, 400],
+  bad_scene: ['立體場景只能選「開」或「關」，請重新整理後再選一次。', 400],
   bad_claim_note: [`領獎說明只能寫一行、最多 ${CLAIM_NOTE_MAX} 個字，請刪短一點。`, 400],
   bad_asset: ['不支援這種圖片，請換成 PNG、JPEG 或 WebP。', 400],
   bad_stage_image_name: [`圖片名稱要 1 到 ${STAGE_IMAGE_NAME_MAX} 個字，請修改後再存。`, 400],

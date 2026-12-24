@@ -19,7 +19,9 @@ export default defineConfig({
     headless: true,
     locale: 'zh-TW',
     timezoneId: 'Asia/Taipei',
-    launchOptions: { env },
+    // 立體場景關掉：這些檢查量的是平面版（電腦演不動時的樣子），也省下沒有顯示卡的主機用軟體算 3D 的時間。
+    // 量立體場景的檔案自己打開（e2e/scene-on.ts）
+    launchOptions: { env, args: ['--disable-3d-apis'] },
   },
   webServer: {
     command: 'npm run dev',

@@ -534,7 +534,7 @@ async function shot(target: Page | Locator, name: string) {
   writeFileSync(`${process.env.SHOTS}/${name}.png`, await target.screenshot());
 }
 for (const width of [320, 375]) {
-  for (const theme of [['newspaper', '號外'], ['broadcast', '轉播'], ['ticket', '摸彩券'], ['roundtable', '圓桌']] as const) {
+  for (const theme of [['newspaper', '號外'], ['broadcast', 'LED 牆'], ['ticket', '摸彩箱'], ['roundtable', '宴會廳']] as const) {
     test(`${width} 寬度・${theme[1]}主題：後台主視覺、舞台、參加者頁不能橫向捲動 @layout`, async ({ browser }) => {
       test.setTimeout(120_000);
       const ctx = await browser.newContext({ viewport: { width, height: 640 }, isMobile: true });

@@ -1,4 +1,4 @@
-import { normalizeTheme, type Theme } from './color.js';
+import { normalizeTheme, type SceneKind, type Theme } from './color.js';
 import { themeVars, type ThemeMode } from './theme.js';
 
 // 把主題套到整個頁面，以及字型檔的規則（U129 選 a）。
@@ -15,9 +15,13 @@ export const THEME_FONTS: Record<Theme, { cjk: string; stageOnly?: true; small: 
   broadcast: { cjk: '/fonts/fafa-sans-900.woff2', small: ['/fonts/fafa-condensed-600.woff2'] },
   ticket: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: ['/fonts/fafa-slab-800.woff2'] },
 };
-export function themeFontUrls(theme: unknown): string[] {
+/**
+ * 這個主題會用到的字型檔（給離線資料先存起來；存著不等於會下載到畫面上）。
+ * scene：大螢幕用的立體場景。摸彩箱的大字和官網一樣是宋體；電腦演不動、退回平面版時用的是黑體，所以兩個都存。
+ */
+export function themeFontUrls(theme: unknown, scene: SceneKind | null = null): string[] {
   const f = THEME_FONTS[normalizeTheme(theme)];
-  return [f.cjk, ...f.small];
+  return [...(scene === 'box' ? [THEME_FONTS.newspaper.cjk] : []), f.cjk, ...f.small];
 }
 
 let claimedCjk: string | null = null;
@@ -26,8 +30,8 @@ let claimedCjk: string | null = null;
  * 整頁的主題（applyTheme）優先；頁面裡另外畫的區塊（後台的主視覺預覽）第一個用到中文字型的先佔，
  * 之後別的主題要用另一個時回 false，那一塊就改用系統字型。圓桌、轉播、摸彩券是同一個檔，可以一起用。
  */
-export function claimWebFont(themeInput: unknown): boolean {
-  const { cjk } = THEME_FONTS[normalizeTheme(themeInput)];
+export function claimWebFont(themeInput: unknown, scene: SceneKind | null = null): boolean {
+  const cjk = themeFontUrls(themeInput, scene)[0]!;
   claimedCjk ??= cjk;
   return claimedCjk === cjk;
 }

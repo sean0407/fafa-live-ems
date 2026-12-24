@@ -8,15 +8,12 @@
   "dependencies": {
     "@fafa/core": "*",
     "@fafa/protocol": "*",
+    "@fafa/scenes": "*",
     "@fafa/ui": "*",
-    "matter-js": "^0.20.0",
-    "preact": "^11.3.0",
-    "three": "^0.188.0"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
-    "@types/matter-js": "^0.20.2",
-    "@types/three": "^0.188.0",
     "vite": "^8.4.3"
   }
 }

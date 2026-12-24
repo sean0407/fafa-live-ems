@@ -49,6 +49,12 @@
 | `phone-answer` | 手機：作答 | 560 | 17 KB |
 | `share` | 分享到聊天軟體與社群時的預覽圖：官網首屏（JPEG，高 630） | 1200 | 60 KB |
 
+## 立體場景（2026-12-24）
+
+官網與現場大螢幕的宴會廳、LED 牆、摸彩箱都由程式當場畫出來（`packages/scenes`），沒有外部模型或貼圖。用到的函式庫是 three（MIT）與 matter-js（MIT），授權聲明跟著各個前端的 `license.md` 一起放上網。
+
+後台「外觀」挑主題的三張縮圖在 `apps/web/src/stage-style/`（`hall.webp` 21 KB、`wall.webp` 11 KB、`box.webp` 27 KB），從樣張頁拍下來的產品畫面，活動名稱是虛構的。
+
 `icon.svg` 是網頁分頁上的小圖示（自己畫的圓桌：一張桌子、一圈座位），官網、後台、控台、手機頁共用。
 
 ## Google 登入按鈕（2026-12-24）

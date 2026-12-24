@@ -15,7 +15,7 @@
     "db:reset": "supabase db reset",
     "build": "npm run build -w apps/web -w apps/live -w apps/attendee -w apps/site",
     "dev": "npm run build && node scripts/dev.mjs",
-    "typecheck": "tsc -p packages/core && tsc -p packages/protocol && tsc -p apps/api && tsc -p apps/web && tsc -p apps/live && tsc -p apps/attendee && tsc -p apps/site",
+    "typecheck": "tsc -p packages/core && tsc -p packages/protocol && tsc -p packages/scenes && tsc -p apps/api && tsc -p apps/web && tsc -p apps/live && tsc -p apps/attendee && tsc -p apps/site",
     "test": "node scripts/secret-scan.mjs && npm run audit:deps && vitest run && npm run test:layout",
     "test:unit": "vitest run",
     "test:e2e": "playwright test --grep-invert @layout",

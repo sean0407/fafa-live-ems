@@ -121,6 +121,13 @@ export function themeTextPairs(themeInput: unknown): [text: string, background: 
 /** 展示用的那幾個變數（舞台畫框、參加者頁）。 */
 const SHOW_VARS = ['--ground', '--on-ground', '--mute-ground', '--card', '--on-card', '--mute-card', '--num', '--accent', '--line', '--card-line', '--brand', '--on-brand', '--brand-edge', '--card-edge'] as const;
 
+/** 立體場景裡放在底色上的大標：要跳得出來又看得清楚（大字的對比 3 以上） */
+export function popColor(theme: unknown, primary: string | null | undefined): string {
+  const v = themeVars(theme, primary, 'tool'), ground = v['--ground']!, name = normalizeTheme(theme);
+  const want = name === 'roundtable' ? v['--brand']! : '#ffc928';
+  return contrast(want, ground) >= 3 ? want : v['--on-ground']!;
+}
+
 /** 只要展示用的顏色（舞台畫框、參加者頁的主視覺）：不動頁面上按鈕、表單那些工具用的顏色。 */
 export function showVars(theme: unknown, primary: string | null | undefined): Record<string, string> {
   const all = themeVars(theme, primary, 'tool');

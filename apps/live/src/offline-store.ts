@@ -1,4 +1,5 @@
 import type { PublicLook } from '@fafa/core/color';
+import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
 import type { OfflineSource, Scene, StageImage } from '@fafa/protocol';
@@ -168,11 +169,11 @@ const FONTS = 'fafa-live-fonts';
  * 把這場活動主題用到的字型檔存到這台電腦，離線時舞台的字型還在。
  * 存不了（沒有網路、瀏覽器不支援）就算了：畫面會用系統字型，不影響能不能離線進行。
  */
-export async function saveFonts(theme: unknown): Promise<void> {
+export async function saveFonts(theme: unknown, scene: SceneKind | null = null): Promise<void> {
   if (!('caches' in window)) return;
   try {
     const cache = await caches.open(FONTS);
-    await Promise.all(themeFontUrls(theme).map(async (url) => {
+    await Promise.all(themeFontUrls(theme, scene).map(async (url) => {
       if (await cache.match(url)) return;
       const res = await fetch(url);
       if (res.ok) await cache.put(url, res);

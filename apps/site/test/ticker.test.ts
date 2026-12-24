@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ticker, type Setup } from '../src/scenes/scene';
+import { ticker } from '@fafa/scenes/kit';
+import type { Setup } from '../src/scenes/scene';
 
 // 官網場景：電腦畫不動時要自己停下來，捲動和按鈕才不會跟著卡。
 
@@ -7,7 +8,7 @@ import { ticker, type Setup } from '../src/scenes/scene';
 function screen(cost: number) {
   let now = 0;
   let queued: ((t: number) => void) | null = null;
-  vi.stubGlobal('document', { hidden: false, addEventListener: () => undefined });
+  vi.stubGlobal('document', { hidden: false, addEventListener: () => undefined, removeEventListener: () => undefined });
   vi.stubGlobal('performance', { now: () => now });
   vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => { queued = f; return 1; });
   /** 跑到不再要求下一張，或到 most 張為止；回傳跑了幾張 */

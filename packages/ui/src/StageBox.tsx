@@ -9,7 +9,7 @@ import { StageHall } from './StageHall';
 export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'>;
 
 /** 主題算出來的顏色（寫在畫框或手機框上） */
-export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.custom ? look.primary : null), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
+export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.primary), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
 
 /** 大螢幕預覽的畫框：後台與官網共用。裡面放真的舞台元件（StageDraw、StageQuiz、StageWelcome）。 */
 export function StageBox({ look, eventName, tab, view, label, seated = 0.7, aside = false, fonts, className = '', children }: {
@@ -36,9 +36,10 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
 }
 
 /** 待機畫面的那張紙：活動名稱與 logo。 */
-export function StandbySheet({ name, logo, hall, testid }: { name: string; logo?: string | null; /** 圓桌主題的宴會廳 */ hall: boolean; testid?: string }) {
+export function StandbySheet({ name, logo, hall, testid, scene }: { name: string; /** 立體場景的畫布（後台的大預覽） */ scene?: ReactNode; logo?: string | null; /** 圓桌主題的宴會廳 */ hall: boolean; testid?: string }) {
   return (
     <span className="stage-sheet">
+      {scene}
       {hall && <StageHall seated={0.7} />}
       <span className="stage-top"><span className="stage-top-left" /></span>
       <span className="stage-panel standby" data-testid={testid}>

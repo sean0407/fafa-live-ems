@@ -14,6 +14,7 @@ import { keepDates } from '../packages/core/src/keep';
 import { RUN_SHEET, runTime } from '../packages/core/src/planner';
 import { OFFLINE_SCOPE } from '../packages/core/src/offline-scope';
 import { expectMobileLayoutOk } from './helpers';
+import { drawAnyway, SCENE_ON } from './scene-on';
 import { ARTICLES, articlePage } from '../apps/api/src/site/articles';
 import { guidePage } from '../apps/api/src/site/guide';
 import { homePage } from '../apps/api/src/site/home';
@@ -23,6 +24,8 @@ import { dataProcessingPage, privacyPage, termsPage } from '../apps/api/src/site
 // 官網首頁的互動（改版計畫任務 8）：每一段都真的操作一次，並檢查各種寬度的版面。
 // 不用後端：網頁用和正式一樣的函式產生，互動程式當場打包到暫存資料夾。和正式一樣的安全標頭在 t20-site 用真的伺服器檢查。
 // 設 SHOTS=資料夾 會存截圖，存完要打開看過。
+
+test.use(SCENE_ON);
 
 const SHOTS = process.env.SHOTS;
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -574,11 +577,7 @@ test('載不到互動程式：每一段都還有文字和圖片，價格看得�
 
 for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷網、換人數、捲到最後都不出錯；減少動態時也有畫面；場景擋不到按鈕 @layout`, async ({ page }) => {
   test.setTimeout(90_000);
-  // 雲端的電腦沒有顯示卡：這個測試把「太慢就不畫」的條件拿掉，用軟體慢慢畫一次，確定程式本身沒有錯
-  await page.addInitScript(() => {
-    const real = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return real.call(this, kind as '2d', { ...o, failIfMajorPerformanceCaveat: false } as object); } as typeof real;
-  });
+  await drawAnyway(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   // 抽獎的時候場景還沒載好：等一下載好要接上結果
   let release = () => {};

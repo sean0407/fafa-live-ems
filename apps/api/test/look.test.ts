@@ -19,7 +19,7 @@ async function makeEvent(name = '主視覺測試'): Promise<{ id: string; code: 
   const res = await api('POST', '/api/events', { body: { name, date: '2027-01-22' } });
   return res.json.event as { id: string; code: string };
 }
-type LookJson = { theme: string; primary: string; onPrimary: string; custom?: boolean; trial: boolean; logo: string | null; bg: string | null; bgSmall: string | null; seatmap: string | null };
+type LookJson = { theme: string; scene: string | null; primary: string; onPrimary: string; custom?: boolean; trial: boolean; logo: string | null; bg: string | null; bgSmall: string | null; seatmap: string | null };
 const GREEN = solidPng([0, 200, 0]);
 /** 一次送大圖和手機用的小圖（和後台的做法一樣）。 */
 const putBackground = (eventId: string, bg: Uint8Array | null, small: Uint8Array | null, as: Record<string, unknown> = {}) => {
@@ -46,7 +46,7 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
@@ -300,7 +300,7 @@ describe('主題（T02a）', () => {
   it('新活動是圓桌；四種都能選；沒選主色時跟著主題的預設主色走，選過主色就留著', async () => {
     const ev = await makeEvent('換主題');
     expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'roundtable', primary: '#d9232e' });
-    for (const [theme, primary] of [['newspaper', '#c4301b'], ['broadcast', '#ffd60a'], ['ticket', '#0c5a47'], ['roundtable', '#d9232e']] as const) {
+    for (const [theme, primary] of [['newspaper', '#c4301b'], ['broadcast', '#ff3b30'], ['ticket', '#c8200f'], ['roundtable', '#d9232e']] as const) {
       const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { theme } });
       expect(res.status, theme).toBe(200);
       expect(res.json.look).toMatchObject({ theme, primary, custom: false });
@@ -392,7 +392,7 @@ describe('主題（T02a）', () => {
     await asApp({ userId: owner.id, orgId }, (c) => c.query(`select app.add_attendee($1, '{"name": "王小明"}', 'manual')`, [ev.id]));
     const [{ secret }] = await admin<{ secret: Buffer }>('select secret from event_secrets where event_id = $1', [ev.id]) as [{ secret: Buffer }];
     const code = await signPersonalCode(new Uint8Array(secret), 1, 1);
-    expect((await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look).toMatchObject({ theme: 'broadcast', primary: '#ffd60a' });
+    expect((await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look).toMatchObject({ theme: 'broadcast', scene: 'wall', primary: '#ff3b30' });
   });
 
   it('複製活動帶走主題；之後改其中一場不影響另一場', async () => {
@@ -406,13 +406,61 @@ describe('主題（T02a）', () => {
   });
 });
 
+describe('立體場景的開關', () => {
+  const flatOf = async (id: string) => (await admin<{ s: unknown }>("select settings->'flat' as s from events where id = $1", [id]))[0]!.s;
+
+  it('預設演立體場景；關掉改用平面版（預設主色跟著換），再打開就回來；別的設定不動；記進操作紀錄', async () => {
+    const ev = await makeEvent('立體場景');
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'ticket', claim: '服務台領獎' } });
+    expect((await lookOf(ev.id)).look).toMatchObject({ scene: 'box', primary: '#c8200f' });
+    const off = await api('PUT', `/api/events/${ev.id}/look`, { body: { flat: true } });
+    expect(off.status, off.text).toBe(200);
+    expect(off.json.look).toMatchObject({ theme: 'ticket', scene: null, flat: true, primary: '#0c5a47', custom: false, claim: '服務台領獎' });
+    expect((await lookOf(ev.id)).look).toMatchObject({ scene: null, primary: '#0c5a47' });
+    expect(await flatOf(ev.id)).toBe(true);
+    // 和主題一起送
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', flat: false } })).json.look).toMatchObject({ theme: 'broadcast', scene: 'wall', flat: false });
+    expect(await flatOf(ev.id)).toBeNull();
+    expect(await admin("select detail from audit_log where event_id = $1 and detail->>'item' = 'scene' order by id", [ev.id])).toEqual([{ detail: { item: 'scene', on: false } }, { detail: { item: 'scene', on: true } }]);
+  });
+
+  it('不是開或關都不收，跟別的一起送時都不改；資料庫函式自己也擋', async () => {
+    const ev = await makeEvent();
+    for (const flat of ['true', 1, null, {}, []]) {
+      const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', flat } });
+      expect([res.status, res.json.code], JSON.stringify(flat)).toEqual([400, 'bad_scene']);
+    }
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_stage_flat($1, null)', [ev.id]))).rejects.toThrow('fafa:bad_scene');
+    expect((await lookOf(ev.id)).look).toMatchObject({ theme: 'roundtable', scene: 'hall' });
+  });
+
+  it('別的組織的人改不了；不是成員直接叫資料庫函式也沒用；活動結束後不能改；複製活動帶走這個設定', async () => {
+    const ev = await makeEvent('平面版的活動');
+    for (const [org, status] of [[other.orgId, 404], [orgId, 403]] as const) {
+      expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org, body: { flat: true } })).status, org).toBe(status);
+    }
+    expect((await call('PUT', `/api/events/${ev.id}/look`, { body: { flat: true } })).status).toBe(401);
+    for (const ctx of [{ userId: other.user.id, orgId }, { userId: other.user.id, orgId: other.orgId }, {}]) {
+      await expect(asApp(ctx, (c) => c.query('select app.set_stage_flat($1, true)', [ev.id])), JSON.stringify(ctx)).rejects.toThrow(/fafa:event_not_found|fafa:not_member|fafa:not_signed_in/);
+    }
+    expect(await flatOf(ev.id)).toBeNull();
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { flat: true } })).status).toBe(200);
+    const copyId = ((await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '複製的活動', date: '2028-01-20' } })).json.event as { id: string }).id;
+    expect((await lookOf(copyId)).look).toMatchObject({ scene: null });
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { flat: false } });
+    expect([res.status, res.json.code]).toEqual([409, 'event_closed']);
+    expect(await flatOf(ev.id)).toBe(true);
+  });
+});
+
 describe('公開讀取只給主視覺', () => {
   it('用活動編號讀到的只有名稱、顏色、圖片網址；不存在的活動回 404', async () => {
     const ev = await makeEvent('公開看得到的名稱');
     await asApp({ userId: owner.id, orgId }, (c) => c.query(`select app.add_attendee($1, '{"name": "不該出現的人", "employee_no": "SECRET1"}', 'manual')`, [ev.id]));
     const res = await call('GET', `/api/look/${ev.id}`);
     expect(Object.keys(res.json).sort()).toEqual(['look', 'name']);
-    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
     expect(res.text).not.toContain('不該出現的人');
     expect(res.text).not.toContain(ev.code);
     expect(res.text).not.toContain(orgId);
@@ -430,7 +478,7 @@ describe('公開讀取只給主視覺', () => {
     const code = await signPersonalCode(new Uint8Array(secret), 1, 1);
     const session = async () => (await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look as LookJson;
     expect(await session()).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', trial: true, bg: expect.stringContaining(`/api/look/${ev.id}/bg-`), bgSmall: expect.stringContaining(`/api/look/${ev.id}/bg_small-`) });
-    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
     await admin('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]);
     expect((await session()).trial).toBe(false);
   });

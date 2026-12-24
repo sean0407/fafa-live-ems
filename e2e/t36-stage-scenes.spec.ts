@@ -1,0 +1,186 @@
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import react from '@vitejs/plugin-react';
+import { createServer, type ViteDevServer } from 'vite';
+import { fakeAdmin, serveAdmin } from './fake-admin';
+import { expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
+import { drawAnyway, SCENE_ON } from './scene-on';
+import { measure } from './stage-measure';
+
+// 現場大螢幕的立體場景（宴會廳、摸彩箱、LED 牆）：每一種畫面的版面、揭曉前不露出得獎者、畫不動時退回平面版。
+// 不用後端，開 apps/live/gallery 的樣張頁（solid=1）。設 SHOTS=<資料夾> 會存截圖，存完要逐張看過。
+test.use(SCENE_ON);
+
+const SHOTS = process.env.SHOTS;
+const KINDS = [['roundtable', 'hall'], ['ticket', 'box'], ['broadcast', 'wall']] as const;
+const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
+const STATES = ['standby', 'standby-long', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'rules-claim'];
+/** 字數是一般情況的：名字與獎項一個字都不能少 */
+const WHOLE = ['standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
+
+let server: ViteDevServer;
+let base = '';
+test.beforeAll(async () => {
+  server = await createServer({
+    configFile: false, root: resolve('apps/live'), publicDir: resolve('apps/api/public'), plugins: [react()], logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+  });
+  await server.listen();
+  const address = server.httpServer!.address();
+  if (!address || typeof address === 'string') throw new Error('樣張頁的伺服器沒有開起來');
+  base = `http://127.0.0.1:${address.port}/gallery/index.html`;
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+});
+test.afterAll(async () => { await server?.close(); });
+
+const frame = (page: Page) => page.locator('.stage-frame').first();
+/** 打開一個畫面；回傳過程中的錯誤 */
+async function open(page: Page, theme: string, state: string, extra: Record<string, string> = {}): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}?${new URLSearchParams({ theme, state, solid: '1', ...extra })}`);
+  await page.evaluate(() => document.fonts.ready);
+  return errors;
+}
+
+for (const [theme, kind] of KINDS) for (const size of SIZES) test(`立體場景 ${kind} ${size.width}：每個畫面都演得出來，字沒有跑出去、被切掉或擠扁 @layout`, async ({ page }) => {
+  test.setTimeout(240_000);
+  await drawAnyway(page);
+  // 減少動態時直接畫最後的樣子：沒有顯示卡的電腦也量得到
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize(size);
+  for (const state of STATES) {
+    const errors = await open(page, theme, state);
+    await expect(frame(page), `${kind} ${state} 有演`).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+    await expect(page.locator('.stage-scene > canvas')).toHaveCount(1);
+    await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
+    await page.waitForTimeout(250);
+    const m = await measure(page);
+    const where = `${kind} ${state} ${size.width}`;
+    expect.soft(m.out, `${where}：跑出畫框`).toEqual([]);
+    expect.soft(m.clipped, `${where}：字被切到`).toEqual([]);
+    expect.soft(m.squeezed, `${where}：擠成直排`).toEqual([]);
+    expect.soft(m.outside, `${where}：超出自己那一塊`).toEqual([]);
+    expect.soft(m.scroll, `${where}：出現捲軸`).toBe(false);
+    if (WHOLE.includes(state)) expect.soft([...m.ellipsis, ...m.cutNames], `${where}：字被截掉`).toEqual([]);
+    expect.soft(errors, where).toEqual([]);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${kind}-${state}-${size.width}.png` });
+  }
+});
+
+for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：自訂主色、logo、背景圖、彩排與離線標示都還在 @layout`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize(SIZES[1]);
+  // 黃的有背景圖（紙縮小、標示在紙外面），藍的沒有（標示在畫面裡，不能壓到字）；藍的順便看只有 18 人的場
+  for (const [primary, extra] of [['#ffd60a', { bg: '1' }], ['#123e9c', { total: '18' }]] as [string, Record<string, string>][]) for (const state of ['standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-long', 'draw-10', 'draw-50']) {
+    const errors = await open(page, theme, state, { primary, marks: '1', logo: '1', ...extra });
+    await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+    await expect(page.locator('.stage-marks')).toContainText('彩排');
+    await expect(page.locator('.logo-chip').first()).toBeVisible();
+    await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
+    const m = await measure(page);
+    expect.soft([...m.out, ...m.clipped, ...m.outside], `${kind} ${state} ${primary}`).toEqual([]);
+    expect(errors).toEqual([]);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${kind}-${state}-${primary.slice(1)}.png` });
+  }
+});
+
+for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：轉動時頁面上找不到得獎者，揭曉後才出現`, async ({ page }) => {
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, theme, 'play-slot-1', { ms: '20000' });
+  await expect(page.locator('.stage-panel.draw')).toHaveAttribute('data-phase', 'spinning');
+  await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 15_000 });
+  expect(await page.content()).not.toContain('王小明');
+  await expect(page.locator('.stage-panel.draw')).toHaveAttribute('data-phase', 'revealed', { timeout: 30_000 });
+  await expect(page.locator('.reel').first()).toContainText('王小明');
+});
+
+/** 平面版真的看得到：場景收掉、名字與獎項都在畫面上 */
+async function seenFlat(page: Page, theme: string) {
+  await expect(frame(page)).not.toHaveAttribute('data-live', /.+/);
+  await expect(frame(page)).toHaveAttribute('data-theme', theme);
+  // 主辦沒自己選主色：換回平面版原本的配色，字才夠清楚
+  await expect.poll(() => frame(page).evaluate((el) => (el as HTMLElement).style.getPropertyValue('--primary'))).toBe({ roundtable: '#d9232e', broadcast: '#ffd60a', ticket: '#0c5a47' }[theme]);
+  await expect(page.locator('.reel').first()).toBeVisible();
+  expect(await page.locator('.reel span').first().evaluate((el) => { const s = getComputedStyle(el), b = el.getBoundingClientRect(); return s.visibility === 'visible' && Number(s.opacity) === 1 && b.width > 40; }), '名字看得到').toBe(true);
+}
+
+test('顯示卡不能用、省流量：一開始就是平面版，名字照樣看得到', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (new URLSearchParams(location.search).get('theme') === 'ticket') Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return /webgl/.test(kind) ? null : real.call(this, kind as '2d', o); } as typeof real;
+  });
+  for (const [theme] of KINDS) {
+    const errors = await open(page, theme, 'draw-one');
+    await page.waitForTimeout(1_200);
+    await seenFlat(page, theme);
+    expect(errors, theme).toEqual([]);
+  }
+});
+
+for (const [theme, kind] of [KINDS[0], KINDS[2]]) test(`立體場景 ${kind}：顯示卡中途把畫面收走，先自己重來一次；第二次就留在平面版`, async ({ page }) => {
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, theme, 'draw-one');
+  const lose = () => page.locator('.stage-scene > canvas').evaluate((el: HTMLCanvasElement) => { el.dataset.lost = '1'; (el.getContext('webgl2') ?? el.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext(); });
+  await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+  await lose();
+  await expect(page.locator('.stage-scene > canvas:not([data-lost])'), '換了一張新的畫布').toHaveCount(1, { timeout: 30_000 });
+  await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+  await lose();
+  await expect(page.locator('.stage-scene > canvas')).toHaveCount(0);
+  await seenFlat(page, theme);
+});
+
+for (const width of [320, 375, 1366] as const) test(`後台外觀（${width} 寬）：選場景、大預覽當場演出來；關掉立體場景就換回平面版；沒存之前不送出 @layout`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const admin = await serveAdmin();
+  try {
+    await drawAnyway(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height: 768 });
+    const sent: unknown[] = [];
+    page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/look')) sent.push(r.postDataJSON()); });
+    await fakeAdmin(page, { people: 30, prizes: 3 });
+    await page.goto(`${admin.base}/app/`);
+    await page.getByRole('button', { name: '管理' }).click();
+    await expect(page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
+    await openAdmin(page, 'look');
+    const stage = page.getByTestId('preview-stage'), picker = page.getByTestId('theme-picker');
+    for (const [theme, kind, label] of [['roundtable', 'hall', '宴會廳'], ['ticket', 'box', '摸彩箱'], ['broadcast', 'wall', 'LED 牆']] as const) {
+      await picker.getByRole('radio', { name: label }).check();
+      await expect(stage, label).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+      await expectMobileLayoutOk(page);
+      if (SHOTS) { await stage.scrollIntoViewIfNeeded(); await page.waitForTimeout(700); await page.screenshot({ path: `${SHOTS}/admin-${kind}-${width}.png`, fullPage: true }); }
+    }
+    // 得獎者那一頁也是同一個場景
+    await openAdmin(page, 'winner');
+    await expect(stage).toHaveAttribute('data-live', 'wall', { timeout: 30_000 });
+    if (SHOTS) { await page.waitForTimeout(700); await page.screenshot({ path: `${SHOTS}/admin-winner-${width}.png` }); }
+    await openAdmin(page, 'look');
+    // 號外沒有立體場景：開關收起來
+    await picker.getByRole('radio', { name: '號外' }).check();
+    await expect(page.getByTestId('scene-on')).toHaveCount(0);
+    await expect(stage).not.toHaveAttribute('data-live', /.+/);
+    // 關掉：換回平面版與它的預設主色，名稱也跟著換；還沒存就不送
+    await picker.getByRole('radio', { name: '摸彩箱' }).check();
+    await expect(page.getByLabel('色碼')).toHaveValue('#c8200f');
+    await page.getByTestId('scene-on').uncheck();
+    await expect(stage).toHaveAttribute('data-theme', 'ticket');
+    await expect(stage).not.toHaveAttribute('data-live', /.+/);
+    await expect(page.locator('.stage-scene')).toHaveCount(0);
+    await expect(page.getByLabel('色碼')).toHaveValue('#0c5a47');
+    await expect(page.getByTestId('theme-unsaved')).toContainText('摸彩券');
+    expect((await worstTextContrast(stage)).ratio).toBeGreaterThanOrEqual(4.5);
+    await expectMobileLayoutOk(page);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-flat-${width}.png`, fullPage: true });
+    expect(sent).toEqual([]);
+    await page.getByRole('button', { name: '儲存主題' }).click();
+    await expect.poll(() => sent).toEqual([{ theme: 'ticket', flat: true }]);
+  } finally { await admin.server.close(); }
+});

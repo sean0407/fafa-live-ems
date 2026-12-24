@@ -1,6 +1,7 @@
 import '@fafa/ui/base.css';
 import '@fafa/ui/fonts.css';
 import '@fafa/ui/stage.css';
+import '@fafa/ui/stage-scenes.css';
 import '@fafa/ui/phone.css';
 import './admin.css';
 import { StrictMode, useEffect, useState } from 'react';

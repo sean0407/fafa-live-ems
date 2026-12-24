@@ -29,8 +29,8 @@ const SEATS: Record<ReadyKey, { name: string; act: string; done: (f: ReadyFacts)
 };
 const SPOKEN = { done: '已經好了', todo: '還沒好', extra: '可有可無' } as const;
 
-/** 主辦有沒有換過外觀：換了主題、主色、logo 或背景都算。 */
-export const lookChanged = (look: Look): boolean => look.theme !== DEFAULT_THEME || look.custom || look.logo !== null || look.bg !== null;
+/** 主辦有沒有換過外觀：換了主題、主色、logo、背景，或關掉立體場景都算。 */
+export const lookChanged = (look: Look): boolean => look.theme !== DEFAULT_THEME || look.flat || look.custom || look.logo !== null || look.bg !== null;
 
 /** 桌子中央：這場活動現在最重要的一句話。 */
 function core(f: ReadyFacts, left: number): { big: string; small?: string } {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { claimWebFont, lookColors, normalizeHex, showVars, THEME_LABELS, THEME_PRIMARY, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
+import { claimWebFont, defaultPrimary, lookColors, normalizeHex, popColor, SCENE_LABELS, SCENE_OF, showVars, THEME_LABELS, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
@@ -9,14 +9,22 @@ import { StageHall } from '@fafa/ui/stage-hall';
 import { StandbySheet } from '@fafa/ui/stage-box';
 import { PhoneBand, PhonePass } from '@fafa/ui/phone';
 import { StageDraw } from '@fafa/ui/stage-draw';
+import { StageScene, toShow } from '@fafa/ui/stage-scene';
+import { useReducedMotion } from '@fafa/ui/motion';
 import { StageRules } from '@fafa/ui/stage-rules';
+import hallThumb from './stage-style/hall.webp';
+import boxThumb from './stage-style/box.webp';
+import wallThumb from './stage-style/wall.webp';
 import { ClaimNoteEditor, DrawRulesEditor, WinnerDisplayEditor } from './WinnerDisplay';
 
 export type LookPart = 'main' | 'winner' | 'rules';
 const PARTS: Record<LookPart, string> = { main: '主視覺', winner: '得獎者', rules: '規則與領獎' };
 /** 預覽用的得獎者：虛構的，跟名單無關。 */
 const SAMPLE = { id: 'sample', n: '歐陽志強', d: '業務部', e: '123' };
+/** 選單上三種立體場景的小圖（樣張頁拍的，見 design/ASSETS.md） */
+const SCENE_THUMBS = { hall: hallThumb, box: boxThumb, wall: wallThumb };
 const SAMPLE_PRIZE = { id: 'sample', name: '頭獎', animation: 'slot' as const, image: null, quantity: 1, left: 0, kind: 'normal' as const, provider: null };
+const SAMPLE_DRAW = { phase: 'revealed' as const, prize: SAMPLE_PRIZE, count: 1, id: 'sample', seq: 1, round: 1, winners: [SAMPLE] };
 
 /**
  * 外觀設定（AC-PLT-09、AC-DRW-12、AC-DRW-13）：一個大預覽，點哪一塊就改哪一塊。還沒儲存的也看得到。
@@ -34,38 +42,45 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const root = useRef<HTMLElement>(null);
   // 還沒儲存的主題與顏色也即時反映在預覽上
   const [theme, setTheme] = useState<Theme>(look.theme);
+  /** 主辦把立體場景關掉（舞台用平面版） */
+  const [flat, setFlat] = useState(look.flat);
+  const [painted, setPainted] = useState(false);
+  const reduced = useReducedMotion();
+  const sceneOf = (t: Theme) => (flat ? null : SCENE_OF[t]);
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const { error, busy, run } = useAsync();
   const logoInput = useRef<HTMLInputElement>(null);
   const bgInput = useRef<HTMLInputElement>(null);
   // 存好的那一項才重設：存主題不會把還沒存的主色清掉，反過來也一樣
-  useEffect(() => { setTheme(look.theme); }, [look.theme]);
+  useEffect(() => { setTheme(look.theme); setFlat(look.flat); }, [look.theme, look.flat]);
   // 沒有自己選主色的活動，換主題時 look.primary 會跟著變成新主題的預設色：那不算「主色存好了」
   const savedColor = look.custom ? look.primary : null;
   useEffect(() => { setPicked(null); setTyped(null); }, [savedColor]);
 
   // 沒有自己選主色的活動，主色跟著主題的預設走
-  const saved = look.custom ? look.primary : THEME_PRIMARY[theme];
+  const saved = look.custom ? look.primary : defaultPrimary(theme, sceneOf(theme));
   const shown = lookColors(picked ?? saved, theme);
+  const kind = sceneOf(theme);
+  const named = (t: Theme) => { const s = sceneOf(t); return s ? SCENE_LABELS[s] : THEME_LABELS[t]; };
   const text = typed ?? saved;
   const dirty = shown.primary !== saved;
-  const themeDirty = theme !== look.theme;
+  const themeDirty = theme !== look.theme || flat !== look.flat;
   useUnsaved('主題', themeDirty);
   useUnsaved('主色', dirty);
   /** 畫一個舞台畫框要的顏色與標示（縮圖一律用系統字型，不為了縮圖多抓字型檔）。 */
   const frame = (t: Theme, fonts: 'web' | 'system') => {
     const primary = t === theme ? shown.primary : look.custom ? look.primary : null;
-    const c = lookColors(primary, t);
-    return { 'data-theme': t, 'data-fonts': fonts, style: { ...showVars(t, primary), '--primary': c.primary, '--primary-text': c.onPrimary } as CSSProperties };
+    const c = lookColors(primary, t, sceneOf(t));
+    return { 'data-theme': t, 'data-fonts': fonts, style: { ...showVars(t, c.primary), ...(sceneOf(t) ? { '--pop': popColor(t, c.primary) } : {}), '--primary': c.primary, '--primary-text': c.onPrimary } as CSSProperties };
   };
-  const fonts = claimWebFont(theme) ? 'web' : 'system';
+  const fonts = claimWebFont(theme, kind) ? 'web' : 'system';
 
   const save = (primary: string | null) => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ primary }) })).look);
   });
   const saveTheme = () => run(async () => {
-    onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ theme }) })).look);
+    onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ theme, ...(flat !== look.flat ? { flat } : {}) }) })).look);
   });
   const remove = (kind: 'logo' | 'bg') => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/assets/${kind}`, { method: 'DELETE' })).look);
@@ -103,17 +118,25 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
           : look.bg && (el.classList.contains('stage-frame') || el.classList.contains('look-phone')) ? '[data-edit-bg]' : '[data-testid="theme-picker"] input:checked';
     root.current?.querySelector<HTMLElement>(at)?.focus();
   }
+  // 大預覽演的和舞台是同一個場景；只在看這一頁時才演
+  const show = kind && active ? toShow({
+    view: part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules', name: eventName, brand: shown.primary, feed: { n: 168, total: 240 }, recent: [], qr: false,
+    draw: part === 'winner' ? SAMPLE_DRAW : null, display: winner, reduced,
+  }) : null;
+  const canvas = kind && show ? <StageScene kind={kind} show={show} onLive={setPainted} /> : null;
+  const live = canvas && painted ? kind : null;
   const sheet: ReactNode = part === 'main'
-    ? <StandbySheet name={eventName} logo={look.logo} hall={theme === 'roundtable'} testid="preview-panel" />
+    ? <StandbySheet name={eventName} logo={look.logo} hall={theme === 'roundtable' && !live} scene={canvas} testid="preview-panel" />
     : (
       <div className="stage-sheet">
-        {theme === 'roundtable' && <StageHall seated={0.7} />}
+        {canvas}
+        {theme === 'roundtable' && !live && <StageHall seated={0.7} />}
         <div className="stage-top">
           <div className="stage-top-left"><span className="stage-tab">{part === 'winner' ? '抽獎' : '規則'}</span><span className="stage-ev">{eventName}</span></div>
           {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
         </div>
         {part === 'winner'
-          ? <StageDraw draw={{ phase: 'revealed', prize: SAMPLE_PRIZE, count: 1, id: 'sample', seq: 1, round: 1, winners: [SAMPLE] }} display={winner} />
+          ? <StageDraw draw={SAMPLE_DRAW} display={winner} />
           : <StageRules lines={rules} />}
       </div>
     );
@@ -128,7 +151,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       <div className="studio" data-single={readOnly && part === 'main' ? '' : undefined}>
         {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
         <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
-          <div className="stage-frame" data-testid="preview-stage" data-view={part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules'} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)}
+          <div className="stage-frame" data-testid="preview-stage" data-view={part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules'} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
             style={{ ...frame(theme, fonts).style, ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
@@ -165,17 +188,25 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
               {THEMES.map((t) => (
                 <label key={t} className="theme-option" data-testid={`theme-${t}`}>
                   <input type="radio" name={`theme-${eventId}`} value={t} checked={theme === t} onChange={() => setTheme(t)} />
-                  <span className="theme-thumb stage-frame" aria-hidden="true" data-view="standby" {...frame(t, 'system')}>
-                    <StandbySheet name={eventName} hall={t === 'roundtable'} />
-                  </span>
-                  <span className="theme-name">{THEME_LABELS[t]}</span>
+                  {sceneOf(t) ? <img className="theme-thumb" src={SCENE_THUMBS[sceneOf(t)!]} width={480} height={270} alt="" /> : (
+                    <span className="theme-thumb stage-frame" aria-hidden="true" data-view="standby" {...frame(t, 'system')}>
+                      <StandbySheet name={eventName} hall={t === 'roundtable'} />
+                    </span>
+                  )}
+                  <span className="theme-name">{named(t)}</span>
                 </label>
               ))}
             </div>
           </fieldset>
+          {SCENE_OF[theme] && (
+            <div className="row">
+              <label className="check"><input type="checkbox" checked={!flat} disabled={busy} onChange={(e) => setFlat(!e.target.checked)} data-testid="scene-on" />立體場景</label>
+              <Help label="立體場景說明">大螢幕會動的場景。控台接的電腦演不動時，會自動換成平面版；也可以在舞台動一下滑鼠，從右下角只關那一台。</Help>
+            </div>
+          )}
           <div className="row">
             <button className="primary" disabled={busy || !themeDirty} onClick={() => void saveTheme()}>儲存主題</button>
-            {themeDirty && <span className="muted" role="status" data-testid="theme-unsaved">預覽是「{THEME_LABELS[theme]}」，還沒儲存。</span>}
+            {themeDirty && <span className="muted" role="status" data-testid="theme-unsaved">預覽是「{named(theme)}」，還沒儲存。</span>}
           </div>
 
           <div className="row">
@@ -192,7 +223,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
             <button className="primary" style={{ alignSelf: 'end' }} disabled={busy || !dirty || normalizeHex(text) === null} onClick={() => void save(shown.primary)}>儲存主色</button>
             {look.custom && <button style={{ alignSelf: 'end' }} disabled={busy} onClick={() => void save(null)}>改回預設</button>}
           </div>
-          {normalizeHex(text) === null && <p className="error" id="look-color-error" role="alert" style={{ margin: 0 }}>色碼請用 #RRGGBB，例如 {THEME_PRIMARY[theme]}。</p>}
+          {normalizeHex(text) === null && <p className="error" id="look-color-error" role="alert" style={{ margin: 0 }}>色碼請用 #RRGGBB，例如 {defaultPrimary(theme, kind)}。</p>}
 
           <div className="fields">
             <div className="stack">

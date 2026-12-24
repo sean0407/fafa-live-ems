@@ -20,11 +20,15 @@
     "./stage-rules": "./src/StageRules.tsx",
     "./pending": "./src/pending.ts",
     "./stage-fit": "./src/stage-fit.ts",
-    "./reel": "./src/reel.ts"
+    "./reel": "./src/reel.ts",
+    "./stage-scene": "./src/StageScene.tsx",
+    "./stage-scenes.css": "./src/stage-scenes.css",
+    "./motion": "./src/motion.ts"
   },
   "dependencies": {
     "@fafa/core": "*",
     "@fafa/protocol": "*",
+    "@fafa/scenes": "*",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {

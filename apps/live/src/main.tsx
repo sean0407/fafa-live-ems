@@ -1,6 +1,7 @@
 import '@fafa/ui/base.css';
 import '@fafa/ui/fonts.css';
 import '@fafa/ui/stage.css';
+import '@fafa/ui/stage-scenes.css';
 import './live.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

@@ -7,10 +7,12 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, pain
 
 const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable'] as const;
 type Theme = (typeof THEMES)[number];
-const LABEL: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱' };
 /** 每個主題整片的底色，與沒有自己選主色時的預設主色 */
 const GROUND: Record<Theme, string> = { roundtable: 'rgb(249, 185, 198)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)' };
-const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f' };
+/** 這裡的瀏覽器演不動立體場景：舞台是平面版，用平面版自己的主色 */
+const FLAT: Record<Theme, string> = { ...BRAND, broadcast: '#ffd60a', ticket: '#0c5a47' };
 
 const eventIdOf = async (page: Page) => /\/live\/console\/([0-9a-f-]{36})/.exec((await page.locator('a[href^="/live/console/"]').getAttribute('href'))!)![1]!;
 async function shot(page: Page, name: string) {
@@ -59,12 +61,12 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   const picker = page.getByTestId('theme-picker');
   await openAdmin(page, 'look');
   await expect(picker.getByRole('radio')).toHaveCount(4);
-  await expect(picker.getByRole('radio', { name: '圓桌' })).toBeChecked();
+  await expect(picker.getByRole('radio', { name: '宴會廳' })).toBeChecked();
   await expect(page.getByRole('button', { name: '儲存主題' })).toBeDisabled();
   await expect(page.getByLabel('色碼')).toHaveValue(BRAND.roundtable);
 
   // 點一下就先在預覽看到（還沒存）：舞台與手機的預覽都換，色碼跟著這個主題的預設主色
-  await picker.getByRole('radio', { name: '轉播' }).check();
+  await picker.getByRole('radio', { name: 'LED 牆' }).check();
   await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', 'broadcast');
   await expect(page.getByTestId('preview-stage')).toHaveCSS('background-color', GROUND.broadcast);
   await expect(page.getByTestId('preview-phone')).toHaveAttribute('data-theme', 'broadcast');
@@ -97,7 +99,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
     await expect(scene).toHaveCSS('background-color', GROUND[theme]);
     await expect(scene).toHaveAttribute('data-fonts', 'web');
     await expect(stage.getByTestId('stage-panel')).toContainText('主題測試春酒');
-    expect(await paintsColor(scene, BRAND[theme]), `${theme} 的主色`).toBe(true);
+    await expect.poll(() => paintsColor(scene, FLAT[theme]), `${theme} 的主色`).toBe(true);
     const worst = await worstTextContrast(scene);
     expect(worst.ratio, `${theme}：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
     // 待機畫面的大標用這個主題的中文字型；另一個主題的大檔沒有用到（上一輪的主題還記在這台電腦上，也不會為了它去抓）
@@ -137,7 +139,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   // 重新整理後台再進這場活動：選的主題還在
   const reopen = async () => { await page.goto('/app/'); await page.getByRole('button', { name: OWN_EVENT }).click(); await openAdmin(page, 'look'); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
   await reopen();
-  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '圓桌' })).toBeChecked();
+  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '宴會廳' })).toBeChecked();
   await saveTheme(page, 'newspaper');
   await reopen();
   await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '號外' })).toBeChecked();

@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
 import { worstTextContrast } from './helpers';
+import { measure } from './stage-measure';
 
 // T02b：舞台每一種畫面 × 四種主題，在 1920×1080 與 1280×720 量版面（不用後端，開 apps/live/gallery 的樣張頁）。
 // 修的是設計盤點的 #5（姓名下緣被切）、#6（只抽一位時姓名太小）、#7（主色整片底的對比、淡掉的選項）、#9（標示太搶眼）。
@@ -49,79 +50,6 @@ async function open(page: Page, query: Record<string, string>, still = true): Pr
   // 量版面時把動畫停在最後的樣子（轉動中的名字會上下移動、章是蓋下去的）
   if (still) await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; }' });
 }
-
-interface Measure { out: string[]; clipped: string[]; squeezed: string[]; ellipsis: string[]; outside: string[]; cutNames: string[]; nameSize: number | null; scroll: boolean }
-/** 量一個畫面：有沒有東西跑出畫框、字有沒有被框切到、有沒有被擠成直排、有沒有被刪節號截掉。 */
-const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
-  const frameEl = document.querySelector('.stage-frame')!;
-  const frame = frameEl.getBoundingClientRect();
-  const label = (el: Element) => `${el.className || el.tagName}「${(el.textContent ?? '').trim().slice(0, 12)}」`;
-  const all = Array.from(frameEl.querySelectorAll('.stage-sheet *, .stage-marks *')).filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !el.closest('svg'); });
-  const out = all.filter((el) => { const b = el.getBoundingClientRect(); return b.left < frame.left - 1 || b.right > frame.right + 1 || b.top < frame.top - 1 || b.bottom > frame.bottom + 1; });
-  const clipped: Element[] = [];
-  const ellipsis: Element[] = [];
-  const squeezed: Element[] = [];
-  for (const el of all) {
-    const s = getComputedStyle(el);
-    const clamps = s.webkitLineClamp !== 'none' && s.webkitLineClamp !== '';
-    const html = el as HTMLElement;
-    if (clamps) {
-      // 多行截斷：把行數上限拿掉再量一次，變高了就是有字被截掉
-      const before = html.clientHeight;
-      html.style.setProperty('-webkit-line-clamp', 'unset');
-      const full = html.scrollHeight;
-      html.style.removeProperty('-webkit-line-clamp');
-      if (full > before + parseFloat(s.fontSize) * 0.5) ellipsis.push(el);
-      // 截斷後的框至少要有「行數 × 字高 × 1.15」那麼高，最後一行的下緣才不會被切到
-      if (before + 1 < Math.round(before / parseFloat(s.lineHeight)) * parseFloat(s.fontSize) * 1.15) clipped.push(el);
-      // 框被別的東西擠矮，最後一行只剩半行（例如票根上有照片又有加碼標示）：不讓它縮的話會變高，就是被擠到了
-      html.style.setProperty('flex-shrink', '0');
-      const natural = html.clientHeight;
-      html.style.removeProperty('flex-shrink');
-      if (natural > before + 2) clipped.push(el);
-    } else {
-      // 上下會裁切的框，內容比框高：下緣被切到（「剛報到的人」整排收起來是故意的）
-      if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !el.classList.contains('welcome-recent') && el.scrollHeight > el.clientHeight + 1) clipped.push(el);
-      // 名字旁邊的部門是次要資訊，位置不夠時可以截掉；名字本身不行
-      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1 && !el.matches('.reel small')) ellipsis.push(el);
-    }
-    // 一行只剩一兩個字、排成好幾行：被擠成直排
-    const own = Array.from(el.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent ?? '').join('').trim();
-    const box = el.getBoundingClientRect();
-    if (own.length >= 4 && s.writingMode === 'horizontal-tb' && box.width < parseFloat(s.fontSize) * 2.2 && box.height > parseFloat(s.fontSize) * 3) squeezed.push(el);
-  }
-  // 票根、內容、底下那一行裡面的東西，不能超出自己那一塊的上下緣（超出去就會疊到別的東西）
-  const outside: Element[] = [];
-  for (const box of Array.from(frameEl.querySelectorAll('.stage-panel, .card-stub, .card-body, .stage-foot, .quiz-opt'))) {
-    const b = box.getBoundingClientRect();
-    for (const el of Array.from(box.querySelectorAll('*'))) {
-      // 行內的字（數字放大那種）量到的是字型的行高範圍，不是字本身：看它所在的那一塊就好
-      const cs = getComputedStyle(el);
-      if (cs.display === 'inline') continue;
-      const e = el.getBoundingClientRect();
-      if (e.width > 0 && e.height > 0 && (e.top < b.top - 1 || e.bottom > b.bottom + 1)) outside.push(el);
-    }
-  }
-  // 試用、彩排、離線的標示不能蓋到刊頭的活動名稱或 logo
-  for (const mark of Array.from(frameEl.querySelectorAll('.stage-marks > *'))) {
-    const m = mark.getBoundingClientRect();
-    for (const top of Array.from(frameEl.querySelectorAll('.stage-top-left, .stage-meta'))) {
-      const t = top.getBoundingClientRect();
-      if (t.width > 0 && m.left < t.right - 1 && m.right > t.left + 1 && m.top < t.bottom - 1 && m.bottom > t.top + 1) outside.push(mark);
-    }
-  }
-  // 抽獎的面板：內容（含裝飾）不能比面板高
-  const draw = frameEl.querySelector('.stage-panel.draw');
-  if (draw && draw.scrollHeight > draw.clientHeight + 1) outside.push(draw);
-  const name = frameEl.querySelector('.reel span');
-  return {
-    out: out.map(label).slice(0, 5), clipped: clipped.map(label).slice(0, 5), squeezed: squeezed.map(label).slice(0, 5), ellipsis: ellipsis.map(label).slice(0, 5),
-    outside: [...new Set(outside.map(label))].slice(0, 5),
-    cutNames: Array.from(frameEl.querySelectorAll('.reel span')).filter((el) => el.scrollWidth > el.clientWidth + 1).map(label).slice(0, 5),
-    nameSize: name ? parseFloat(getComputedStyle(name).fontSize) / frame.height : null,
-    scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  };
-});
 
 /**
  * 主要文字（AC-UXD-03）：揭曉的得獎者姓名、題目、作答中的選項與公布後的正解、獎項名稱、平均分排行的名稱與分數。對比至少 7:1、離畫面邊緣至少 5%；題目字高至少 4%。

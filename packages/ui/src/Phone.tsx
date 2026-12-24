@@ -33,7 +33,7 @@ export function PhonePass({ name, table, status, scene, children }: { name: stri
 
 /** 作答的那一頁：題號、秒數、答案鈕。onPick 有給才按得下去。 */
 export function PhonePad({ look, idx, total, limit, options, onPick }: { look: BoxLook; idx: number; total: number; limit: number; options: readonly string[]; onPick?: (i: number) => void }) {
-  const ground = look.bg ? null : (showVars(look.theme, look.custom ? look.primary : null) as Record<string, string>)['--ground'];
+  const ground = look.bg ? null : (showVars(look.theme, look.primary) as Record<string, string>)['--ground'];
   return (
     <div className="quiz-card" data-pad="">
       <p className="pad-top">

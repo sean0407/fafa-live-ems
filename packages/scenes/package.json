@@ -1,0 +1,24 @@
+{
+  "name": "@fafa/scenes",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./kit": "./src/kit.ts",
+    "./hall": "./src/hall.ts",
+    "./box": "./src/box.ts",
+    "./wall": "./src/wall.ts",
+    "./show": "./src/show.ts",
+    "./stage-hall": "./src/stage-hall.ts",
+    "./stage-box": "./src/stage-box.ts",
+    "./stage-wall": "./src/stage-wall.ts"
+  },
+  "dependencies": {
+    "@fafa/core": "*",
+    "matter-js": "^0.20.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/matter-js": "^0.20.2",
+    "@types/three": "^0.188.0"
+  }
+}

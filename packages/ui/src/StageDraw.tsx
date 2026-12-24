@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DrawView, DrawWinner } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
 import { DEFAULT_WINNER_DISPLAY, maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
+import { useReducedMotion } from './motion';
 import { rollingName } from './reel';
 import { columns, HERO_TWO_LINES_OVER, nameUnits, PROVIDER_LONG_OVER, WIDE_OVER } from './stage-fit';
 
@@ -18,18 +19,6 @@ const ENTER_MS = 600;
 /** 翻牌牆轉動時最多擺幾張牌、彩球機裡有幾顆球（只是動畫，和人數無關）。 */
 const WALL_MAX = 50;
 const BALLS = 18;
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const q = matchMedia('(prefers-reduced-motion: reduce)');
-    const on = () => setReduced(q.matches);
-    q.addEventListener('change', on);
-    return () => q.removeEventListener('change', on);
-  }, []);
-  return reduced;
-}
 
 /** 每隔 ms 加一的計數器；active 是 false 時停著。 */
 function useTick(active: boolean, ms: number): number {

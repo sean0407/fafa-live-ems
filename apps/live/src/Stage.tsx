@@ -7,7 +7,7 @@ import { MustUpdate } from './pwa';
 import { reportAsHost } from './report';
 import { fetchRoomToken } from './token';
 import { loadPair, NeedPairingError, pairedToken, StagePairing } from './pairing';
-import { titleSize, type PublicLook } from '@fafa/core/color';
+import { flatLook, titleSize, type PublicLook } from '@fafa/core/color';
 import { lookStyle, themeAttrs, useEventLook } from './look';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import { Qr } from './Qr';
@@ -18,6 +18,10 @@ import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
+import { StageScene, toShow } from '@fafa/ui/stage-scene';
+import { useReducedMotion } from '@fafa/ui/motion';
+import type { Show } from '@fafa/scenes/show';
+import { useSolid } from './solid';
 import { boardFromConsole } from './board-source';
 import { imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
 
@@ -109,6 +113,8 @@ export function Stage({ eventId }: { eventId: string }) {
   /** 用配對顯示的舞台連不上伺服器太久了：收起內容（這段時間控台可能已經解除配對，這台收不到通知） */
   const [cut, setCut] = useState(false);
   const { name, look, loaded, settled } = useEventLook(eventId);
+  const solid = useSolid();
+  const reduced = useReducedMotion();
   // 目前手上的連線憑證與到期時間：拿活動 QR 時用同一張，快到期才換新的
   const held = useRef<{ token: string; until: number } | null>(null);
   const token = useRef(async () => {
@@ -226,10 +232,12 @@ export function Stage({ eventId }: { eventId: string }) {
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
+  // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
+  const show = look.scene && solid.on ? toShow({ view, name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, display: normalizeWinnerDisplay(look.winner), reduced }) : null;
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }}>
+      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
@@ -241,7 +249,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
-      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} />
+      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null} />
     </div>
   );
 }
@@ -252,14 +260,20 @@ export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
  * 全黑時沒有紙，只剩標示。還沒讀到這場活動的資料前，紙上先不放東西。
  */
-export function StageView({ look, name, settled, loaded, scene, view, offline, seated = 0, aside = false, attrs, children }: {
-  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
+export function StageView({ look: chosen, name, settled, loaded, scene, view, offline, show = null, flat = false, seated = 0, aside = false, attrs, children }: {
+  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 立體場景要演的內容；沒給就是平面版 */ show?: Show | null; /** 這台電腦把立體場景關掉了：用平面版自己的配色 */ flat?: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
   attrs?: Record<`data-${string}`, string | boolean>; children?: ReactNode;
 }) {
   const dark = view === 'blackout';
+  const [painted, setPainted] = useState(false);
+  const [gone, setGone] = useState(false);
+  const kind = loaded && show ? chosen.scene : null;
+  const look = flat || (kind && gone) ? flatLook(chosen) : chosen;
+  /** 場景真的在畫了，才換成立體場景的版面 */
+  const live = kind && painted && show && show.view !== 'rest' ? kind : null;
   const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : null;
   return (
-    <div className="stage-frame" {...themeAttrs(look, settled)} data-scene={scene} data-view={view} data-bg={look.bg && !dark ? '' : undefined} data-testid="stage-scene"
+    <div className="stage-frame" {...themeAttrs(look, settled)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined} data-scene={scene} data-view={view} data-bg={look.bg && !dark ? '' : undefined} data-testid="stage-scene"
       data-offline={offline} {...attrs} style={lookStyle(look, !dark)}>
       <StageDefs />
       {/* 標示放在紙的外面：全黑的時候也在 */}
@@ -271,12 +285,14 @@ export function StageView({ look, name, settled, loaded, scene, view, offline, s
         {/* 試用活動每個畫面都標示，黑畫面也一樣（AC-PLT-03）。還沒讀到這場活動的資料前先不標，免得已開通的活動閃一下「試用」 */}
         {loaded && look.trial && <span className="trial-mark" data-testid="trial-mark">試用</span>}
       </div>
-      {!dark && (
-        <div className="stage-sheet">
-          {look.theme === 'roundtable' && loaded && view !== 'image' && <StageHall seated={seated} aside={aside} />}
+      {/* 全黑時沒有紙；有立體場景時紙留著但看不見，回來時不用重新載入 */}
+      {(!dark || kind) && (
+        <div className="stage-sheet" data-dark={dark ? '' : undefined}>
+          {kind && show && <StageScene kind={kind} show={show} onLive={setPainted} onGone={setGone} />}
+          {look.theme === 'roundtable' && loaded && !live && !dark && view !== 'image' && <StageHall seated={seated} aside={aside} />}
           {/* 待機畫面的活動名稱是大標、logo 在票根上，刊頭就不重複 */}
           {/* 自訂圖片佔滿整張紙，沒有刊頭 */}
-          {loaded && view !== 'image' && <StageTop tab={tab} name={view === 'standby' ? null : name} logo={view !== 'standby' && look.logo ? <img className="logo-chip" src={look.logo} alt="" data-testid="stage-logo" /> : null} />}
+          {loaded && !dark && view !== 'image' && <StageTop tab={tab} name={view === 'standby' ? null : name} logo={view !== 'standby' && look.logo ? <img className="logo-chip" src={look.logo} alt="" data-testid="stage-logo" /> : null} />}
           {loaded && children}
         </div>
       )}

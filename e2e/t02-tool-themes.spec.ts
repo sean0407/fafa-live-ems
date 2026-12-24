@@ -7,7 +7,7 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, open
 
 const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable'] as const;
 type Theme = (typeof THEMES)[number];
-const LABEL: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱' };
 /** 控台與報到站（tool）的底色 */
 const BG: Record<Theme, string> = { roundtable: 'rgb(253, 238, 241)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(243, 236, 217)' };
 

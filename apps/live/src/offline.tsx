@@ -81,7 +81,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
     try {
       const pack = await livePost<OfflinePack>(eventId, 'offline/pack', {}, getToken.current());
       // 這場活動主題的字型順便存到這台電腦。不等它：存不了或很慢都不影響離線就緒（離線時改用系統字型）
-      void saveFonts(pack.look.theme);
+      void saveFonts(pack.look.theme, pack.look.scene);
       const [media, keep] = await Promise.all([saveMedia(mediaUrls(pack)), keepForever()]);
       const savedAt = Date.now();
       // 下載圖片的這段時間裡這台被清除、失去主控或權限了：抓回來的名單不能再寫進去

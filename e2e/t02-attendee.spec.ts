@@ -10,7 +10,7 @@ import { expectMobileLayoutOk, paintsColor, worstTextContrast } from './helpers'
 const SHOTS = process.env.SHOTS;
 const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 type Theme = (typeof THEMES)[number];
-const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f' };
 const CODE = 'mockevt01';
 const EVENT = '2027 年度全體同仁暨眷屬尾牙晚會與年度績優表揚典禮';
 const LONG_NAME = '歐陽菲菲菲菲・Alexandria Montgomery-Wellington';

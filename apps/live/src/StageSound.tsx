@@ -1,3 +1,4 @@
+import type { Solid } from './solid';
 import { useEffect, useRef, useState } from 'react';
 import type { DrawView, QuizView, TeamView } from '@fafa/protocol';
 import { cueSound, drawCue, quizCue, teamCue, type Cue } from './stage-cues';
@@ -31,7 +32,7 @@ function useServerNow(active: boolean, skew: number): number {
  * 舞台的音效與音量（AC-LIV-05）：抽獎滾動與揭曉、問答倒數、時間到、公布答案。手機不出聲。
  * 控制鈕平常藏著，滑鼠一動才出現在右下角；瀏覽器還不讓出聲時，左下角提示點一下。
  */
-export function StageSound({ draw, quiz, team, skew }: { draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number }) {
+export function StageSound({ draw, quiz, team, skew, solid }: { draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
   const s = useSound();
   const live = quiz !== null && (quiz.phase === 'ready' || quiz.phase === 'open');
   const now = useServerNow(live, skew);
@@ -61,6 +62,11 @@ export function StageSound({ draw, quiz, team, skew }: { draw: DrawView | null; 
           <input type="range" min={0} max={100} step={5} value={Math.round(s.volume * 100)} disabled={!s.on} data-testid="stage-sound-volume"
             onChange={(e) => setSoundPrefs({ on: s.on, volume: Number(e.target.value) / 100 })} />
         </label>
+        {solid && (
+          <button type="button" aria-pressed={solid.on} data-testid="stage-solid-toggle" title="這台電腦畫面不順時可以關掉" onClick={solid.toggle}>
+            {solid.on ? '立體場景：開' : '立體場景：關'}
+          </button>
+        )}
       </div>
     </>
   );

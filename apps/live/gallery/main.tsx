@@ -1,14 +1,16 @@
 // 舞台樣張（只給測試用，不會打包進正式的檔案）：不用後端，直接把舞台每一種畫面用假資料畫出來。
 // e2e/t02-stage-gallery.spec.ts 會開這一頁，量每個畫面有沒有超出畫框、字有沒有被切到，並存截圖。
 // 網址參數：theme（roundtable、newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
-// bg=1（有背景圖）、logo=1（square 是正方形的）、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）。
+// bg=1（有背景圖）、logo=1（square 是正方形的）、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）、total=18（名單人數，只影響立體場景）。
 import '@fafa/ui/base.css';
 import '@fafa/ui/fonts.css';
 import '@fafa/ui/stage.css';
+import '@fafa/ui/stage-scenes.css';
 import '../src/live.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { WinnerDisplay } from '@fafa/core/winner';
+import { DEFAULT_WINNER_DISPLAY, type WinnerDisplay } from '@fafa/core/winner';
+import { toShow } from '@fafa/ui/stage-scene';
 import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/protocol';
 import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
@@ -64,22 +66,24 @@ const picture = (w: number, h: number, text: string) => {
 };
 const pic = (w: number, h: number, text: string): Shot => ({ view: 'image', node: () => <StagePicture src={picture(w, h, text)} /> });
 
-interface Shot { view: StageViewName; name?: string; node: (look: PublicLook) => ReactNode }
-const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', node: () => <StageDraw draw={d} display={display} /> });
+interface Shot { view: StageViewName; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
+const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: () => <StageDraw draw={d} display={display} /> });
 const withNo = (ws: DrawWinner[]) => ws.map((w, i) => ({ ...w, e: String(100 + i * 37).slice(-3) }));
 const q = (v: QuizView): Shot => ({ view: 'quiz', node: (look) => <StageQuiz view={v} skew={0} theme={look.theme} /> });
 const t = (v: TeamView): Shot => ({ view: 'quiz', node: (look) => <StageTeam view={v} theme={look.theme} /> });
+/** 樣張網址加 ms=4000 可以轉久一點 */
+const PLAY_MS = Number(new URLSearchParams(location.search).get('ms')) || 1500;
 /** 先轉動再揭曉（量動畫順不順用）：轉 1.5 秒後換成揭曉。 */
 function Play({ spin, reveal }: { spin: DrawView; reveal: DrawView }) {
   const [d, setD] = useState(spin);
-  useEffect(() => { const t = setTimeout(() => setD(reveal), 1500); return () => clearTimeout(t); }, [reveal]);
+  useEffect(() => { const t = setTimeout(() => setD(reveal), PLAY_MS); return () => clearTimeout(t); }, [reveal]);
   return <StageDraw draw={d} />;
 }
 const anim = (a: DrawPrize['animation'], n: number): { spin: DrawView; reveal: DrawView } => ({
   spin: { phase: 'spinning', prize: prize({ name: '普獎 精美保溫瓶', animation: a }), count: n, id: `p-${a}`, seq: 1, round: 1, sample: people(60).map((p) => p.n) },
   reveal: { ...revealed(people(n), { name: '普獎 精美保溫瓶', animation: a }), id: `p-${a}` },
 });
-const play = (a: DrawPrize['animation'], n: number): Shot => ({ view: 'draw', node: () => <Play {...anim(a, n)} /> });
+const play = (a: DrawPrize['animation'], n: number): Shot => ({ view: 'draw', play: anim(a, n), node: () => <Play {...anim(a, n)} /> });
 const FEED = { n: 128, total: 300, recent: people(9).map((p) => p.n.replace(/^(.).(.*)$/, '$1○$2')) };
 
 export const STATES: Record<string, Shot> = {
@@ -134,6 +138,7 @@ export const STATES: Record<string, Shot> = {
   'balls-spin-10': draw(anim('balls', 10).spin),
   'cards-50': draw(anim('cards', 50).reveal),
   'balls-10': draw(anim('balls', 10).reveal),
+  'play-slot-1': play('slot', 1),
   'play-slot-10': play('slot', 10),
   'play-cards-50': play('cards', 50),
   'play-balls-50': play('balls', 50),
@@ -185,12 +190,17 @@ export const STATES: Record<string, Shot> = {
 
 function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const shot = STATES[state];
+  const [won, setWon] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setWon(true), PLAY_MS); return () => clearTimeout(t); }, []);
   if (!shot) return <p>沒有這個畫面：{state}</p>;
   const marks = params.get('marks') === '1';
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
+  // solid=1：演立體場景（要真的顯示卡）；seated 只有歡迎牆用
+  const solid = params.get('solid') === '1';
   const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : null };
+  const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
-    <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
+    <StageView show={show} flat={!solid} look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
       {shot.node(look)}
     </StageView>
   );

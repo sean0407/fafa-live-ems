@@ -16,6 +16,18 @@ export function normalizeTheme(input: unknown): Theme {
 }
 /** 主辦沒有自己選主色時，每個主題用自己的預設主色。 */
 export const THEME_PRIMARY: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+/**
+ * 立體場景：官網那三種會動的場景，現場大螢幕也用同一份（packages/scenes）。每種主題最多一個；號外沒有。
+ * 主題決定手機、報到站、問答的樣子，也是電腦畫不動時退回去的平面版。
+ */
+export const SCENES = ['hall', 'box', 'wall'] as const;
+export type SceneKind = (typeof SCENES)[number];
+export const SCENE_OF: Record<Theme, SceneKind | null> = { roundtable: 'hall', newspaper: null, broadcast: 'wall', ticket: 'box' };
+export const SCENE_LABELS: Record<SceneKind, string> = { hall: '宴會廳', box: '摸彩箱', wall: 'LED 牆' };
+/** 用立體場景時的預設主色：和官網一樣 */
+export const SCENE_PRIMARY: Record<SceneKind, string> = { hall: '#d9232e', box: '#c8200f', wall: '#ff3b30' };
+/** 主辦沒有自己選主色時用哪一個 */
+export const defaultPrimary = (theme: Theme, scene: SceneKind | null = null): string => (scene ? SCENE_PRIMARY[scene] : THEME_PRIMARY[theme]);
 export const DEFAULT_PRIMARY = THEME_PRIMARY[DEFAULT_THEME];
 const HEX = /^#[0-9a-f]{6}$/;
 
@@ -52,8 +64,8 @@ export function readableOn(background: string): '#000000' | '#ffffff' {
 export interface LookColors { primary: string; onPrimary: '#000000' | '#ffffff' }
 
 /** 主辦選的主色（沒選就用這個主題的預設）與它上面的文字顏色。 */
-export function lookColors(primary: string | null | undefined, theme: Theme = DEFAULT_THEME): LookColors {
-  const p = normalizeHex(primary) ?? THEME_PRIMARY[theme];
+export function lookColors(primary: string | null | undefined, theme: Theme = DEFAULT_THEME, scene: SceneKind | null = null): LookColors {
+  const p = normalizeHex(primary) ?? defaultPrimary(theme, scene);
   return { primary: p, onPrimary: readableOn(p) };
 }
 
@@ -61,6 +73,10 @@ export function lookColors(primary: string | null | undefined, theme: Theme = DE
 export interface Look {
   /** 主題（圓桌、號外、轉播、摸彩券） */
   theme: Theme;
+  /** 大螢幕用哪一個立體場景；null 是平面版 */
+  scene: SceneKind | null;
+  /** 主辦改用平面版（不演立體場景） */
+  flat: boolean;
   primary: string;
   onPrimary: '#000000' | '#ffffff';
   /** 主辦有沒有自己選主色 */
@@ -92,19 +108,27 @@ export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 2560,
 export const STAGE_IMAGE_LIMIT = 10;
 export const STAGE_IMAGE_NAME_MAX = 40;
 
-/** 不必登入就讀得到的主視覺：不含「主辦有沒有自己選主色」這種只有後台用得到的資訊。 */
-export type PublicLook = Omit<Look, 'custom'>;
+/** 不必登入就讀得到的主視覺：不含「主辦有沒有自己選主色」「開關設成什麼」這種只有後台用得到的資訊（要演哪個場景看 scene）。 */
+export type PublicLook = Omit<Look, 'custom' | 'flat'>;
 export function publicLook(look: Look): PublicLook {
-  const { custom: _custom, ...rest } = look;
+  const { custom: _custom, flat: _flat, ...rest } = look;
   return rest;
 }
 
-export function buildLook(eventId: string, raw: { theme?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; winner?: unknown; rules?: unknown; claim?: unknown } | null | undefined): Look {
+export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; winner?: unknown; rules?: unknown; claim?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
   const url = (kind: AssetKind) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
   const theme = normalizeTheme(raw?.theme);
-  const colors = lookColors(typeof raw?.primary === 'string' ? raw.primary : null, theme);
-  return { theme, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null };
+  const flat = raw?.flat === true;
+  const scene = flat ? null : SCENE_OF[theme];
+  const colors = lookColors(typeof raw?.primary === 'string' ? raw.primary : null, theme, scene);
+  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null };
+}
+
+/** 這台電腦演不動（或關掉）立體場景時的平面版：主辦沒自己選主色的，換回平面版原本的預設主色，字才夠清楚。 */
+export function flatLook(look: PublicLook): PublicLook {
+  if (!look.scene || look.primary !== SCENE_PRIMARY[look.scene]) return look;
+  return { ...look, ...lookColors(null, look.theme) };
 }
 
 /** 看檔案開頭判斷是哪一種圖片；不是 PNG、JPEG、WebP 就回 null（SVG 可以夾帶程式，不收）。 */
