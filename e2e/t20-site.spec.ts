@@ -60,6 +60,8 @@ test('官網：示範載得到、能操作，沒有被安全標頭擋下，也�
     expect(none.status(), p).toBe(404);
     expect(none.headers()['cache-control'], p).toBe('no-store');
   }
+  // 審查回歸：授權聲明不能被當成活動代碼、換成賓客頁
+  for (const p of ['/a/license.md', '/app/license.md', '/live/license.md']) expect((await request.get(p)).headers()['content-type'], p).toContain('text/markdown');
   // 網頁不進程式，直接給：安全標頭要和進程式的一樣，也不給搜尋引擎收錄
   const same = (await request.get('/api/health')).headers();
   for (const p of ['/app/', '/app/platform', '/app/cards/x', '/app/sw.js', '/live/', '/live/console/x', '/live/stage/x', '/live/station/x', '/a/', '/a/abcdefgh', '/app/nothing']) {

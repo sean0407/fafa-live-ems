@@ -13,14 +13,14 @@ const rules = files._headers.split(/\n(?=\/)/).map((b) => {
   return { path: path!, lines: lines.map((l) => l.trim()) };
 });
 /** 這個網址會帶到的標頭（符合的規則全部加起來） */
-const sent = (url: string) => rules.filter((r) => url.startsWith(r.path.slice(0, -1))).flatMap((r) => r.lines);
+const sent = (url: string) => rules.filter((r) => (r.path.endsWith('*') ? url.startsWith(r.path.slice(0, -1)) : url === r.path)).flatMap((r) => r.lines);
 
 describe('靜態檔', () => {
   it('只有 API 一定先進程式；沒有用排除的寫法（404 會被留一年）', () => {
     expect(JSON.parse(/"run_worker_first": (\[[^\]]*\])/.exec(config)![1]!)).toEqual(['/api/*']);
   });
   it('網頁帶的安全標頭和程式給的一模一樣，另外不給搜尋引擎收錄', () => {
-    for (const url of ['/app/', '/app/platform', '/app/sw.js', '/live/console/x', '/a/abcdefgh']) {
+    for (const url of ['/app', '/live', '/a', '/app/', '/app/platform', '/app/sw.js', '/live/console/x', '/a/abcdefgh']) {
       for (const [k, v] of Object.entries(securityHeaders('https://abc.supabase.co'))) expect(sent(url), url).toContain(`${k}: ${v}`);
       expect(sent(url), url).toContain('x-robots-tag: noindex');
       expect(sent(url).join(), url).not.toContain('cache-control');
@@ -41,7 +41,7 @@ describe('靜態檔', () => {
     const web = read('../../web/src/main.tsx'), live = read('../../live/src/main.tsx');
     // 前端多認一種網址時，page-files.ts 的 PAGES 也要加（沒加也打得開，只是比較慢）
     expect([...`${web}${live}`.matchAll(/\/\^\\\/(app|live)\\\/([^\/\\]+)/g)].map((m) => `/${m[1]}/${m[2]}`)).toEqual(['/app/cards', '/app/platform', '/live/(console|stage)', '/live/station']);
-    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200', '/a/:code /a/ 200']);
+    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200', '/a/license.md /a/license.md 200', '/a/:code /a/ 200']);
   });
   it('程式在資料庫旁邊跑', () => expect(config).toContain('"placement": { "region": "aws:ap-northeast-1" }'));
 });

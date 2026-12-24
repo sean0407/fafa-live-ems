@@ -19,7 +19,7 @@
 
 ## 開發
 
-需要：Node 22 以上、npm、Docker、Supabase CLI、Google Chrome（測試用，不另外下載瀏覽器）、age（還原演練用的加密工具）。正式環境的工具要 Node 22.18 以上。
+需要：Node 22.18 以上、npm、Docker、Supabase CLI、Google Chrome（測試用，不另外下載瀏覽器）、age（還原演練用的加密工具）。
 
 ```bash
 npm install

@@ -38,21 +38,23 @@ export const HSTS = 'max-age=31536000';
 const PAGES: [string, string][] = [
   ['/app/platform', '/app/'], ['/app/cards/*', '/app/'],
   ['/live/console/*', '/live/'], ['/live/stage/*', '/live/'], ['/live/station/*', '/live/'],
-  ['/a/:code', '/a/'],
+  // 對應比真的檔案優先：/a/ 底下真的有的檔案要先寫，不然會被當成活動代碼。用到順序，不要排到後面
+  ['/a/license.md', '/a/license.md'], ['/a/:code', '/a/'],
 ];
 
 /** 產生 _headers 與 _redirects。找不到的檔案一律進程式，不會帶到這裡的「留一年」。 */
 export function pageFiles(supabaseUrl: string): { _headers: string; _redirects: string } {
   // 後台、控台、賓客的頁面都不給搜尋引擎收錄
-  const page = Object.entries({ ...securityHeaders(supabaseUrl), 'strict-transport-security': HSTS, 'x-robots-tag': 'noindex' });
+  const safe = Object.entries({ ...securityHeaders(supabaseUrl), 'strict-transport-security': HSTS });
+  const page = [...safe, ['x-robots-tag', 'noindex']];
   // 檔名帶內容指紋：內容變了檔名就變，瀏覽器可以一直留著
   const forever = ['cache-control', 'public, max-age=31536000, immutable'];
   // 字型與官網圖片很少換，換了檔名也會變：留一個星期
   const week = [['cache-control', 'public, max-age=604800'], ['x-content-type-options', 'nosniff']];
   // 同一個標頭不能在兩條都符合的規則裡重複寫：會被接成一長串
   const rules: [string, string[][]][] = [
-    ...['/app', '/live', '/a'].flatMap((r): [string, string[][]][] => [[`${r}/*`, page], [`${r}/assets/*`, [forever]]]),
-    ['/play/*', [['x-content-type-options', 'nosniff']]], ['/play/assets/*', [forever]],
+    ...['/app', '/live', '/a'].flatMap((r): [string, string[][]][] => [[r, page], [`${r}/*`, page], [`${r}/assets/*`, [forever]]]),
+    ['/play/*', safe], ['/play/assets/*', [forever]],
     ['/fonts/*', week], ['/site/*', week],
   ];
   return {
