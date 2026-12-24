@@ -346,18 +346,53 @@ describe('示範活動（尾牙test）', () => {
     expect((await call('GET', `/api/events/${again}/ready`, { user: a.user, org: a.org })).json).toMatchObject({ roster: 18, prizes: 3, questions: 3, rehearsing: true });
   });
 
-  it('重新開始：清掉再開，又是 12 位已報到；彩排還開著時不會再報到一次', async () => {
+  it('重新開始：清掉再開，又是 12 位已報到；畫面上那一輪已經不在了就不動', async () => {
     const { user, org } = await fresh('重來的公司');
     const id = (await events(org))[0]!.id;
-    const now = async () => (await call('GET', `/api/events/${id}`, { user, org })).json.rehearsal as string;
-    const here = async (of: string) => (await call('GET', `/api/events/${of}/ready`, { user, org })).json.checkin.checkedIn as number;
-    const first = await now();
-    expect((await call('POST', `/api/events/${id}/rehearsal`, { user, org, body: { demo: true } })).json).toMatchObject({ rehearsal: first, created: false });
-    expect((await call('DELETE', `/api/events/${id}/rehearsal?expect=${first}`, { user, org })).status).toBe(200);
-    expect((await call('POST', `/api/events/${id}/rehearsal`, { user, org, body: { demo: true } })).status).toBe(201);
-    const second = await now();
-    expect(second).not.toBe(first);
-    expect(await here(second)).toBe(12);
+    const demo = async () => (await call('GET', `/api/events/${id}/demo`, { user, org })).json.rehearsal as { id: string; code: string; checkedIn: number; total: number; missing: { employeeNo: string }[] };
+    const restart = (expect: string | null) => call('POST', `/api/events/${id}/demo/restart`, { user, org, body: { expect } });
+    const first = await demo();
+    expect(first).toMatchObject({ checkedIn: 12, total: 18 });
+    expect(first.missing.map((p) => p.employeeNo)).toEqual(['D013', 'D014', 'D015', 'D016', 'D017', 'D018']);
+    // 沒說是哪一輪、或說的是別的：不清也不多開
+    for (const wrong of [null, crypto.randomUUID()]) expect((await restart(wrong)).status).toBe(409);
+    expect((await demo()).id).toBe(first.id);
+    // 審查回歸：把自助報到關掉過，重新開始一樣走得通
+    expect((await call('PUT', `/api/events/${id}/live-options`, { user, org, body: { selfCheckin: 'off', welcomeNames: 'off' } })).status).toBe(200);
+    // 兩個人同時按：只有一個成功，留下的那一輪人數是對的
+    const both = await Promise.all([restart(first.id), restart(first.id)]);
+    expect(both.map((x) => x.status).sort()).toEqual([201, 409]);
+    const second = await demo();
+    expect(second.id).not.toBe(first.id);
+    expect(second.code).not.toBe(first.code);
+    expect(second).toMatchObject({ checkedIn: 12, total: 18 });
+    expect((await call('GET', `/api/events/${second.id}/checkin`, { user, org })).json).toMatchObject({ selfCheckin: 'static' });
+    // 正式活動一筆報到都沒有
+    expect((await call('GET', `/api/events/${id}/ready`, { user, org })).json).toMatchObject({ checkin: { checkedIn: 0, total: 18 } });
+  });
+
+  it('審查回歸：自己取名「尾牙test」的、複製出去的、名單改過的、開通的，都不是示範活動', async () => {
+    const { user, org } = await fresh('取一樣名字的公司');
+    const id = (await events(org))[0]!.id;
+    const isDemo = async (event: string) => (await call('GET', `/api/events/${event}`, { user, org })).json.event.demo as boolean;
+    const made = await call('POST', '/api/events', { user, org, body: { name: '尾牙test', date: '2027-02-01' } });
+    const mine = (made.json.event as { id: string }).id;
+    const copy = ((await call('POST', `/api/events/${id}/copy`, { user, org, body: { name: '尾牙test', date: '2027-02-02' } })).json.event as { id: string }).id;
+    expect([await isDemo(id), await isDemo(mine), await isDemo(copy)]).toEqual([true, false, false]);
+    for (const other of [mine, copy]) {
+      expect((await call('GET', `/api/events/${other}/demo`, { user, org })).status).toBe(404);
+      expect((await call('POST', `/api/events/${other}/demo/restart`, { user, org, body: {} })).status).toBe(404);
+    }
+    expect((await call('POST', '/api/events/demo', { user, org })).json.event.id).toBe(id);
+    // 名單放進自己人之後就是自己的活動；再按「試跑」會放一場新的
+    const person = await call('POST', `/api/events/${id}/attendees`, { user, org, body: { name: '自己人', employeeNo: 'Z1', category: 'employee', lotteryEligible: true } });
+    expect(person.status, person.text).toBeLessThan(300);
+    expect(await isDemo(id)).toBe(false);
+    const again = (await call('POST', '/api/events/demo', { user, org })).json.event.id as string;
+    expect(again).not.toBe(id);
+    expect(await isDemo(again)).toBe(true);
+    await admin('update events set activated_at = now() where id = $1', [again]);
+    expect(await isDemo(again)).toBe(false);
   });
 
   it('要登入而且是組織的人；別家公司看不到', async () => {

@@ -86,8 +86,8 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
   await phone.getByLabel('姓名').fill(name);
   await phone.getByTestId('self-form').getByRole('button', { name: '報到', exact: true }).click();
   await expect(phone.getByTestId('attendee-checkin')).toHaveAttribute('data-checked', 'true', { timeout: 15_000 });
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(run.getByTestId('demo-count')).toHaveText('已報到 13／18 人');
+  await expect(run.getByRole('list', { name: '還沒報到的人' })).not.toContainText(no);
 
   // 3 抽獎：先「準備抽」，之後每一步都是那顆最大的按鈕；三個獎共 6 個名額，抽到沒有獎為止
   const next = desk.getByTestId('draw-panel').locator('.next');
@@ -105,20 +105,25 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
   await openTab(desk, 'quiz');
   const quiz = desk.getByTestId('quiz-console');
   await quiz.getByTestId('quiz-start').click();
-  const now = quiz.getByTestId('quiz-now');
+  /** 現在走到哪一步：按鈕的字一起算（頒獎時同一個階段會按好幾次） */
+  const step = async () => {
+    if (await quiz.getByTestId('quiz-start').count()) return 'done';
+    const idx = await quiz.locator('.next-head strong').first().textContent();
+    return `${idx} ${await quiz.getByTestId('quiz-now').getAttribute('data-phase')} ${await quiz.locator('.next-btn').first().textContent()}`;
+  };
   let answered = 0;
-  for (let step = 0; step < 40 && (await quiz.getByTestId('quiz-start').count()) === 0; step += 1) {
-    const phase = await now.getAttribute('data-phase').catch(() => null);
-    if (phase === null) break;
-    if (phase === 'open') {
-      const option = phone.getByTestId('quiz-option').first();
-      await option.click({ timeout: 20_000 });
+  const until = Date.now() + 180_000;
+  await expect(quiz.getByTestId('quiz-now')).toBeVisible();
+  for (let at = await step(); at !== 'done'; at = await step()) {
+    expect(Date.now(), `問答停在：${at}`).toBeLessThan(until);
+    if (at.includes(' open ')) {
+      await phone.getByTestId('quiz-option').first().click({ timeout: 20_000 });
       await expect(phone.getByTestId('quiz-chosen')).toHaveAttribute('data-state', 'ok');
       answered += 1;
     }
-    // 倒數、收答案中：等它自己走到下一步
-    if (phase !== 'ready' && phase !== 'closing') await quiz.getByTestId('quiz-main').click();
-    await expect.poll(async () => (await quiz.getByTestId('quiz-start').count()) > 0 || `${await now.getAttribute('data-phase')} ${await now.getByTestId('quiz-main').textContent().catch(() => '')}`, { timeout: 45_000 }).not.toBe(`${phase} ${''}`);
+    // 倒數、收答案中：不按（按了是取消倒數），等它自己走到下一步
+    if (!at.includes(' ready ') && !at.includes(' closing ')) await quiz.getByTestId('quiz-main').click();
+    await expect.poll(step, { timeout: 45_000, message: `離開：${at}` }).not.toBe(at);
   }
   expect(answered).toBe(3);
   await expect(quiz.getByTestId('quiz-start')).toBeVisible();
@@ -129,6 +134,7 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
 
   // 重新開始：又是 12 位，QR 換成新的；舊的控台停住
   await page.getByRole('button', { name: '回正式活動' }).click();
+  await page.getByTestId('nav-home').click();
   await run.getByRole('button', { name: '重新開始…' }).click();
   await run.getByRole('button', { name: '確定重新開始' }).click();
   await expect(run.getByTestId('demo-link')).not.toHaveAttribute('href', link, { timeout: 20_000 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { CATEGORY_LABELS, daysUntil, DEMO_NAME, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
+import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
@@ -28,6 +28,8 @@ export interface EventRow {
   rehearsal_of?: string | null;
   /** 試用活動沒開通會整場刪除的時間 */
   trial_delete_at?: string | null;
+  /** 系統放的示範活動（尾牙test） */
+  demo?: boolean;
   /** 名單等個資已經刪除 */
   purged?: boolean;
   /** 已開通，還可以免費改期一次 */
@@ -234,22 +236,6 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
     setNotice(text);
     await load(query);
   });
-  /** 示範活動重來一次：清掉現在的彩排，再開一個新的（同樣只有前兩桌的人先到） */
-  const restartDemo = () => act(async () => {
-    const clone = data.rehearsal;
-    try {
-      if (clone) {
-        await api(`/events/${id}/rehearsal?expect=${clone}`, { method: 'DELETE' });
-        await forgetLocalEvent(clone);
-      }
-      await api(`/events/${id}/rehearsal`, { method: 'POST', body: JSON.stringify({ demo: true }) });
-    } catch (e) {
-      // 可能清掉了但還沒重開、或別人剛重開過：重讀，畫面照現在的樣子
-      reload();
-      throw e;
-    }
-    return '重新開始了，請按「開啟彩排控台」。';
-  });
   const endConfirm = (
     <div className="warn stack" role="alertdialog" aria-label="確認結束彩排">
       <span>結束彩排會把彩排用的名單副本，以及彩排時的報到、抽獎、問答紀錄<strong>全部清除</strong>，開著的彩排控台與舞台會停止。正式活動不受影響。</span>
@@ -301,8 +287,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
 
         <div className="adm-home" hidden={view !== 'home'}>
           {/* 示範活動什麼都備好了，不用再看還差什麼：總覽換成照著做就跑完一場的步驟 */}
-          {view === 'home' && (event.name === DEMO_NAME && !rehearsing && event.status === 'draft'
-            ? <DemoRun rehearsal={data.rehearsal ?? null} busy={busy} onRestart={() => void restartDemo()} onResults={() => onOpen(data.rehearsal!, 'results')} />
+          {view === 'home' && (event.demo
+            ? <DemoRun id={id} onResults={(clone) => onOpen(clone, 'results')} onStale={reload} />
             : <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} rehearsal={data.rehearsal ?? null} onSeat={seat} onWinners={() => go('live', 'winners-panel', 'results')} onReconcile={() => go('live', 'reconcile-panel', 'live')} status={event.status} onStale={reload} />)}
         </div>
 
@@ -434,13 +420,13 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                 ) : (
                   <>
                     <p style={{ margin: 0 }}>用真的名單、獎項、題庫走一次，結果不進正式紀錄。</p>
-                    <label className="check">
+                    {!event.demo && <label className="check">
                       <input type="checkbox" checked={allHere} onChange={(e) => setAllHere(e.target.checked)} />
                       <span>名單上的人都先算已報到，直接試抽</span>
-                    </label>
+                    </label>}
                     <div className="row">
                       <button className="primary" disabled={busy} onClick={() => void act(async () => {
-                        await api(`/events/${id}/rehearsal`, { method: 'POST', body: JSON.stringify({ allHere }) });
+                        await (event.demo ? api(`/events/${id}/demo/restart`, { method: 'POST', body: '{}' }) : api(`/events/${id}/rehearsal`, { method: 'POST', body: JSON.stringify({ allHere }) }));
                         return '彩排開始了：請按「開啟彩排控台」。';
                       })}>開始彩排</button>
                     </div>

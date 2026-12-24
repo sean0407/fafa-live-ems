@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { DEMO_ROSTER } from '../packages/core/src/demo';
 import type { Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -28,7 +29,8 @@ export interface FakeAdminOptions {
   /** 一場活動都沒有 */
   empty?: boolean;
   rehearsing?: boolean;
-  /** 分身的報到資料讀不到 */ brokenClone?: boolean;
+  /** 系統放的示範活動；broken：它的進度讀不到 */ demo?: true | 'broken';
+  /** 示範活動已報到幾位（測試中途可以改） */ arrived?: number;
   /** 每個獎項已經勾好的身分條件 */
   only?: string[];
   /** 還沒登入 */
@@ -71,7 +73,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   const quizzes = o.questions ? [{ id: 'z1', name: o.long ? `${LONG}小學堂` : '公司小學堂', version: 1, questions: Array.from({ length: o.questions }, (_, i) => ({ id: `q${i}`, kind: 'single', text: `第 ${i + 1} 題：公司成立至今幾年？`, options: ['十年', '十五年'], answer: 0, limit: 20, points: 'standard', image: null })) }] : [];
   const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: o.seatmap ?? null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
   const status = o.status ?? 'draft';
-  const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
+  const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, demo: !!o.demo, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
   const others = Array.from({ length: o.others ?? 0 }, (_, i) => ({
     ...event, id: `22222222-2222-4333-8444-${String(i).padStart(12, '0')}`, name: i % 3 ? `第 ${i + 1} 場 部門聚餐` : `${LONG}二〇二七年度春酒晚會暨年度表揚大會`, status: i % 2 ? 'ended' : 'draft',
     event_date: new Date(Date.now() + 8 * 3600_000 + (i % 2 ? -7 * i : 5 + 9 * i) * 86_400_000).toISOString().slice(0, 10), trial_delete_at: i === 0 ? new Date(Date.now() + 3 * 86_400_000).toISOString() : null,
@@ -130,6 +132,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test', app_metadata: {}, user_metadata: {}, created_at: '' } },
   });
   let staged = 0;
+  let round = 0;
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -138,7 +141,6 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: o.staff ? [org, { id: 'o2', name: '第二家公司', role: 'admin' }] : [org], platformAdmin: !!o.staff, invites: o.invited ? [{ id: 'i1', orgName: '另一家公司', expiresAt: '2099-01-01T00:00:00Z' }] : [] }); }
     if (path === '/api/events') return json({ events: o.empty ? [] : [event, ...others].sort((a, b) => b.event_date.localeCompare(a.event_date)) });
     if (path === '/api/events/demo' && route.request().method() === 'POST') return json({ event: { id: FAKE_ADMIN_EVENT } }, 201);
-    if (path === '/api/events/99999999-2222-4333-8444-555555555555/checkin') return o.brokenClone ? json({ error: '連不上。' }, 503) : json({ ...(answers['/checkin']!() as object), code: 'TEST2345', counts: { checkedIn: 12, total: people } });
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
     if (at !== null) asked.push(at + url.search);
     if (at === '/reconcile' && o.slowReconcile) await new Promise((r) => setTimeout(r, o.slowReconcile));
@@ -153,7 +155,12 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       return json({ preview: { rosterVersion: 1, staged, expected: staged, duplicates: [], codeClashes: [{ rows: [6], kept: 1, removable: 0 }], added: staged, updated: 0, unchanged: 0, removable: 0, removableSample: [], kept: 0,
         ask: [], askTotal: 0, trial: false, limit: 500, totalLimit: 550, currentTotal: people, walkIns: 0 } });
     }
-    if (at === '/rehearsal' && route.request().method() === 'POST') { o.rehearsing = true; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', created: true }, 201); }
+    if (at === '/demo') {
+      if (o.demo === 'broken') return json({ error: '現在連不上，請再試一次。' }, 503);
+      const here = o.arrived ?? 12;
+      return json({ rehearsal: o.rehearsing ? { id: '99999999-2222-4333-8444-555555555555', code: round ? `TEST234${round + 5}` : 'TEST2345', checkedIn: here, total: people, missing: DEMO_ROSTER.slice(here).map((p) => ({ employeeNo: p.employeeNo, name: p.name })) } : null });
+    }
+    if (at === '/demo/restart') { o.rehearsing = true; o.arrived = 12; round += 1; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', cleared: true }, 201); }
     if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;

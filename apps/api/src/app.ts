@@ -1775,7 +1775,12 @@ interface EventRow extends Record<string, unknown> {
   id: string; code: string; name: string; event_date: string; starts_at: string | null; status: string;
   trial: boolean; shard_count: number | null; roster_version: number;
 }
-const EVENT_COLUMNS = 'id, code, name, event_date, starts_at, status, activated_at is null as trial, shard_count, roster_version, rehearsal_of, ' +
+/**
+ * 這場是不是示範活動（尾牙test）：看建立時由伺服器寫的標記，不看名稱（自己取名「尾牙test」的活動不算）。
+ * 標記裡有這場的編號和當時的名單版本：複製出去的、名單改成自己人的、已經開通的，都是一般活動。
+ */
+const IS_DEMO = "(rehearsal_of is null and activated_at is null and status not in ('ended', 'readonly') and coalesce(settings->'demo' = jsonb_build_object('id', id, 'roster', roster_version), false))";
+const EVENT_COLUMNS = `${IS_DEMO} as demo, ` + 'id, code, name, event_date, starts_at, status, activated_at is null as trial, shard_count, roster_version, rehearsal_of, ' +
   // 試用活動沒開通會整場刪除的時間（P19）：後台在前 7 天提醒
   // 已回報匯款或已付款的不會刪：回 null
   'app.trial_delete_at(id) as trial_delete_at, purged_at is not null as purged, ' +
@@ -1815,20 +1820,24 @@ orgScoped.post('/events', async (c) => {
 });
 
 /** 示範活動的彩排：前兩桌的人先報到，其他人留給測試的人用手機報到。走參加者自助報到的同一個函式，不另外開後門。 */
-const demoArrivals = (q: Query, code: string) => q(
-  "select app.self_checkin($1, p->>'employeeNo', p->>'name', 'demo-first-arrivals', gen_random_uuid(), true) from jsonb_array_elements($2::jsonb) as p",
-  [code, JSON.stringify(DEMO_ROSTER.slice(0, DEMO_HERE))]);
+async function demoArrivals(q: Query, code: string): Promise<void> {
+  const rows = await q<{ status: string }>(
+    "select app.self_checkin($1, p->>'employeeNo', p->>'name', 'demo-first-arrivals', gen_random_uuid(), true)->>'status' as status from jsonb_array_elements($2::jsonb) as p",
+    [code, JSON.stringify(DEMO_ROSTER.slice(0, DEMO_HERE))]);
+  // 有人沒報到成功就整筆取消，不留下一場人數不對的彩排
+  if (rows.length !== DEMO_HERE || rows.some((r) => r.status !== 'ok')) throw new Error('示範活動的報到沒有放好');
+}
 
 /**
  * 示範活動（尾牙test）：一次建好名單、獎項、題目，打開自助報到，並開好彩排，從報到到問答可以跑完一場。
- * 這個組織已經有一場還在準備的就用那一場，不再多做一份（連按兩下、回應斷掉再按也一樣）。
+ * 這個組織已經有一場就用那一場，不再多做一份（連按兩下、回應斷掉再按也一樣）。
  * 和自己建立的活動一樣是試用活動，資料走同一套檢查與資料庫函式；全部在同一筆交易裡，不會只建一半。
  */
 async function demoEvent(env: Env, ctx: { userId: string; orgId: string }): Promise<string> {
   const date = new Date(Date.now() + 8 * 3600_000 + DEMO_DAYS_AHEAD * 86_400_000).toISOString().slice(0, 10);
   return withTx(env, ctx, async (q) => {
     await q('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`demo:${ctx.orgId}`]);
-    const [have] = await q<{ id: string }>("select id from events where org_id = $1 and name = $2 and status = 'draft' and rehearsal_of is null order by created_at desc limit 1", [ctx.orgId, DEMO_NAME]);
+    const [have] = await q<{ id: string }>(`select id from events where org_id = $1 and ${IS_DEMO} order by created_at desc limit 1`, [ctx.orgId]);
     if (have) return have.id;
     const [row] = await q<{ id: string }>('insert into events (org_id, code, name, event_date) values ($1, $2, $3, $4) returning id', [ctx.orgId, randomEventCode(), DEMO_NAME, date]);
     const id = row!.id;
@@ -1839,6 +1848,7 @@ async function demoEvent(env: Env, ctx: { userId: string; orgId: string }): Prom
     const [quiz] = await q<{ id: string }>('select app.quiz_save($1, null, $2, null) as id', [id, DEMO_QUIZ.name]);
     await q('select app.quiz_set_questions($1, $2, $3::jsonb, 1)', [id, quiz!.id, JSON.stringify(DEMO_QUIZ.questions)]);
     await q("select app.set_live_options($1, 'static', 'full')", [id]);
+    await q("update events set settings = settings || jsonb_build_object('demo', jsonb_build_object('id', id, 'roster', roster_version)) where id = $1", [id]);
     const code = randomEventCode();
     await q('select app.rehearsal_start($1, $2, false)', [id, code]);
     await demoArrivals(q, code);
@@ -1903,19 +1913,69 @@ orgScoped.post('/events/:id/copy', async (c) => {
 
 /**
  * 開始彩排（AC-LIV-03）：把這場活動複製成彩排用的分身（名單、獎項、題庫、主視覺），之後控台與舞台對分身操作。
- * 已經有分身就回傳同一個。allHere：名單上的人都算已報到。demo：示範活動重來一次，只有前兩桌的人先報到。
+ * 已經有分身就回傳同一個。allHere：名單上的人都算已報到。
  */
 orgScoped.post('/events/:id/rehearsal', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
-  const code = randomEventCode();
-  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
-    const made = await q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, code, body.allHere === true]);
-    if (body.demo === true && made[0]!.v.created) await demoArrivals(q, code);
-    return made;
-  });
+  const [row] = await withTx(c.env, dbCtx(c), (q) =>
+    q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
   return c.json({ rehearsal: row!.v.id, created: row!.v.created }, row!.v.created ? 201 : 200);
+});
+
+interface EndedRehearsal { id: string; code: string; shards: number | null; of: string }
+
+/**
+ * 分身的資料刪掉之後，把房間與分片存的畫面也清掉。
+ * 房間或某個分片清不到（暫時沒回應）時回 false：房間會自己再試，連線的人下一次換憑證就進不來，
+ * 定期確認也會在 1 分鐘內切斷。畫面要照實說，不能說「都清掉了」。
+ */
+function wipeRehearsal(c: Context<{ Bindings: Env; Variables: Vars }>, gone: EndedRehearsal): Promise<boolean> {
+  assetCache.purge(`${gone.id}/`);
+  return roomCall(c, gone.id, (room) => room.wipe(gone.id, gone.shards ?? 0) as Promise<boolean>, 8000).then((ok) => ok === true, () => false);
+}
+
+/** 示範活動現在跑到哪：彩排的代碼（報到 QR）、已報到人數、還沒報到的人。不是示範活動就 404。 */
+orgScoped.get('/events/:id/demo', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const row = await withTx(c.env, dbCtx(c), async (q) => {
+    const [demo] = await q(`select 1 from events where id = $1 and ${IS_DEMO}`, [id]);
+    if (!demo) return null;
+    const [now] = await q<{ id: string; code: string; v: { total: number; checkedIn: number; missing: { employeeNo: string | null; name: string }[] } }>(
+      'select id, code, app.checkin_board(id, null, $2) as v from events where rehearsal_of = $1', [id, DEMO_ROSTER.length]);
+    return { rehearsal: now ? { id: now.id, code: now.code, checkedIn: now.v.checkedIn, total: now.v.total, missing: now.v.missing.map((p) => ({ employeeNo: p.employeeNo, name: p.name })) } : null };
+  });
+  if (!row) return err(NO_EVENT, 404);
+  return noStore(c.json(row));
+});
+
+/**
+ * 示範活動重新開始：清掉畫面上那一輪彩排、開新的一輪、前兩桌先報到，在同一筆交易裡，不會只做一半。
+ * expect：畫面上看到的那一輪。別人剛重新開始過、或開了別的彩排，就不清也不開，請操作的人重新確認。
+ */
+orgScoped.post('/events/:id/demo/restart', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c, 1024);
+  const expect = typeof body.expect === 'string' && UUID.test(body.expect) ? body.expect : null;
+  const done = await withTx(c.env, dbCtx(c), async (q) => {
+    const [demo] = await q(`select 1 from events where id = $1 and ${IS_DEMO} for update`, [id]);
+    if (!demo) return null;
+    const [end] = expect ? await q<{ v: EndedRehearsal | null }>('select app.rehearsal_end($1, $2) as v', [id, expect]) : [];
+    // 有人試過別的報到方式：重新開始就回到掃固定 QR，卡片上的步驟才走得通
+    await q("select app.set_live_options($1, 'static', 'full')", [id]);
+    const code = randomEventCode();
+    const [start] = await q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, false) as v', [id, code]);
+    if (!start!.v.created) return 'changed' as const;
+    await demoArrivals(q, code);
+    return { id: start!.v.id, gone: end?.v ?? null };
+  });
+  if (!done) return err(NO_EVENT, 404);
+  if (done === 'changed') return err(RULE_ERRORS.rehearsal_changed![0], 409, 'rehearsal_changed');
+  const cleared = done.gone ? await wipeRehearsal(c, done.gone) : true;
+  return c.json({ rehearsal: done.id, cleared }, 201);
 });
 
 /** 結束彩排：分身整場刪掉（彩排的報到、抽獎、問答紀錄一起），房間與分片存的畫面也清掉。正式活動不受影響。 */
@@ -1926,14 +1986,10 @@ orgScoped.delete('/events/:id/rehearsal', async (c) => {
   // （沒帶的話，有分身時資料庫會回「設定的內容不正確」；找不到活動、沒有分身照原本的回應）
   const given = c.req.query('expect') ?? '';
   const expect = UUID.test(given) ? given : null;
-  const [row] = await withTx(c.env, dbCtx(c), (q) =>
-    q<{ v: { id: string; code: string; shards: number | null; of: string } | null }>('select app.rehearsal_end($1, $2) as v', [id, expect]));
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: EndedRehearsal | null }>('select app.rehearsal_end($1, $2) as v', [id, expect]));
   const gone = row?.v ?? null;
   if (!gone) return c.json({ ok: true, ended: false });
-  assetCache.purge(`${gone.id}/`);
-  // 資料已經刪了；房間或某個分片清不到（暫時沒回應）時 cleared 是 false：房間會自己再試，
-  // 連線的人下一次換憑證就進不來，定期確認也會在 1 分鐘內切斷。畫面要照實說，不能說「都清掉了」。
-  const cleared = await roomCall(c, gone.id, (room) => room.wipe(gone.id, gone.shards ?? 0) as Promise<boolean>, 8000).then((ok) => ok === true, () => false);
+  const cleared = await wipeRehearsal(c, gone);
   return c.json({ ok: true, ended: true, cleared, rehearsal: gone.id, event: gone.of });
 });
 
