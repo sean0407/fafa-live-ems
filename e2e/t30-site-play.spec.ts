@@ -618,9 +618,10 @@ for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷�
     const plate = document.querySelector('[data-testid="hero-draw"]')!, scene = document.querySelector('canvas.scene')!;
     const w = window as unknown as { said: string[] };
     w.said = [];
+    // 從按下去的那一刻開始記：場景的字比按鈕的狀態早換
     let spun = false;
-    const watch = new MutationObserver((all) => { for (const m of all) { if (m.target === plate) spun ||= plate.getAttribute('data-phase') === 'spin'; else if (spun) w.said.push(scene.getAttribute('data-says') ?? ''); } });
-    watch.observe(plate, { attributes: true, attributeFilter: ['data-phase'] });
+    plate.addEventListener('click', () => { spun = true; }, { capture: true, once: true });
+    const watch = new MutationObserver(() => { if (spun) w.said.push(scene.getAttribute('data-says') ?? ''); });
     watch.observe(scene, { attributes: true, attributeFilter: ['data-says'] });
   });
   await plate.click();
