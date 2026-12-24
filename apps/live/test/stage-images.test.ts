@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { StageImage } from '@fafa/protocol';
+import type { StageImage, StageIntro } from '@fafa/protocol';
 import { mediaUrls, type OfflinePack } from '../src/offline-store';
-import { imageGone, sceneToShow, type Shown } from '../src/stage-images';
+import { imageGone, introNow, sceneToShow, type Shown } from '../src/stage-images';
 
 const image = (ref: string): StageImage => ({ id: ref, name: ref, ref, image: `/api/look/e/stage-${ref}` });
 
@@ -26,19 +26,52 @@ describe('舞台切到自訂圖片（AC-LIV-01）', () => {
 
   it('清單裡沒有這張就是被刪掉了；但只信開始顯示之後才問到的清單（剛上傳就切過去時，手上的是舊清單）', () => {
     const want = { ref: 'a', since: 1000 };
-    expect(imageGone(want, { images: [image('b')], asked: 1000 })).toBe(true);
-    expect(imageGone(want, { images: [], asked: 2000 })).toBe(true);
-    expect(imageGone(want, { images: [image('a')], asked: 2000 })).toBe(false);
-    expect(imageGone(want, { images: [image('b')], asked: 999 })).toBe(false);
+    expect(imageGone(want, { images: [image('b')], intros: [], asked: 1000 })).toBe(true);
+    expect(imageGone(want, { images: [], intros: [], asked: 2000 })).toBe(true);
+    expect(imageGone(want, { images: [image('a')], intros: [], asked: 2000 })).toBe(false);
+    expect(imageGone(want, { images: [image('b')], intros: [], asked: 999 })).toBe(false);
     expect(imageGone(want, null)).toBe(false);
-    expect(imageGone(null, { images: [], asked: 2000 })).toBe(false);
+    expect(imageGone(null, { images: [], intros: [], asked: 2000 })).toBe(false);
+  });
+});
+
+describe('舞台切到出場頁（AC-ENT-01、02、03）', () => {
+  const before: Shown = { scene: 'welcome', image: null };
+  const intro = (id: string, photo: string | null = null): StageIntro => ({ id, kind: 'guest', name: '林美華', title: '總經理', line: '', photo });
+  const want: Shown = { scene: 'intro', image: 'a' };
+
+  it('沒有照片：馬上換；有照片：載好才換，載不到就放沒有照片的版面', () => {
+    expect(sceneToShow(want, 'loading', before, intro('a'))).toEqual({ scene: 'intro', image: 'a', intro: intro('a'), photo: null });
+    const withPhoto = intro('a', '/p');
+    expect(sceneToShow(want, 'loading', before, withPhoto)).toEqual(before);
+    expect(sceneToShow(want, 'ready', before, withPhoto)).toEqual({ scene: 'intro', image: 'a', intro: withPhoto, photo: '/p' });
+    expect(sceneToShow(want, 'failed', before, withPhoto)).toEqual({ scene: 'intro', image: 'a', intro: withPhoto, photo: null });
+  });
+
+  it('那一頁被刪掉：回到待機；清單還沒讀到：留著上一個畫面', () => {
+    expect(sceneToShow(want, 'loading', before, null)).toEqual({ scene: 'standby', image: null });
+    expect(sceneToShow(want, 'loading', before, undefined)).toEqual(before);
+    expect(sceneToShow({ scene: 'intro', image: null }, 'ready', before, undefined)).toEqual({ scene: 'standby', image: null });
+  });
+
+  it('是哪一頁：同一台電腦的控台給的先用；清單比較舊就再等一下，新的清單也沒有才算刪掉', () => {
+    const at = { ref: 'a', since: 1000 };
+    const list = (asked: number, ...ids: string[]) => ({ images: [], intros: ids.map((i) => intro(i)), asked });
+    expect(introNow(at, null, intro('a'))).toEqual(intro('a'));
+    expect(introNow(at, list(2000, 'a'), intro('b'))).toEqual(intro('a'));
+    expect(introNow(at, list(999, 'b'), null)).toBeUndefined();
+    expect(introNow(at, null, null)).toBeUndefined();
+    expect(introNow(at, list(1000, 'b'), null)).toBeNull();
+    expect(introNow(null, list(2000), null)).toBeUndefined();
   });
 });
 
 describe('離線資料的圖片', () => {
-  const pack = (images?: StageImage[]) => ({ look: { logo: '/api/look/e/logo-1', bg: null, bgSmall: null, seatmap: null }, prizes: [], quizzes: [], ...(images ? { images } : {}) }) as unknown as OfflinePack;
+  const pack = (images?: StageImage[], intros?: { photo: string | null }[]) => ({ look: { logo: '/api/look/e/logo-1', bg: null, bgSmall: null, seatmap: null }, prizes: [], quizzes: [], ...(images ? { images } : {}), ...(intros ? { intros } : {}) }) as unknown as OfflinePack;
   it('舞台圖片也要存到這台電腦（沒存好就不算離線就緒）；舊的資料包沒有清單也不會壞', () => {
     expect(mediaUrls(pack([image('a'), image('b')]))).toEqual(['/api/look/e/logo-1', '/api/look/e/stage-a', '/api/look/e/stage-b']);
     expect(mediaUrls(pack())).toEqual(['/api/look/e/logo-1']);
+    // 出場頁的照片也要（沒有照片的那幾頁不算）
+    expect(mediaUrls(pack([], [{ photo: '/api/look/e/intro-1' }, { photo: null }]))).toEqual(['/api/look/e/logo-1', '/api/look/e/intro-1']);
   });
 });

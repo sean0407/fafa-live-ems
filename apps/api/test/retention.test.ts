@@ -79,6 +79,7 @@ async function fullEvent(name: string, date: string): Promise<{ id: string; atte
   await admin(`insert into offline_records (event_id, org_id, device, seq, id, kind, prev, hash, hash_ok, result, occurred_at)
     values ($1, $2, repeat('d', 16), 1, gen_random_uuid(), 'walk_in', $3, $4, true, 'applied', now())`, [ev.id, orgId, H('0'), H('c')]);
   await admin(`insert into reconcile_items (org_id, event_id, kind, key, detail) values ($1, $2, 'walkin_dup', 'k1', '{"people":[{"name":"王小明"}]}')`, [orgId, ev.id]);
+  await admin(`insert into intros (org_id, event_id, kind, name, title) values ($1, $2, 'guest', '林美華', '總經理')`, [orgId, ev.id]);
   return { id: ev.id, attendees: ids };
 }
 
@@ -96,6 +97,7 @@ const LEFT: Record<string, string> = {
   import_batches: 'select count(*)::int as n from import_batches where event_id = $1',
   control_records: "select count(*)::int as n from control_records where event_id = $1 and data <> '{}'::jsonb",
   reconcile_items: "select count(*)::int as n from reconcile_items where event_id = $1 and detail <> '{}'::jsonb",
+  intros: 'select count(*)::int as n from intros where event_id = $1',
   winners: 'select count(*)::int as n from winners where event_id = $1 and (name is not null or employee_no is not null or department is not null)',
 };
 const SHORT = ['org_invites', 'import_rows'];

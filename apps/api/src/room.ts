@@ -316,13 +316,13 @@ export class EventRoom extends DurableObject<Env> {
         return;
       }
       const epoch = state.control?.epoch;
-      // 自訂圖片：確認這張還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。確認的同時被刪掉的也算不在。
+      // 自訂圖片、出場頁：確認還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。確認的同時被刪掉的也算不在。
       const check = msg.i ? { id: msg.i.slice(0, 36), gone: false } : null;
       let there = true;
       if (check) {
         this.checking.add(check);
         try {
-          there = (await this.imageThere(state.eventId, msg.i!)) && !check.gone;
+          there = (await this.pickThere(state.eventId, msg.i!)) && !check.gone;
         } finally { this.checking.delete(check); }
       }
       // 從這裡到寫入場景之間不能再有任何等待。
@@ -344,7 +344,7 @@ export class EventRoom extends DurableObject<Env> {
     }
   }
 
-  /** 換場景並廣播。是哪一張圖只告訴控台與舞台：手機不顯示圖片。 */
+  /** 換場景並廣播。是哪一張圖、哪一頁只告訴控台與舞台：手機不顯示。 */
   private async toScene(state: RoomState, scene: Scene, image?: string): Promise<void> {
     state.scene = scene;
     if (image) state.image = image;
@@ -355,9 +355,10 @@ export class EventRoom extends DurableObject<Env> {
     await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene }, false);
   }
 
-  /** 這張舞台圖片還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
-  private async imageThere(eventId: string, ref: string): Promise<boolean> {
+  /** 這張舞台圖片（編號-指紋）或這一頁出場（只有編號）還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
+  private async pickThere(eventId: string, ref: string): Promise<boolean> {
     try {
+      if (ref.length === 36) return (await this.db<boolean>('select app.intro_exists($1, $2) as v', [eventId, ref])) === true;
       return (await this.db<boolean>('select app.stage_image_exists($1, $2, $3) as v', [eventId, ref.slice(0, 36), ref.slice(37)])) === true;
     } catch (e) {
       this.report('stage_image', e);
@@ -366,31 +367,31 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /**
-   * 現在顯示的舞台圖片還在不在：刪除的通知可能沒送到，有人連上與定期檢查時確認。確定已經刪掉就回到待機。
+   * 現在顯示的舞台圖片（或出場頁）還在不在：刪除的通知可能沒送到，有人連上與定期檢查時確認。確定已經刪掉就回到待機。
    * 資料庫暫時問不到就不動；IMAGE_CHECK_MS 內共用同一個結果。
    */
   private async recheckImage(state: RoomState): Promise<void> {
-    const ref = state.scene === 'image' ? state.image : undefined;
+    const ref = state.scene === 'image' || state.scene === 'intro' ? state.image : undefined;
     if (!ref) return;
     const now = Date.now();
-    if (this.imageCheck?.ref !== ref || now - this.imageCheck.at >= IMAGE_CHECK_MS) this.imageCheck = { ref, at: now, there: this.imageThere(state.eventId, ref) };
+    if (this.imageCheck?.ref !== ref || now - this.imageCheck.at >= IMAGE_CHECK_MS) this.imageCheck = { ref, at: now, there: this.pickThere(state.eventId, ref) };
     if (await this.imageCheck.there) return;
     // 等資料庫的時候已經換了場景、或整場活動被清掉：不動
-    if (this.state !== state || state.scene !== 'image' || state.image !== ref) return;
+    if (this.state !== state || (state.scene !== 'image' && state.scene !== 'intro') || state.image !== ref) return;
     this.broadcastLocal({ t: 'images' }, ['console', 'stage']);
     await this.toScene(state, 'standby');
   }
 
   /**
-   * 舞台圖片的清單變了（API 在資料庫寫好之後呼叫）：請控台與舞台重讀。
-   * gone 是剛刪掉的那一張：舞台正在顯示它就回到待機，不留一張已經刪掉的圖。
+   * 舞台圖片或出場頁的清單變了（API 在資料庫寫好之後呼叫）：請控台與舞台重讀。
+   * gone 是剛刪掉的那一張（那一頁）：舞台正在顯示它就回到待機。
    */
   async imagesChanged(eventId: string, gone?: string): Promise<void> {
     for (const c of this.checking) if (c.id === gone) c.gone = true;
     const state = await this.load();
     if (!state || state.eventId !== eventId) return;
     this.broadcastLocal({ t: 'images' }, ['console', 'stage']);
-    if (gone && state.scene === 'image' && state.image?.startsWith(`${gone}-`)) await this.toScene(state, 'standby');
+    if (gone && (state.scene === 'image' || state.scene === 'intro') && state.image?.slice(0, 36) === gone) await this.toScene(state, 'standby');
   }
 
   /**

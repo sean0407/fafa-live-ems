@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
+import type { DrawView, OfflineSource, StageBoard, StageIntro, TeamView } from '@fafa/protocol';
 import { sweepControl } from './control-store';
 import { clearLocal, getLocal, keepForever, localExpired, mediaUrls, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
@@ -269,4 +269,4 @@ export type LocalMessage =
   | { t: 'ask' }
   /** 舞台視窗上按了救場（或收起）：控台跟著換，抽獎才會停在這裡 */
   | { t: 'rescue'; on: boolean }
-  | { t: 'state'; scene: string | null; /** 控台剛按了救場（on）或收起（off）、房間還沒回覆：舞台就算還連著也先照這個 */ rescue?: 'on' | 'off'; /** 場景是自訂圖片時是哪一張 */ image?: string | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };
+  | { t: 'state'; scene: string | null; /** 控台剛按了救場（on）或收起（off）、房間還沒回覆：舞台就算還連著也先照這個 */ rescue?: 'on' | 'off'; /** 場景是自訂圖片時是哪一張、出場頁時是哪一頁 */ image?: string | null; /** 那一頁出場的內容 */ intro?: StageIntro | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };

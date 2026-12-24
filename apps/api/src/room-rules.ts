@@ -180,7 +180,7 @@ export const drawNeedsScene = (next: DrawView | null, scene: Scene): boolean => 
 
 /** 場景是自訂圖片時，只有控台與舞台知道是哪一張；其他場景不帶（房間可能還記著上一張）。 */
 export const sceneOf = (state: { scene: Scene; image?: string | null }, role: RoomRole | null): { s: Scene; i?: string } =>
-  state.scene === 'image' && state.image && (role === 'console' || role === 'stage') ? { s: state.scene, i: state.image } : { s: state.scene };
+  (state.scene === 'image' || state.scene === 'intro') && state.image && (role === 'console' || role === 'stage') ? { s: state.scene, i: state.image } : { s: state.scene };
 
 /** 房間裡的抽獎畫面最多留多久。活動結束後沒有人按「收起」，得獎者的姓名也不會一直留在房間的儲存裡。 */
 export const DRAW_KEEP_MS = 12 * 60 * 60 * 1000;

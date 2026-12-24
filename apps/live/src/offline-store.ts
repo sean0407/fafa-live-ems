@@ -2,7 +2,7 @@ import type { PublicLook } from '@fafa/core/color';
 import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
-import type { OfflineSource, Scene, StageImage } from '@fafa/protocol';
+import type { OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
 
 /**
  * 這台電腦上的離線資料（AC-OFF-01）：主控的控台把現場要用的資料存在瀏覽器的 IndexedDB，圖片存在快取。
@@ -32,6 +32,8 @@ export interface OfflinePack {
   quizzes: { id: string; name: string; version: number; questions: { id: string; image: string | null }[] }[];
   /** 舞台圖片的清單（AC-LIV-01）。舊版的資料包沒有 */
   images?: StageImage[];
+  /** 出場頁，照順序 */
+  intros?: StageIntro[];
   /** 驗證報到站同步碼、同步檔用的金鑰（這場活動專用；和報到站拿到的是同一把） */
   syncKey?: string;
   /** 控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開：報到站做不出控台的備份檔） */
@@ -141,7 +143,7 @@ export async function updateLocal(eventId: string, change: (prev: LocalEvent | n
 /** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖、舞台圖片）。 */
 export function mediaUrls(pack: OfflinePack): string[] {
   const look = pack.look;
-  const urls = [look.logo, look.bg, look.bgSmall, look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image)), ...(pack.images ?? []).map((i) => i.image)];
+  const urls = [look.logo, look.bg, look.bgSmall, look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image)), ...(pack.images ?? []).map((i) => i.image), ...(pack.intros ?? []).map((i) => i.photo)];
   return [...new Set(urls.filter((u): u is string => typeof u === 'string' && u.startsWith('/api/look/')))];
 }
 

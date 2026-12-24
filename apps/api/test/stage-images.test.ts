@@ -231,9 +231,9 @@ describe('現場讀舞台圖片', () => {
     const all = imagesOf(await add(ev.id, '菜單'));
     const read = (tk: string) => live(ev.id, 'stage/images', tk);
     const console = await read(await token(ev.id));
-    expect(console.json).toEqual({ images: all });
+    expect(console.json).toEqual({ images: all, intros: [] });
     expect(console.headers.get('cache-control')).toContain('no-store');
-    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: all });
+    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: all, intros: [] });
 
     // 用配對碼接上的舞台
     const secret = 'stage-secret-0001-abcdefghijklmnopqrstuvwxyz';
@@ -241,7 +241,7 @@ describe('現場讀舞台圖片', () => {
     const paired = await token(ev.id, { r: 'stage', p: pair.json.id });
     expect((await read(paired)).status, '還沒在控台輸入配對碼').toBe(401);
     expect((await live(ev.id, 'stage/pair', undefined, { code: pair.json.code })).status).toBe(200);
-    expect((await read(paired)).json).toEqual({ images: all });
+    expect((await read(paired)).json).toEqual({ images: all, intros: [] });
     await live(ev.id, 'stage/unpair', undefined, { id: pair.json.id });
     expect((await read(paired)).status, '解除配對之後').toBe(401);
 

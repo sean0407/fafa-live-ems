@@ -95,6 +95,28 @@ test('離線紀錄要決定：總覽提醒，按了就到', async ({ page }) => 
 });
 
 for (const [width, height] of [[320, 640], [375, 812], [1366, 768]] as const) {
+  test(`出場（${width} 寬）：20 頁最長的文字、表單與預覽都排得好；邊打邊看；沒存就離開會先問（AC-ENT-01、02、05）`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, { ...FULL, intros: 20 });
+    await page.getByTestId('nav-show').click();
+    await page.getByTestId('seg-intro').click();
+    await expect(page.getByTestId('intro-row')).toHaveCount(20);
+    await expectMobileLayoutOk(page);
+    await expect(page.getByRole('button', { name: '新增出場' })).toHaveCount(0);
+    await shot(page, `intro-full-${width}`, true);
+    await page.getByTestId('intro-row').first().getByRole('button', { name: /^修改/ }).click();
+    const form = page.getByTestId('intro-form');
+    await form.getByLabel('名稱').fill('陳大文');
+    await expect(form.locator('.pv').getByText('陳大文')).toBeVisible();
+    await expectMobileLayoutOk(page);
+    await shot(page, `intro-form-${width}`, true);
+    let asked = '';
+    page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
+    await page.getByTestId('intro-row').nth(1).getByRole('button', { name: /^修改/ }).click();
+    expect(asked).toContain('出場頁');
+    await expect(form.getByLabel('名稱')).toHaveValue('陳大文');
+  });
+
   test(`塞滿資料，每一頁在 ${width} 寬都排得好`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, FULL);

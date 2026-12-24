@@ -16,6 +16,7 @@ import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/
 import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
 import { HOLD } from '../src/Rescue';
 import { StageDraw } from '@fafa/ui/stage-draw';
+import { StageIntro } from '@fafa/ui/stage-intro';
 import { StageRules, StageWinners } from '../src/StageBoard';
 import { autoDrawRules } from '@fafa/core/rules';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
@@ -66,6 +67,10 @@ const picture = (w: number, h: number, text: string) => {
   return svg(`<rect width="${w}" height="${h}" fill="#fdf6e3"/><rect x="6" y="6" width="${w - 12}" height="${h - 12}" fill="none" stroke="#b3261e" stroke-width="12"/>${corner(0, 0, '#c4301b')}${corner(w - s * 0.12, 0, '#1f6f43')}${corner(0, h - s * 0.12, '#123e9c')}${corner(w - s * 0.12, h - s * 0.12, '#7a4f00')}<circle cx="${w / 2}" cy="${h / 2}" r="${s * 0.3}" fill="#e8c468"/><text x="${w / 2}" y="${h / 2}" font-size="${s * 0.12}" text-anchor="middle" dominant-baseline="central" fill="#1b1a17">${text}</text>`, w, h);
 };
 const pic = (w: number, h: number, text: string): Shot => ({ view: 'image', node: () => <StagePicture src={picture(w, h, text)} /> });
+
+const face = (w: number, h: number) => svg(`<rect width="${w}" height="${h}" fill="#cfd9e6"/><rect x="5" y="5" width="${w - 10}" height="${h - 10}" fill="none" stroke="#b3261e" stroke-width="10"/><circle cx="${w / 2}" cy="${h * 0.38}" r="${Math.min(w, h) * 0.2}" fill="#8a6d5a"/><ellipse cx="${w / 2}" cy="${h}" rx="${Math.min(w, h) * 0.42}" ry="${h * 0.36}" fill="#1c2f7a"/>`, w, h);
+const intro = (over: Partial<Parameters<typeof StageIntro>[0]['intro']>, photo: string | null = null): Shot => ({ view: 'intro', node: () => <StageIntro intro={{ kind: 'guest', name: '林美華', title: '總經理', line: '感謝大家這一年的努力', ...over }} photo={photo} /> });
+const LONG_INTRO = { name: 'Alexandria Montgomery-Wellington 歐陽菲菲菲菲', title: '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展與企業社會責任推動委員會主委', line: '從第一間辦公室開始一路陪著公司走過二十年，帶領團隊完成三次轉型，今晚要親自為大家揭曉年度最大獎並分享明年的三個新目標' };
 
 interface Shot { view: StageViewName; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
 const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: () => <StageDraw draw={d} display={display} /> });
@@ -125,6 +130,15 @@ export const STATES: Record<string, Shot> = {
   'show-mask-one': draw(revealed(withNo([{ id: 'w', n: 'Alexander Wang-Chen', d: '海外事業群' }]), { name: '頭獎' }), { show: 'name_dept_no', mask: true }),
   'show-x-20': draw(revealed(withNo(xPeople(20)), { name: X_PRIZE, image: PHOTO }), { show: 'name_dept_no', mask: false }),
   'show-x-one': draw(revealed(withNo(xPeople(1)), { name: X_PRIZE, image: PHOTO }), { show: 'name_dept_no', mask: false }),
+  // 出場頁（AC-ENT-01～05）：直式、橫式、沒有照片、只填名稱、塞到上限、罕見字
+  'intro-portrait': intro({}, face(600, 800)),
+  'intro-landscape': intro({ kind: 'show', name: '勁舞社', title: '開場熱舞', line: '' }, face(1600, 900)),
+  'intro-text': intro({}),
+  'intro-name': intro({ kind: 'host', name: '王小明', title: '', line: '' }),
+  'intro-long-photo': intro(LONG_INTRO, face(1600, 900)),
+  'intro-long': intro(LONG_INTRO),
+  'intro-full': intro({ name: '長'.repeat(40), title: '職'.repeat(40), line: '介'.repeat(60) }, face(600, 800)),
+  'intro-rare': intro({ name: '𠮷田堃喆', title: '𡘙事長', line: '游錫堃、王建煊、陶喆與𠮷野家' }, face(600, 800)),
   // 抽獎規則與得獎者總覽（T11c）
   'rules-auto': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎', here: true, once: true }, { name: '二獎', here: true, once: true }])} /> },
   'rules-mixed': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎 雙人來回機票', here: true, once: true }, { name: '二獎', here: false, once: false }, { name: X_PRIZE, here: true, once: false }, { name: '四獎', here: true, once: true }, { name: '五獎', here: true, once: true }])} /> },

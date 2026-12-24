@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Scene, StageImage } from '@fafa/protocol';
+import type { Scene, StageImage, StageIntro } from '@fafa/protocol';
 
-// 舞台圖片（AC-LIV-01）：控台列成場景按鈕、舞台切換時顯示。
+// 舞台圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕、舞台切換時顯示。
 
 /** 清單多久保底重讀一次（後台有變時房間會通知，平常不必等這個）。 */
 const LIST_REFRESH_MS = 60_000;
@@ -10,11 +10,13 @@ const LIST_TIMEOUT_MS = 8_000;
 const IMAGE_RETRY_MS = 5_000;
 /** 圖片這麼久還沒載入好，就先當作載不到（回到待機）；之後載到了還是會換上。 */
 const IMAGE_SLOW_MS = 8_000;
+/** 出場頁的照片：等不到就先放沒有照片的版面，人已經要上台了 */
+const PHOTO_SLOW_MS = 1_500;
 
-export interface ImageList { images: StageImage[]; /** 這一份是什麼時候開始問的 */ asked: number }
+export interface ImageList { images: StageImage[]; intros: StageIntro[]; /** 這一份是什麼時候開始問的 */ asked: number }
 
 /**
- * 讀這場活動的舞台圖片清單。active 是 false（沒連著線）時不讀，留著上一次的。
+ * 讀這場活動的舞台圖片與出場頁清單。active 是 false（沒連著線）時不讀，留著上一次的。
  * nudge 換了就馬上重讀（房間說清單變了、舞台換了一張圖）。
  */
 export function useStageImages(eventId: string, active: boolean, token: () => Promise<string>, nudge: unknown): ImageList | null {
@@ -33,8 +35,8 @@ export function useStageImages(eventId: string, active: boolean, token: () => Pr
       try {
         const res = await fetch(`/api/live/${eventId}/stage/images`, { method: 'POST', headers: { authorization: `Room ${await latest.current()}` }, signal: abort.signal });
         if (res.ok) {
-          const v = (await res.json()) as { images: StageImage[] };
-          if (!stop) setList({ images: v.images, asked });
+          const v = (await res.json()) as { images: StageImage[]; intros: StageIntro[] };
+          if (!stop) setList({ images: v.images, intros: v.intros, asked });
         }
       } catch { /* 下一次再讀 */ } finally {
         clearTimeout(giveUp);
@@ -54,28 +56,45 @@ export function useStageImages(eventId: string, active: boolean, token: () => Pr
 export const imageGone = (want: { ref: string; since: number } | null, list: ImageList | null): boolean =>
   want !== null && list !== null && list.asked >= want.since && !list.images.some((i) => i.ref === want.ref);
 
+/**
+ * 舞台要顯示的那一頁出場：找到的內容；null 是已經被刪掉；undefined 是還不知道（剛新增，清單還沒讀到）。
+ * given 是同一台電腦的控台給的（連不上網路時用）。
+ */
+export function introNow(want: { ref: string; since: number } | null, list: ImageList | null, given: StageIntro | null): StageIntro | null | undefined {
+  if (!want) return undefined;
+  if (given?.id === want.ref) return given;
+  return list?.intros.find((i) => i.id === want.ref) ?? (list && list.asked >= want.since ? null : undefined);
+}
+
 export type ImageLoad = 'loading' | 'ready' | 'failed';
-export interface Shown { scene: Scene; image: string | null }
+/** image：自訂圖片是哪一張、出場頁是哪一頁；intro 是出場頁的內容，photo 是載好的照片 */
+export interface Shown { scene: Scene; image: string | null; intro?: StageIntro; photo?: string | null }
 
 /**
  * 舞台現在該顯示什麼。切到自訂圖片時，圖還沒載入好就先留著上一個畫面（不閃白）；
  * 載不到、或已經被刪掉，就回到待機，不留一片空白或壞圖。
+ * 出場頁：照片載不到就放沒有照片的版面；整頁被刪掉（intro 是 null）才回到待機。
  */
-export function sceneToShow(want: Shown, load: ImageLoad, last: Shown): Shown {
+export function sceneToShow(want: Shown, load: ImageLoad, last: Shown, intro?: StageIntro | null): Shown {
+  if (want.scene === 'intro') {
+    if (want.image === null || intro === null) return { scene: 'standby', image: null };
+    if (!intro || (intro.photo && load === 'loading')) return last;
+    return { scene: 'intro', image: intro.id, intro, photo: load === 'ready' ? intro.photo : null };
+  }
   if (want.scene !== 'image') return { scene: want.scene, image: null };
   if (want.image === null || load === 'failed') return { scene: 'standby', image: null };
   return load === 'ready' ? want : last;
 }
 
 /** 把這張圖載入並解開；沒成功時隔一下再試（網路閃一下，好了就換上）。 */
-export function useImageLoad(url: string | null): ImageLoad {
+export function useImageLoad(url: string | null, photo = false): ImageLoad {
   const [done, setDone] = useState<{ url: string; ok: boolean } | null>(null);
   useEffect(() => {
     if (!url) { setDone(null); return; }
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     // 請求卡住（既不成功也不失敗）時，舞台不能一直停在上一個畫面
-    const slow = setTimeout(() => setDone((d) => (d?.url === url ? d : { url, ok: false })), IMAGE_SLOW_MS);
+    const slow = setTimeout(() => setDone((d) => (d?.url === url ? d : { url, ok: false })), photo ? PHOTO_SLOW_MS : IMAGE_SLOW_MS);
     const load = () => {
       const img = new Image();
       img.src = url;
@@ -90,7 +109,7 @@ export function useImageLoad(url: string | null): ImageLoad {
     };
     load();
     return () => { stop = true; clearTimeout(timer); clearTimeout(slow); };
-  }, [url]);
+  }, [url, photo]);
   return !url || done?.url !== url ? 'loading' : done.ok ? 'ready' : 'failed';
 }
 
@@ -99,7 +118,7 @@ export function usePreload(list: ImageList | null): void {
   const kept = useRef(new Map<string, HTMLImageElement>());
   useEffect(() => {
     if (!list) return;
-    const urls = new Set(list.images.map((i) => i.image));
+    const urls = new Set([...list.images.map((i) => i.image), ...list.intros.flatMap((i) => i.photo ?? [])]);
     for (const url of kept.current.keys()) if (!urls.has(url)) kept.current.delete(url);
     for (const url of urls) {
       const have = kept.current.get(url);

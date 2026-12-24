@@ -23,7 +23,7 @@ export async function serveAdmin(): Promise<{ server: ViteDevServer; base: strin
 }
 
 export interface FakeAdminOptions {
-  name?: string; status?: string; people?: number; prizes?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
+  name?: string; status?: string; people?: number; prizes?: number; intros?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
   /** 列表上另外有幾場（一半辦完了） */
   others?: number;
   /** 一場活動都沒有 */
@@ -92,6 +92,10 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/quizzes': () => ({ quizzes }),
     '/quiz-games': () => ({ games: [] }),
     '/stage-images': () => ({ images: [] }),
+    '/intros': () => ({ intros: Array.from({ length: o.intros ?? 0 }, (_, i) => ({
+      id: `44444444-2222-4333-8444-${String(i).padStart(12, '0')}`, kind: (['host', 'show', 'guest'] as const)[i % 3], name: o.long ? `Alexandria Montgomery-Wellington 歐陽菲 ${i}` : ['王小明', '勁舞社', '林美華'][i % 3],
+      title: o.long ? '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展推動委員會主委' : ['', '開場熱舞', '總經理'][i % 3], line: '', photo: null,
+    })) }),
     '/winners': () => ({ rows: Array.from({ length: o.winners ?? 0 }, (_, i) => {
       const state = i % 5 === 4 ? 'void' : i % 3 === 0 ? 'claimed' : 'won';
       return { id: `w${i}`, prize: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）` : `第 ${i + 1} 獎`, round: 1, method: '抽獎', name: o.long ? `Alexandria Montgomery-Featherstonehaugh ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', state, status: { void: '已作廢', claimed: '已領取', won: '未領取' }[state], claimedAt: state === 'claimed' ? new Date().toISOString() : null, station: null };

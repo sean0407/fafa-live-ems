@@ -94,8 +94,8 @@ export async function createEvent(page: Page, name: string): Promise<string> {
   return page.url();
 }
 
-export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'look' | 'winner' | 'rules' | 'live' | 'rehearsal' | 'watch' | 'results' | 'settings';
-/** 後台活動頁：換到某一頁（已經在那一頁就不動）。獎項和問答都在「節目」裡。 */
+export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'intro' | 'look' | 'winner' | 'rules' | 'live' | 'rehearsal' | 'watch' | 'results' | 'settings';
+/** 後台活動頁：換到某一頁（已經在那一頁就不動）。獎項、問答、出場都在「節目」裡。 */
 export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
   const press = async (id: string, now: string) => {
     const button = page.getByTestId(id);
@@ -113,7 +113,7 @@ export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
     await press('nav-live', 'aria-current');
     return press(`seg-${tab}`, 'aria-pressed');
   }
-  const part = tab === 'prizes' || tab === 'quiz';
+  const part = tab === 'prizes' || tab === 'quiz' || tab === 'intro';
   await press(`nav-${part ? 'show' : tab}`, 'aria-current');
   if (part) await press(`seg-${tab}`, 'aria-pressed');
 }
@@ -196,7 +196,7 @@ export async function takeControl(consolePage: Page): Promise<void> {
 }
 
 /** 控台右邊的操作區一次只放一塊：先換到要用的那一塊（只有這台看得到，不會動到大螢幕）。 */
-export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'checkin' | 'claim' | 'gear'): Promise<void> {
+export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'intro' | 'checkin' | 'claim' | 'gear'): Promise<void> {
   const button = consolePage.getByTestId(`work-${tab}`);
   await button.click();
   await expect(button).toHaveAttribute('aria-selected', 'true');

@@ -13,7 +13,7 @@ import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 const MARK = `甲方機密${crypto.randomUUID().slice(0, 8)}`;
 
 interface Fixture {
-  owner: TestUser; member: TestUser; orgId: string; eventId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
+  owner: TestUser; member: TestUser; orgId: string; eventId: string; introId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
 }
 const ROW = { row_no: 1, employee_no: 'E900', name: '匯入的人', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null, verify_code: 'DRAFT7788' };
 let a: Fixture;
@@ -59,6 +59,13 @@ beforeAll(async () => {
   const image = await call('POST', `/api/events/${event.id}/stage-images`, { user: orgA.owner, org: orgA.orgId, form: picture });
   expect(image.status, image.text).toBe(200);
   const imageId = (image.json.images as { id: string }[])[0]!.id;
+  // 一頁出場（姓名與照片）
+  const introForm = new FormData();
+  for (const [k, v] of Object.entries({ kind: 'guest', name: `${MARK}總經理`, title: '總經理', line: '歡迎大家' })) introForm.set(k, v);
+  introForm.set('photo', new Blob([solidPng([7, 7, 7])]), 'x.png');
+  const intro = await call('POST', `/api/events/${event.id}/intros`, { user: orgA.owner, org: orgA.orgId, form: introForm });
+  expect(intro.status, intro.text).toBe(200);
+  const introId = (intro.json.intros as { id: string }[])[0]!.id;
   // 報到：一個報到站連結、一台登入的報到站、一筆報到紀錄
   const link = await call('POST', `/api/events/${event.id}/staff-links`, { user: orgA.owner, org: orgA.orgId, body: { label: `${MARK}入口` } });
   const made = link.json.link as { id: string; url: string; pin: string };
@@ -94,7 +101,7 @@ beforeAll(async () => {
   // 一張還沒付款的訂單（直接寫進資料庫：級距的開放狀態是平台共用的，不在這裡動）
   const orderId = (await asAdmin(async (c) => (await c.query(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, created_by)
     values ($1, $2, 't100', 100, 6800, 1, 6800, 0, 6800, $3) returning id`, [orgA.orgId, event.id, orgA.owner.id])).rows))[0].id as string;
-  a = { ...orgA, member, imageId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
+  a = { ...orgA, member, imageId, introId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
   b = await makeOrg('乙公司');
 }, 60_000);
 
@@ -114,6 +121,7 @@ async function fingerprintOfA(): Promise<string> {
       await q('select * from import_rows where org_id = $1 order by batch_id, row_no'),
       await q('select event_id, kind, hash, updated_at from event_assets where org_id = $1 order by event_id, kind'),
       await q('select id, name, position, hash, updated_at from stage_images where org_id = $1 order by id'),
+      await q('select id, kind, name, title, line, position, hash, updated_at from intros where org_id = $1 order by id'),
       await q('select id, label, revoked_at, failed_attempts, locked_until from staff_links where org_id = $1 order by id'),
       await q('select id, link_id, name, expires_at from stations where org_id = $1 order by id'),
       await q('select * from checkin_events where org_id = $1 order by seq'),
@@ -222,7 +230,7 @@ const REALTIME: Record<string, string> = {
   'GET /ws/a/:eventId/:shard': '參加者只能連憑證指定的分片',
 };
 // 路徑參數要填甲公司的哪一筆資料。出現沒列過的參數名稱時測試會失敗，逼新路徑補上。
-const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
+const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
 const paramOverride = (): Record<string, Record<string, string>> => ({
   'DELETE /api/invites/:id': { id: a.inviteId },
   'POST /api/invites/:id/accept': { id: a.inviteId },
@@ -279,6 +287,13 @@ const payload = (key: string) => {
     form.set('image', new Blob([solidPng([1, 2, 3])]), 'x.png');
     return { form };
   }
+  if (key === 'POST /api/events/:id/intros' || key === 'PUT /api/events/:id/intros/:introId') {
+    const form = new FormData();
+    form.set('kind', 'host');
+    form.set('name', '乙方的人');
+    return { form };
+  }
+  if (key === 'PUT /api/events/:id/intros/order') return { body: { ids: [a.introId] } };
   if (key === 'PUT /api/events/:id/stage-images/order') return { body: { ids: [a.imageId] } };
   // 復原要指定是哪一次匯入：填甲公司真的那一批，被擋才一定是因為權限
   if (key === 'POST /api/events/:id/imports/undo') return { body: { batch: a.batchId } };

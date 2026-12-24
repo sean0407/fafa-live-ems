@@ -63,8 +63,43 @@ function makeRoom(first: object = { scene: 'welcome' }) {
 beforeEach(() => {
   waiting = [];
   vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => new Promise((resolve) => {
-    waiting.push({ kind: sql.includes('stage_image_exists') ? 'image' : 'live', answer: (v) => resolve([{ v }]) });
+    waiting.push({ kind: /stage_image_exists|intro_exists/.test(sql) ? 'image' : 'live', answer: (v) => resolve([{ v }]) });
   })) as never);
+});
+
+describe('房間：切到出場頁（AC-ENT-01、03）', () => {
+  it('控台與舞台收到是哪一頁；報到站與手機只知道換了場景；刪掉正在顯示的那一頁就回待機，刪別頁不動', async () => {
+    const r = makeRoom();
+    const work = r.pick(r.holder, 'intro', A);
+    await settle();
+    await answer('live', LIVE);
+    expect(vi.mocked(queryOnce).mock.calls.at(-1)![1]).toContain('intro_exists');
+    await answer('image', true);
+    await work;
+    expect(r.scenes(r.stage)).toEqual([`intro:${A}`]);
+    expect(r.scenes(r.viewer)).toEqual([`intro:${A}`]);
+    expect(r.scenes(r.station)).toEqual(['intro']);
+    await r.room.imagesChanged(EVENT, '33333333-3333-4333-8333-333333333333');
+    expect(r.state()).toMatchObject({ scene: 'intro', image: A });
+    await r.room.imagesChanged(EVENT, A);
+    expect(r.scenes(r.stage)).toEqual([`intro:${A}`, 'standby']);
+  });
+
+  it('不是主控、那一頁不在了、代號格式不對：都不切', async () => {
+    const r = makeRoom();
+    const other = r.pick(r.viewer, 'intro', A);
+    await settle();
+    if (waiting.length) await answer('live', LIVE);
+    await other;
+    const gone = r.pick(r.holder, 'intro', A);
+    await settle();
+    await answer('live', LIVE);
+    await answer('image', false);
+    await gone;
+    for (const i of [undefined, 'nope', REF, `${A}x`]) await r.pick(r.holder, 'intro', i);
+    expect(r.scenes(r.stage)).toEqual([]);
+    expect(r.state().scene).toBe('welcome');
+  });
 });
 
 describe('房間：切到自訂圖片', () => {

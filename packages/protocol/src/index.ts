@@ -5,8 +5,8 @@
 
 export const PROTOCOL_VERSION = 1;
 
-/** image：自訂圖片（主辦在後台上傳的舞台圖片），是哪一張另外帶在 i（AC-LIV-01）。hold：救場畫面（AC-RES-01）。 */
-export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'blackout', 'hold'] as const;
+/** image：自訂圖片（主辦在後台上傳的舞台圖片）、intro：出場頁（AC-ENT-01），是哪一張、哪一頁另外帶在 i。hold：救場畫面（AC-RES-01）。 */
+export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'intro', 'blackout', 'hold'] as const;
 export type Scene = (typeof SCENES)[number];
 
 export function isScene(v: unknown): v is Scene {
@@ -18,12 +18,18 @@ const STAGE_IMAGE_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 export function isStageImageRef(v: unknown): v is string {
   return typeof v === 'string' && STAGE_IMAGE_REF.test(v);
 }
+const INTRO_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** 場景帶的 i：自訂圖片是圖片代號，出場頁是那一頁的編號（內容改了編號不變，舞台會跟著更新）；其他場景不帶。不合格的是 null。 */
+export const pickedOf = (scene: unknown, i: unknown): string | null =>
+  (scene === 'image' && isStageImageRef(i)) || (scene === 'intro' && typeof i === 'string' && INTRO_ID.test(i)) ? (i as string) : null;
 export const stageImageUrl = (eventId: string, ref: string): string => `/api/look/${eventId}/stage-${ref}`;
 /** 控台與舞台拿到的舞台圖片（照後台排的順序）。 */
 export interface StageImage { id: string; name: string; ref: string; image: string }
+/** 一頁出場（主持人、表演團體、貴賓）。title 是職稱或單位、line 是一句介紹，沒填是空字串；photo 是照片網址，沒有是 null。 */
+export interface StageIntro { id: string; kind: 'host' | 'show' | 'guest'; name: string; title: string; line: string; photo: string | null }
 
 /** 客戶端送給伺服器 */
-/** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
+/** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張、出場頁是哪一頁；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
  * held：有人在這台按了救場時，正在轉動的那一輪（抽獎編號） */
 export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string }
 
@@ -33,7 +39,7 @@ export type ClientMessage =
    * 同一人在別支手機的連線要讓出來。自動重連不帶 take，別支手機已在用時這一條讓出（AC-QUZ-05）。
    */
   | { t: 'hello'; v: number; tk: string; seq?: number; d?: string; take?: boolean }
-  /** i：切到自訂圖片時是哪一張（舞台圖片的代號） */
+  /** i：切到自訂圖片時是哪一張（舞台圖片的代號）、切到出場頁時是哪一頁 */
   | { t: 'scene'; s: Scene; i?: string }
   /** 舞台換了畫面：回報現在真的在放什麼，給控台的縮圖用。welcome 帶 report 的房間才收 */
   | { t: 'shown'; on: StageShown }
@@ -195,11 +201,11 @@ export type ServerMessage =
   /** 這位參加者的得獎狀態有變（中獎、作廢、領取）：只給他自己的手機，不帶內容，手機自己來重讀 */
   | { t: 'you.prize' }
   /**
-   * i：場景是自訂圖片時是哪一張（只給控台與舞台；手機不顯示圖片，不帶）。
-   * no：你剛剛要求的切換沒有成立（不是主控、圖片已經刪掉），s 是現在的場景；只回給送出要求的那台控台。
+   * i：場景是自訂圖片時是哪一張、出場頁是哪一頁（只給控台與舞台；手機不顯示，不帶）。
+   * no：你剛剛要求的切換沒有成立（不是主控、圖片或那一頁已經刪掉），s 是現在的場景；只回給送出要求的那台控台。
    */
   | { t: 'scene'; seq: number; s: Scene; i?: string; no?: true }
-  /** 舞台圖片的清單變了（後台新增、改名、排序、刪除；只給控台與舞台）：不帶內容，自己來重讀 */
+  /** 舞台圖片或出場頁的清單變了（新增、修改、排序、刪除；只給控台與舞台）：不帶內容，自己來重讀 */
   | { t: 'images' }
   /** 現場切到離線進行或回到線上。手機顯示「請看大螢幕」；控台與舞台標示離線 */
   | { t: 'offline'; seq: number; on: boolean; source?: OfflineSource }
@@ -233,12 +239,16 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       ...(o.take === true ? { take: true } : {}),
     };
   }
-  if (o.t === 'scene' && o.s === 'image') return isStageImageRef(o.i) ? { t: 'scene', s: o.s, i: o.i } : null;
+  if (o.t === 'scene' && (o.s === 'image' || o.s === 'intro')) {
+    const i = pickedOf(o.s, o.i);
+    return i ? { t: 'scene', s: o.s, i } : null;
+  }
   if (o.t === 'scene' && isScene(o.s)) return { t: 'scene', s: o.s };
   if (o.t === 'shown' && o.on && typeof o.on === 'object') {
     const v = o.on as Record<string, unknown>;
-    if (!isScene(v.s) || (v.i !== undefined && !isStageImageRef(v.i))) return null;
-    return { t: 'shown', on: { s: v.s, ...(isStageImageRef(v.i) ? { i: v.i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}) } };
+    const i = pickedOf(v.s, v.i);
+    if (!isScene(v.s) || (v.i !== undefined && !i)) return null;
+    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}) } };
   }
   if (
     o.t === 'answer' &&

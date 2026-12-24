@@ -18,6 +18,7 @@
     "./stage-defs": "./src/StageDefs.tsx",
     "./stage-hall": "./src/StageHall.tsx",
     "./stage-rules": "./src/StageRules.tsx",
+    "./stage-intro": "./src/StageIntro.tsx",
     "./pending": "./src/pending.ts",
     "./stage-fit": "./src/stage-fit.ts",
     "./reel": "./src/reel.ts",

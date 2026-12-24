@@ -3,7 +3,7 @@
 //   npm run seed:rehearsal -- --owner <登入的 Email> --date 2027-01-05 [--target local|staging] [--size 30] [--out <資料夾>]
 //
 // * 第一場「實機彩排」：假名單（員工編號、5 桌、每人一組驗證碼）、三種動畫的獎項各一個（名額加起來剛好每人中一次）、
-//   一個斷網時抽的獎（可以重複中）、10 題題庫（2 題有圖）、2 張舞台圖片（橫式、直式）。
+//   一個斷網時抽的獎（可以重複中）、10 題題庫（2 題有圖）、2 張舞台圖片（橫式、直式）、3 頁出場。
 // * 第二場「50 人揭曉測試」：60 個假名與一次抽 50 位的獎，不必報到就能抽，用來看動畫順不順。
 // * 每人的驗證碼只在這時看得到（資料庫只存雜湊）：另存一份 CSV，彩排時發給要用驗證碼報到的人。
 // * 只接受本機與測試環境，連線目的地的檢查和 seed-demo 同一套。
@@ -73,6 +73,7 @@ export const QUESTIONS = [
   yesNo('今天是彩排，不是正式活動。', true),
 ];
 const STAGE_IMAGES = [['節目表（橫式）', 'stage-program.jpg'], ['直式圖片', 'stage-portrait.jpg']];
+const INTROS = [['host', '主持人', '', ''], ['show', '開場表演', '開場熱舞', '活力全開，炒熱全場'], ['guest', '總經理', '貴賓致詞', '']];
 const file = (name) => readFileSync(join(root, 'scripts/rehearsal', name));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 const rulesOf = (over) => JSON.stringify({ requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true, ...over });
@@ -118,6 +119,10 @@ export async function seedRehearsal(client, { user, org, date, size }) {
     await q("insert into stage_images (org_id, event_id, name, position, content_type, bytes, hash) values ($1, $2, $3, $4, 'image/jpeg', $5, $6)", [org, main.id, name, i + 1, b, sha(b)]);
   }
 
+  for (const [i, [kind, name, title, line]] of INTROS.entries()) {
+    await q('insert into intros (org_id, event_id, kind, name, title, line, position) values ($1, $2, $3, $4, $5, $6, $7)', [org, main.id, kind, name, title, line, i + 1]);
+  }
+
   const many = await createEvent(q, org, '50 人揭曉測試', date, fakeRoster(60).map((p) => ({ ...p, table: `第 ${p.table.replace('桌', ' 桌')}` })));
   for (const [i, [name, animation]] of [['拉霸 50 位', 'slot'], ['翻牌牆 50 位', 'cards'], ['彩球機 50 位', 'balls']].entries()) {
     await q('insert into prizes (org_id, event_id, name, quantity, per_draw, position, animation, rules) values ($1, $2, $3, 50, 50, $4, $5, $6::jsonb)', [org, many.id, name, i + 1, animation, rulesOf({ requireCheckedIn: false, excludeWinners: false })]);
@@ -146,7 +151,7 @@ async function main() {
     const path = join(dir, `驗證碼-${args.date}-${made.main.code}.csv`);
     writeFileSync(path, codesCsv(made.people), { mode: 0o600 });
     await client.query('commit');
-    console.log(`已建立「實機彩排」（${args.size} 人、4 個獎項、${QUESTIONS.length} 題、${STAGE_IMAGES.length} 張舞台圖片）：/app/events/${made.main.id}`);
+    console.log(`已建立「實機彩排」（${args.size} 人、4 個獎項、${QUESTIONS.length} 題、${STAGE_IMAGES.length} 張舞台圖片、${INTROS.length} 頁出場）：/app/events/${made.main.id}`);
     console.log(`已建立「50 人揭曉測試」（60 人）：/app/events/${made.many.id}`);
     console.log(`每人的驗證碼：${path}`);
   } catch (e) {

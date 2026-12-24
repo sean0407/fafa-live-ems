@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { makePng } from '../apps/api/test/png';
-import { FAKE_EVENT, fakeConsole, fakeRef, serveConsole, type FakeOptions } from './fake-console';
+import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab, worstTextContrast } from './helpers';
 
 // 控台的版面（改版計畫任務 C）：1366×768 的筆電上，抽完一個獎、玩完一題都不用捲動；手機寬度沒有東西跑出去。
@@ -112,6 +112,67 @@ test('1366×768 玩完一題不用捲動；換面板不會動到大螢幕，方�
   }
 });
 
+for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
+  test(`出場（${width} 寬）：20 頁、最長的名稱也排得好；「下一位」照順序，按鈕上看得到是誰（AC-ENT-03）`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const fake = await open(page, { ...long, intros: 20, long: true });
+    await page.getByTestId('work-intro').click();
+    const box = page.getByTestId('intro-panel');
+    if (width >= 1000) await expectNoScroll(page, box.getByTestId('intro-next'), '出場');
+    await expect(box.getByTestId('scene-intro')).toHaveCount(20);
+    await expect(box.getByTestId('scene-intro').first()).toBeEnabled();
+    await expectMobileLayoutOk(page);
+    // 名稱沒有被擠到看不見；每一顆手指都按得到
+    for (const b of (await box.getByTestId('scene-intro').all()).slice(0, 4)) {
+      expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await b.locator('.scene-intro-name').boundingBox())!.width).toBeGreaterThanOrEqual(60);
+    }
+    await shot(page, `intro-list-${width}`, true);
+    await box.getByTestId('intro-next').click();
+    await expect(box.getByTestId('scene-intro').nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('console-scene')).toContainText('Alexandria');
+    // 中間換去別的畫面，再回來還是接著下一位
+    fake.say({ t: 'scene', s: 'standby' });
+    await expect(box.locator('[aria-pressed="true"]')).toHaveCount(0);
+    await expect(box.getByTestId('intro-next')).toContainText('下一位');
+    await box.getByTestId('intro-next').click();
+    await expect(box.getByTestId('scene-intro').nth(1)).toHaveAttribute('aria-pressed', 'true');
+    // 跳到最後一位：沒有下一位了
+    await box.getByTestId('scene-intro').nth(19).click();
+    await expect(box.getByTestId('scene-intro').nth(19)).toHaveAttribute('aria-pressed', 'true');
+    await expect(box.getByTestId('intro-next')).toHaveText('都出場過了');
+    await expect(box.getByTestId('intro-next')).toBeDisabled();
+    expect(fake.heard).toEqual(['intro', 'intro', 'intro']);
+    await expectMobileLayoutOk(page);
+    await shot(page, `intro-last-${width}`, true);
+    // 別人把那一頁刪掉（房間回待機）：控台不再標著它
+    fake.say({ t: 'scene', s: 'standby' });
+    await expect(box.locator('[aria-pressed="true"]')).toHaveCount(0);
+  });
+}
+
+test('出場：沒有出場頁時說得出去哪裡新增；別人放上大螢幕時說得出是誰，操作區不跟著跑', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { intros: 0 });
+  await page.getByTestId('work-intro').click();
+  await expect(page.getByTestId('intro-panel')).toContainText('在後台「節目」的「出場」新增');
+  const next = await page.context().newPage();
+  await next.setViewportSize({ width: 1366, height: 768 });
+  const fake = await open(next, { intros: 3, images: 2 });
+  await expect(next.getByTestId('scene-intro')).toHaveCount(3);
+  await expect(next.getByTestId('intro-panel')).toBeHidden();
+  await next.getByTestId('work-intro').click();
+  await expect(next.getByTestId('intro-next')).toHaveText('第一位王小明');
+  await next.getByTestId('work-gear').click();
+  fake.say({ t: 'scene', s: 'intro', i: fakeIntro(1) });
+  await expect(next.getByTestId('console-scene')).toHaveText('勁舞社');
+  await expect(next.getByTestId('stage-mini')).toContainText('開場熱舞');
+  await expect(next.getByTestId('intro-panel')).toBeHidden();
+  await next.getByTestId('work-intro').click();
+  await expect(next.getByTestId('intro-next')).toHaveText('下一位林美華');
+  await shot(next, 'intro-few');
+});
+
 test('自己換大螢幕的場景時，操作區跟著換到用得到的面板', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page, { images: 2 });
@@ -140,7 +201,7 @@ for (const width of [320, 375]) {
     for (let i = 0; i < 4; i++) { await big.click(); await expect(big).toBeEnabled(); await expectMobileLayoutOk(page); }
     await expect(page.getByTestId('draw-result')).toBeVisible();
     await shot(page, `m${width}-2`, true);
-    for (const t of ['quiz', 'checkin', 'gear']) {
+    for (const t of ['quiz', 'intro', 'checkin', 'gear']) {
       await page.getByTestId(`work-${t}`).click();
       await expectMobileLayoutOk(page);
       await shot(page, `m${width}-${t}`, true);

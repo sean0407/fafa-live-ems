@@ -13,7 +13,7 @@ export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.prim
 
 /** 大螢幕預覽的畫框：後台與官網共用。裡面放真的舞台元件（StageDraw、StageQuiz、StageWelcome）。 */
 export function StageBox({ look, eventName, tab, view, label, seated = 0.7, aside = false, fonts, className = '', children }: {
-  look: BoxLook; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome' | 'standby'; label: string;
+  look: BoxLook; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome' | 'intro' | 'standby'; label: string;
   /** 宴會廳坐了幾成 */ seated?: number; /** 左邊有 QR：桌子往右讓，和真的舞台一樣 */ aside?: boolean;
   /** system：不為了預覽多抓字型檔 */ fonts?: 'web' | 'system'; className?: string; children: ReactNode;
 }) {

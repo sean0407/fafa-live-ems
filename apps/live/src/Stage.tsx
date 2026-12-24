@@ -1,7 +1,7 @@
 import { HOLD, RescueControls, RescuePlayer } from './Rescue';
 import { useRescue } from './rescue-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, isStageImageRef, stageImageUrl, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { connectRoom, OldVersionError, roomUrl, type RoomClient } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
@@ -25,7 +25,8 @@ import { useReducedMotion } from '@fafa/ui/motion';
 import type { Show } from '@fafa/scenes/show';
 import { useSolid } from './solid';
 import { boardFromConsole } from './board-source';
-import { imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
+import { introNow, imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
+import { StageIntro } from '@fafa/ui/stage-intro';
 
 export interface SelfQr { mode: 'off' | 'static' | 'dynamic'; url: string | null; refreshMs: number; checkin: 'before' | 'open' | 'closed'; /** 動態 QR 到這個時間就掃不進去了 */ until?: number }
 export { showsQr, StageWelcome };
@@ -85,7 +86,7 @@ export function useSelfQr(eventId: string, active: boolean, token: () => Promise
 /** 配對的舞台斷線多久之後收起內容 */
 export const PAIRED_CUT_MS = 60_000;
 
-/** 大螢幕要放的場景；自訂圖片時帶是哪一張 */
+/** 大螢幕要放的場景；自訂圖片時帶是哪一張、出場頁帶是哪一頁 */
 interface Picked { scene: Scene; image: string | null }
 const HOLDING: Picked = { scene: 'hold', image: null };
 const sceneKey = (scene: string, image: string | null) => `${scene}:${image ?? ''}`;
@@ -108,7 +109,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const [session, setSession] = useState(0);
   const onPaired = useRef(() => { setPairing(null); setSession((n) => n + 1); });
   const [scene, setScene] = useState<Scene>('standby');
-  /** 場景是自訂圖片時是哪一張（舞台圖片的代號） */
+  /** 場景是自訂圖片時是哪一張（舞台圖片的代號）、出場頁時是哪一頁 */
   const [image, setImage] = useState<string | null>(null);
   /** 房間說舞台圖片的清單變了幾次 */
   const [listChanges, setListChanges] = useState(0);
@@ -121,7 +122,7 @@ export function Stage({ eventId }: { eventId: string }) {
   /** 房間說現場是離線進行 */
   const [roomOffline, setRoomOffline] = useState(false);
   /** 同一台電腦的控台說的（沒有網路時舞台跟著它） */
-  const [local, setLocal] = useState<{ rescue: 'on' | 'off' | null; scene: Scene | null; image: string | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
+  const [local, setLocal] = useState<{ rescue: 'on' | 'off' | null; scene: Scene | null; image: string | null; intro: Intro | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
   /** 最近有沒有收到同一台電腦控台視窗的消息 */
   const heard = useRef(0);
   const [heardLately, setHeardLately] = useState(false);
@@ -195,17 +196,17 @@ export function Stage({ eventId }: { eventId: string }) {
       onMessage: (m) => {
         if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); }
         if (m.t === 'offline') setRoomOffline(m.on);
-        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(isStageImageRef(m.i) ? m.i : null); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(pickedOf(m.scene, m.i)); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
           lastDraw.current = drawKey(m.draw ?? null);
           // 斷線的時候控台換過畫面了：在這台按的救場收起來；沒換過就留著
-          const now = sceneKey(m.scene, isStageImageRef(m.i) ? m.i : null);
+          const now = sceneKey(m.scene, pickedOf(m.scene, m.i));
           const at = drawKey(m.draw ?? null);
           setByHand((v) => (v === null || v.over === null ? v && { ...v, over: now, draw: at } : v.over === now && (at === '' || at === v.draw) ? v : null));
           known.current = true;
         }
         // 控台繼續抽獎（換獎項、開始、揭曉）：場景本來就是抽獎，不會另外通知換場景
         if (m.t === 'draw') { if (m.d !== null && drawKey(m.d) !== lastDraw.current) setByHand(null); lastDraw.current = drawKey(m.d); setDraw(m.d); }
-        if (m.t === 'scene') { setByHand(null); setScene(m.s); setImage(isStageImageRef(m.i) ? m.i : null); }
+        if (m.t === 'scene') { setByHand(null); setScene(m.s); setImage(pickedOf(m.s, m.i)); }
         if (m.t === 'images') setListChanges((n) => n + 1);
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
@@ -229,11 +230,12 @@ export function Stage({ eventId }: { eventId: string }) {
       // 控台視窗換了畫面：在舞台上按的救場就收起來，照控台的
       // （控台重新整理時會先說「還不知道」，那不算換畫面）
       if (m.scene !== null) {
-        if (lastLocal.current !== null && lastLocal.current !== m.scene) setByHand(null);
-        lastLocal.current = m.scene;
+        const key = sceneKey(m.scene, m.image ?? null);
+        if (lastLocal.current !== null && lastLocal.current !== key) setByHand(null);
+        lastLocal.current = key;
       }
       setHeardLately(true);
-      setLocal({ rescue: m.rescue ?? null, scene: isScene(m.scene) ? m.scene : null, image: isStageImageRef(m.image) ? m.image : null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
+      setLocal({ rescue: m.rescue ?? null, scene: isScene(m.scene) ? m.scene : null, image: pickedOf(m.scene, m.image), intro: m.intro ?? null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
     };
     ch.postMessage({ t: 'ask' } satisfies LocalMessage);
     // 控台視窗還在不在：每 10 秒問一次，30 秒沒回就當它關了（主控可能已經換到別台電腦）
@@ -265,15 +267,16 @@ export function Stage({ eventId }: { eventId: string }) {
   const picked: Picked = byHand?.on ? HOLDING : byHand && told.scene === 'hold' ? (cut ? { scene: 'standby', image: null } : before.current) : told;
   const asked = picked.scene;
   const offline = following ? local.offline : roomOffline;
-  // 自訂圖片（AC-LIV-01）：載入好才換上去；載不到或已經被刪掉就顯示待機
-  const ref = asked !== 'image' ? null : picked.image;
+  // 自訂圖片（AC-LIV-01）、出場頁（AC-ENT-01）：載入好才換上去；載不到或已經被刪掉就顯示待機
+  const ref = asked !== 'image' && asked !== 'intro' ? null : picked.image;
   const want = useRef<{ ref: string; since: number } | null>(null);
   if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
   const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
   usePreload(images);
-  const load = useImageLoad(ref ? stageImageUrl(eventId, ref) : null);
+  const page = asked === 'intro' ? introNow(want.current, images, following ? local.intro : null) : undefined;
+  const load = useImageLoad(asked === 'intro' ? page?.photo ?? null : ref ? stageImageUrl(eventId, ref) : null, asked === 'intro');
   const last = useRef<Shown>({ scene: 'standby', image: null });
-  const now = sceneToShow({ scene: asked, image: ref }, imageGone(want.current, images) ? 'failed' : load, last.current);
+  const now = sceneToShow({ scene: asked, image: ref }, asked === 'image' && imageGone(want.current, images) ? 'failed' : load, last.current, page);
   useEffect(() => { last.current = now; });
   const shown = now.scene;
 
@@ -299,7 +302,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
-  const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
+  const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
   const show = look.scene && solid.on ? toShow({ view: covered ? 'rest' : view, name: holding ? HOLD.title : name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, display: normalizeWinnerDisplay(look.winner), reduced }) : null;
   return (
@@ -312,7 +315,9 @@ export function Stage({ eventId }: { eventId: string }) {
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} />}
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
-        {now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
+        {view === 'image' && now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
+        {/* 換一頁就整個重來，進場動畫才會再演 */}
+        {view === 'intro' && now.intro && <StageIntro key={now.intro.id} intro={now.intro} photo={now.photo ?? null} />}
         {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
       </StageView>
@@ -325,7 +330,7 @@ export function Stage({ eventId }: { eventId: string }) {
   );
 }
 
-export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 'winners' | 'image' | 'blackout';
+export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 'winners' | 'image' | 'intro' | 'blackout';
 
 /**
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
@@ -343,7 +348,7 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
   const look = flat || (kind && gone) ? flatLook(chosen) : chosen;
   /** 場景真的在畫了，才換成立體場景的版面 */
   const live = kind && painted && show && show.view !== 'rest' ? kind : null;
-  const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : null;
+  const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : view === 'intro' ? '出場' : null;
   return (
     <div className="stage-frame" {...themeAttrs(look, settled)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined} data-scene={scene} data-view={view} data-bg={look.bg && !dark ? '' : undefined} data-testid="stage-scene"
       data-offline={offline} {...attrs} style={lookStyle(look, !dark)}>

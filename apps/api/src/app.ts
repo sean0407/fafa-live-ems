@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
   ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_HERE, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
-  maskName, normalizeHex, publicLook, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
+  maskName, normalizeHex, publicLook, INTRO_KINDS, INTRO_MAX, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
   parseRules, PRIZE_ANIMATIONS, PRIZE_IMAGE_MAX_BYTES, PRIZE_IMAGE_MAX_SIDE,
@@ -17,7 +17,7 @@ import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@faf
 import type { GameQuestion } from './quiz-room.js';
 import type { QuizCommandResult, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
 import { quizExportTable, type ExportData } from './quiz-export.js';
-import { stageImageUrl, VOID_REASONS, type StageImage } from '@fafa/protocol';
+import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
@@ -526,18 +526,21 @@ app.post('/api/live/:eventId/stage/board', async (c) => {
   return noStore(c.json(board));
 });
 
+type IntroRow = { id: string; kind: StageIntro['kind']; name: string; title: string; line: string; hash: string | null };
+const stageIntros = (eventId: string, rows: IntroRow[]): StageIntro[] =>
+  rows.map(({ hash, ...r }) => ({ ...r, photo: hash ? `/api/look/${eventId}/intro-${r.id}-${hash}` : null }));
 type StageImageRow = { id: string; name: string; hash: string };
 const stageImages = (eventId: string, rows: StageImageRow[]): StageImage[] =>
   rows.map((r) => ({ id: r.id, name: r.name, ref: `${r.id}-${r.hash}`, image: stageImageUrl(eventId, `${r.id}-${r.hash}`) }));
 
-/** 這場活動的舞台圖片（AC-LIV-01）：控台列成場景按鈕，舞台先載入好，切換時不會閃白。 */
+/** 這場活動的舞台圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕，舞台先載入好，切換時不會閃白。 */
 app.post('/api/live/:eventId/stage/images', async (c) => {
   const eventId = c.req.param('eventId');
   const who = await stageReader(c);
   if (who instanceof Response) return who;
-  const [row] = await queryOnce<{ v: StageImageRow[] | null }>(c.env, 'select app.live_stage_images($1, $2, $3) as v', [eventId, who.user, who.pairing]);
-  if (!row?.v) return err('請重新登入。', 401);
-  return noStore(c.json({ images: stageImages(eventId, row.v) }));
+  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null }>(c.env, 'select app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros', [eventId, who.user, who.pairing]);
+  if (!row?.v || !row.intros) return err('請重新登入。', 401);
+  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros) }));
 });
 
 // ---------------------------------------------------------------- 抽獎（控台）
@@ -694,7 +697,7 @@ type PackRow = {
   roster: unknown[]; here: unknown[]; won: unknown[]; pending: boolean;
   prizes: (Record<string, unknown> & { id: string; image: string | null })[];
   quizzes: (Record<string, unknown> & { questions: (Record<string, unknown> & { id: string; image: string | null })[] })[];
-  images: StageImageRow[];
+  images: StageImageRow[]; intros: IntroRow[];
 };
 
 /**
@@ -708,8 +711,8 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
   // 同步金鑰：離線時驗證報到站交過來的同步碼與同步檔用（只有主控拿得到）
   // synced：這台控台的離線紀錄已經入帳到第幾筆（已經算在這份資料裡，控台重算時要跳過，不然會算兩次）
   // controlKey：控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開）。同時記下這台在這個世代當過主控（之後才能上傳離線紀錄）
-  // images：舞台圖片的清單，沒有網路時控台也能切
-  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb)) as v", [eventId, t.user, t.device]);
+  // images、intros：舞台圖片與出場頁的清單，沒有網路時控台也能切
+  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb), 'intros', coalesce(app.live_intros($1, $2, null), '[]'::jsonb)) as v", [eventId, t.user, t.device]);
   if (v instanceof Response) return v;
   return noStore(c.json({
     ...v,
@@ -717,6 +720,7 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
     prizes: v.prizes.map((p) => ({ ...p, image: prizeImageUrl(eventId, p.id, p.image) })),
     quizzes: v.quizzes.map((z) => ({ ...z, questions: z.questions.map((x) => ({ ...x, image: questionImageUrl(eventId, x.id, x.image) })) })),
     images: stageImages(eventId, v.images),
+    intros: stageIntros(eventId, v.intros),
   }));
 });
 
@@ -1235,8 +1239,8 @@ app.get('/api/look/:eventId/:file', async (c) => {
   const eventId = c.req.param('eventId');
   const file = c.req.param('file');
   const m = /^(logo|bg|bg_small|seatmap)-([0-9a-f]{16})$/.exec(file);
-  // 獎項、題目、舞台的圖片：種類-編號-指紋
-  const pm = m ? null : /^(prize|question|stage)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
+  // 獎項、題目、舞台的圖片與出場頁的照片：種類-編號-指紋
+  const pm = m ? null : /^(prize|question|stage|intro)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
   if (!UUID.test(eventId) || (!m && !pm)) return err('找不到這張圖，請重新整理。', 404);
   let hit;
   try {
@@ -1245,7 +1249,7 @@ app.get('/api/look/:eventId/:file', async (c) => {
       // 指紋在資料庫裡比對：對不上（圖已經換掉或移除）就不會把圖讀出來
       const [row] = m
         ? await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, 'select content_type, bytes from app.event_asset($1, $2, $3)', [eventId, m[1], m[2]])
-        : await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, `select content_type, bytes from app.${pm![1] as 'prize' | 'question' | 'stage'}_image($1, $2, $3)`, [eventId, pm![2], pm![3]]);
+        : await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, `select content_type, bytes from app.${pm![1] as 'prize' | 'question' | 'stage' | 'intro'}_image($1, $2, $3)`, [eventId, pm![2], pm![3]]);
       return row ? { type: row.content_type, bytes: new Uint8Array(row.bytes) } : null;
     });
   } catch (e) {
@@ -1257,8 +1261,8 @@ app.get('/api/look/:eventId/:file', async (c) => {
     headers: {
       'content-type': hit.type,
       'content-length': String(hit.bytes.byteLength),
-      // 座位圖可能印著姓名、舞台圖片可能有人像：刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
-      'cache-control': /\/(seatmap|stage)-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
+      // 座位圖可能印著姓名、舞台圖片與出場頁有人像：刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
+      'cache-control': /\/(seatmap|stage|intro)-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       'content-disposition': 'inline',
     },
   });
@@ -2272,6 +2276,95 @@ orgScoped.delete('/events/:id/stage-images/:imageId', async (c) => {
   assetCache.purge(`${id}/stage-${imageId}-`);
   imagesChanged(c, id, imageId);
   return c.json(out);
+});
+
+// 出場頁（AC-ENT）--------------------------------------------------------------
+async function introList(q: Query, eventId: string) {
+  const [row] = await q<{ v: IntroRow[] }>('select app.intro_list($1) as v', [eventId]);
+  return { intros: stageIntros(eventId, row!.v) };
+}
+interface IntroInput { kind: string; name: string; title: string; line: string; photo: 'keep' | 'none' | 'set'; type: string | null; bytes: string | null }
+/** 出場頁的表單：kind、name、title、line；photo 是圖片檔（換照片）、「none」（拿掉照片），沒帶就是不動。瀏覽器已經先把照片縮到上限以內。 */
+async function introInput(c: Context): Promise<IntroInput | Response> {
+  const max = ASSET_MAX_BYTES.bg;
+  const raw = await readCapped(c, max + 8 * 1024, `照片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`);
+  const form = await new Response(raw, { headers: { 'content-type': c.req.header('content-type') ?? '' } }).formData().catch(() => null);
+  const text = (k: string) => { const v: unknown = form?.get(k); return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : ''; };
+  const [kind, name, title, line] = [text('kind'), text('name'), text('title'), text('line')];
+  const long = (v: string, most: number) => [...v].length > most;
+  if (!(INTRO_KINDS as readonly string[]).includes(kind) || !name || long(name, INTRO_MAX.name) || long(title, INTRO_MAX.title) || long(line, INTRO_MAX.line)) return err(RULE_ERRORS.bad_intro![0], 400, 'bad_intro');
+  if ([name, title, line].some(containsTwId)) return err('內容看起來含有身分證字號，請拿掉。', 400, 'bad_intro');
+  const part: unknown = form?.get('photo');
+  if (!(part instanceof Blob)) return { kind, name, title, line, photo: part === 'none' ? 'none' : 'keep', type: null, bytes: null };
+  const bytes = new Uint8Array(await part.arrayBuffer());
+  const checked = checkImage(bytes, 'bg');
+  if (checked instanceof Response) return checked;
+  return { kind, name, title, line, photo: 'set', type: checked.type, bytes: toBase64(bytes) };
+}
+const introSave = (q: Query, eventId: string, introId: string | null, v: IntroInput) =>
+  q("select app.intro_save($1, $2, $3, $4, $5, $6, $7, $8, decode($9, 'base64'))", [eventId, introId, v.kind, v.name, v.title, v.line, introId === null && v.photo === 'keep' ? 'none' : v.photo, v.type, v.bytes]);
+
+orgScoped.get('/events/:id/intros', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => introList(q, id))));
+});
+
+orgScoped.post('/events/:id/intros', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const input = await introInput(c);
+  if (input instanceof Response) return input;
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await introSave(q, id, null, input);
+    return introList(q, id);
+  });
+  imagesChanged(c, id);
+  return noStore(c.json(out));
+});
+
+orgScoped.put('/events/:id/intros/order', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c);
+  const ids = Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every((x) => typeof x === 'string' && UUID.test(x)) ? (body.ids as string[]) : null;
+  if (!ids) return err(RULE_ERRORS.intro_not_found![0], 400, 'intro_not_found');
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.intro_order($1, $2::uuid[])', [id, ids]);
+    return introList(q, id);
+  });
+  imagesChanged(c, id);
+  return noStore(c.json(out));
+});
+
+orgScoped.put('/events/:id/intros/:introId', async (c) => {
+  const id = c.req.param('id');
+  const introId = c.req.param('introId');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!UUID.test(introId)) return err(RULE_ERRORS.intro_not_found![0], 404, 'intro_not_found');
+  const input = await introInput(c);
+  if (input instanceof Response) return input;
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await introSave(q, id, introId, input);
+    return introList(q, id);
+  });
+  if (input.photo !== 'keep') assetCache.purge(`${id}/intro-${introId}-`);
+  imagesChanged(c, id);
+  return noStore(c.json(out));
+});
+
+orgScoped.delete('/events/:id/intros/:introId', async (c) => {
+  const id = c.req.param('id');
+  const introId = c.req.param('introId');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!UUID.test(introId)) return err(RULE_ERRORS.intro_not_found![0], 404, 'intro_not_found');
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.intro_delete($1, $2)', [id, introId]);
+    return introList(q, id);
+  });
+  assetCache.purge(`${id}/intro-${introId}-`);
+  imagesChanged(c, id, introId);
+  return noStore(c.json(out));
 });
 
 /** 後台新增一位參加者。 */

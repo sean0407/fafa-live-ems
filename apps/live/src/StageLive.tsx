@@ -1,8 +1,9 @@
-import type { CheckinFeed, DrawView, QuizView, Scene, StageBoard, TeamView } from '@fafa/protocol';
+import type { CheckinFeed, DrawView, QuizView, Scene, StageBoard, StageIntro as Intro, TeamView } from '@fafa/protocol';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import type { EventLook } from './look';
 import { HOLD } from './Rescue';
 import { StagePicture, StageStandby, StageView, showsQr, StageWelcome, useSelfQr, type StageViewName } from './Stage';
+import { StageIntro } from '@fafa/ui/stage-intro';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
@@ -14,8 +15,8 @@ import { useReducedMotion } from '@fafa/ui/motion';
  * 控台裡的舞台縮圖：用和舞台同一套元件、同一個立體場景，畫舞台回報的畫面（控台看不到還沒揭曉的得獎者，這裡也不會有）。
  * 只給眼睛看：讀螢幕的軟體讀旁邊那行文字說明，這裡整塊略過；也不出聲。
  */
-export function StageLive({ eventId, look, scene, image, offline, online, feed, draw, quiz, team, board, skew, flat, clip, onGone, getToken }: {
-  eventId: string; look: EventLook; scene: Scene | null; /** 已經載好的舞台圖片網址；沒有就停在待機 */ image: string | null;
+export function StageLive({ eventId, look, scene, image, intro, offline, online, feed, draw, quiz, team, board, skew, flat, clip, onGone, getToken }: {
+  eventId: string; look: EventLook; scene: Scene | null; /** 已經載好的舞台圖片網址；沒有就停在待機 */ image: string | null; /** 場景是出場頁時的那一頁 */ intro: Intro | null;
   /** offline：這台正在離線進行（內容由這台算，不向伺服器讀） */
   offline: boolean; online: boolean; feed: CheckinFeed | null; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; board: StageBoard | null; skew: number;
   /** 舞台是平面版 */ flat: boolean; /** 舞台正在播的救場影片（這台也有同一支才有） */ clip: string | null; /** 這台演不動立體場景 */ onGone: (gone: boolean) => void;
@@ -28,7 +29,7 @@ export function StageLive({ eventId, look, scene, image, offline, online, feed, 
   const display = normalizeWinnerDisplay(look.look.winner);
   const quizOn = team !== null || quiz !== null;
   const view: StageViewName = scene === 'blackout' ? 'blackout' : scene === 'draw' && draw ? 'draw' : scene === 'quiz' && quizOn ? 'quiz'
-    : scene === 'welcome' ? 'welcome' : scene === 'image' && image ? 'image' : boardScene ? scene : 'standby';
+    : scene === 'welcome' ? 'welcome' : scene === 'image' && image ? 'image' : scene === 'intro' && intro ? 'intro' : boardScene ? scene : 'standby';
   const reduced = useReducedMotion();
   const welcome = view === 'welcome';
   const show = look.look.scene && !flat ? toShow({ view: clip ? 'rest' : view, name: scene === 'hold' ? HOLD.title : look.name, brand: look.look.primary, feed, recent: online && feed ? feed.recent : [], qr: welcome && showsQr(qr), draw: view === 'draw' ? draw : null, display, reduced }) : null;
@@ -40,6 +41,7 @@ export function StageLive({ eventId, look, scene, image, offline, online, feed, 
         {view === 'standby' && <StageStandby name={scene === 'hold' ? HOLD.title : look.name} logo={look.look.logo} state={scene === 'hold' ? 'hold' : 'before'} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
         {view === 'image' && image && <StagePicture src={image} />}
+        {view === 'intro' && intro && <StageIntro key={intro.id} intro={intro} photo={intro.photo} />}
         {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}
         {view === 'winners' && <StageWinners board={shownBoard} display={display} />}
       </StageView>

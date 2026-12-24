@@ -111,7 +111,7 @@ export function DataPanel({ eventId, eventName, refreshKey, onDeleted, onPurged 
               <>
                 <p style={{ margin: 0 }}>會刪掉（無法復原）：</p>
                 <ul style={{ margin: 0, paddingLeft: 20 }}>
-                  {!data.purgedAt && <li>參加者名單、報到紀錄、問答作答、匯入快照、離線紀錄的內容、座位圖</li>}
+                  {!data.purgedAt && <li>參加者名單、報到紀錄、問答作答、匯入快照、離線紀錄的內容、座位圖、出場頁</li>}
                   {!data.purgedAt && <li>報到站、工作人員連結、彩排分身</li>}
                   <li><b>中獎清冊上的姓名、員工編號、部門</b>（報稅要用的請先匯出）</li>
                 </ul>

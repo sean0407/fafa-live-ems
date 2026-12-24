@@ -126,12 +126,13 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
       await c.query("select app.device_errors_add($1, 'console', 'aaaaaaaa', '[{\"name\": \"TypeError\"}]'::jsonb)", [eventOfA]);
       await c.query("select app.reconcile_add($1, $2, 'chain_gap', 'members-test', null, null, null, null, 'c-' || repeat('a', 40), 1, '{\"reason\": \"apply\"}'::jsonb)", [a.orgId, eventOfA]);
     });
+    await one({ userId: a.owner.id, orgId: a.orgId }, "select app.intro_save($1, null, 'host', '主持人', '', '', 'none', null, null)", [eventOfA]);
     // 舞台配對：一組等待中的配對碼
     await one({}, "select app.stage_pair_begin($1, repeat('a', 64), null)", [eventOfA]);
     const tables = await asAdmin(async (c) =>
       (await c.query("select table_name from information_schema.columns where table_schema = 'public' and column_name = 'org_id' order by 1")).rows.map((r) => r.table_name as string),
     );
-    expect(tables).toEqual(expect.arrayContaining(['prizes', 'prize_images', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims', 'events', 'attendees', 'audit_log', 'org_members', 'org_invites', 'import_batches', 'import_rows', 'event_assets', 'stage_images', 'staff_links', 'stations', 'checkin_events', 'checkin_replays', 'offline_records', 'self_checkin_failures', 'quizzes', 'questions', 'question_images', 'quiz_games', 'quiz_answers']));
+    expect(tables).toEqual(expect.arrayContaining(['prizes', 'prize_images', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims', 'events', 'attendees', 'audit_log', 'org_members', 'org_invites', 'import_batches', 'import_rows', 'event_assets', 'stage_images', 'intros', 'staff_links', 'stations', 'checkin_events', 'checkin_replays', 'offline_records', 'self_checkin_failures', 'quizzes', 'questions', 'question_images', 'quiz_games', 'quiz_answers']));
     for (const t of tables) {
       // 先確定甲公司在這張表真的有資料，不然「讀到 0 筆」什麼都沒證明
       const real = await asAdmin(async (c) => (await c.query(`select count(*)::int as n from public."${t}" where org_id = $1`, [a.orgId])).rows[0].n as number);

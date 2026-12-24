@@ -9,6 +9,7 @@ import { StageDefs } from '@fafa/ui/stage-defs';
 import { Help } from './Help';
 import { FontCheckCard } from './WinnerDisplay';
 import { LookEditor, type LookPart } from './Look';
+import { IntrosPanel } from './Intros';
 import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
 import { PrizesPanel } from './Prizes';
@@ -31,7 +32,8 @@ interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null;
 const SOURCE_LABELS = { import: '', manual: '個別新增', walk_in: '現場新增' } as const;
 const TAIPEI = { timeZone: 'Asia/Taipei' } as const;
 /** 按總覽的座位要到哪一頁、哪一塊 */
-type ShowPart = 'prizes' | 'quiz';
+type ShowPart = 'prizes' | 'quiz' | 'intro';
+const isShow = (tab: AdminTab): tab is ShowPart => tab === 'prizes' || tab === 'quiz' || tab === 'intro';
 /** 「現場」的四塊：報到、彩排、顧場、結果 */
 type LivePart = 'live' | 'rehearsal' | 'watch' | 'results';
 const LIVE_PARTS: [LivePart, string][] = [['live', '報到'], ['rehearsal', '彩排'], ['watch', '顧場'], ['results', '結果']];
@@ -65,13 +67,13 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   /** 修改、複製的表單另外記：換頁再回來，填到一半的還在 */
   const [form, setForm] = useState<'none' | 'edit' | 'copy'>('none');
   const [allHere, setAllHere] = useState(true);
-  // 網址上的分頁和畫面的對應：獎項和問答都在「節目」裡，報到、彩排、結果都在「現場」裡
-  const view: EventView = tab === 'prizes' || tab === 'quiz' ? 'show' : isLive(tab) ? 'live' : tab;
+  // 網址上的分頁和畫面的對應：獎項、問答、出場都在「節目」裡，報到、彩排、結果都在「現場」裡
+  const view: EventView = isShow(tab) ? 'show' : isLive(tab) ? 'live' : tab;
   // 從別頁回到「節目」時，還在上次看的那一個
   const lastPart = useRef<ShowPart>('prizes');
   const lastLive = useRef<LivePart>('live');
   if (isLive(tab)) lastLive.current = tab;
-  if (tab === 'prizes' || tab === 'quiz') lastPart.current = tab;
+  if (isShow(tab)) lastPart.current = tab;
   const part = lastPart.current;
   // 正在彩排的分身不能再彩排；已結束的活動不能再開彩排，但還留著的分身要能結束並清除
   const canRehearse = !!data && !data.event.rehearsal_of && (!(data.event.status === 'ended' || data.event.status === 'readonly') || !!data.rehearsal);
@@ -340,7 +342,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         <StageDefs />
         <div hidden={view !== 'show'}>
           <div className="seg" role="group" aria-label="節目">
-            {([['prizes', '獎項'], ['quiz', '問答']] as const).map(([k, t]) => (
+            {([['prizes', '獎項'], ['quiz', '問答'], ['intro', '出場']] as const).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={part === k} onClick={() => go('show', null, k)}>{t}</button>
             ))}
           </div>
@@ -350,6 +352,9 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           </>}</div>
           <div hidden={part !== 'quiz'}>{has('show-quiz') && (
             <QuizPanel key={`quiz-${purges}`} eventId={id} eventName={event.name} look={data.look} closed={closed} />
+          )}</div>
+          <div hidden={part !== 'intro'}>{has('show-intro') && (
+            <IntrosPanel key={`intro-${purges}`} eventId={id} eventName={event.name} look={data.look} closed={closed} />
           )}</div>
         </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, drawSeq, isStageImageRef, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
@@ -13,6 +13,7 @@ import { RescueCard } from './Rescue';
 import { useRescue } from './rescue-store';
 import { useSolid } from './solid';
 import { useSteady } from './steady';
+import { IntroPanel, useIntroSeen } from './IntroPanel';
 import { firstTab, TAB_OF, WorkFrame, WorkPanel, type WorkTab } from './Work';
 import { useEventLook } from './look';
 import { sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
@@ -24,14 +25,14 @@ import { ControlSync, OfflinePanels } from './offline-panels';
 import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
 import { TEAM_PHASE_LABELS } from './TeamConsole';
 
-const SCENE_LABELS: Record<Exclude<Scene, 'image'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
+const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
 /** 「大螢幕放」裡排成一格一格的；救場另外放，斷線時也按得動 */
 const SCENE_BUTTONS = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'blackout'] as const;
 const beforeKey = (eventId: string) => `fafa.before-rescue:${eventId}`;
 function readBefore(eventId: string): { scene: Scene; image: string | null } {
   try {
     const v = JSON.parse(sessionStorage.getItem(beforeKey(eventId)) ?? 'null') as { scene?: unknown; image?: unknown } | null;
-    if (v && isScene(v.scene) && v.scene !== 'hold') return { scene: v.scene, image: isStageImageRef(v.image) ? v.image : null };
+    if (v && isScene(v.scene) && v.scene !== 'hold') return { scene: v.scene, image: pickedOf(v.scene, v.image) };
   } catch { /* 壞掉的當作沒有 */ }
   return { scene: 'standby', image: null };
 }
@@ -260,7 +261,7 @@ export function Console({ eventId }: { eventId: string }) {
           setScene(m.scene);
           setStages(m.stages ?? null);
           setHeard(true);
-          setImage(isStageImageRef(m.i) ? m.i : null);
+          setImage(pickedOf(m.scene, m.i));
           setRoomOffline(!!m.offline);
         }
         if (m.t === 'offline') { setRoomOffline(m.on); void loadControl.current(); }
@@ -270,14 +271,14 @@ export function Console({ eventId }: { eventId: string }) {
         if (m.t === 'draw') fromRoom.current(m.d, m.d === null || m.d.phase === 'ready' ? m.last ?? 0 : undefined);
         if (m.t === 'scene') {
           setScene(m.s);
-          setImage(isStageImageRef(m.i) ? m.i : null);
+          setImage(pickedOf(m.s, m.i));
           // 離線時換的場景：房間回了同一個才算送到；房間說切不成（no）就不再送
           const pick = unsent.current;
-          // 收起救場時原本那張圖片已經被刪掉：退回待機，不要卡在救場
-          if (m.no && pick?.rescue && pick.scene === 'image') client.current?.send({ t: 'scene', s: 'standby' });
+          // 收起救場時原本那張圖片（或那一頁）已經被刪掉：退回待機，不要卡在救場
+          if (m.no && pick?.rescue && (pick.scene === 'image' || pick.scene === 'intro')) client.current?.send({ t: 'scene', s: 'standby' });
           if (pick && (m.no || (pick.scene === m.s && pick.image === (m.i ?? null)))) forgetUnsent.current(!m.no);
         }
-        // 後台改了舞台圖片：重讀清單；主控的這台也馬上更新離線資料，新的圖才會存到這台電腦
+        // 後台改了舞台圖片或出場頁：重讀清單；主控的這台也馬上更新離線資料，新的圖才會存到這台電腦
         if (m.t === 'images') { setListChanges((n) => n + 1); if (live.current.holder) void off.current.refresh(); }
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
@@ -487,11 +488,20 @@ export function Console({ eventId }: { eventId: string }) {
     };
     return () => { channel.current = null; ch.close(); };
   }, [eventId]);
+  // 舞台圖片（AC-LIV-01）：連著線就問伺服器；沒讀到過（沒有網路時重開）用離線資料裡的那一份
+  const listed = useStageImages(eventId, status === 'online', getToken.current, listChanges);
+  const images = listed?.images ?? data.local?.pack.images ?? [];
+  const shownImage = scene === 'image' ? images.find((i) => i.ref === image) ?? null : null;
+  // 出場頁（AC-ENT-01）：照後台排的順序
+  const intros = listed?.intros ?? data.local?.pack.intros ?? [];
+  const introAt = scene === 'intro' ? intros.findIndex((i) => i.id === image) : -1;
+  const shownIntro = intros[introAt] ?? null;
+  const introSeen = useIntroSeen(eventId, intros, shownIntro?.id ?? null);
   // 遮名的設定照這台存的離線資料；沒有就當作要遮
   const stageMask = data.local?.pack.look.winner?.mask;
   const stateNow = useRef((): LocalMessage => ({ t: 'state', scene: null, offline: null }));
-  stateNow.current = () => ({ t: 'state', scene, image, ...(unsent.current?.rescue ? { rescue: unsent.current.scene === 'hold' ? 'on' as const : 'off' as const } : {}), offline: offSource ? { source: offSource } : null, ...(offSource ? maskForStage(stageLocal, stageMask) : {}) });
-  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, offSource, stageLocal, stageMask]);
+  stateNow.current = () => ({ t: 'state', scene, image, ...(shownIntro ? { intro: shownIntro } : {}), ...(unsent.current?.rescue ? { rescue: unsent.current.scene === 'hold' ? 'on' as const : 'off' as const } : {}), offline: offSource ? { source: offSource } : null, ...(offSource ? maskForStage(stageLocal, stageMask) : {}) });
+  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, shownIntro, offSource, stageLocal, stageMask]);
   // 離線時在這台操作的畫面（抽獎、舞台模式問答）
   const offlineHere = !!offline && mine && data.local !== null;
   localDraw.current = offlineHere;
@@ -506,10 +516,6 @@ export function Console({ eventId }: { eventId: string }) {
   // 切到離線時線上正在進行的問答：離線時不能繼續，提醒操作者
   const pausedGame = team && team.phase !== 'ended' ? team.name : quiz && quiz.phase !== 'ended' ? quiz.name : null;
 
-  // 舞台圖片（AC-LIV-01）：連著線就問伺服器；沒讀到過（沒有網路時重開）用離線資料裡的那一份
-  const listed = useStageImages(eventId, status === 'online', getToken.current, listChanges);
-  const images = listed?.images ?? data.local?.pack.images ?? [];
-  const shownImage = scene === 'image' ? images.find((i) => i.ref === image) ?? null : null;
   // 這台自己也載一次（和舞台同一套規則）：載不到就講明，不要看起來像已經投出去了
   const imageLoad = useImageLoad(scene === 'image' && image ? stageImageUrl(eventId, image) : null);
 
@@ -569,7 +575,7 @@ export function Console({ eventId }: { eventId: string }) {
   const offAlert = offError || offNotice || (suggest && !offline && mine ? '已經斷線超過 10 秒。網路一時回不來的話，可以切換成離線進行。' : '');
   // 自訂圖片還沒載好時先留著上一個畫面，和舞台同一套規則
   const lastShown = useRef<Shown>({ scene: 'standby', image: null });
-  const stageNowShown = sceneToShow({ scene: scene ?? 'standby', image }, imageLoad, lastShown.current);
+  const stageNowShown = sceneToShow({ scene: scene ?? 'standby', image }, scene === 'intro' ? 'ready' : imageLoad, lastShown.current, shownIntro ?? undefined);
   useEffect(() => { lastShown.current = stageNowShown; });
   // 個人問答只有房間有：離線進行但還連得上時，舞台停在目前的進度；連不上就收起來
   const stageQuiz = offlineHere && status !== 'online' ? null : quiz;
@@ -582,22 +588,23 @@ export function Console({ eventId }: { eventId: string }) {
   // 認輪次：上一輪留下來的回報不會讓這一輪停掉，按一下就收起來的也算
   const stageHeld = draw?.phase === 'spinning' && !!seen?.some((s) => s?.held === draw.id);
   const mirror = real ? { scene: real.s, image: real.i ?? null } : stageNowShown;
+  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? intros.find((x) => x.id === i)?.name ?? '出場' : SCENE_LABELS[s]);
   const odd = seen?.find((s) => s && (s.s !== scene || (s.i ?? null) !== image));
   const [cannot, setCannot] = useState(false);
   const flatStage = real ? real.flat === true : !solid.on;
   // 剛換畫面時舞台會慢一點點：真的不一樣一陣子才說
   const stageNote = useSteady(seen === null ? '' : seen.length === 0 ? '沒有舞台連線，這是預覽'
-    : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${odd.s === 'image' ? images.find((i) => i.ref === odd.i)?.name ?? '圖片' : SCENE_LABELS[odd.s]}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
+    : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${nameOf(odd.s, odd.i)}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
   const stageBox = (
     /* 舞台現在的畫面：縮圖給眼睛看，下面一行字說明現在是什麼 */
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
-      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.image ? stageImageUrl(eventId, mirror.image) : null} offline={offlineHere} online={status === 'online'}
+      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
         feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={real?.video && real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         <span className="muted">{stale ? '斷線前的舞台' : '目前舞台'}</span>
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
-        <strong data-testid="console-scene">{scene === 'image' ? shownImage?.name ?? '圖片' : scene ? SCENE_LABELS[scene] : '—'}</strong>
+        <strong data-testid="console-scene">{scene ? nameOf(scene, image) : '—'}</strong>
         {scene === 'image' && imageLoad === 'failed' && <span role="alert" data-testid="stage-mini-failed">圖片載不下來，舞台會停在待機</span>}
         {scene === 'draw' && (stageDrawNow
           ? <span data-testid="stage-mini-draw" className="stage-mini-draw"><span className="stage-mini-name">{stageDrawNow.prize.name}</span><span>{PHASE_LABELS[stageDrawNow.phase]}</span></span>
@@ -614,6 +621,7 @@ export function Console({ eventId }: { eventId: string }) {
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <Board eventId={eventId} feed={feed} />}</WorkPanel>
+      <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!mine || (status !== 'online' && !offline)} pick={(id) => pickScene('intro', id)} />
       <WorkPanel show={tab === 'gear'} label="設備">
         <div className="side stack">
           {!fatal && <OfflineCard data={data} pwa={pwa} mine={mine} online={status === 'online'} offline={offline} suggest={suggest} busy={offBusy} error={offError} notice={offNotice}

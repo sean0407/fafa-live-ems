@@ -243,6 +243,7 @@ const SCENE_TEXT: Record<Scene, string> = {
   rules: '請看大螢幕上的抽獎規則。',
   winners: '請看大螢幕上的得獎名單。',
   image: '請看大螢幕。',
+  intro: '請看大螢幕。',
   blackout: '請看大螢幕。',
   hold: '請稍候，節目馬上繼續。',
 };

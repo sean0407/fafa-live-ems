@@ -108,6 +108,12 @@ export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 2560,
 export const STAGE_IMAGE_LIMIT = 10;
 export const STAGE_IMAGE_NAME_MAX = 40;
 
+/** 出場頁（主持人、表演團體、貴賓出場時大螢幕上的介紹）：每場最多幾頁、各欄最多幾個字。照片的大小上限和背景圖一樣。 */
+export const INTRO_LIMIT = 20;
+export const INTRO_KINDS = ['host', 'show', 'guest'] as const;
+export type IntroKind = (typeof INTRO_KINDS)[number];
+export const INTRO_MAX = { name: 40, title: 40, line: 60 } as const;
+
 /** 不必登入就讀得到的主視覺：不含「開關設成什麼」這種只有後台用得到的資訊（要演哪個場景看 scene）。 */
 export type PublicLook = Omit<Look, 'flat'>;
 export function publicLook(look: Look): PublicLook {

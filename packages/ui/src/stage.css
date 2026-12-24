@@ -152,6 +152,27 @@
 .stage-frame .rules-list[data-size="s"] { font-size: 1.8cqw; gap: .35em; line-height: 1.3; }
 .rules-list li { padding-left: .2em; }
 .rules-list li::marker { font-family: var(--f-num); font-weight: 900; }
+/* 出場頁：照片照原本的比例放在左邊，職稱、名稱、一句介紹在右邊；沒有照片時文字置中放大 */
+.stage-panel.intro .intro-body { flex-direction: row; align-items: center; justify-content: center; gap: 4cqw; text-align: left; }
+.intro-photo { flex: none; height: 100%; max-width: 40cqw; display: flex; align-items: center; justify-content: center; }
+.intro-photo img { display: block; width: auto; height: 100%; max-width: 100%; object-fit: contain; filter: drop-shadow(0 .5cqw 1cqw rgb(0 0 0 / .28)); }
+.intro-text { flex: 0 1 auto; min-width: 0; max-height: 100%; display: flex; flex-direction: column; gap: 1.2cqw; }
+/* 字很多時照片讓出位置，整句都要放得完 */
+.stage-panel.intro[data-dense] .intro-photo { max-width: 27cqw; }
+.stage-panel.intro .intro-text > p { margin: 0; overflow-wrap: anywhere; }
+.stage-panel.intro .intro-role { font-size: 3cqw; font-weight: 800; line-height: 1.3; }
+.stage-panel.intro .intro-role[data-long] { font-size: 2.2cqw; }
+.stage-panel.intro .intro-line { font-size: 2.8cqw; font-weight: 700; line-height: 1.45; }
+.stage-panel.intro .intro-line[data-long] { font-size: 2.2cqw; }
+.stage-panel.intro .stage-title { font-size: 7.6cqw; }
+.stage-panel.intro .stage-title[data-size="m"] { font-size: 5.2cqw; }
+.stage-panel.intro .stage-title[data-size="l"] { font-size: 3.8cqw; }
+.stage-panel.intro .stage-title[data-size="xl"] { font-size: 3cqw; }
+.stage-panel.intro:not([data-photo]) .intro-text { align-items: center; text-align: center; max-width: 74cqw; }
+.stage-panel.intro:not([data-photo]) .stage-title { font-size: 11cqw; }
+.stage-panel.intro:not([data-photo]) .stage-title[data-size="m"] { font-size: 7.2cqw; }
+.stage-panel.intro:not([data-photo]) .stage-title[data-size="l"] { font-size: 5cqw; }
+.stage-panel.intro:not([data-photo]) .stage-title[data-size="xl"] { font-size: 4cqw; }
 :where(.stage-frame)[data-theme="ticket"] .stage-panel.welcome .stage-card:not([data-stub]) { --px: 30cqw; }
 :where(.stage-frame)[data-theme="ticket"] .stage-panel.welcome .card-stub { justify-content: center; padding: 2cqw; }
 :where(.stage-frame)[data-theme="broadcast"] .stage-panel.welcome .card-stub { justify-content: center; align-items: flex-start; padding: 0 13cqw 0 0; }
@@ -471,7 +492,7 @@
    揭曉、問答、規則、名單：整張紙換成主色桌布，主要的字一律在白盤子（或白色長盤）上，對比才夠（AC-UXD-03）。
    每一種版面都寫在這一段，不改上面其他主題的規則。 */
 :where(.stage-frame)[data-theme="roundtable"] > .stage-sheet { --plate: 0 0 0 .5cqw var(--card), 0 0 0 1.1cqw var(--brand), 0 0 0 1.6cqw var(--card); }
-:where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel:is(.draw[data-phase="revealed"], .draw[data-phase="spinning"]:not([data-single]):not([data-anim="none"]), .quiz:not(.standby), .rules, .board-winners)) {
+:where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel:is(.draw[data-phase="revealed"], .draw[data-phase="spinning"]:not([data-single]):not([data-anim="none"]), .quiz:not(.standby), .rules, .intro, .board-winners)) {
   --ground: var(--brand); --on-ground: var(--on-brand); --mute-ground: var(--on-brand); --line: var(--on-brand);
 }
 /* 桌布的顏色要在換掉 --ground 之前先記下來 */
@@ -627,9 +648,10 @@
 :where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li:nth-child(3) { order: 2; }
 :where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) .quiz-name { max-width: 100%; text-align: center; font-size: 2em; line-height: 1.25; }
 
-/* 規則與空的名單：一張白色大盤 */
-:where(.stage-frame)[data-theme="roundtable"] :is(.stage-panel.rules, .stage-panel.board-winners[data-phase]:nth-child(n)) .stage-card[data-stub="none"] { display: flex; width: auto; align-items: stretch; justify-content: center; background: var(--card); color: var(--on-card); border-radius: 4cqw; padding: .8cqw 5cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
+/* 規則、出場與空的名單：一張白色大盤 */
+:where(.stage-frame)[data-theme="roundtable"] :is(.stage-panel.rules, .stage-panel.intro, .stage-panel.board-winners[data-phase]:nth-child(n)) .stage-card[data-stub="none"] { display: flex; width: auto; align-items: stretch; justify-content: center; background: var(--card); color: var(--on-card); border-radius: 4cqw; padding: .8cqw 5cqw; box-shadow: 0 0 0 .2cqw var(--card-edge); }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.rules .card-body { flex: 1 1 0; gap: .8cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.intro .card-body { flex: 1 1 0; padding: 1.6cqw 0; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.rules .stage-title { font-size: 3.8cqw; line-height: 1.2; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.board-winners .stage-card[data-stub="none"] .card-body { align-items: center; }
 :where(.stage-frame)[data-theme="roundtable"] .ball:nth-child(3n + 1) { background: var(--on-card); }

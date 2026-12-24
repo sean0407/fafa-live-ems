@@ -2,15 +2,15 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import type { Scene } from '@fafa/protocol';
 
 /** 控台右邊的面板。換面板只換操作區，大螢幕不會跟著變。 */
-export type WorkTab = 'draw' | 'quiz' | 'checkin' | 'claim' | 'gear';
+export type WorkTab = 'draw' | 'quiz' | 'intro' | 'checkin' | 'claim' | 'gear';
 /** 大螢幕放這個場景時，操作區用得到的面板 */
-export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', welcome: 'checkin' };
+export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', intro: 'intro', welcome: 'checkin' };
 /**
  * 剛打開控台時操作區先開哪個面板。還沒聽過房間說話（heard 是 false）時只能照這台上次記的場景，
  * 別台可能已經換過了，所以先不算定下來（settled），聽到房間的再對一次。
  */
 export const firstTab = (scene: Scene, heard: boolean): { tab: WorkTab | null; settled: boolean } => ({ tab: TAB_OF[scene] ?? null, settled: heard });
-const TABS: [WorkTab, string][] = [['draw', '抽獎'], ['quiz', '問答'], ['checkin', '報到'], ['claim', '領獎'], ['gear', '設備']];
+const TABS: [WorkTab, string][] = [['draw', '抽獎'], ['quiz', '問答'], ['intro', '出場'], ['checkin', '報到'], ['claim', '領獎'], ['gear', '設備']];
 
 /**
  * 控台的操作區：左上是舞台縮圖、縮圖下面是目前面板的主要動作（.next）、右邊是分頁與清單（.side）。
