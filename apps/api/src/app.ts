@@ -1,3 +1,4 @@
+import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
@@ -50,35 +51,9 @@ export const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 app.use('*', async (c, next) => {
   await next();
   if (c.res.status === 101) return;
-  let supabase = '';
-  try {
-    supabase = new URL(c.env.SUPABASE_URL).origin;
-  } catch {
-    // 設定漏了也不能讓所有頁面壞掉；只是登入會連不上
-  }
   const res = new Response(c.res.body, c.res);
-  const h = res.headers;
-  h.set(
-    'content-security-policy',
-    [
-      "default-src 'self'",
-      "script-src 'self'",
-      "style-src 'self' 'unsafe-inline'",
-      `img-src 'self' data: blob: ${supabase}`,
-      // blob：存在舞台電腦上的救場影片
-      "media-src 'self' blob:",
-      // 'self' 已涵蓋同源的 WebSocket（房間連線），不開放連到其他主機
-      `connect-src 'self' ${supabase}`,
-      "frame-ancestors 'none'",
-      "base-uri 'none'",
-      "form-action 'self'",
-      "object-src 'none'",
-    ].join('; '),
-  );
-  h.set('x-content-type-options', 'nosniff');
-  h.set('referrer-policy', 'no-referrer');
-  h.set('permissions-policy', 'camera=(self), microphone=(), geolocation=()');
-  if (new URL(c.req.url).protocol === 'https:') h.set('strict-transport-security', 'max-age=31536000');
+  for (const [k, v] of Object.entries(securityHeaders(c.env.SUPABASE_URL))) res.headers.set(k, v);
+  if (new URL(c.req.url).protocol === 'https:') res.headers.set('strict-transport-security', HSTS);
   c.res = res;
 });
 
@@ -3783,7 +3758,7 @@ app.get('/sitemap.xml', (c, next) => {
 });
 
 // ---------------------------------------------------------------- 靜態檔
-// 檔名帶內容指紋的程式檔、字型、官網圖片，檔案在的話不會走到這裡：直接由離使用者最近的主機給，留在瀏覽器裡（wrangler.jsonc、public/_headers）
+// 檔案在的（程式檔、字型、圖片，還有三個前端的網頁）不會走到這裡：直接由離使用者最近的主機給（page-files.ts）。這裡處理剩下的
 const SPA_ROOTS = ['/app', '/live', '/a'];
 const unlisted = (res: Response) => { const out = new Response(res.body, res); out.headers.set('x-robots-tag', 'noindex'); return out; };
 

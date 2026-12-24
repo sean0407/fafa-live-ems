@@ -31,7 +31,7 @@ function deploy(fake: Fake = {}) {
   "rev-parse origin/main") echo ${fake.remote ?? HEAD};;
 esac`);
   sh('npm', `exit ${fake.build ?? 0}`);
-  sh('npx', `while [ $# -gt 0 ]; do [ "$1" = --secrets-file ] && cp "$2" "${dir}/secrets-seen.json"; [ "$1" = --config ] && cp -p "$2" "${dir}/config-seen.jsonc"; shift; done
+  sh('npx', `while [ $# -gt 0 ]; do [ "$1" = --secrets-file ] && cp "$2" "${dir}/secrets-seen.json"; [ "$1" = --config ] && cp -p "$2" "${dir}/config-seen.jsonc" && cp "$(dirname "$2")/public/_headers" "${dir}/headers-seen.txt"; shift; done
 echo "帳號 $CLOUDFLARE_ACCOUNT_ID 權杖 $CLOUDFLARE_API_TOKEN" > "${dir}/env-seen.txt"
 exit ${fake.wrangler ?? 0}`);
   for (const [name, value] of Object.entries({ cloudflareToken: 'cf-test', supabaseToken: 'sb-test', roomSecret: 'room-test', dbPassword: 'db-test' })) writeFileSync(join(dir, name), `${value}\n`);
@@ -109,6 +109,9 @@ describe('測試環境部署指令', () => {
     expect(JSON.parse(r.seen('secrets-seen.json')!)).toEqual({ ROOM_SECRET: 'room-test', SUPABASE_URL: 'https://abcref.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' });
     expect(r.seen('config-seen.jsonc')).toContain(`"id": "${HYPERDRIVE}"`);
     expect(r.seen('config-seen.jsonc')).toContain('"workers_dev": true');
+    // 網頁不進程式：這個環境的登入服務網址寫在一起送上去的標頭檔裡，專案裡的那一份不動
+    expect(r.seen('config-seen.jsonc')).toMatch(/"directory": "[^"]*fafa-deploy-[^"]*\/public"/);
+    expect(r.seen('headers-seen.txt')).toContain("connect-src 'self' https://abcref.supabase.co;");
     expect(r.seen('env-seen.txt')).toBe('帳號 acc-test 權杖 cf-test\n');
     expect(r.out).toContain('已部署 commit ccccccc 到 https://demo.example.test');
     expect(r.out).toContain('讀回：網站、API、資料庫連線都正常，線上就是這個 commit；安全標頭 有');

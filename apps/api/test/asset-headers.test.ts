@@ -1,29 +1,47 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { pageFiles, securityHeaders } from '../src/page-files';
 import { sessionKey } from '@fafa/ui/auth-client';
 
-// 不經過程式、直接由靜態檔服務給的檔案（速度）：哪些能這樣給、標頭齊不齊。
+// 不經過程式、直接由靜態檔服務給的檔案與網頁（速度）：哪些能這樣給、標頭齊不齊。
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const config = read('../wrangler.jsonc');
-const rules = JSON.parse(/"run_worker_first": (\[[^\]]*\])/.exec(config)![1]!) as string[];
-const headers = new Map(read('../public/_headers').split(/\n(?=\/)/).slice(1).map((b) => {
-  const [path, ...lines] = b.split('\n').filter((l) => l && !l.startsWith('#'));
-  return [path!, lines.map((l) => l.trim())];
-}));
+const files = pageFiles('https://abc.supabase.co/');
+const rules = files._headers.split(/\n(?=\/)/).map((b) => {
+  const [path, ...lines] = b.trim().split('\n');
+  return { path: path!, lines: lines.map((l) => l.trim()) };
+});
+/** 這個網址會帶到的標頭（符合的規則全部加起來） */
+const sent = (url: string) => rules.filter((r) => url.startsWith(r.path.slice(0, -1))).flatMap((r) => r.lines);
 
 describe('靜態檔', () => {
-  it('網頁與離線外殼一定經過程式（安全標頭在那裡加）；沒有用排除的寫法（404 會被留一年）', () => {
-    for (const app of ['app', 'live', 'a']) for (const p of ['', '/', '/index', '/index.html']) expect(rules).toContain(`/${app}${p}`);
-    for (const p of ['/api/*', '/app/sw.js', '/live/sw.js']) expect(rules).toContain(p);
-    expect(rules.filter((r) => r.startsWith('!'))).toEqual([]);
+  it('只有 API 一定先進程式；沒有用排除的寫法（404 會被留一年）', () => {
+    expect(JSON.parse(/"run_worker_first": (\[[^\]]*\])/.exec(config)![1]!)).toEqual(['/api/*']);
   });
-  it('留在瀏覽器的只有程式檔、字型、圖片的資料夾', () => {
-    expect([...headers.keys()].sort()).toEqual(['/a/assets/*', '/app/assets/*', '/fonts/*', '/live/assets/*', '/play/assets/*', '/site/*']);
-    for (const [path, lines] of headers) {
-      expect(lines, path).toContain('X-Content-Type-Options: nosniff');
-      expect(lines, path).toContain(path.includes('/assets/') ? 'Cache-Control: public, max-age=31536000, immutable' : 'Cache-Control: public, max-age=604800');
+  it('網頁帶的安全標頭和程式給的一模一樣，另外不給搜尋引擎收錄', () => {
+    for (const url of ['/app/', '/app/platform', '/app/sw.js', '/live/console/x', '/a/abcdefgh']) {
+      for (const [k, v] of Object.entries(securityHeaders('https://abc.supabase.co'))) expect(sent(url), url).toContain(`${k}: ${v}`);
+      expect(sent(url), url).toContain('x-robots-tag: noindex');
+      expect(sent(url).join(), url).not.toContain('cache-control');
     }
+    expect(files._headers).toContain("connect-src 'self' https://abc.supabase.co;");
+  });
+  it('留在瀏覽器的只有程式檔、字型、圖片；同一個標頭不會送兩次；每一行都在上限內', () => {
+    for (const a of ['app', 'live', 'a', 'play']) expect(sent(`/${a}/assets/x-1.js`)).toContain('cache-control: public, max-age=31536000, immutable');
+    for (const a of ['fonts', 'site']) expect(sent(`/${a}/x`)).toContain('cache-control: public, max-age=604800');
+    for (const url of ['/app/assets/x.js', '/live/assets/x.js', '/a/assets/x.js', '/play/assets/x.js', '/play/site.js', '/fonts/x', '/site/x']) {
+      const names = sent(url).map((l) => l.split(':')[0]);
+      expect(new Set(names).size, url).toBe(names.length);
+      expect(names, url).toContain('x-content-type-options');
+    }
+    for (const l of files._headers.split('\n')) expect(l.length).toBeLessThan(2000);
+  });
+  it('前端會認的每一種網址都有對應的網頁', () => {
+    const web = read('../../web/src/main.tsx'), live = read('../../live/src/main.tsx');
+    // 前端多認一種網址時，page-files.ts 的 PAGES 也要加（沒加也打得開，只是比較慢）
+    expect([...`${web}${live}`.matchAll(/\/\^\\\/(app|live)\\\/([^\/\\]+)/g)].map((m) => `/${m[1]}/${m[2]}`)).toEqual(['/app/cards', '/app/platform', '/live/(console|stage)', '/live/station']);
+    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200', '/a/:code /a/ 200']);
   });
   it('程式在資料庫旁邊跑', () => expect(config).toContain('"placement": { "region": "aws:ap-northeast-1" }'));
 });

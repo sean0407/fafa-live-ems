@@ -1,8 +1,9 @@
 // 測試與正式環境的部署共用的部分：commit 檢查、Hyperdrive 檢查、密鑰與設定的暫存檔、讀回。
 // 對外的呼叫（git、npm、wrangler、fetch）都從 io 進來（scripts/ops/io.mjs），測試換成假的。
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pageFiles } from '../../apps/api/src/page-files.ts';
 import { PLACEHOLDER, POOLER_HOST } from './env-config.mjs';
 import { ROOT, writeNew } from './io.mjs';
 
@@ -79,13 +80,13 @@ export async function workerSecrets(io, config) {
 
 export const baseWranglerConfig = () => readFileSync(join(ROOT, 'apps/api/wrangler.jsonc'), 'utf8');
 
-/** 設定檔要放到別的資料夾時，把裡面的相對位置換成絕對的。 */
-export function absolutePaths(config) {
+/** 設定檔要放到別的資料夾時，把裡面的相對位置換成絕對的。files 是靜態檔的資料夾。 */
+export function absolutePaths(config, files = join(ROOT, 'apps/api/public')) {
   let out = config;
-  for (const [key, path] of [['main', 'src/index.ts'], ['directory', './public']]) {
+  for (const [key, path, to] of [['main', 'src/index.ts', join(ROOT, 'apps/api/src/index.ts')], ['directory', './public', files]]) {
     const parts = out.split(`"${key}": "${path}"`);
     if (parts.length !== 2) throw new Error(`wrangler.jsonc 裡找不到唯一的 ${key} 設定。`);
-    out = parts.join(`"${key}": ${JSON.stringify(join(ROOT, 'apps/api', path))}`);
+    out = parts.join(`"${key}": ${JSON.stringify(to)}`);
   }
   return out;
 }
@@ -97,7 +98,6 @@ export function absolutePaths(config) {
  * wranglerConfig 要先算好再進來，算錯就停，不會留下任何暫存檔。
  */
 export function wranglerDeploy(io, { config, environment, wranglerConfig, secrets, head }) {
-  const text = absolutePaths(wranglerConfig);
   const dir = mkdtempSync(join(tmpdir(), 'fafa-deploy-'));
   const cleanup = () => rmSync(dir, { recursive: true, force: true });
   // 正常結束、中途停止、丟出例外都會走 exit；按 Ctrl-C 或被要求結束時先轉成正常結束
@@ -105,6 +105,10 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
   process.on('exit', cleanup);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, stop);
   try {
+    const text = absolutePaths(wranglerConfig, join(dir, 'public'));
+    // 網頁的安全標頭裡有這個環境的登入服務網址：在自己的一份靜態檔上產生
+    cpSync(join(ROOT, 'apps/api/public'), join(dir, 'public'), { recursive: true });
+    for (const [name, content] of Object.entries(pageFiles(secrets.SUPABASE_URL))) writeFileSync(join(dir, 'public', name), content);
     const configFile = join(dir, 'wrangler.jsonc');
     const secretsFile = join(dir, 'secrets.json');
     writeNew(secretsFile, JSON.stringify(secrets));

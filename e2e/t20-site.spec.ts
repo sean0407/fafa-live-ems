@@ -60,7 +60,14 @@ test('官網：示範載得到、能操作，沒有被安全標頭擋下，也�
     expect(none.status(), p).toBe(404);
     expect(none.headers()['cache-control'], p).toBe('no-store');
   }
-  for (const p of ['/app/', '/app/platform', '/live/', '/live/console/x', '/a/', '/a/abc']) expect((await request.get(p)).headers()['content-security-policy'], p).toContain("default-src 'self'");
+  // 網頁不進程式，直接給：安全標頭要和進程式的一樣，也不給搜尋引擎收錄
+  const same = (await request.get('/api/health')).headers();
+  for (const p of ['/app/', '/app/platform', '/app/cards/x', '/app/sw.js', '/live/', '/live/console/x', '/live/stage/x', '/live/station/x', '/a/', '/a/abcdefgh', '/app/nothing']) {
+    const res = await request.get(p);
+    expect(res.status(), p).toBe(200);
+    for (const k of ['content-security-policy', 'x-content-type-options', 'referrer-policy', 'permissions-policy']) expect(res.headers()[k], `${p} ${k}`).toBe(same[k]);
+    expect(res.headers()['x-robots-tag'], p).toBe('noindex');
+  }
 });
 
 // T28：產品畫面都載得到、不變形，各種寬度不能橫向捲動；整頁只連自己的網站。設 SHOTS=資料夾 會存整頁截圖，存完要打開看過。

@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { pageFiles } from '../apps/api/src/page-files.ts';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -25,6 +26,7 @@ export function prepareDevEnv() {
       '',
     ].join('\n'),
   );
+  for (const [name, text] of Object.entries(pageFiles(status.API_URL))) writeFileSync(`${root}apps/api/public/${name}`, text);
   // 應用程式角色 fafa_app 的本機密碼定義在第一個 migration，只用在本機。
   const db = new URL(status.DB_URL);
   db.username = 'fafa_app';
