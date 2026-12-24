@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { inAppBrowser } from '@fafa/core';
 import { authMessage, NETWORK_MESSAGE } from './auth-problem';
 import { googleReady, startGoogle, supabase } from './supabase';
-import { LOGIN_FAILED, rememberPlace } from './after-login';
+import { LOGIN_FAILED, rememberMail, rememberPlace } from './after-login';
 
 /** Google 規定按鈕上要用標準配色的 G，不能改色或改形狀（design/ASSETS.md）。 */
 const GoogleMark = () => (
@@ -50,6 +50,7 @@ export function Login({ problem = '' }: { problem?: string }) {
     rememberPlace(location.hash);
     try {
       const sb = await supabase();
+      rememberMail(email);
       const { error } = await sb.auth.signInWithOtp({
         email: email.trim(),
         // 測試環境的信件只有登入連結（免費方案不能改信件範本），點了會回到這裡並自動登入。

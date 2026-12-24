@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NETWORK_MESSAGE } from './auth-problem';
-import type { LoginReturn } from './after-login';
+import { askedMail, type LoginReturn } from './after-login';
 
 let client: Promise<SupabaseClient> | null = null;
 
@@ -39,8 +39,18 @@ export function supabase(): Promise<SupabaseClient> {
 // Google 登入用一次性代碼（PKCE）：網址上不會出現憑證，代碼要配這個瀏覽器存的另一半才有用。
 // 登入信不能這樣做：常常是在別的瀏覽器打開。所以另外用一個只管轉址的，換到憑證後交給平常那一個。
 const GOOGLE_KEY = 'fafa.google';
+/** 轉址前後要對得上的那一半存在這個分頁（兩個分頁同時登入互不影響）；換到的憑證只放記憶體，Google 給的那一份從頭到尾不落地。 */
+function googleStorage() {
+  const memory = new Map<string, string>();
+  const kept = (k: string) => k.includes('code-verifier');
+  return {
+    getItem: (k: string) => (kept(k) ? sessionStorage.getItem(k) : memory.get(k) ?? null),
+    setItem: (k: string, v: string) => { if (kept(k)) sessionStorage.setItem(k, v); else memory.set(k, v); },
+    removeItem: (k: string) => { if (kept(k)) sessionStorage.removeItem(k); else memory.delete(k); },
+  };
+}
 const googleClient = (cfg: Config) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, {
-  auth: { flowType: 'pkce', storageKey: GOOGLE_KEY, detectSessionInUrl: false, autoRefreshToken: false },
+  auth: { flowType: 'pkce', storageKey: GOOGLE_KEY, storage: googleStorage(), detectSessionInUrl: false, autoRefreshToken: false },
 });
 
 export async function startGoogle(): Promise<{ status?: number | undefined } | null> {
@@ -54,17 +64,25 @@ export async function startGoogle(): Promise<{ status?: number | undefined } | n
 
 /** 從 Google 或登入信回來：換成登入狀態。沒成功就回傳錯誤，原本登入著的不受影響。 */
 export async function finishLogin(back: LoginReturn): Promise<{ status?: number | undefined } | null> {
-  let tokens = back.tokens;
-  if (back.code) {
-    const { data, error } = await googleClient(await config()).auth.exchangeCodeForSession(back.code, back.flowId ? { flowId: back.flowId } : undefined);
-    // 只要我們自己的登入憑證；Google 給的那一份用不到，不留在瀏覽器
-    for (const k of Object.keys(localStorage)) if (k.startsWith(GOOGLE_KEY)) localStorage.removeItem(k);
-    if (error) return error;
-    tokens = data.session;
+  if (!back.code && !back.tokens) return null;
+  const cfg = await config();
+  // 先在另一個不存東西的 client 確認能用：直接交給平常那一個，憑證失效時它會連原本的登入一起清掉
+  const { data, error } = back.code
+    ? await googleClient(cfg).auth.exchangeCodeForSession(back.code, back.flowId ? { flowId: back.flowId } : undefined)
+    : await createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'fafa.check' } })
+      .auth.setSession(back.tokens!);
+  // 用過的那一半不留（只清這個分頁的）
+  if (back.code) for (const k of Object.keys(sessionStorage)) if (k.startsWith(GOOGLE_KEY)) sessionStorage.removeItem(k);
+  if (error) return error;
+  const { session, user } = data;
+  if (!session || !user) return { status: 400 };
+  const sb = await supabase();
+  // Google 的代碼要配這個分頁存的另一半，別人塞不進來；登入信的連結誰都能轉傳，不是自己要的就先問
+  if (back.tokens && !askedMail(user.email ?? '')) {
+    const now = (await sb.auth.getSession()).data.session?.user;
+    if (now?.id !== user.id && !confirm(now ? `現在登入的是 ${now.email}。要換成 ${user.email} 嗎？` : `要用 ${user.email} 登入嗎？\n不是你的 Email 就按「取消」。`)) return null;
   }
-  if (!tokens) return null;
-  const { error } = await (await supabase()).auth.setSession({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
-  return error;
+  return (await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token })).error;
 }
 
 /** 重新開始：登入套件更新憑證失敗後，一段時間內再問都直接回上次的失敗，按「再試一次」要換一個新的。登入資料存在瀏覽器裡，不受影響。 */

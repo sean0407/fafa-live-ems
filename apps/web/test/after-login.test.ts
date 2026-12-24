@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetPlace, rememberedPlace, rememberPlace, LOGIN_FAILED, readReturn, takeReturn } from '../src/after-login';
+import { askedMail, forgetPlace, rememberedPlace, rememberMail, rememberPlace, LOGIN_FAILED, readReturn, takeReturn } from '../src/after-login';
 
 const ID = '03ee007e-1c82-459b-a7a7-c4e42a19db0d';
 
@@ -25,7 +25,9 @@ describe('登入後回到原本要去的那一頁', () => {
     expect(readReturn('', '#error=access_denied&error_code=user_banned').problem).toContain('停用');
     expect(readReturn('?code=abc&sb_flow_id=flow12345', '')).toEqual({ problem: '', code: 'abc', flowId: 'flow12345' });
     expect(readReturn('', '#access_token=a&refresh_token=r&provider_token=p')).toEqual({ problem: '', tokens: { access_token: 'a', refresh_token: 'r' } });
-    for (const h of ['', `#event:${ID}:prizes`, '#access_token=a']) expect(readReturn('', h), h).toEqual({ problem: '' });
+    for (const h of ['', `#event:${ID}:prizes`]) expect(readReturn('', h), h).toEqual({ problem: '' });
+    // 缺一半或放錯位置：不拿來登入，但要當成沒成功（網址才會清掉）
+    for (const [s, h] of [['', '#access_token=a'], ['', '#refresh_token=r'], ['', '#provider_token=p'], ['?access_token=a&refresh_token=r', ''], ['?access_token=a', '#refresh_token=r'], ['?code=', ''], ['', '#code=abc']] as const) expect(readReturn(s, h), s + h).toEqual({ problem: LOGIN_FAILED });
   });
   it('拿過就把網址清乾淨，換回原本要去的那一頁；一般的網址不動', () => {
     const replaceState = vi.fn();
@@ -43,6 +45,13 @@ describe('登入後回到原本要去的那一頁', () => {
     vi.stubGlobal('location', { search: '', hash: `#event:${ID}`, pathname: '/app/' });
     takeReturn();
     expect(replaceState).not.toHaveBeenCalled();
+  });
+  it('登入信是不是這個瀏覽器要的：大小寫與空白不算差別，一小時內有效', () => {
+    expect(askedMail('host@example.test', 1000)).toBe(false);
+    rememberMail(' Host@Example.test ', 1000);
+    expect(askedMail('host@example.test', 2000)).toBe(true);
+    expect(askedMail('other@example.test', 2000)).toBe(false);
+    expect(askedMail('host@example.test', 1000 + 3600_000)).toBe(false);
   });
   it('存的東西壞掉就當作沒有', () => {
     localStorage.setItem('fafa.after-login', '{"hash":"javascript:1","at":1}');

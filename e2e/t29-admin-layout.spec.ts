@@ -896,15 +896,20 @@ const SESSION = {
   access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.c2ln`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800,
   provider_token: 'google-secret', user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' },
 };
+/** 別人的登入憑證 */
+const OTHER = `${b64({ alg: 'none' })}.${b64({ sub: 'u2', exp: 4102444800 })}.c2ln`;
 async function loginPage(page: Page, google: boolean, hash = '') {
   const asked: { url: URL; body: Record<string, unknown> }[] = [];
   await fakeAdmin(page, { ...FULL, signedOut: true });
-  const seen = { asked, stall: false };
+  // stale：登入憑證已經失效（伺服器找不到這次登入）
+  const seen = { asked, stall: false, stale: false };
   await page.route('http://127.0.0.1:54321/**', (r) => {
     const url = new URL(r.request().url());
     const json = (v: unknown) => r.fulfill({ json: v, headers: { 'access-control-allow-origin': '*' } });
     if (url.pathname.endsWith('/settings')) return json({ external: { google, email: true } });
-    if (url.pathname.endsWith('/user')) return json(SESSION.user);
+    if (url.pathname.endsWith('/user')) return seen.stale
+      ? r.fulfill({ status: 403, json: { error_code: 'session_not_found', msg: 'gone' }, headers: { 'access-control-allow-origin': '*' } })
+      : json((r.request().headers().authorization ?? '').includes(OTHER) ? { id: 'u2', aud: 'authenticated', email: 'someone@else.test' } : SESSION.user);
     asked.push({ url, body: r.request().postData() ? r.request().postDataJSON() as Record<string, unknown> : {} });
     if (url.pathname.endsWith('/authorize')) return seen.stall ? r.fulfill({ status: 204 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>假的 Google</h1>' });
     return json(/\/(token|verify)$/.test(url.pathname) ? SESSION : {});
@@ -914,7 +919,12 @@ async function loginPage(page: Page, google: boolean, hash = '') {
   return seen;
 }
 const GOOGLE = '使用 Google 帳戶登入';
-const stored = (page: Page) => page.evaluate(() => JSON.stringify(localStorage));
+const stored = (page: Page) => page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+/** 記下每一次寫進瀏覽器的內容：寫了又刪也算 */
+const watchStorage = (page: Page) => page.addInitScript(() => {
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (k: string, v: string) { const w = window as unknown as { wrote?: string[] }; (w.wrote ??= []).push(`${k}=${v}`); set.call(this, k, v); };
+});
 
 for (const width of [320, 375, 1366] as const) {
   test(`Google 登入（${width} 寬）：讓人選帳號；取消了說明原因；登入後回到原本那一頁，網址與瀏覽器不留憑證`, async ({ page }) => {
@@ -948,12 +958,14 @@ for (const width of [320, 375, 1366] as const) {
     expect(to.origin + to.pathname).toBe(`${base}/app/`);
 
     to.searchParams.set('code', 'one-time');
+    await watchStorage(page);
     await page.goto(to.href);
     await expect(page.getByTestId('prizes-panel')).toBeVisible();
     expect(page.url()).toBe(`${base}/app/${place}`);
     const swap = asked.find((a) => a.url.pathname.endsWith('/token'))!;
     expect(swap.body).toMatchObject({ auth_code: 'one-time', code_verifier: expect.stringMatching(/^.{40,}$/) });
     expect(await stored(page)).not.toMatch(/google/);
+    expect((await page.evaluate(() => (window as unknown as { wrote?: string[] }).wrote ?? [])).join()).not.toMatch(/google-secret/);
   });
 }
 
@@ -963,11 +975,64 @@ test('審查回歸：登入信帶回的憑證馬上從網址拿掉；代碼換�
   await expect(page.getByRole('alert')).toHaveText('登入沒有完成，請再試一次。');
   expect(page.url()).toBe(`${base}/app/`);
   const before = await page.evaluate(() => history.length);
+  // 這個瀏覽器自己要過的信：直接登入，不多問
+  await page.evaluate(() => localStorage.setItem('fafa.login-mail', JSON.stringify({ email: 'host@example.test', at: Date.now() })));
+  page.on('dialog', () => { throw new Error('不該問'); });
   await page.goto('about:blank'); await page.goto(`${base}/app/#access_token=${SESSION.access_token}&refresh_token=r&type=magiclink`);
   await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
   expect(page.url()).toBe(`${base}/app/`);
   // 沒有多出一筆，帶憑證的那一筆已經換掉
   expect(await page.evaluate(() => history.length)).toBe(before + 2);
+});
+
+test('審查回歸：別人傳來的登入連結要先問；不答應、連結失效都不影響原本的登入', async ({ page }) => {
+  const seen = await loginPage(page, false);
+  const asked: string[] = [];
+  let answer = false;
+  page.on('dialog', (d) => { asked.push(d.message()); void (answer ? d.accept() : d.dismiss()); });
+  const open = async (token: string) => { await page.goto('about:blank'); await page.goto(`${base}/app/#access_token=${token}&refresh_token=r&type=magiclink`); };
+  const who = () => page.evaluate(() => (JSON.parse(localStorage.getItem('sb-127-auth-token') ?? 'null') as { user: { id: string } } | null)?.user.id ?? null);
+
+  await open(OTHER);
+  await expect(page.getByRole('heading', { name: '發發互動 後台登入' })).toBeVisible();
+  expect(asked).toEqual(['要用 someone@else.test 登入嗎？\n不是你的 Email 就按「取消」。']);
+  expect(await who()).toBeNull();
+
+  answer = true;
+  await open(SESSION.access_token);
+  await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
+  expect(await who()).toBe('u1');
+  // 已經登入了：同一個人的連結不問；別人的要問，不答應就還是原本的人
+  answer = false;
+  await open(SESSION.access_token);
+  await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
+  expect(asked).toHaveLength(2);
+  await open(OTHER);
+  await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
+  expect(asked[2]).toBe('現在登入的是 host@example.test。要換成 someone@else.test 嗎？');
+  expect(await who()).toBe('u1');
+  // 失效的連結：不會把原本的登入清掉
+  seen.stale = true;
+  await open(OTHER);
+  await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
+  expect(await who()).toBe('u1');
+  expect(asked).toHaveLength(3);
+});
+
+test('審查回歸：兩個分頁同時用 Google 登入，各換各的代碼', async ({ page, context }) => {
+  const tabs = [page, await context.newPage()];
+  const seen = [await loginPage(tabs[0]!, true), await loginPage(tabs[1]!, true)];
+  for (const t of tabs) { await t.getByRole('button', { name: GOOGLE }).click(); await expect(t.getByRole('heading', { name: '假的 Google' })).toBeVisible(); }
+  const sent: unknown[] = [];
+  for (const i of [0, 1]) {
+    await tabs[i]!.goto(`${base}/app/?code=c${i}`);
+    await expect(tabs[i]!.getByRole('button', { name: '管理' })).toBeVisible();
+    const swap = seen[i]!.asked.find((a) => a.url.pathname.endsWith('/token'))!.body;
+    expect(swap.auth_code).toBe(`c${i}`);
+    sent.push(swap.code_verifier);
+  }
+  expect(new Set(sent).size).toBe(2);
+  expect(sent.every((v) => typeof v === 'string' && v.length > 40)).toBe(true);
 });
 
 test('審查回歸：取消過 Google、改用 Email 登入，之後登出不會又看到那句話；轉址被停下來，按鈕過一會兒能再按', async ({ page }) => {
