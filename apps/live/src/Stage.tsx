@@ -267,7 +267,8 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
   const dark = view === 'blackout';
   const [painted, setPainted] = useState(false);
   const [gone, setGone] = useState(false);
-  const kind = loaded && show ? chosen.scene : null;
+  // 還沒向伺服器確認主題之前先不演：記下來的主題可能已經換了（連不上時就用記下來的）
+  const kind = loaded && settled && show ? chosen.scene : null;
   const look = flat || (kind && gone) ? flatLook(chosen) : chosen;
   /** 場景真的在畫了，才換成立體場景的版面 */
   const live = kind && painted && show && show.view !== 'rest' ? kind : null;

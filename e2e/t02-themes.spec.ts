@@ -11,7 +11,7 @@ const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號�
 /** 每個主題整片的底色，與沒有自己選主色時的預設主色 */
 const GROUND: Record<Theme, string> = { roundtable: 'rgb(249, 185, 198)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)' };
 const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f' };
-/** 這裡的瀏覽器演不動立體場景：舞台是平面版，用平面版自己的主色 */
+/** 這台電腦關掉立體場景：舞台是平面版，用平面版自己的主色 */
 const FLAT: Record<Theme, string> = { ...BRAND, broadcast: '#ffd60a', ticket: '#0c5a47' };
 
 const eventIdOf = async (page: Page) => /\/live\/console\/([0-9a-f-]{36})/.exec((await page.locator('a[href^="/live/console/"]').getAttribute('href'))!)![1]!;
@@ -76,6 +76,8 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
 
   // 舞台與手機各開一個（之後每換一次主題重新整理來看）
   const ctx = page.context();
+  // 這裡量平面版：這台電腦把立體場景關掉（摸彩箱不靠顯示卡，不關就會演）。立體場景在 t36 量
+  await ctx.addInitScript(() => localStorage.setItem('fafa.stage.flat', '1'));
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
@@ -189,15 +191,16 @@ test('伺服器忙（429、503）不算問到了：舞台先用系統字型，�
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'broadcast');
   // 等這次的主視覺讀回來、記到這台電腦上，再改存檔；不然晚到的回應會把下面放進去的蓋掉
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
-  // 這台舞台記著的是舊主題（號外）；重開時伺服器回 429、再來 503
-  await stage.evaluate(([id]) => localStorage.setItem(`fafa.look.${id}`, JSON.stringify({ name: '伺服器忙', look: { theme: 'newspaper', primary: '#c4301b' } })), [eventId] as const);
+  // 這台舞台記著的是舊主題（摸彩箱的立體場景）；重開時伺服器回 429、再來 503
+  await stage.evaluate(([id]) => localStorage.setItem(`fafa.look.${id}`, JSON.stringify({ name: '伺服器忙', look: { theme: 'ticket', scene: 'box', primary: '#c8200f' } })), [eventId] as const);
   let asked = 0;
   await stage.route(`**/api/look/${eventId}`, (route) => { asked += 1; return route.fulfill({ status: asked === 1 ? 429 : 503, contentType: 'application/json', body: '{"error":"busy"}' }); });
   await stage.reload();
-  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'newspaper');
-  // 過幾秒會再問一次；兩次都沒問到，這段時間一直是系統字型，沒有用到號外的字型檔
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'ticket');
+  // 過幾秒會再問一次；兩次都沒問到，這段時間一直是系統字型、也不演舊的場景，沒有用到它的字型檔
   await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'system');
+  await expect(stage.getByTestId('stage-scene3d')).toHaveCount(0);
   expect(await usedFonts(stage)).toEqual([]);
   // 伺服器恢復：換成現在的主題（轉播），只用到轉播的字型
   await stage.unroute(`**/api/look/${eventId}`);
