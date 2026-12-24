@@ -173,6 +173,32 @@ for (const width of [320, 375, 1366] as const) {
   });
 }
 
+for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const) {
+  test(`頂列「${theme}」：選單和它的名稱在同一行，同一行的東西上下對齊`, async ({ page }) => {
+    await fakeAdmin(page, { long: true, staff: true });
+    for (const width of [320, 375, 768, 1024, 1366]) {
+      await page.setViewportSize({ width, height: 768 });
+      await page.goto(`${base}/app/`);
+      await expect(page.getByTestId('platform-link')).toBeVisible();
+      await page.getByTestId('admin-theme').selectOption(theme);
+      await expectMobileLayoutOk(page);
+      const r = await page.evaluate(() => {
+        const mid = (b: DOMRect) => b.top + b.height / 2;
+        // 名稱是純文字，用選取範圍量它真正的位置
+        const label = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el.firstChild!); return Math.abs(mid(range.getBoundingClientRect()) - mid(el.querySelector('select')!.getBoundingClientRect())); };
+        const top = document.querySelector('[data-testid="admin-top"]')!;
+        const items = [...top.querySelectorAll('select, .help-btn, .muted, a, button:not(.help-btn)')].map((e) => mid(e.getBoundingClientRect()));
+        return { labels: [...document.querySelectorAll('main label')].filter((l) => l.querySelector('select')).map(label), spread: Math.max(...items) - Math.min(...items) };
+      });
+      expect(r.labels, `${width} 寬：外觀、組織兩個選單`).toHaveLength(2);
+      expect(Math.max(...r.labels), `${width} 寬：名稱和選單差了幾像素`).toBeLessThanOrEqual(3);
+      if (width >= 1024) expect(r.spread, `${width} 寬：頂列右邊的東西差了幾像素`).toBeLessThanOrEqual(3);
+      expect((await worstTextContrast(page.getByTestId('admin-top'))).ratio, `${width} 寬：頂列的字看得清楚`).toBeGreaterThanOrEqual(4.5);
+      await shot(page, `top-${theme}-${width}`);
+    }
+  });
+}
+
 test('沒有活動時：示範資料的按鈕看得到，連不上時說得出原因', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await fakeAdmin(page, { empty: true });
@@ -1161,6 +1187,7 @@ for (const width of [320, 375, 1366]) {
     await fakeAdmin(page);
     let style = 'hall', down = false;
     const sent: unknown[] = [];
+    const orgs = [['g1', '歐陽國際整合行銷活動策劃股份有限公司', 'none'], ['g2', '小公司', 'five']].map(([id, name, discount]) => ({ id, name, discount, owner_email: 'a.very.long.owner.address@example.test', members: 12, events: 34 }));
     await page.route('**/api/platform/**', (r) => {
       const path = new URL(r.request().url()).pathname.replace('/api/platform', '');
       if (path === '/site-style') {
@@ -1169,7 +1196,7 @@ for (const width of [320, 375, 1366]) {
         style = (r.request().postDataJSON() as { style: string }).style;
         return r.fulfill({ json: { ok: true } });
       }
-      if (path === '/overview') return r.fulfill({ json: { orgs: [], events: [], orders: [], tiers: [], site: { style, changed_at: null } } });
+      if (path === '/overview') return r.fulfill({ json: { orgs, events: [], orders: [], tiers: [], site: { style, changed_at: null } } });
       return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
     });
     await page.goto(`${base}/app/platform`);
@@ -1190,6 +1217,15 @@ for (const width of [320, 375, 1366]) {
       expect(await axeProblems(page), state).toEqual([]);
     };
     await check('now');
+    // 組織的折扣選單：名稱和選單在同一行
+    const list = page.getByTestId('platform-orgs');
+    const off = await list.locator('label').evaluateAll((els) => els.map((el) => {
+      const mid = (e: Element) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; };
+      return Math.abs(mid(el.querySelector('span')!) - mid(el.querySelector('select')!));
+    }));
+    expect(off).toHaveLength(2);
+    expect(Math.max(...off), '折扣兩個字和選單差了幾像素').toBeLessThanOrEqual(3);
+    if (SHOTS) await list.screenshot({ path: `${SHOTS}/platform-orgs-${width}.png` });
     // 選了還沒換：官網不動，預覽先看那一個
     await card.getByTestId('site-box').click();
     await expect(card.getByRole('link', { name: '預覽「摸彩箱」' })).toHaveAttribute('href', '/?style=box');

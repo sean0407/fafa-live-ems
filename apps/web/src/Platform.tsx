@@ -167,7 +167,7 @@ export function Platform() {
               {data.orgs.map((o) => (
                 <li key={o.id} className="row" aria-label={o.name} style={{ justifyContent: 'space-between', borderTop: '1px solid var(--line, #ddd)', paddingTop: 8 }}>
                   <span style={{ overflowWrap: 'anywhere' }}><strong>{o.name}</strong><br /><span className="muted">{o.owner_email ?? '（沒有擁有者）'}・成員 {o.members}・活動 {o.events}</span></span>
-                  <label className="row" style={{ gap: 4 }}>
+                  <label className="side-label">
                     <span>折扣</span>
                     <select value={o.discount} disabled={busy} aria-label={`${o.name} 的折扣`} onChange={(e) => {
                       // 先記下選的值：送出與成功訊息用同一個（受控的下拉選單之後可能先跳回原值）

@@ -132,7 +132,7 @@ export function Dashboard({ email }: { email: string }) {
         <div className="row">
           <AdminLook />
           <span className="muted">{email}</span>
-          {me?.platformAdmin && <a href="/app/platform" data-testid="platform-link">平台後台</a>}
+          {me?.platformAdmin && <a href="/app/platform" className="tap" data-testid="platform-link">平台後台</a>}
           <button onClick={() => void supabase().then((sb) => sb.auth.signOut())}>登出</button>
         </div>
       </header>}
@@ -156,7 +156,7 @@ export function Dashboard({ email }: { email: string }) {
         <>
           {!inEvent && <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
             {me.orgs.length > 1 ? (
-              <label className="org-switch">組織
+              <label className="org-switch side-label">組織
                 <select value={org.id} onChange={(e) => switchOrg(e.target.value)}>
                   {me.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                 </select>
@@ -273,7 +273,7 @@ function AdminLook() {
   const [theme, setTheme] = useState(adminTheme);
   return (
     <span className="admin-look">
-      <label className="row" style={{ gap: 4 }}>外觀
+      <label className="side-label">外觀
         <select value={theme} data-testid="admin-theme" onChange={(e) => { const t = normalizeTheme(e.target.value); setAdminTheme(t); setTheme(t); }}>
           {ADMIN_THEMES.map((t) => <option key={t} value={t}>{ADMIN_THEME_LABELS[t]}</option>)}
         </select>

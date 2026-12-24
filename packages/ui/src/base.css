@@ -80,6 +80,9 @@ progress { width: 100%; height: 12px; }
 label, .stack, .fields { grid-template-columns: minmax(0, 1fr); }
 .fields { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 label > select { width: 100%; min-width: 0; }
+/* 名稱和選單排在同一行：名稱不折行，位子不夠時縮的是選單 */
+label.side-label { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; white-space: nowrap; }
+label.side-label > select { width: auto; }
 fieldset { min-width: 0; padding: 8px 12px; }
 
 /* 主視覺：參加者頁的色帶與 logo、後台的預覽。舞台畫框的樣式在舞台樣式檔（只給舞台與後台載入）。 */
