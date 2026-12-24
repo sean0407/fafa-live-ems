@@ -1,4 +1,4 @@
-// 控台、舞台、報到站的離線外殼（AC-OFF-01）。建置時由 vite.config.ts 填入檔案清單與版本，輸出成 /live/sw.js。
+// 控台、舞台、報到站的離線外殼（AC-OFF-01）。建置時由 scripts/shell-worker.ts 填入檔案清單與版本，輸出成 /live/sw.js。
 //
 // - 程式檔（頁面、JS、CSS、音效）安裝時整批存好，之後一律從本機拿：沒有網路也打得開。
 // - 新版不會自己套用：新的這一份裝好後先等著，頁面上按了「更新」才換（活動進行中不能自己換版）。
@@ -14,8 +14,8 @@ const PAGE = '/live/';
 const IMAGE = /^\/api\/look\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-z_]+-(?:[0-9a-f-]{36}-)?[0-9a-f]{16}$/;
 
 self.addEventListener('install', (event) => {
-  // cache: 'reload'：不要拿到瀏覽器自己快取的舊檔
-  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+  // cache: 'reload'：不要拿到瀏覽器自己快取的舊檔。檔名帶內容指紋的（assets/）不會有舊的，剛下載過的不必再下載一次
+  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(FILES.map((f) => (f.includes('/assets/') ? f : new Request(f, { cache: 'reload' }))))));
 });
 
 self.addEventListener('activate', (event) => {

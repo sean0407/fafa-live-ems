@@ -1,0 +1,21 @@
+# 不經過程式、直接由靜態檔服務給的檔案（wrangler.jsonc 的 run_worker_first 排除的那幾個資料夾）。
+# 檔名帶內容指紋：內容變了檔名就變，瀏覽器可以一直留著。
+/app/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+/live/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+/a/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+/play/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+# 字型與官網圖片很少換，換了檔名也會變：留一個星期
+/fonts/*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff
+/site/*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff

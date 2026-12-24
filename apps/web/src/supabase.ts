@@ -1,8 +1,8 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createAuth, type AuthConfig, type Supabase } from '@fafa/ui/auth-client';
 import { NETWORK_MESSAGE } from './auth-problem';
 import { askedMail, type LoginReturn } from './after-login';
 
-let client: Promise<SupabaseClient> | null = null;
+let client: Promise<Supabase> | null = null;
 
 /** 連不上時丟看得懂的訊息：瀏覽器自己的是英文（Failed to fetch）。 */
 async function netFetch(url: string, init?: RequestInit): Promise<Response> {
@@ -13,9 +13,14 @@ async function netFetch(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-interface Config { supabaseUrl: string; supabasePublishableKey: string }
-const config = (): Promise<Config> => netFetch('/api/config')
-  .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json(); });
+let settings: Promise<AuthConfig> | null = null;
+/** 同一頁只問一次；沒拿到的不記，下一次重新問 */
+const config = (): Promise<AuthConfig> => {
+  const mine = settings ??= netFetch('/api/config')
+    .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json() as Promise<AuthConfig>; });
+  mine.catch(() => { if (settings === mine) settings = null; });
+  return mine;
+};
 
 /** 登入服務有沒有開 Google。問不到就當沒有：還有 Email 可以登入。 */
 export async function googleReady(): Promise<boolean> {
@@ -27,9 +32,9 @@ export async function googleReady(): Promise<boolean> {
 }
 
 /** 設定由伺服器提供，不寫死在程式裡。 */
-export function supabase(): Promise<SupabaseClient> {
+export function supabase(): Promise<Supabase> {
   client ??= config()
-    .then((cfg) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, { auth: { detectSessionInUrl: false } })); // 網址由 takeReturn 先拿走
+    .then((cfg) => createAuth(cfg, { detectSessionInUrl: false })); // 網址由 takeReturn 先拿走
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
   const mine = client;
   mine.catch(() => { if (client === mine) client = null; });
@@ -49,8 +54,8 @@ function googleStorage() {
     removeItem: (k: string) => { if (kept(k)) sessionStorage.removeItem(k); else memory.delete(k); },
   };
 }
-const googleClient = (cfg: Config) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, {
-  auth: { flowType: 'pkce', storageKey: GOOGLE_KEY, storage: googleStorage(), detectSessionInUrl: false, autoRefreshToken: false },
+const googleClient = (cfg: AuthConfig) => createAuth(cfg, {
+  flowType: 'pkce', storageKey: GOOGLE_KEY, storage: googleStorage(), detectSessionInUrl: false, autoRefreshToken: false,
 });
 
 export async function startGoogle(): Promise<{ status?: number | undefined } | null> {
@@ -69,7 +74,7 @@ export async function finishLogin(back: LoginReturn): Promise<{ status?: number 
   // 先在另一個不存東西的 client 確認能用：直接交給平常那一個，憑證失效時它會連原本的登入一起清掉
   const { data, error } = back.code
     ? await googleClient(cfg).auth.exchangeCodeForSession(back.code, back.flowId ? { flowId: back.flowId } : undefined)
-    : await createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'fafa.check' } })
+    : await createAuth(cfg, { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'fafa.check' })
       .auth.setSession(back.tokens!);
   // 用過的那一半不留（只清這個分頁的）
   if (back.code) for (const k of Object.keys(sessionStorage)) if (k.startsWith(GOOGLE_KEY)) sessionStorage.removeItem(k);
@@ -117,11 +122,40 @@ export class ApiError extends Error {
   }
 }
 
+// 先要起來放著的：打開後台時，「我是誰」和「這一頁的內容」同時去要，不必等前一個回來才問下一個。
+// 記號帶登入憑證與組織：換了人或換了組織就不會用到；放 5 秒，用一次就丟。
+const early = new Map<string, { at: number; res: Promise<Response> }>();
+const EARLY_MS = 5_000;
+
+/** 先去要這一頁等一下一定會讀的內容。沒拿到也沒關係，真的要讀時會再問一次。 */
+export async function warm(path: string): Promise<void> {
+  const org = currentOrg;
+  const token = await supabase().then((sb) => sb.auth.getSession()).then((r) => r.data.session?.access_token, () => undefined);
+  if (!org || !token) return;
+  const res = fetch(`/api${path}`, { headers: { authorization: `Bearer ${token}`, 'x-org-id': org } });
+  res.catch(() => undefined);
+  early.clear();
+  early.set(`${token} ${org} ${path}`, { at: Date.now(), res });
+}
+
+/** 有先要好的就用；沒有、太久、失敗的都回 null（照平常的方式再問，錯誤訊息也由那一次說） */
+async function warmed(key: string): Promise<Response | null> {
+  const hit = early.get(key);
+  early.delete(key);
+  if (!hit || Date.now() - hit.at > EARLY_MS) return null;
+  const res = await hit.res.catch(() => null);
+  return res?.ok ? res : null;
+}
+
 async function request(path: string, init: RequestInit): Promise<Response> {
   // 先記下「按下去當時」的組織：下面等登入憑證的時候使用者可能已經切到別的組織
   const org = currentOrg;
   const sb = await supabase();
   const { data } = await sb.auth.getSession();
+  if (!init.method && !init.body) {
+    const ready = await warmed(`${data.session?.access_token} ${org} ${path}`);
+    if (ready) return ready;
+  }
   const headers = new Headers(init.headers);
   if (data.session) headers.set('authorization', `Bearer ${data.session.access_token}`);
   if (org) headers.set('x-org-id', org);

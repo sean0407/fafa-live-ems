@@ -212,8 +212,9 @@ app.onError((e, c) => {
   return c.json({ error: '系統忙碌，請稍後再試。' }, 500);
 });
 
+// 公開而且幾乎不變：瀏覽器留 5 分鐘，之後先用手上的、背景再拿新的
 app.get('/api/config', (c) =>
-  c.json({ supabaseUrl: c.env.SUPABASE_URL, supabasePublishableKey: c.env.SUPABASE_PUBLISHABLE_KEY }),
+  c.json({ supabaseUrl: c.env.SUPABASE_URL, supabasePublishableKey: c.env.SUPABASE_PUBLISHABLE_KEY }, 200, { 'cache-control': 'public, max-age=300, stale-while-revalidate=86400' }),
 );
 
 /** 參加者用個人碼換連線憑證。個人碼放在請求內容，不放網址，所以不會進存取紀錄。 */
@@ -3782,18 +3783,13 @@ app.get('/sitemap.xml', (c, next) => {
 });
 
 // ---------------------------------------------------------------- 靜態檔
+// 檔名帶內容指紋的程式檔、字型、官網圖片不會走到這裡：直接由離使用者最近的主機給，留在瀏覽器裡（wrangler.jsonc 的 run_worker_first、public/_headers）
 const SPA_ROOTS = ['/app', '/live', '/a'];
 const unlisted = (res: Response) => { const out = new Response(res.body, res); out.headers.set('x-robots-tag', 'noindex'); return out; };
 
 app.all('*', async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
   const path = new URL(c.req.url).pathname;
-  // 字型檔、官網圖片（design/ASSETS.md）與官網互動的分段檔很少換，內容變了檔名就變：讓瀏覽器留一個星期，不必每次開頁面都來問
-  if (res.status === 200 && /^\/(fonts\/[a-z0-9-]+\.woff2|site\/[a-z0-9-]+\.(?:webp|jpg)|play\/assets\/[\w-]+\.(?:js|css))$/.test(path)) {
-    const cached = new Response(res.body, res);
-    cached.headers.set('cache-control', 'public, max-age=604800');
-    return cached;
-  }
   const root = SPA_ROOTS.find((r) => path === r || path.startsWith(`${r}/`));
   // 後台、控台、賓客的頁面都不給搜尋引擎收錄
   if (res.status !== 404) return root ? unlisted(res) : res;

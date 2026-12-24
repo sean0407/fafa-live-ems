@@ -53,7 +53,7 @@ test('官網：示範載得到、能操作，沒有被安全標頭擋下，也�
   // 入口檔名固定，每次都要問有沒有新版；分段檔帶指紋，可以留著
   expect((await request.get('/play/site.js')).headers()['cache-control'] ?? '').not.toContain('604800');
   const chunk = /assets\/demos-[\w-]+\.js/.exec(await (await request.get('/play/site.js')).text())![0];
-  expect((await request.get(`/play/${chunk}`)).headers()['cache-control']).toBe('public, max-age=604800');
+  expect((await request.get(`/play/${chunk}`)).headers()['cache-control']).toBe('public, max-age=31536000, immutable');
 });
 
 // T28：產品畫面都載得到、不變形，各種寬度不能橫向捲動；整頁只連自己的網站。設 SHOTS=資料夾 會存整頁截圖，存完要打開看過。

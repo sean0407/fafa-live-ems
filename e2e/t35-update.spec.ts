@@ -38,8 +38,8 @@ test('@layout 還有請求卡著沒回來時，按「更新」照樣換成新版
   await page.evaluate(() => navigator.serviceWorker.getRegistration('/live/').then((r) => r!.update()));
   const bar = page.getByTestId('update-bar');
   await expect(bar).toBeVisible();
-  const stuck = page.waitForRequest('**/api/config');
-  await page.evaluate(() => { fetch('/api/config').catch(() => undefined); fetch('/fonts/stuck.woff2').then((r) => r.text()).catch(() => undefined); });
+  const stuck = page.waitForRequest('**/api/config?again');
+  await page.evaluate(() => { fetch('/api/config?again').catch(() => undefined); fetch('/fonts/stuck.woff2').then((r) => r.text()).catch(() => undefined); });
   await stuck;
   await page.waitForTimeout(300);
 

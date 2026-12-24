@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createAuth, type AuthConfig, type Supabase } from '@fafa/ui/auth-client';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { deviceId } from './device';
 import { whilePressed } from '@fafa/ui/pending';
@@ -13,11 +13,11 @@ async function netFetch(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-let sb: Promise<SupabaseClient> | null = null;
+let sb: Promise<Supabase> | null = null;
 function supabase() {
   sb ??= netFetch('/api/config')
-    .then((r) => { if (!r.ok) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' }); return r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>; })
-    .then((c) => createClient(c.supabaseUrl, c.supabasePublishableKey));
+    .then((r) => { if (!r.ok) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' }); return r.json() as Promise<AuthConfig>; })
+    .then((c) => createAuth(c));
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
   sb.catch(() => { sb = null; });
   return sb;

@@ -9,8 +9,12 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": true
+    // 程式檔（檔名帶內容指紋）、字型、官網圖片不經過程式，直接由離使用者最近的主機給；標頭在 public/_headers。
+    // 網頁本身一定要經過：安全標頭（CSP）與不收錄是在程式裡加的
+    "run_worker_first": ["/*", "!/app/assets/*", "!/live/assets/*", "!/a/assets/*", "!/play/assets/*", "!/fonts/*", "!/site/*"]
   },
+  // 程式放在資料庫（東京）旁邊跑：一個請求要和資料庫來回好幾趟，跨海的話每一趟都要多等 0.1 秒以上
+  "placement": { "region": "aws:ap-northeast-1" },
   "durable_objects": {
     "bindings": [
       { "name": "EVENT_ROOM", "class_name": "EventRoom" },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './supabase';
 import { useAsync } from './hooks';
-import { STATUS_LABELS } from './EventDetail';
+import { STATUS_LABELS } from './event-row';
 
 // 平台的「今日活動」（AC-OPS-04）：今天（台北時間）的、已開放報到的、進行中的活動，連線人數與近 24 小時的錯誤數；
 // 下面列全平台最近的錯誤。錯誤紀錄沒有個資（訊息裡的資料內容在寫入前就換掉了）。

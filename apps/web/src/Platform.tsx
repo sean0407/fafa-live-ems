@@ -6,7 +6,7 @@ import { PlatformAlerts } from './PlatformAlerts';
 import { PlatformSite } from './PlatformSite';
 import { PlatformToday } from './PlatformToday';
 import { useAsync } from './hooks';
-import { STATUS_LABELS } from './EventDetail';
+import { STATUS_LABELS } from './event-row';
 
 // 平台後台（AC-PLT-12、AC-PLT-14）：只有平台管理員進得來（伺服器每個請求都檢查）。
 // 清單只有組織、活動、訂單與人數，沒有參加者的個資。

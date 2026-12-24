@@ -23,12 +23,14 @@
     "./reel": "./src/reel.ts",
     "./stage-scene": "./src/StageScene.tsx",
     "./stage-scenes.css": "./src/stage-scenes.css",
-    "./motion": "./src/motion.ts"
+    "./motion": "./src/motion.ts",
+    "./auth-client": "./src/auth-client.ts"
   },
   "dependencies": {
     "@fafa/core": "*",
     "@fafa/protocol": "*",
     "@fafa/scenes": "*",
+    "@supabase/auth-js": "^2.120.0",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {

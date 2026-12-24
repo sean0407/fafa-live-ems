@@ -2,14 +2,15 @@ import { ADMIN_THEME_LABELS, ADMIN_THEMES, adminTheme, setAdminTheme } from './a
 import { Help } from './Help';
 import { normalizeTheme } from '@fafa/core/color';
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, MEMBERSHIP_EVENT, setCurrentOrg, supabase } from './supabase';
+import { api, MEMBERSHIP_EVENT, setCurrentOrg, supabase, warm } from './supabase';
 import { useAsync } from './hooks';
 import { okToLeave } from './unsaved';
 import { forgetPlace, rememberedPlace } from './after-login';
 import './admin.css';
 import { Members } from './Members';
 import { AuditLog } from './AuditLog';
-import { EventDetail, STATUS_LABELS, type EventRow } from './EventDetail';
+import { STATUS_LABELS, type EventRow } from './event-row';
+import { later } from './later';
 import { trialDeleteText } from './DataPanel';
 import { trialDeleteSoon } from './trial';
 import { adminHash, adminPlace, daysUntil, type AdminPlace, type AdminTab } from '@fafa/core';
@@ -19,6 +20,8 @@ interface PendingInvite { id: string; orgName: string; expiresAt: string }
 interface Me { org: Org | null; orgs: Org[]; invites: PendingInvite[]; platformAdmin?: boolean }
 type Tab = 'events' | 'members' | 'audit';
 const TABS: Record<Tab, string> = { events: '活動', members: '成員', audit: '操作紀錄' };
+
+const EventDetail = later(() => import('./EventDetail').then((m) => m.EventDetail));
 
 export function Dashboard({ email }: { email: string }) {
   const [me, setMe] = useState<Me | undefined>(undefined);
@@ -60,6 +63,10 @@ export function Dashboard({ email }: { email: string }) {
 
   const load = useCallback(() => run(async () => {
     const mine = generation.current;
+    // 接下來一定會讀的那一頁同時去要
+    const next = here.current;
+    if (next) EventDetail.preload();
+    void warm(next ? `/events/${next.id}${next.tab === 'roster' ? '' : '?roster=0'}` : '/events');
     const r = await api<Me>(wanted.current ? `/me?event=${wanted.current}` : '/me');
     if (mine !== generation.current) return;
     setCurrentOrg(r.org?.id ?? null);
@@ -67,6 +74,8 @@ export function Dashboard({ email }: { email: string }) {
     setMe(r);
   }), [run]);
   useEffect(() => { void load(); }, [load]);
+  // 列表出來、瀏覽器有空時先把活動頁的程式拿好：點進活動不用再等下載
+  useEffect(() => { if (me) EventDetail.preload(); }, [me]);
 
   // 被移除或離開之後，伺服器會回「不是成員」：回到最上層重新讀取自己的身分。
   useEffect(() => {

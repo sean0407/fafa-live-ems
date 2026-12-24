@@ -6,13 +6,13 @@ import '@fafa/ui/phone.css';
 import './admin.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Session } from '@supabase/supabase-js';
+import type { Session } from '@fafa/ui/auth-client';
 import { authMessage, authProblem, NETWORK_MESSAGE } from './auth-problem';
 import { finishLogin, resetSupabase, supabase } from './supabase';
 import { Login } from './Login';
 import { Dashboard } from './Dashboard';
-import { Cards } from './Cards';
-import { Platform } from './Platform';
+import { later } from './later';
+import { startShell } from './shell';
 import { applyAdminTheme } from './admin-theme';
 import { LOGIN_FAILED, takeReturn } from './after-login';
 
@@ -20,6 +20,11 @@ import { LOGIN_FAILED, takeReturn } from './after-login';
 const cards = /^\/app\/cards\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
 // 平台後台（只有平台管理員能讀到資料，伺服器每個請求都檢查）
 const platform = /^\/app\/platform\/?$/.test(location.pathname);
+
+const Cards = later(() => import('./Cards').then((m) => m.Cards));
+const Platform = later(() => import('./Platform').then((m) => m.Platform));
+if (cards) Cards.preload();
+if (platform) Platform.preload();
 
 // 從 Google 或登入信回來：畫任何東西之前先把網址上的憑證或原因拿走
 const back = takeReturn();
@@ -70,4 +75,6 @@ function App() {
 
 // 後台的外觀（這台裝置選的）：畫第一個畫面之前就套上，不會先閃一下預設的樣子。座位卡要列印，不套
 if (!cards) applyAdminTheme();
+// 正在換登入憑證時不能被重新載入打斷
+startShell(!!(back.code || back.tokens));
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
