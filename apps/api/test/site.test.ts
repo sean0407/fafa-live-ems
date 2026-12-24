@@ -37,10 +37,10 @@ describe('官網（T20）', () => {
   it('每一頁不載程式也讀得到全部內容、有標題與說明、還是草稿時不給搜尋引擎收錄，頁尾連得到三份法務頁', async () => {
     for (const [path, page] of Object.entries(await all())) {
       expect(page, path).toMatch(/^<!doctype html>/);
-      // 只有首頁和指南多一支自己的程式（把示範換成能操作的）；沒有寫在網頁裡的程式碼
+      // 只有首頁和指南多一支自己的程式（把示範換成能操作的），首頁開頭再多一小支（先決定首屏高度）；沒有寫在網頁裡的程式碼
       const play = path === '/' || path.startsWith('/guides/');
-      expect(page.match(/<script[\s\S]*?<\/script>/g) ?? [], path).toEqual(play ? ['<script type="module" src="/play/site.js"></script>'] : []);
-      expect(page.match(/<script/gi) ?? [], path).toHaveLength(play ? 1 : 0);
+      expect(page.match(/<script[\s\S]*?<\/script>/g) ?? [], path).toEqual([...(path === '/' ? ['<script src="/play/early.js"></script>'] : []), ...(play ? ['<script type="module" src="/play/site.js"></script>'] : [])]);
+      expect(page.match(/<script/gi) ?? [], path).toHaveLength(path === '/' ? 2 : play ? 1 : 0);
       expect(page, path).not.toMatch(/\son[a-z]+=|javascript:/i);
       expect(page, path).toMatch(/<title>[^<]{5,}<\/title>/);
       expect(page, path).toMatch(/<meta name="description" content="[^"]{10,}">/);

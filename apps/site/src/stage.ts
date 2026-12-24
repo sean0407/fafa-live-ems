@@ -17,16 +17,8 @@ export function startStage() {
   const style = root.dataset.style;
   const spots = [...document.querySelectorAll<HTMLElement>('main [data-scene]')].filter((el) => !el.closest('.demo'));
   if (!isSiteStyle(style) || spots.length === 0) return;
-  // 省流量模式不載；這台電腦沒有顯示卡可以畫也不載。先知道，版面才不會先撐開再縮回去
-  const glKind = { hall: 'webgl2', wall: 'webgl', box: '' }[style];
-  const canDraw = () => {
-    if (!glKind) return true;
-    const gl = document.createElement('canvas').getContext(glKind, { failIfMajorPerformanceCaveat: true }) as WebGLRenderingContext | null;
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return !!gl;
-  };
-  const off = !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData || !canDraw();
-  if (off) root.dataset.stage = 'off';
+  // 省流量模式或沒有顯示卡時不載：early.ts 在第一次畫圖前就看好了
+  const off = root.dataset.stage === 'off';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!still) setSpin(SPIN[style]);
 

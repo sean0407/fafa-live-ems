@@ -521,6 +521,28 @@ for (const style of STYLES) for (const width of [375, 1280]) for (const gpu of s
   });
 }
 
+test('互動程式晚到：首屏一開始就是最後的高度，下面的內容不會往下跳；載不到就把位子收起來 @layout', async ({ page }) => {
+  const tall = () => page.locator('.hero').evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  for (const style of STYLES) for (const width of [375, 1280]) {
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    await page.route('**/play/site.js', async (r) => { await held; await r.continue(); });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${base}/?style=${style}`, { waitUntil: 'commit' });
+    await expect(page.locator('footer')).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await tall();
+    release();
+    await expect(page.locator('[data-play="hero"]')).toHaveAttribute('data-on', '');
+    expect(Math.abs((await tall()) - before), `${style} ${width} 首屏高度變了多少`).toBeLessThanOrEqual(2);
+    await page.unroute('**/play/site.js');
+  }
+  await page.route('**/play/site.js', (r) => r.abort());
+  await page.goto(`${base}/?style=hall`);
+  await expect(page.locator('html')).not.toHaveAttribute('data-at', /./);
+  expect(await tall(), '沒有場景就不留一整片空白').toBeLessThan(800);
+});
+
 test('載不到互動程式：每一段都還有文字和圖片，價格看得到，也不橫向捲動', async ({ page }) => {
   await page.route('**/play/**', (r) => r.abort());
   for (const style of STYLES) for (const width of [320, 1280]) {

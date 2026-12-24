@@ -61,6 +61,7 @@ ${input.site ? html`<link rel="canonical" href="${input.site.origin}${input.path
 <link rel="preload" href="${style.font}" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="/site/icon.svg" type="image/svg+xml">
 <style>${raw(style.vars + SITE_CSS + style.css)}</style>
+${input.play && input.path === '/' ? raw('<script src="/play/early.js"></script>') : ''}
 ${input.play ? raw('<script type="module" src="/play/site.js"></script>') : ''}
 ${input.data ? raw(`<script type="application/ld+json">${input.data}</script>`) : ''}
 </head>

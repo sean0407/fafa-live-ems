@@ -247,7 +247,7 @@ html[data-stage=""][data-drawn][data-at=hero] .shout{opacity:0;translate:0 -6vh}
 .prep .also{color:#fff}
 .band[data-scene]{min-height:100svh;padding-block:56svh 72px}
 .band[data-scene] .wrap{align-content:center}
-.band[data-scene] .log li{background:#430e18e6;color:#fff}
+.band[data-scene] .log li{background:#430e18;color:#fff}
 .band[data-scene] :is(.log time,.log small,.log .empty){color:inherit}
 .band[data-scene] .plug{background:#fff}
 .band[data-scene] .works li[data-ok=false]{box-shadow:inset 0 0 0 2px #ffffff80}
@@ -267,6 +267,7 @@ html[data-stage=""][data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
 .band[data-scene] .wrap{min-height:calc(120svh - 192px)}
 .band[data-scene] .wrap>*{width:40%}
 .band[data-scene] h2{font-size:min(5.4vw,76px)}
+html[data-stage=""] .band[data-scene=draw]{background-image:linear-gradient(90deg,#23060df0 24%,#23060d00 44%)}
 .net .wrap>*{margin-left:58%}
 .net .works{grid-template-columns:minmax(0,1fr)}
 .cost .price-box{grid-template-columns:minmax(0,1fr);gap:24px}

@@ -39,7 +39,7 @@ class Wall {
     const gl = this.el.getContext('webgl', { antialias: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
     if (!gl) { this.el.remove(); throw new Error('no webgl'); }
     this.gl = gl;
-    this.zoom = setup.still ? 1 : 6;
+    this.zoom = setup.still ? 1 : 2.6;
     const make = (kind: number, text: string) => { const s = gl.createShader(kind)!; gl.shaderSource(s, text); gl.compileShader(s); return s; };
     const p = gl.createProgram()!;
     gl.attachShader(p, make(gl.VERTEX_SHADER, VS)); gl.attachShader(p, make(gl.FRAGMENT_SHADER, FS));
@@ -68,7 +68,7 @@ class Wall {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     this.el.width = Math.round(w * this.d); this.el.height = Math.round(h * this.d);
     this.gl.viewport(0, 0, this.el.width, this.el.height);
-    this.cell = Math.max(2, Math.round((w < 700 ? 3 : Math.max(6, w / 190)) * this.d));
+    this.cell = Math.max(2, Math.round((w < 700 ? 2.5 : Math.max(4, w / 300)) * this.d));
     this.cols = this.el.width / this.cell; this.rows = this.el.height / this.cell;
     for (const s of this.src) { s.c.width = Math.ceil(this.cols); s.c.height = Math.ceil(this.rows); }
   }
@@ -147,8 +147,11 @@ const winner = (spot: Spot, name: string): Draw => {
   const r = seeded(11), bits = Array.from({ length: 90 }, () => [r(), r(), r(), Math.floor(r() * 3)] as const);
   return (g, w, h, t) => {
     const { mid, tall } = area(w, h, spot);
-    g.fillStyle = '#e02219'; g.fillRect(0, 0, w, h); rays(g, w, mid, t * 2, '#ff4a2f');
+    g.fillStyle = '#e02219'; g.fillRect(0, 0, w, h); rays(g, w, mid, t * 2, '#f0301f');
     for (const [x, y, v, c] of bits) { g.fillStyle = [AMBER, '#ffd9a0', '#ff9db0'][c]!; g.fillRect(((x + Math.sin(t + y * 9) * 0.02) % 1) * w, ((y + t * (0.12 + v * 0.22)) % 1.1) * h, 1.6, 1.6); }
+    const size = big(g, [name], w, mid, tall, () => WHITE);
+    // 筆畫多的名字會和亮底黏成一塊：先鋪一圈暗的，再把白字蓋回去
+    g.lineJoin = 'round'; g.lineWidth = size * 0.05; g.strokeStyle = '#4a0406'; g.strokeText(name, w / 2, mid + size * 0.04);
     big(g, [name], w, mid, tall, () => WHITE);
   };
 };
