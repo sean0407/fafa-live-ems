@@ -1,4 +1,5 @@
 import { TIERS } from '@fafa/core';
+import type { SiteStyle } from '@fafa/core/site-style';
 import { SHARE } from './shots.js';
 
 // 給搜尋引擎與分享預覽看的設定。規則：
@@ -9,7 +10,7 @@ import { SHARE } from './shots.js';
 /** 法務頁經過審閱之前都標「草稿」；整個官網也先不給搜尋引擎收錄。 */
 export const LEGAL_DRAFT = true;
 
-export interface Site { /** 正式的網址，標準網址與分享圖都用它 */ origin: string; index: boolean }
+export interface Site { /** 正式的網址，標準網址與分享圖都用它 */ origin: string; index: boolean; /** 平台管理員選的風格；沒給就用預設的 */ style?: SiteStyle }
 
 export function siteAt(url: string, own: string | undefined, draft: boolean = LEGAL_DRAFT): Site {
   const here = new URL(url).origin;

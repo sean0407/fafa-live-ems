@@ -25,3 +25,4 @@ export * from './readiness.js';
 export * from './demo.js';
 export * from './admin-place.js';
 export * from './in-app-browser.js';
+export * from './site-style.js';

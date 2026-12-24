@@ -10,7 +10,8 @@
 |---|---|---|---|---|---|---|
 | `fafa-serif-900.woff2` | Noto Serif TC | 900 | Big5 常用字 5,401 字、英數、標點、全形符號 | 1.15 MB | SIL OFL 1.1（`OFL-NotoTC.txt`） | github.com/google/fonts `ofl/notoseriftc` |
 | `fafa-sans-900.woff2` | Noto Sans TC | 900 | 同上 | 0.87 MB | SIL OFL 1.1（`OFL-NotoTC.txt`） | github.com/google/fonts `ofl/notosanstc` |
-| `fafa-site-900-4.woff2` | Noto Sans TC（由 `fafa-sans-900.woff2` 再裁） | 900 | 只有官網標題用到的字（`apps/api/src/site/font-chars.ts`）與英數標點 | 49 KB | SIL OFL 1.1（`OFL-NotoTC.txt`） | 同上，`pyftsubset` 裁出 |
+| `fafa-site-900-5.woff2` | Noto Sans TC（由 `fafa-sans-900.woff2` 再裁） | 900 | 只有官網標題與動畫用到的字（`apps/api/src/site/font-chars.ts`）與英數標點 | 76 KB | SIL OFL 1.1（`OFL-NotoTC.txt`） | 同上，`pyftsubset` 裁出 |
+| `fafa-site-serif-900-1.woff2` | Noto Serif TC（由 `fafa-serif-900.woff2` 再裁） | 900 | 「摸彩箱」風格：只有官網標題與動畫用到的字（`apps/api/src/site/font-chars.ts`）與英數標點 | 105 KB | SIL OFL 1.1（`OFL-NotoTC.txt`） | 同上，`pyftsubset` 裁出 |
 | `fafa-condensed-600.woff2` | Oswald | 600 | 英數與常用標點 | 8 KB | SIL OFL 1.1（`OFL-Oswald.txt`） | github.com/google/fonts `ofl/oswald` |
 | `fafa-slab-800.woff2` | Roboto Slab | 800 | 英數與常用標點 | 14 KB | Apache 2.0（`LICENSE-RobotoSlab-Apache-2.0.txt`） | github.com/google/fonts `apache/robotoslab` |
 

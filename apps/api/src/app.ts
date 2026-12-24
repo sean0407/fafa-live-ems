@@ -9,7 +9,7 @@ import {
   checkQuestion, checkTeams, MAX_QUESTIONS, QUIZ_COMMANDS, RANK_VIEWS, type QuizCommand, type RankView, type Question, type TeamCommand,
   STATION_DEVICE, parseStationRecord, recordIntact,
   controlDeviceTag, controlIntact, parseControlRecord, readControlFile, replayTeamRows, syncKeyBytes, type ControlRecord,
-  ADDONS, EARLY_BIRD_END, isAddon, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount,
+  ADDONS, EARLY_BIRD_END, isAddon, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount, type TierKey,
 } from '@fafa/core';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@fafa/protocol';
 import type { GameQuestion } from './quiz-room.js';
@@ -28,7 +28,8 @@ import { homePage } from './site/home.js';
 import { notFoundPage, type Html } from './site/layout.js';
 import { robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from './site/seo.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
-import { openTierCache } from './site/tiers.js';
+import { siteCache } from './site/cache.js';
+import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
 import { recordError } from './errors.js';
 import { buildWatch, cleanReport, type RoomDevice, type WatchRow } from './watch.js';
@@ -3549,6 +3550,7 @@ auth.get('/platform/overview', async (c) => {
     events: await q('select id, org_id, org_name, name, event_date::text as event_date, status, trial, attendee_limit, roster, walk_ins, activated_at, usable_until, support_until, purged from app.platform_events()'),
     orders: await q('select *, event_date::text as event_date from app.platform_orders()'),
     tiers: await q('select key, max_people, price, open, report, rehearsal_date::text as rehearsal_date, changed_at from app.platform_tiers()'),
+    site: (await q('select style, changed_at from app.platform_site()'))[0],
   }));
   return noStore(c.json(data));
 });
@@ -3588,6 +3590,14 @@ auth.post('/platform/tiers/:key', async (c) => {
   const rehearsal = typeof body.rehearsalDate === 'string' ? body.rehearsalDate : '';
   if (open && (!report || report.length > 300 || !isRealDate(rehearsal))) return err(RULE_ERRORS.tier_evidence![0], 400, 'tier_evidence');
   await platformTx(c, (q) => q('select app.platform_tier_set($1, $2, $3, $4)', [key, open, open ? report : null, open ? rehearsal : null]));
+  return c.json({ ok: true });
+});
+
+// 官網的風格：內容一樣，換外觀。官網最多晚 10 秒跟上（site/cache.ts）
+auth.post('/platform/site-style', async (c) => {
+  const { style } = await jsonBody(c, 1024);
+  if (!isSiteStyle(style)) return err(RULE_ERRORS.bad_site_style![0], 400, 'bad_site_style');
+  await platformTx(c, (q) => q('select app.platform_site_style_set($1)', [style]));
   return c.json({ ok: true });
 });
 
@@ -3662,20 +3672,24 @@ app.get('/ws/a/:eventId/:shard', async (c) => {
 });
 
 // ---------------------------------------------------------------- 官網（T20）
-const openTiers = openTierCache();
-const openTierKeys = (env: Env) => openTiers(async () => {
-  const rows = await queryOnce<TierRow>(env, 'select * from app.price_tiers_public()', []);
-  return new Set(rows.filter((r) => r.open).flatMap((r) => tierOf(r.key)?.key ?? []));
+const siteStates = siteCache();
+const siteState = (env: Env) => siteStates(async () => {
+  const rows = await queryOnce<{ key: string; open: boolean; style: string }>(env, 'select t.key, t.open, app.site_style() as style from app.price_tiers_public() t', []);
+  const style = rows[0]?.style;
+  return { open: new Set(rows.filter((r) => r.open).flatMap((r) => tierOf(r.key)?.key ?? [])), style: isSiteStyle(style) ? style : DEFAULT_SITE_STYLE };
 });
 const SITE_CACHE = { 'cache-control': 'no-cache' };
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 const NO_INDEX = { 'x-robots-tag': 'noindex' };
 const siteOf = (c: Ctx) => siteAt(c.req.url, c.env.SITE_ORIGIN);
-const sitePage = async (c: Ctx, make: (site: Site) => Html | Promise<Html>) => {
-  const site = siteOf(c);
-  return c.html(await make(site), 200, { ...SITE_CACHE, ...(site.index ? {} : NO_INDEX) });
+/** 平台後台的「預覽」：網址帶 ?style= 只換這一次看到的外觀，內容一樣，不影響其他人 */
+const sitePage = async (c: Ctx, make: (site: Site, open: ReadonlySet<TierKey>) => Html | Promise<Html>) => {
+  const asked = c.req.query('style');
+  const state = await siteState(c.env);
+  const site = { ...siteOf(c), style: isSiteStyle(asked) ? asked : state.style };
+  return c.html(await make(site, state.open), 200, { ...SITE_CACHE, ...(site.index && asked === undefined ? {} : NO_INDEX) });
 };
-app.get('/', (c) => sitePage(c, async (site) => homePage({ open: await openTierKeys(c.env), now: Date.now(), site })));
+app.get('/', (c) => sitePage(c, (site, open) => homePage({ open, now: Date.now(), site })));
 app.get('/guide', (c) => sitePage(c, guidePage));
 for (const a of ARTICLES) app.get(a.path, (c) => sitePage(c, (site) => articlePage(a, site)));
 app.get('/terms', (c) => sitePage(c, termsPage));
@@ -3708,7 +3722,7 @@ app.all('*', async (c) => {
   if (!root) {
     // 人打開的給看得懂的頁面；程式要的（圖片、API）維持原本的 404
     if (!c.req.header('accept')?.includes('text/html') || path.startsWith('/api/')) return res;
-    return c.html(notFoundPage(), 404, { ...SITE_CACHE, ...NO_INDEX });
+    return c.html(notFoundPage((await siteState(c.env)).style), 404, { ...SITE_CACHE, ...NO_INDEX });
   }
   // 要資料夾本身（/live/）而不是 /live/index.html：後者會被靜態檔服務轉址，網址就變了。
   const res2 = await c.env.ASSETS.fetch(new Request(new URL(`${root}/`, c.req.url), { headers: c.req.raw.headers }));

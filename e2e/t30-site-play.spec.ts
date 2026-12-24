@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
+import { SITE_STYLES, type SiteStyle } from '../packages/core/src/site-style';
 import { quote, TIERS } from '../packages/core/src/pricing';
 import { DEMO_QUIZ, DEMO_ROSTER } from '../packages/core/src/demo';
 import { keepDates } from '../packages/core/src/keep';
@@ -26,10 +27,12 @@ import { dataProcessingPage, privacyPage, termsPage } from '../apps/api/src/site
 const SHOTS = process.env.SHOTS;
 const root = fileURLToPath(new URL('..', import.meta.url));
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const PAGES: Record<string, () => unknown> = {
-  '/': () => homePage({ open: new Set(['t100', 't300']), now: Date.now(), site: { origin: base, index: true } }),
-  ...Object.fromEntries(ARTICLES.map((a) => [a.path, () => articlePage(a)])),
-  '/guide': guidePage, '/terms': termsPage, '/privacy': privacyPage, '/data-processing': dataProcessingPage, '/not-found': notFoundPage,
+const STYLES = SITE_STYLES.map((s) => s.key);
+const site = (style: SiteStyle) => ({ origin: base, index: true, style });
+const PAGES: Record<string, (style: SiteStyle) => unknown> = {
+  '/': (s) => homePage({ open: new Set(['t100', 't300']), now: Date.now(), site: site(s) }),
+  ...Object.fromEntries(ARTICLES.map((a) => [a.path, (s: SiteStyle) => articlePage(a, site(s))])),
+  '/guide': (s) => guidePage(site(s)), '/terms': (s) => termsPage(site(s)), '/privacy': (s) => privacyPage(site(s)), '/data-processing': (s) => dataProcessingPage(site(s)), '/not-found': notFoundPage,
 };
 let server: Server;
 let base = '';
@@ -38,9 +41,11 @@ test.beforeAll(async () => {
   const out = realpathSync(mkdtempSync(join(tmpdir(), 'fafa-site-')));
   await build({ root: resolve(root, 'apps/site'), configFile: resolve(root, 'apps/site/vite.config.ts'), logLevel: 'error', build: { outDir: out } });
   server = createServer((req, res) => {
-    const path = new URL(req.url!, 'http://x').pathname;
+    const url = new URL(req.url!, 'http://x');
+    const path = url.pathname;
+    const style = (url.searchParams.get('style') ?? 'hall') as SiteStyle;
     const page = PAGES[path];
-    if (page) return void (async () => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(String(await page())); })();
+    if (page) return void (async () => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(String(await page(style))); })();
     const file = path.startsWith('/play/') ? resolve(out, path.slice(6)) : resolve(root, 'apps/api/public', path.slice(1));
     try { const body = readFileSync(file); res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream'); res.end(body); } catch { res.statusCode = 404; res.end(); }
   });
@@ -50,14 +55,15 @@ test.beforeAll(async () => {
 test.afterAll(() => { server?.close(); });
 
 /** 打開首頁，等示範都接上。回傳這一頁發出的請求。 */
-async function open(page: Page, width = 1280, height = 800) {
+async function open(page: Page, width = 1280, height = 800, style: SiteStyle = 'hall') {
   const asked: string[] = [];
   const errors: string[] = [];
   page.on('request', (r) => { if (/^http/.test(r.url())) asked.push(`${r.method()} ${r.url().replace(base, '')}`); });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // 沒有顯示卡的電腦（雲端測試）建不出 3D 場景時，繪圖函式庫會自己印一行；那種情況要收成 data-stage=off，有專門的測試
+  page.on('console', (m) => { if (m.type() === 'error' && !/WebGL/.test(m.text())) errors.push(m.text()); });
   await page.setViewportSize({ width, height });
-  await page.goto(`${base}/`);
+  await page.goto(`${base}/?style=${style}`);
   await expect(page.locator('[data-play="hero"]')).toHaveAttribute('data-on', '');
   return { asked, errors };
 }
@@ -71,7 +77,9 @@ const part = async (page: Page, play: string, name: string) => { if (SHOTS) { aw
 test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重抽是再加一筆，舊的不變', async ({ page }) => {
   const { asked, errors } = await open(page);
   const plate = page.getByTestId('hero-draw');
+  const won = page.getByTestId('hero-won');
   await expect(plate).toContainText('抽一位');
+  await expect(won).toHaveText('');
   // 不用捲就看得到、按得到
   await expect(plate).toBeInViewport({ ratio: 0.9 });
   const before = asked.length;
@@ -80,8 +88,9 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   // 抽獎中看不到是誰，再按也不會多抽一次
   await expect(page.getByTestId('log')).not.toContainText('揭曉：');
   await plate.dispatchEvent('click');
+  await expect(won, '還沒揭曉看不到是誰').toHaveText('');
   await expect(plate).toHaveAttribute('data-phase', 'done');
-  const first = (await plate.locator('b').textContent())!;
+  const first = (await won.locator('b').textContent())!;
   expect(names).toContain(first);
   const log = page.getByTestId('log').locator('li');
   await expect(log).toHaveCount(2);
@@ -92,17 +101,20 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   await expect(log).toHaveCount(5);
   expect((await log.allInnerTexts()).slice(0, 2), '原本的紀錄不變').toEqual(old);
   await expect(log.nth(2)).toContainText(`作廢：${first}`);
-  const second = (await plate.locator('b').textContent())!;
+  await expect(plate).toHaveAttribute('data-phase', 'done');
+  const second = (await won.locator('b').textContent())!;
   expect(second, '不會再抽到作廢的人').not.toBe(first);
   // 審查回歸：18 個人抽完再按重抽，照樣留下作廢那一筆，並說明名單重新開始；原本的紀錄不會不見
+  // （後面只看規則，用減少動態的速度抽）
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   for (let i = 0; i < 16; i += 1) { await plate.click(); await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 }); }
-  const last = (await plate.locator('b').textContent())!;
+  const last = (await won.locator('b').textContent())!;
   const kept = (await log.last().innerText());
   await page.getByTestId('log-redo').click();
   await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 });
   await expect(log).toHaveText([/抽出頭獎|揭曉/, new RegExp(last), new RegExp(`作廢：${last}`), /示範名單重新開始/, /重抽頭獎 1 名.*17 人/, /揭曉/]);
   expect(await log.nth(1).innerText()).toBe(kept);
-  expect(names.filter((n) => n !== last)).toContain(await plate.locator('b').textContent());
+  expect(names.filter((n) => n !== last)).toContain(await won.locator('b').textContent());
   // 都在這一頁裡算，沒有送出任何東西（往下捲才會載的圖和示範除外）
   expect(asked.slice(before).filter((x) => !/^GET \/(site|play|fonts)\//.test(x))).toEqual([]);
   expect(errors).toEqual([]);
@@ -275,10 +287,10 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   expect(errors).toEqual([]);
 });
 
-for (const width of [320, 375, 768, 1280, 1920]) {
-  test(`版面 ${width}：不橫向捲動、字不擠成直排、按鈕夠大、無障礙沒有問題、文字不多 @layout`, async ({ page }) => {
-    const { errors } = await open(page, width);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/first-${width}.png` });
+for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
+  test(`版面 ${style} ${width}：不橫向捲動、字不擠成直排、按鈕夠大、無障礙沒有問題、文字不多 @layout`, async ({ page }) => {
+    const { errors } = await open(page, width, 800, style);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/first-${style}-${width}.png` });
     await demos(page);
     const check = async (state: string) => {
       const m = await page.evaluate(() => {
@@ -291,14 +303,14 @@ for (const width of [320, 375, 768, 1280, 1920]) {
             const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
             return [...own].length >= 8 && getComputedStyle(el).display !== 'inline' && !el.closest('.sr, .skip') && el.offsetWidth < parseFloat(getComputedStyle(el).fontSize) * 5 && el.offsetHeight > parseFloat(getComputedStyle(el).fontSize) * 3;
           }).map((el) => (el.textContent ?? '').slice(0, 12)),
-          // 圓的東西要是正圓：裡面的字太多會把它撐成橢圓
-          oval: ['.plate', '.round', '.disc', '.disc > div'].filter((q) => { const b = document.querySelector(q)!.getBoundingClientRect(); return Math.abs(b.width - b.height) > 1; }),
+          // 每一句大標與首屏大字的每一段都在畫面裡，而且沒有在詞的中間斷行
+          cut: all.filter((el) => el.matches('.shout span, main h2 span')).filter((el) => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return b.left < -1 || b.right > innerWidth + 1 || b.height > parseFloat(getComputedStyle(el).fontSize) * 1.9; }).map((el) => el.textContent),
           // 手機上：四種風格、六個顏色各在同一列，不留一個落單
           rows: ['.themes label', '.colors label'].filter((q) => new Set([...document.querySelectorAll(q)].map((el) => Math.round(el.getBoundingClientRect().top))).size > 1),
           small: all.filter((el) => el.matches('main :is(button, .btn, summary, input:not([type=file]), .themes label, .colors label)') && !el.matches('.addon input, .colors input')).filter((el) => { const b = el.getBoundingClientRect(); return b.height < 43.5 || b.width < 43.5; }).map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 10)}`),
         };
       });
-      expect(m, state).toEqual({ wide: 0, squeezed: [], oval: [], rows: [], small: [] });
+      expect(m, state).toEqual({ wide: 0, squeezed: [], cut: [], rows: [], small: [] });
     };
     await check('一打開');
     if (width < 500) await expectMobileLayoutOk(page);
@@ -339,10 +351,10 @@ for (const width of [320, 375, 768, 1280, 1920]) {
       return { widths: Math.max(...cells.map((c) => c.offsetWidth)) - Math.min(...cells.map((c) => c.offsetWidth)) <= 1,
         broken: cells.filter((c) => { const r = document.createRange(); r.selectNodeContents(c); return new Set([...r.getClientRects()].filter((b) => b.width > 1).map((b) => Math.round(b.top))).size > 1; }).map((c) => c.textContent) };
     }), '加購對照表').toEqual({ widths: true, broken: [] });
-    if (SHOTS) await scope.locator('xpath=..').screenshot({ path: `${SHOTS}/scope-${width}.png` });
+    if (SHOTS) await scope.locator('xpath=..').screenshot({ path: `${SHOTS}/scope-${style}-${width}.png` });
     const axe = await new AxeBuilder({ page }).exclude('.stage-frame').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(axe.violations.map((v) => `${v.id}：${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('、')}`)).toEqual([]);
-    if (SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${SHOTS}/full-${width}.png`, fullPage: true }); }
+    if (SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${SHOTS}/full-${style}-${width}.png`, fullPage: true }); }
     expect(errors).toEqual([]);
   });
 }
@@ -427,19 +439,20 @@ test('指南：各種寬度不橫向捲動、字不擠成直排、欄位夠大�
   }
 });
 
-test('快速上手、法務頁與找不到的頁：換成新的配色之後，各種寬度都不橫向捲動、無障礙沒有問題 @layout', async ({ page }) => {
-  for (const path of ['/guide', '/terms', '/privacy', '/data-processing', '/not-found']) for (const width of [320, 375, 1280]) {
+for (const style of STYLES) test(`快速上手、指南、法務頁與找不到的頁（${style}）：各種寬度都不橫向捲動、無障礙沒有問題 @layout`, async ({ page }) => {
+  for (const path of ['/guide', '/terms', '/privacy', '/data-processing', '/not-found', ...(style === 'hall' ? [] : ARTICLES.map((a) => a.path))]) for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`${base}${path}`);
+    await page.goto(`${base}${path}?style=${style}`);
+    if (path.startsWith('/guides/')) await expect(page.locator('[data-play]')).toHaveAttribute('data-on', '');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} ${width}`).toBe(0);
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(axe.violations.map((v) => `${v.id}：${v.nodes[0]!.target.join(' ')}`), `${path} ${width}`).toEqual([]);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/doc${path.replace('/', '-')}-${width}.png` });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/doc-${style}${path.replaceAll('/', '-')}-${width}.png` });
   }
 });
 
-for (const width of [375, 1280]) {
-  test(`速度 ${width}：示範換上去時版面不跳，首屏很快出現 @layout`, async ({ page }) => {
+for (const style of STYLES) for (const width of [375, 1280]) {
+  test(`速度 ${style} ${width}：示範換上去時版面不跳，首屏很快出現 @layout`, async ({ page }) => {
     await page.addInitScript(() => {
       const w = window as unknown as { cls: number; lcp: number };
       w.cls = 0; w.lcp = 0;
@@ -450,8 +463,8 @@ for (const width of [375, 1280]) {
     let release = () => {};
     const held = new Promise<void>((done) => { release = done; });
     await page.route('**/play/assets/demos-*.js', async (r) => { await held; await r.continue(); });
-    await open(page, width);
-    await page.getByRole('link', { name: '看價格' }).click();
+    await open(page, width, 800, style);
+    await page.getByRole('link', { name: '價格', exact: true }).click();
     // 一次在捲動途中放行（最容易停錯地方），一次等捲完才放行
     if (width === 1280) await page.waitForTimeout(150); else await expect(page.locator('#price')).toBeInViewport();
     await expect(page.locator('[data-play="look"]')).not.toHaveAttribute('data-on', '');
@@ -461,7 +474,7 @@ for (const width of [375, 1280]) {
     await expect(page.locator('#price')).toBeInViewport();
     await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 300) { window.scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 40)); } });
     const m = await page.evaluate(() => { const w = window as unknown as { cls: number; lcp: number }; return { cls: w.cls, lcp: w.lcp }; });
-    console.log(`官網 ${width}：CLS ${m.cls.toFixed(3)}、LCP ${Math.round(m.lcp)} ms`);
+    console.log(`官網 ${style} ${width}：CLS ${m.cls.toFixed(3)}、LCP ${Math.round(m.lcp)} ms`);
     expect(m.cls, 'CLS').toBeLessThanOrEqual(0.1);
     expect(m.lcp, 'LCP').toBeLessThanOrEqual(2500);
   });
@@ -469,15 +482,71 @@ for (const width of [375, 1280]) {
 
 test('載不到互動程式：每一段都還有文字和圖片，價格看得到，也不橫向捲動', async ({ page }) => {
   await page.route('**/play/**', (r) => r.abort());
-  for (const width of [320, 1280]) {
+  for (const style of STYLES) for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`${base}/`);
+    await page.goto(`${base}/?style=${style}`);
     await expect(page.locator('[data-on]')).toHaveCount(0);
     for (const play of ['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']) expect((await page.locator(`[data-play="${play}"]`).innerText()).length + (await page.locator(`[data-play="${play}"] img[alt]`).count()) * 9, play).toBeGreaterThan(8);
     await expect(page.locator('[data-play="price"]')).toContainText('NT$6,800');
-    await page.locator('.plate').click();
+    await page.getByRole('link', { name: '看看大螢幕怎麼揭曉' }).click();
     await expect(page.locator('#show')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-    if (SHOTS) { await page.evaluate(async () => { for (const i of Array.from(document.images)) { i.loading = 'eager'; await i.decode().catch(() => undefined); } }); await page.screenshot({ path: `${SHOTS}/plain-${width}.png`, fullPage: true }); }
+    if (SHOTS) { await page.evaluate(async () => { for (const i of Array.from(document.images)) { i.loading = 'eager'; await i.decode().catch(() => undefined); } }); await page.screenshot({ path: `${SHOTS}/plain-${style}-${width}.png`, fullPage: true }); }
+  }
+});
+
+for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷網、換人數、捲到最後都不出錯；減少動態時也有畫面；場景擋不到按鈕 @layout`, async ({ page }) => {
+  test.setTimeout(90_000);
+  // 雲端的電腦沒有顯示卡：這個測試把「太慢就不畫」的條件拿掉，用軟體慢慢畫一次，確定程式本身沒有錯
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return real.call(this, kind as '2d', { ...o, failIfMajorPerformanceCaveat: false } as object); } as typeof real;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { errors } = await open(page, 1280, 720, style);
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-stage', '', { timeout: 30_000 });
+  /** 純色加幾行字的截圖壓縮後很小；真的有場景的大得多 */
+  const drawn = async (where: string) => {
+    const png = await page.screenshot();
+    expect(png.length, where).toBeGreaterThan(60_000);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/scene-${style}-${where}.png` });
+  };
+  await page.waitForTimeout(500);
+  await drawn('hero');
+  await page.getByTestId('hero-draw').click();
+  await expect(page.getByTestId('hero-draw')).toHaveAttribute('data-phase', 'done', { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  await drawn('won');
+  await page.getByTestId('offline-switch').click();
+  await expect(root).toHaveAttribute('data-cut', '');
+  await page.getByTestId('price-people').fill('3000');
+  await page.getByTestId('price-people').fill('1');
+  await page.locator('#try').scrollIntoViewIfNeeded();
+  await expect(root).toHaveAttribute('data-at', 'end');
+  await page.waitForTimeout(500);
+  await drawn('end');
+  // 每一顆按鈕的中心點，點下去是它自己（沒有被畫布蓋住）
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  expect(await page.locator('.go a, .go button').evaluateAll((els) => els.filter((el) => { const b = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }).length)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('場景畫不出來時（顯示卡不能用、省流量）：留給場景的空位收起來，抽獎照樣能用 @layout', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return /webgl/.test(kind) ? null : real.call(this, kind as '2d', o); } as typeof real;
+  });
+  for (const style of ['hall', 'wall'] as const) for (const width of [375, 1280]) {
+    await open(page, width, 800, style);
+    await expect(page.locator('html')).toHaveAttribute('data-stage', 'off', { timeout: 10_000 });
+    await expect(page.locator('canvas.scene')).toHaveCount(0);
+    // 首屏的大字看得到；每一段場景區沒有大片空白
+    await expect(page.locator('.shout')).toBeVisible();
+    const empty = await page.locator('main > [data-scene]').evaluateAll((els) => els.slice(1).map((el) => (el.querySelector('h2')!.getBoundingClientRect().top - el.getBoundingClientRect().top)));
+    for (const px of empty) expect(px, `${style} ${width}`).toBeLessThan(160);
+    await page.getByTestId('hero-draw').click();
+    await expect(page.getByTestId('hero-won').locator('b')).not.toHaveText('', { timeout: 10_000 });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/off-${style}-${width}.png`, fullPage: true });
   }
 });

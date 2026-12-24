@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ADDONS, DISCOUNT_LABELS, ntd, ORG_DISCOUNTS, TIERS, type DiscountKind, type OrgDiscount } from '@fafa/core';
 import { api, ApiError } from './supabase';
+import type { SiteStyle } from '@fafa/core/site-style';
 import { PlatformAlerts } from './PlatformAlerts';
+import { PlatformSite } from './PlatformSite';
 import { PlatformToday } from './PlatformToday';
 import { useAsync } from './hooks';
 import { STATUS_LABELS } from './EventDetail';
@@ -17,7 +19,7 @@ interface OrderRow {
   total: number; status: 'pending' | 'reported' | 'paid' | 'cancelled'; transfer_last5: string | null; created_at: string; confirmed_at: string | null;
 }
 interface TierRow { key: string; max_people: number; price: number; open: boolean; report: string | null; rehearsal_date: string | null; changed_at: string | null }
-interface Overview { orgs: OrgRow[]; events: EventRow[]; orders: OrderRow[]; tiers: TierRow[] }
+interface Overview { orgs: OrgRow[]; events: EventRow[]; orders: OrderRow[]; tiers: TierRow[]; site: { style: SiteStyle; changed_at: string | null } }
 
 const ORDER_STATUS = { pending: '等匯款', reported: '已回報末五碼', paid: '已付款', cancelled: '已取消' } as const;
 const time = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -100,6 +102,7 @@ export function Platform() {
         <>
           <PlatformToday />
           <PlatformAlerts />
+          <PlatformSite style={data.site.style} busy={busy} act={act} />
 
           <section className="card stack" data-testid="platform-todo">
             <h2 style={{ margin: 0 }}>待確認的訂單（{todo.length}）</h2>

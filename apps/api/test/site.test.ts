@@ -10,7 +10,8 @@ import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
 import { homePage } from '../src/site/home.js';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
-import { openTierCache } from '../src/site/tiers.js';
+import { DEFAULT_SITE_STYLE, SHOUTS, SITE_STYLES, sceneText } from '@fafa/core/site-style';
+import { siteCache, type SiteState } from '../src/site/cache.js';
 import { articleData, GUIDE_LINKS, homeData, robotsTxt, siteAt, SITE_PATHS, sitemapXml, TRAINING_BOTS } from '../src/site/seo.js';
 import { SHARE, SHOTS } from '../src/site/shots.js';
 import { notFoundPage } from '../src/site/layout.js';
@@ -90,31 +91,53 @@ describe('官網（T20）', () => {
     expect(await home([])).toContain('目前還沒有開放線上下單');
   });
 
-  it('開放的級距：短時間只問一次；問不到或太久沒回應時沿用上次的結果，頁面不會卡住', async () => {
+  it('開放的級距和風格：短時間只問一次；問不到或太久沒回應時沿用上次的結果，頁面不會卡住', async () => {
     let t = 0;
     let asked = 0;
-    const cache = openTierCache({ keepMs: 100, timeoutMs: 30, now: () => t });
-    const ok = async () => { asked += 1; return new Set<TierKey>(['t100']); };
-    const broken = async (): Promise<Set<TierKey>> => { asked += 1; throw new Error('db'); };
-    const stuck = () => { asked += 1; return new Promise<Set<TierKey>>(() => undefined); };
+    const cache = siteCache({ keepMs: 100, timeoutMs: 30, now: () => t });
+    const ok = async () => { asked += 1; return { open: new Set<TierKey>(['t100']), style: 'wall' } satisfies SiteState; };
+    const broken = async (): Promise<SiteState> => { asked += 1; throw new Error('db'); };
+    const stuck = () => { asked += 1; return new Promise<SiteState>(() => undefined); };
+    const seen = async (ask: () => Promise<SiteState>) => { const s = await cache(ask); return [...s.open, s.style]; };
     // 從來沒問到過：當成都沒開放，而且不會馬上又去問
-    expect([...await cache(broken)]).toEqual([]);
-    expect([...await cache(ok)]).toEqual([]);
+    expect(await seen(broken)).toEqual([DEFAULT_SITE_STYLE]);
+    expect(await seen(ok)).toEqual([DEFAULT_SITE_STYLE]);
     expect(asked).toBe(1);
     t = 100;
-    expect([...await cache(ok)]).toEqual(['t100']);
+    expect(await seen(ok)).toEqual(['t100', 'wall']);
     t = 150;
     await cache(ok);
     expect(asked).toBe(2);
     // 之後資料庫出錯、或卡住不回：沿用上次的
     t = 200;
-    expect([...await cache(broken)]).toEqual(['t100']);
+    expect(await seen(broken)).toEqual(['t100', 'wall']);
     t = 300;
-    const waiting = cache(stuck);
+    const waiting = seen(stuck);
     // 有人正在問的時候，其他請求馬上拿到上次的結果，不會再去問
-    expect([...await cache(ok)]).toEqual(['t100']);
+    expect(await seen(ok)).toEqual(['t100', 'wall']);
     expect(asked).toBe(4);
-    expect([...await waiting]).toEqual(['t100']);
+    expect(await waiting).toEqual(['t100', 'wall']);
+  });
+
+  it('三種風格：看得到的字、連結和順序都一樣，只有外觀不同；沒指定就用預設的', async () => {
+    const at = (style?: (typeof SITE_STYLES)[number]['key']) => ({ origin: 'https://fafa.example', index: true, ...(style ? { style } : {}) });
+    const page = async (style?: (typeof SITE_STYLES)[number]['key']) => String(await homePage({ open: new Set<TierKey>(['t100']), now: EARLY_BIRD_END - 1, site: at(style) }));
+    const body = (p: string) => p.slice(p.indexOf('<body')).replace(/<p class="shout"[\s\S]*?<\/p>/, '');
+    const plain = await page();
+    expect(plain).toContain(`data-style="${DEFAULT_SITE_STYLE}"`);
+    const colors = new Set<string>();
+    for (const s of SITE_STYLES) {
+      const p = await page(s.key);
+      expect(p, s.key).toContain(`<html lang="zh-Hant-TW" data-style="${s.key}">`);
+      expect(body(p), s.key).toBe(body(plain));
+      // 首屏的大字是裝飾，搜尋引擎和報讀軟體看到的標題是同一句
+      expect(p).toContain(`<p class="shout" aria-hidden="true">${SHOUTS[s.key].map((x) => `<span>${x}</span>`).join('')}</p>`);
+      expect(p.slice(0, p.indexOf('<style>')).replace(/<meta name="theme-color"[^>]*>|<link rel="preload"[^>]*>|data-style="\w+"/g, '')).toBe(plain.slice(0, plain.indexOf('<style>')).replace(/<meta name="theme-color"[^>]*>|<link rel="preload"[^>]*>|data-style="\w+"/g, ''));
+      colors.add(/<meta name="theme-color" content="([^"]+)">/.exec(p)![1]!);
+      // 其他頁也跟著換
+      for (const other of [guidePage(at(s.key)), termsPage(at(s.key)), articlePage(ARTICLES[0]!, at(s.key)), notFoundPage(s.key)]) expect(String(await other)).toContain(`data-style="${s.key}"`);
+    }
+    expect(colors.size).toBe(SITE_STYLES.length);
   });
 
   it('早鳥折扣過了期限就不再出現', async () => {
@@ -227,6 +250,12 @@ describe('官網（T20）', () => {
       // <i> 裡的字（「正確答案」）用內文字型，不算
       for (const [m] of parts) for (const ch of text(m!.replace(/<i>.*?<\/i>/g, '')).replace(/\s/g, '')) if (ch > '~' && !has.has(ch)) missing.add(ch);
     }
+    // 動畫裡的字（大螢幕、燈牆、摸彩券上的名字），還有摸彩箱風格裡也用標題字型的步驟與抽獎紀錄
+    const steps = [...(await home()).matchAll(/<ol class="steps">[\s\S]*?<\/ol>/g)].flatMap(([m]) => [...m!.matchAll(/<b>(.*?)<\/b>/g)].map((x) => x[1]!)).join('');
+    expect(steps.length).toBeGreaterThan(10);
+    const log = [...read('apps/site/src/draws.ts').matchAll(/line\([`'](.*?)[`'],/g)].map((m) => m[1]!.replace(/\$\{.*?\}/g, '')).join('');
+    expect(log.length).toBeGreaterThan(10);
+    for (const ch of `${sceneText()}${steps}${log}`.replace(/\s/g, '')) if (ch > '~' && !has.has(ch)) missing.add(ch);
     expect([...missing].join('')).toBe('');
   });
 });

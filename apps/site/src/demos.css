@@ -3,15 +3,15 @@
 .att :is(button, input) { font: inherit; }
 .att button { min-height: 44px; padding: 0 16px; border: 1px solid; background: var(--card); color: var(--on-card); cursor: pointer; }
 .att button.primary { min-height: 52px; }
-.look-phone { width: min(300px, 100%); justify-self: center; border: 7px solid #2a060d; border-radius: 34px; padding: 12px; align-content: start; }
+.look-phone { width: min(300px, 100%); justify-self: center; border: 7px solid var(--bezel); border-radius: 34px; padding: 12px; align-content: start; }
 .play .screen .stage-frame { width: 100%; aspect-ratio: 16 / 9; }
 
 /* Mac 的粗體字型（日文）缺一些中文字，缺的字會變細。題目和自己填的名稱換成中文字型，整句一樣粗 */
 .demo[data-scene="quiz"], .picker { --f-heix: var(--f-hei); }
 .demo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .play .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-.play .tabs button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 99px; background: var(--bg); color: var(--text); font: 700 17px/1.2 var(--hei); cursor: pointer; }
-.play .tabs button[aria-pressed="true"] { background: var(--text); color: #fff; }
+.play .tabs button { min-height: 48px; padding: 0 24px; border: 0; border-radius: var(--pill); background: var(--bg); color: var(--text); font: 700 17px/1.2 var(--hei); cursor: pointer; }
+.play .tabs button[aria-pressed="true"] { background: var(--text); color: var(--on-text); }
 .demo-next { display: grid; gap: 10px; min-height: 100px; align-content: start; justify-items: center; text-align: center; }
 .demo-next .btn { min-width: min(100%, 320px); min-height: 60px; font-size: 20px; }
 /* 三段的手機內容不一樣長：框的高度固定，切換時下面的內容不會跳 */
@@ -26,21 +26,21 @@
 .picker-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: center; }
 .picker-set { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; }
 .themes { display: flex; flex-wrap: wrap; gap: 8px; }
-.play .themes label { border-radius: 99px; }
+.play .themes label { border-radius: var(--pill); }
 .play .themes legend, .play .colors legend { margin-bottom: 8px; }
 .themes label { position: relative; cursor: pointer; }
 .themes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.themes span { display: grid; place-items: center; min-height: 48px; padding: 0 20px; border-radius: 99px; background: #fff; font-weight: 700; }
-.themes input:checked + span { background: var(--text); color: #fff; }
+.themes span { display: grid; place-items: center; min-height: 48px; padding: 0 20px; border-radius: var(--pill); background: var(--card); color: var(--text); font-weight: 700; }
+.themes input:checked + span { background: var(--text); color: var(--on-text); }
 .colors { display: flex; flex-wrap: wrap; gap: 10px; }
 .colors label { position: relative; width: 48px; height: 48px; border-radius: 50%; border: 3px solid #fff; cursor: pointer; overflow: hidden; }
 .colors label:has(:checked) { box-shadow: 0 0 0 3px var(--text); }
 .colors input { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); margin: 0; opacity: 0; cursor: pointer; }
 .colors .any { background: conic-gradient(#d9232e, #f2a900, #0f7a5a, #1c4fb8, #4b2a8c, #d9232e); }
 .line { display: grid; gap: 8px; font-weight: 700; }
-.line > input { width: 100%; min-height: 52px; padding: 0 18px; border: 2px solid var(--field); border-radius: 18px; background: #fff; color: var(--text); font: 600 18px/1.2 var(--hei); }
+.line > input { width: 100%; min-height: 52px; padding: 0 18px; border: 2px solid var(--field); border-radius: var(--r); background: var(--card); color: var(--text); font: 600 18px/1.2 var(--hei); }
 .line small, .problem { font-size: 15px; font-weight: 400; }
-.problem { padding: 8px 16px; border-radius: 16px; background: #fff; color: var(--danger-text); }
+.problem { padding: 8px 16px; border-radius: var(--r); background: #fff; color: #b3131e; }
 
 @media (max-width: 760px) { .picker-view .look-phone { zoom: .8; } }
 /* 手機上四種風格、六個顏色各排成一列，不留一個落單 */

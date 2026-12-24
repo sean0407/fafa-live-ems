@@ -16,6 +16,7 @@
     "./keep": "./src/keep.ts",
     "./offline-scope": "./src/offline-scope.ts",
     "./planner": "./src/planner.ts",
+    "./site-style": "./src/site-style.ts",
     "./quiz": "./src/quiz.ts"
   },
   "dependencies": {

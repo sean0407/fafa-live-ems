@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ADDONS, DISCOUNT_LABELS, ntd, quote, SELF_ORDER_MAX, tierFor, TIERS, type AddonKey } from '@fafa/core/pricing';
 import { keepDates } from '@fafa/core/keep';
+import { cue } from './cues';
 
 const STEPS = 10;
 /** 拉桿的位置換成人數：每個級距一樣寬，小場次才拉得準。 */
@@ -22,6 +23,8 @@ export function Price() {
   const [addons, setAddons] = useState<AddonKey[]>([]);
   const tier = tierFor(people);
   const q = tier && quote({ tier: tier.key, addons, orgDiscount: 'none', at: Date.now() });
+  const total = q ? ntd(q.total) : '';
+  useEffect(() => { cue({ people, total }); }, [people, total]);
   const open = (document.querySelector<HTMLElement>('[data-play="price"]')?.dataset.open ?? '').split(' ').includes(tier?.key ?? '-');
   const type = (v: string) => { setTyped(v); const n = Math.floor(Number(v)); if (n >= 1) setPeople(Math.min(99_999, n)); };
   return (

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
+import { cue } from './cues';
 
 const ITEMS = OFFLINE_SCOPE;
 
 export function Offline() {
   const [on, setOn] = useState(true);
-  // 整段的燈跟著關：底色寫在外面那個 section 上
-  const flip = (next: boolean) => { setOn(next); document.getElementById('offline')?.closest('section')?.toggleAttribute('data-cut', !next); };
+  // 整段的燈跟著關：底色寫在外面那個 section 上，後面的場景也一起變
+  const flip = (next: boolean) => { setOn(next); document.getElementById('offline')?.closest('section')?.toggleAttribute('data-cut', !next); cue({ cut: !next }); };
   return (
     <>
       <button type="button" role="switch" aria-checked={on} className="plug" data-testid="offline-switch" onClick={() => flip(!on)}>

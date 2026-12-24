@@ -1,12 +1,15 @@
 import { html } from 'hono/html';
 import { ADDON_SCOPE, ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
+import { DEFAULT_SITE_STYLE, SHOUTS } from '@fafa/core/site-style';
 import { STAGE_IMAGE_LIMIT } from '@fafa/core/color';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { drawLog } from './demo-log.js';
 import { page, shot, type Html } from './layout.js';
 import { GUIDE_LINKS, homeData, type Site } from './seo.js';
 
-// 官網首頁。看得懂的事用能操作的示範表達，文字只留標題和一句話；細節收在常見問題。
+// 官網首頁。三種風格（core 的 site-style）共用這一份內容，樣子在 style.ts，動畫在 apps/site/src/scenes。
+// data-scene 的段落後面會露出那個風格的場景（宴會廳、摸彩箱、燈牆），場景跟著看到的段落和按下去的動作變。
+// 看得懂的事用能操作的示範表達，文字只留標題和一句話；細節收在常見問題。
 // data-play 的區塊載入 /play/site.js（apps/site）之後會換成能操作的；這裡輸出的是載不到程式時看到的文字與圖片，內容要各自完整。
 // 圖片是實際畫面（scripts/site-shots.mjs 拍的），姓名、獎項、題目是虛構的。價格與人數只從 core 的價格表來，開放的級距讀資料庫。
 
@@ -25,25 +28,22 @@ const faq: [string, string][] = [
   ['你們的人看得到我們的名單嗎？', '客服要你開啟支援模式才看得到，24 小時後自動關閉，每次查看都有紀錄。你加購人員服務時，負責的人員也看得到。'],
 ];
 
-const seat = (i: number) => { const a = (i * Math.PI) / 6; return html`<circle cx="${(200 + 178 * Math.cos(a)).toFixed(1)}" cy="${(200 + 178 * Math.sin(a)).toFixed(1)}" r="21" class="seat"/>`; };
-/** 首屏的圓桌。和 apps/site/src/hero.tsx 畫的一樣，換上能按的那一份時畫面不會跳。 */
-const table = html`<svg viewBox="0 0 400 400" aria-hidden="true" focusable="false">${Array.from({ length: 12 }, (_, i) => seat(i))}<circle cx="200" cy="200" r="146" class="cloth"/></svg>`;
-
 /** 對照表的一格：有、沒有，或怎麼做 */
 const cell = (v: boolean | string) => v === true ? html`<td><span aria-hidden="true">✓</span><span class="sr">有</span></td>`
   : v === false ? html`<td class="no"><span aria-hidden="true">－</span><span class="sr">沒有</span></td>` : html`<td>${v}</td>`;
 
 export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?: Site }): Html {
+  const style = input.site?.style ?? DEFAULT_SITE_STYLE;
   const early = input.now < EARLY_BIRD_END;
   const anyOpen = TIERS.some((t) => input.open.has(t.key));
   const body = html`
-<div class="hero"><div class="wrap">
+<div class="hero" data-scene="hero"><div class="wrap">
+<p class="shout" aria-hidden="true">${SHOUTS[style].map((x) => html`<span>${x}</span>`)}</p>
 <div class="pitch">
-<h1><span>尾牙報到、</span><span>抽獎、問答，</span><span>一次辦好</span></h1>
+<h1>尾牙報到、抽獎、問答，一次辦好</h1>
 <p class="lead">賓客用手機掃 QR 就能玩，不用裝 App。</p>
-<div class="go"><a class="btn" href="/app/">免費試用</a><a class="more" href="#price">看價格</a></div>
+<div class="go"><a class="btn" href="/app/">免費試用</a><div class="try" data-play="hero"><a class="btn alt" href="#show">看看大螢幕怎麼揭曉</a></div></div>
 </div>
-<div class="round" data-play="hero">${table}<a class="plate" href="#show"><b>抽一位</b><span>看大螢幕怎麼揭曉</span></a></div>
 </div></div>
 
 <section class="band" aria-labelledby="show"><div class="wrap">
@@ -59,14 +59,14 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?
 </div>
 </div></section>
 
-<section class="band pale" aria-labelledby="fair"><div class="wrap pair">
-<div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>動畫開始前就用亂數選好，揭曉前操作的人也看不到。作廢、重抽都再記一筆，原本的改不掉。</p></div>
+<section class="band" data-scene="draw" aria-labelledby="fair"><div class="wrap">
+<div class="intro"><h2 id="fair"><span>按下開始，</span><span>結果就定了</span></h2><p>動畫開始前就用亂數選好，揭曉前操作的人也看不到。作廢、重抽都再記一筆，原本的改不掉。</p></div>
 <div class="play" data-play="log">
 ${drawLog}
 </div>
 </div></section>
 
-<section class="band ground" aria-labelledby="look"><div class="wrap">
+<section class="band looks-band" aria-labelledby="look"><div class="wrap">
 <h2 id="look"><span>換成你們</span><span>公司的樣子</span></h2>
 <div class="play" data-play="look">
 <div class="looks">
@@ -78,16 +78,15 @@ ${drawLog}
 <p class="after">也能放背景圖，不另外收費。</p>
 </div></section>
 
-<section class="band net" aria-labelledby="offline"><div class="wrap">
-<h2 id="offline"><span>會場網路斷了，</span><span>照樣辦完</span></h2>
+<section class="band net" data-scene="offline" aria-labelledby="offline"><div class="wrap">
+<div class="intro"><h2 id="offline"><span>會場網路斷了，</span><span>照樣辦完</span></h2><p>活動前先存好資料，斷線時由你按「切換離線」。</p></div>
 <div class="play" data-play="offline">
 <ul class="works">${OFFLINE_SCOPE.map(([what, works]) => html`<li data-ok="${String(works)}"><b>${what}</b><span>${works ? '照樣能用' : '等網路恢復'}</span></li>`)}</ul>
 </div>
-<p class="after">活動前先存好資料，斷線時由你按「切換離線」。</p>
 </div></section>
 
-<section class="band pale" aria-labelledby="price"><div class="wrap">
-<h2 id="price">價格</h2>
+<section class="band cost" data-scene="price" aria-labelledby="price"><div class="wrap">
+<h2 id="price">你們幾個人？</h2>
 <div class="play" data-play="price" data-open="${[...input.open].join(' ')}">
 <p class="from"><strong>${ntd(TIERS[0]!.price)}</strong> 起，每場，含稅。報到、抽獎、問答都包含。</p>
 </div>
@@ -111,7 +110,7 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 </details>
 </div></section>
 
-<section class="band" aria-labelledby="data"><div class="wrap">
+<section class="band data" aria-labelledby="data"><div class="wrap">
 <h2 id="data">資料留到哪一天</h2>
 <div class="play" data-play="keep">
 <ol class="keep">
@@ -123,7 +122,7 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <p>組織擁有者隨時能刪。名單只有組織成員和報到站人員看得到；你開啟支援模式或委託我們時，還有我們的人員。<a href="/privacy">隱私權政策</a></p>
 </div></section>
 
-<section class="band pale" aria-labelledby="prepare"><div class="wrap">
+<section class="band prep" aria-labelledby="prepare"><div class="wrap">
 <h2 id="prepare">主辦要準備的事</h2>
 <ol class="steps">
 <li><b>匯入名單</b><span>用 Excel 範本，有錯會標出來</span></li>
@@ -134,17 +133,17 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <ul class="also"><li><a href="/guide">快速上手</a></li>${GUIDE_LINKS.map(([href, label]) => html`<li><a href="${href}">${label}</a></li>`)}</ul>
 </div></section>
 
-<section class="band" aria-labelledby="faq"><div class="wrap">
+<section class="band asks" aria-labelledby="faq"><div class="wrap">
 <h2 id="faq">常見問題</h2>
 <div class="faq">${faq.map(([q, a]) => html`<details><summary>${q}</summary><p>${a}</p></details>`)}</div>
 </div></section>
 
-<section class="end" aria-labelledby="try"><div class="wrap">
-<div class="disc"><div>
+<section class="end" data-scene="end" aria-labelledby="try"><div class="wrap">
 <h2 id="try"><span>先用 20 個人</span><span>試一次</span></h2>
+<div class="last">
 <p>不用付費。大螢幕會標示「試用」，30 天後自動刪除。</p>
 <a class="btn" href="/app/">免費試用</a>
-</div></div>
+</div>
 </div></section>`;
   return page({
     title: '尾牙報到、抽獎、問答系統｜發發互動',

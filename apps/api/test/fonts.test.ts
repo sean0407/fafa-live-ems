@@ -26,8 +26,7 @@ describe('字型檔', () => {
     expect(faces).toHaveLength(all.size);
     for (const face of faces) expect(face).toContain('font-display: swap');
     // 官網標題自己的小字型檔（只收標題用字，site.test.ts 會檢查有沒有漏字）
-    all.add('/fonts/fafa-site-900-4.woff2');
-    expect(assets).toContain('fafa-site-900-4.woff2');
+    for (const f of ['fafa-site-900-5.woff2', 'fafa-site-serif-900-1.woff2']) { all.add(`/fonts/${f}`); expect(assets).toContain(f); }
     // 資料夾裡的字型檔都有登記、也都有主題在用（沒有多放的）；授權檔跟字型放在一起
     const dir = new URL('apps/api/public/fonts/', root);
     const files = readdirSync(dir);
@@ -38,7 +37,8 @@ describe('字型檔', () => {
     expect(size('fafa-serif-900.woff2')).toBeLessThan(1.3 * 1024 * 1024);
     expect(size('fafa-sans-900.woff2')).toBeLessThan(1.0 * 1024 * 1024);
     expect(size('fafa-condensed-600.woff2')).toBeLessThan(20 * 1024);
-    expect(size('fafa-site-900-4.woff2')).toBeLessThan(80 * 1024);
+    expect(size('fafa-site-900-5.woff2')).toBeLessThan(90 * 1024);
+    expect(size('fafa-site-serif-900-1.woff2')).toBeLessThan(120 * 1024);
     expect(size('fafa-slab-800.woff2')).toBeLessThan(20 * 1024);
   });
 
@@ -47,7 +47,8 @@ describe('字型檔', () => {
       'fafa-condensed-600.woff2': 'bc51df5a56e9e222',
       'fafa-sans-900.woff2': '3abda3c6c772c3a1',
       'fafa-serif-900.woff2': '5ba51ea73f37c32a',
-      'fafa-site-900-4.woff2': '4c90492a67cd1828',
+      'fafa-site-900-5.woff2': '05968f0e0916149a',
+      'fafa-site-serif-900-1.woff2': 'e36cf9ba8f1d9145',
       'fafa-slab-800.woff2': '6f1707b0feb45180',
     };
     const dir = new URL('apps/api/public/fonts/', root);

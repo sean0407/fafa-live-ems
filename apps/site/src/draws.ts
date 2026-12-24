@@ -8,11 +8,14 @@ export type Person = (typeof DEMO_ROSTER)[number];
 export interface Entry { id: number; at: string; text: string; note: string }
 export interface Draws { phase: 'ready' | 'spin' | 'done'; winner: Person | null; log: Entry[]; seq: number }
 
-const SPIN_MS = 1700;
+let spinMs = 1700;
+/** 各風格的場景揭曉要多久：聚光燈掃完全場、券落下來、燈牆停下來 */
+export const setSpin = (ms: number) => { spinMs = ms; };
 let state: Draws = { phase: 'ready', winner: null, log: [], seq: 0 };
 /** 已經抽中過的（含作廢的）：和產品一樣不再抽到 */
 let used = new Set<string>();
 const subs = new Set<() => void>();
+export const watchDraws = (f: (s: Draws) => void) => { subs.add(() => f(state)); };
 const set = (next: Partial<Draws>) => { state = { ...state, ...next }; subs.forEach((f) => f()); };
 
 export function useDraws(): Draws {
@@ -51,5 +54,5 @@ export function draw(redo = false) {
   used.add(winner.employeeNo);
   const seq = state.seq + 1;
   set({ phase: 'spin', winner: null, log: [...state.log, ...add], seq });
-  setTimeout(() => set({ phase: 'done', winner, log: [...state.log, line(`揭曉：${winner.name}`, winner.department)] }), matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : SPIN_MS);
+  setTimeout(() => set({ phase: 'done', winner, log: [...state.log, line(`揭曉：${winner.name}`, winner.department)] }), matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : spinMs);
 }

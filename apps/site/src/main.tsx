@@ -5,6 +5,7 @@ import { Hero, Log } from './hero';
 import { Offline } from './offline';
 import { Keep, Price } from './numbers';
 import { Run, Score, Stations } from './planner';
+import { startStage } from './stage';
 
 // 官網的互動。網頁先由伺服器輸出完整的文字與圖片，這裡只把有 data-play 的區塊換成能操作的；
 // 載不到這支程式時，原本的內容都還在。首屏先接上，大螢幕與手機的示範捲到附近才載入。
@@ -25,6 +26,7 @@ mount('keep', Keep);
 mount('stations', Stations);
 mount('score', Score);
 mount('run', Run);
+startStage();
 
 /** 剛按過的頁內連結（看價格）：平滑捲動的終點在按下去那一刻就算好了，中途換上示範會停在錯的地方 */
 let jump: { to: Element; at: number } | null = null;
