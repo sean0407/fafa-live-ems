@@ -7,38 +7,48 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
 import { authMessage, authProblem, NETWORK_MESSAGE } from './auth-problem';
-import { resetSupabase, supabase } from './supabase';
+import { finishLogin, resetSupabase, supabase } from './supabase';
 import { Login } from './Login';
 import { Dashboard } from './Dashboard';
 import { Cards } from './Cards';
 import { Platform } from './Platform';
 import { applyAdminTheme } from './admin-theme';
-import { takeReturnProblem } from './after-login';
+import { LOGIN_FAILED, takeReturn } from './after-login';
 
 // 座位卡是另外開的分頁（要列印），用自己的網址
 const cards = /^\/app\/cards\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
 // 平台後台（只有平台管理員能讀到資料，伺服器每個請求都檢查）
 const platform = /^\/app\/platform\/?$/.test(location.pathname);
 
-// 登入信或 Google 帶回來的失敗原因：在登入套件讀網址之前先拿
-const problem = takeReturnProblem();
+// 從 Google 或登入信回來：畫任何東西之前先把網址上的憑證或原因拿走
+const back = takeReturn();
+let finishing: Promise<string> | undefined;
+/** 代碼只能用一次，所以整頁只做一次。回傳沒成功的原因 */
+const finish = (): Promise<string> => finishing ??= finishLogin(back)
+  .then((e) => (e ? authMessage(e, LOGIN_FAILED) : ''), () => NETWORK_MESSAGE);
 
 function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // 第一次就連不上：說清楚並給重試，不停在「載入中」
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
+  /** 登入頁一開始要說的話；登入成功就清掉，之後登出不會再看到 */
+  const [problem, setProblem] = useState(back.problem);
   useEffect(() => {
     let stop = false;
     let unsub: (() => void) | undefined;
     setFailed('');
+    const show = (s: Session | null) => { setSession(s); if (s) setProblem(''); };
     supabase().then(async (sb) => {
+      const why = await finish();
+      if (stop) return;
+      if (why) setProblem(why);
       const { data, error } = await sb.auth.getSession();
       if (stop) return;
       // 登入過、只是憑證要更新時剛好連不上：那不是「沒登入」，不要顯示登入表單（登入資料還在，網路好了就接上）
       if (!data.session && error && authProblem(error) !== 'other') { setFailed(authMessage(error, NETWORK_MESSAGE)); return; }
-      setSession(data.session);
-      unsub = sb.auth.onAuthStateChange((_e, s) => setSession(s)).data.subscription.unsubscribe;
+      show(data.session);
+      unsub = sb.auth.onAuthStateChange((_e, s) => show(s)).data.subscription.unsubscribe;
     }).catch(() => { if (!stop) setFailed(NETWORK_MESSAGE); });
     return () => { stop = true; unsub?.(); };
   }, [attempt]);

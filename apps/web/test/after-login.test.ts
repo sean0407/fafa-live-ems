@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetPlace, rememberedPlace, rememberPlace, returnProblem, takeReturnProblem } from '../src/after-login';
+import { forgetPlace, rememberedPlace, rememberPlace, LOGIN_FAILED, readReturn, takeReturn } from '../src/after-login';
 
 const ID = '03ee007e-1c82-459b-a7a7-c4e42a19db0d';
 
@@ -19,25 +19,29 @@ describe('登入後回到原本要去的那一頁', () => {
     rememberPlace('#access_token=abc', 1500);
     expect(rememberedPlace(2000)).toBeNull();
   });
-  it('從 Google 或登入信回來沒登入成功：說中文原因、網址清乾淨、原本要去的那一頁還在', () => {
-    expect(returnProblem('#error=access_denied&error_description=The+user+denied')).toBe('Google 登入取消了。要再試一次，或改用 Email 登入。');
-    expect(returnProblem('#error=access_denied&error_code=otp_expired')).toBe('登入連結過期或用過了，請重寄一次。');
-    expect(returnProblem('#error=server_error&error_code=unexpected_failure')).toContain('Google 登入沒有完成');
-    for (const h of ['', `#event:${ID}:prizes`, '#access_token=abc&refresh_token=x']) expect(returnProblem(h), h).toBe('');
-
+  it('從 Google 或登入信回來：分得出代碼、憑證與沒成功；原因放在 ? 或 # 後面都認得，不亂猜是誰的問題', () => {
+    for (const [s, h] of [['?error=access_denied&error_description=x', ''], ['', '#error=access_denied&error_description=x'], ['', '#error=server_error&error_code=unexpected_failure']] as const) expect(readReturn(s, h)).toEqual({ problem: LOGIN_FAILED });
+    expect(readReturn('', '#error=access_denied&error_code=otp_expired').problem).toContain('登入連結過期');
+    expect(readReturn('', '#error=access_denied&error_code=user_banned').problem).toContain('停用');
+    expect(readReturn('?code=abc&sb_flow_id=flow12345', '')).toEqual({ problem: '', code: 'abc', flowId: 'flow12345' });
+    expect(readReturn('', '#access_token=a&refresh_token=r&provider_token=p')).toEqual({ problem: '', tokens: { access_token: 'a', refresh_token: 'r' } });
+    for (const h of ['', `#event:${ID}:prizes`, '#access_token=a']) expect(readReturn('', h), h).toEqual({ problem: '' });
+  });
+  it('拿過就把網址清乾淨，換回原本要去的那一頁；一般的網址不動', () => {
     const replaceState = vi.fn();
     vi.stubGlobal('history', { replaceState });
-    vi.stubGlobal('location', { hash: '#error=access_denied', pathname: '/app/' });
     rememberPlace(`#event:${ID}:prizes`);
-    expect(takeReturnProblem()).toContain('取消');
-    expect(replaceState).toHaveBeenLastCalledWith(null, '', `/app/#event:${ID}:prizes`);
+    for (const [search, hash] of [['?code=abc', ''], ['?error=access_denied', '#error=access_denied'], ['', '#access_token=a&refresh_token=r']]) {
+      vi.stubGlobal('location', { search, hash, pathname: '/app/' });
+      takeReturn();
+      expect(replaceState).toHaveBeenLastCalledWith(null, '', `/app/#event:${ID}:prizes`);
+    }
     forgetPlace();
-    takeReturnProblem();
+    takeReturn();
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/app/');
-    // 登入成功的網址不能動：登入套件還要讀
     replaceState.mockClear();
-    vi.stubGlobal('location', { hash: '#access_token=abc', pathname: '/app/' });
-    expect(takeReturnProblem()).toBe('');
+    vi.stubGlobal('location', { search: '', hash: `#event:${ID}`, pathname: '/app/' });
+    takeReturn();
     expect(replaceState).not.toHaveBeenCalled();
   });
   it('存的東西壞掉就當作沒有', () => {

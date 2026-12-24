@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NETWORK_MESSAGE } from './auth-problem';
+import type { LoginReturn } from './after-login';
 
 let client: Promise<SupabaseClient> | null = null;
 
@@ -12,7 +13,8 @@ async function netFetch(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-const config = (): Promise<{ supabaseUrl: string; supabasePublishableKey: string }> => netFetch('/api/config')
+interface Config { supabaseUrl: string; supabasePublishableKey: string }
+const config = (): Promise<Config> => netFetch('/api/config')
   .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json(); });
 
 /** 登入服務有沒有開 Google。問不到就當沒有：還有 Email 可以登入。 */
@@ -27,11 +29,42 @@ export async function googleReady(): Promise<boolean> {
 /** 設定由伺服器提供，不寫死在程式裡。 */
 export function supabase(): Promise<SupabaseClient> {
   client ??= config()
-    .then((cfg) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey));
+    .then((cfg) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, { auth: { detectSessionInUrl: false } })); // 網址由 takeReturn 先拿走
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
   const mine = client;
   mine.catch(() => { if (client === mine) client = null; });
   return mine;
+}
+
+// Google 登入用一次性代碼（PKCE）：網址上不會出現憑證，代碼要配這個瀏覽器存的另一半才有用。
+// 登入信不能這樣做：常常是在別的瀏覽器打開。所以另外用一個只管轉址的，換到憑證後交給平常那一個。
+const GOOGLE_KEY = 'fafa.google';
+const googleClient = (cfg: Config) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, {
+  auth: { flowType: 'pkce', storageKey: GOOGLE_KEY, detectSessionInUrl: false, autoRefreshToken: false },
+});
+
+export async function startGoogle(): Promise<{ status?: number | undefined } | null> {
+  const { error } = await googleClient(await config()).auth.signInWithOAuth({
+    provider: 'google',
+    // 回到同一頁（平台後台也是）；每次都讓人選帳號：共用的電腦不會直接用上一個人的帳號登入
+    options: { redirectTo: `${location.origin}${location.pathname}`, queryParams: { prompt: 'select_account' } },
+  });
+  return error;
+}
+
+/** 從 Google 或登入信回來：換成登入狀態。沒成功就回傳錯誤，原本登入著的不受影響。 */
+export async function finishLogin(back: LoginReturn): Promise<{ status?: number | undefined } | null> {
+  let tokens = back.tokens;
+  if (back.code) {
+    const { data, error } = await googleClient(await config()).auth.exchangeCodeForSession(back.code, back.flowId ? { flowId: back.flowId } : undefined);
+    // 只要我們自己的登入憑證；Google 給的那一份用不到，不留在瀏覽器
+    for (const k of Object.keys(localStorage)) if (k.startsWith(GOOGLE_KEY)) localStorage.removeItem(k);
+    if (error) return error;
+    tokens = data.session;
+  }
+  if (!tokens) return null;
+  const { error } = await (await supabase()).auth.setSession({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
+  return error;
 }
 
 /** 重新開始：登入套件更新憑證失敗後，一段時間內再問都直接回上次的失敗，按「再試一次」要換一個新的。登入資料存在瀏覽器裡，不受影響。 */

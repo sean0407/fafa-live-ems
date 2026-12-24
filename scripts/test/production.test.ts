@@ -575,6 +575,6 @@ describe('環境設定檢查', () => {
     for (const [, , max, key] of AUTH_LIMITS) expect(Number(new RegExp(`"${key}":\\s*(\\d+)`).exec(cfg)![1]), key).toBe(max);
     expect(Number(/"otp_expiry":\s*(\d+)/.exec(cfg)![1])).toBe(OTP.seconds);
     expect(Number(/"otp_length":\s*(\d+)/.exec(cfg)![1])).toBe(OTP.digits);
-    expect(authProblems({ ...w.auth, external_anonymous_users_enabled: true, mailer_otp_length: 4, mailer_otp_exp: 3600, site_url: 'https://other.example.test' }, production, 'production')).toHaveLength(4);
+    expect(authProblems({ ...w.auth, mailer_autoconfirm: true, external_anonymous_users_enabled: true, mailer_otp_length: 4, mailer_otp_exp: 3600, site_url: 'https://other.example.test' }, production, 'production')).toHaveLength(5);
   });
 });

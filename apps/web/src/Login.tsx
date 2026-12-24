@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { inAppBrowser } from '@fafa/core';
 import { authMessage, NETWORK_MESSAGE } from './auth-problem';
-import { googleReady, supabase } from './supabase';
-import { rememberPlace } from './after-login';
+import { googleReady, startGoogle, supabase } from './supabase';
+import { LOGIN_FAILED, rememberPlace } from './after-login';
 
 /** Google 規定按鈕上要用標準配色的 G，不能改色或改形狀（design/ASSETS.md）。 */
 const GoogleMark = () => (
@@ -34,13 +34,10 @@ export function Login({ problem = '' }: { problem?: string }) {
     setBusy(true); setError('');
     rememberPlace(location.hash);
     try {
-      const sb = await supabase();
-      const { error } = await sb.auth.signInWithOAuth({
-        provider: 'google',
-        // 每次都讓人選帳號：共用的電腦不會直接用上一個人的帳號登入
-        options: { redirectTo: `${location.origin}/app/`, queryParams: { prompt: 'select_account' } },
-      });
-      if (error) { setError(authMessage(error, 'Google 登入沒有完成，請再試一次，或改用 Email 登入。')); setBusy(false); }
+      const error = await startGoogle();
+      if (error) { setError(authMessage(error, LOGIN_FAILED)); setBusy(false); }
+      // 網路慢時按了瀏覽器的「停止」，人還留在這一頁：過一會兒讓按鈕能再按
+      else setTimeout(() => setBusy(false), 8000);
     } catch {
       setError(NETWORK_MESSAGE);
       setBusy(false);
@@ -87,14 +84,15 @@ export function Login({ problem = '' }: { problem?: string }) {
       <div className="card">
         {!sent ? (
           <form className="stack" onSubmit={send}>
-            {google && (inAppBrowser(navigator.userAgent)
-              ? <p className="notice" style={{ margin: 0 }}>要用 Google 登入，請用 Safari 或 Chrome 打開這一頁。</p>
-              : <button type="button" className="google" disabled={busy} onClick={withGoogle}><GoogleMark />使用 Google 帳戶登入</button>)}
-            {google && <p className="or">或</p>}
             <label>Email
               <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
             <button className="primary" disabled={busy}>寄驗證碼給我</button>
+            {/* 問到有開才出現，放在下面：出現時不會把 Email 欄往下推，害人按錯 */}
+            {google && <p className="or">或</p>}
+            {google && (inAppBrowser(navigator.userAgent)
+              ? <p className="notice" style={{ margin: 0 }}>要用 Google 登入，請用 Safari 或 Chrome 打開這一頁。</p>
+              : <button type="button" className="google" disabled={busy} onClick={withGoogle}><GoogleMark />使用 Google 帳戶登入</button>)}
           </form>
         ) : (
           <form className="stack" onSubmit={verify}>

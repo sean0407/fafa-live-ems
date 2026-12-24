@@ -30,10 +30,11 @@
 
 8. 【本人】在 Cloudflare 後台建立 Hyperdrive（不要用指令建立，密碼會出現在指令列）：連到 Supabase 連線池的 session 模式（資料庫 `postgres`、連接埠 5432），使用者是 `fafa_app`；**關閉查詢快取**；連線上限 10。把代號填進設定檔的 `hyperdriveId`。
 9. 【本人】【花錢】設定寄信服務，填進 Supabase 後台的登入設定。同一頁另外設定：
-   - 登入信的主旨與內容照 `supabase/config.jsonc` 與 `supabase/templates/otp.html`；驗證碼 6 位、10 分鐘有效。
+   - 登入信的主旨與內容照 `supabase/config.jsonc` 與 `supabase/templates/otp.html`；驗證碼 6 位、10 分鐘有效。「Confirm signup」和「Magic Link」兩個範本都要改：第一次登入的人收到的是前者。
+   - **「Confirm email」一定要開**：沒開的話，別人可以先用你的 Email 註冊，之後你用 Google 登入會併進對方設好密碼的帳號。
    - Site URL 填正式網址。關閉匿名登入。
    - 次數限制不能比 `supabase/config.jsonc` 的 `rate_limit` 寬。
-   - 要開 Google 登入：在 Google Cloud 建一組「網頁應用程式」的 OAuth 用戶端。「已授權的重新導向 URI」填 Supabase 後台 Google 登入設定頁顯示的回呼網址，「已授權的 JavaScript 來源」填正式網址；範圍只用 openid、email、profile。用戶端編號與密鑰由本人直接填進 Supabase 後台，不寫進 repo。開啟後登入頁會自己出現 Google 按鈕，不用重新部署。正式環境和測試環境各用一組。
+   - 要開 Google 登入：在 Google Cloud 建一組「網頁應用程式」的 OAuth 用戶端。「已授權的重新導向 URI」填 Supabase 後台 Google 登入設定頁顯示的回呼網址，「已授權的 JavaScript 來源」填正式網址；範圍只用 openid、email、profile。用戶端編號與密鑰由本人直接填進 Supabase 後台，不寫進 repo。開啟後登入頁會自己出現 Google 按鈕，不用重新部署。正式環境和測試環境各用一組。開啟後用真的帳號走一次：先用 Email 登入過的人改用 Google，要看到同一個組織；換一個 Email 的 Google 帳號，要看不到別人的組織與邀請。
 10. 先部署到測試環境並看過，再預演第一次部署：`npm run deploy:production -w apps/api -- --first --dry-run`。
 11. 【本人】全部通過後執行：`npm run deploy:production -w apps/api -- --first`。
     - `--first` 要同時符合兩件事才收：Cloudflare 明確回答沒有這個 Worker（404、代碼 10007），而且資料庫沒有任何應用資料。連不上、回應 500、部署紀錄是空的，都不能當成第一次。

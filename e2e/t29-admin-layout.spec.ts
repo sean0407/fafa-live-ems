@@ -890,44 +890,107 @@ test('成員與操作紀錄讀不到時：說得出原因、有重試的按鈕�
   }
 });
 
-// Google 登入：假的登入服務，只看畫面與送出去的網址；真的登入要在測試站用真帳號走一次
+// Google 登入：假的登入服務，只看畫面與來回的網址；真的登入要在測試站用真帳號走一次
+const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString('base64url');
+const SESSION = {
+  access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.c2ln`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800,
+  provider_token: 'google-secret', user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' },
+};
 async function loginPage(page: Page, google: boolean, hash = '') {
-  const asked: URL[] = [];
-  await page.route((url) => url.pathname === '/api/config', (r) => r.fulfill({ json: { supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' } }));
+  const asked: { url: URL; body: Record<string, unknown> }[] = [];
+  await fakeAdmin(page, { ...FULL, signedOut: true });
+  const seen = { asked, stall: false };
   await page.route('http://127.0.0.1:54321/**', (r) => {
     const url = new URL(r.request().url());
-    if (url.pathname.endsWith('/settings')) return r.fulfill({ json: { external: { google, email: true } }, headers: { 'access-control-allow-origin': '*' } });
-    asked.push(url);
-    return r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>假的 Google</h1>' });
+    const json = (v: unknown) => r.fulfill({ json: v, headers: { 'access-control-allow-origin': '*' } });
+    if (url.pathname.endsWith('/settings')) return json({ external: { google, email: true } });
+    if (url.pathname.endsWith('/user')) return json(SESSION.user);
+    asked.push({ url, body: r.request().postData() ? r.request().postDataJSON() as Record<string, unknown> : {} });
+    if (url.pathname.endsWith('/authorize')) return seen.stall ? r.fulfill({ status: 204 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>假的 Google</h1>' });
+    return json(/\/(token|verify)$/.test(url.pathname) ? SESSION : {});
   });
   await page.goto(`${base}/app/${hash}`);
   await expect(page.getByRole('heading', { name: '發發互動 後台登入' })).toBeVisible();
-  return asked;
+  return seen;
 }
 const GOOGLE = '使用 Google 帳戶登入';
+const stored = (page: Page) => page.evaluate(() => JSON.stringify(localStorage));
 
 for (const width of [320, 375, 1366] as const) {
-  test(`Google 登入（${width} 寬）：開了才有按鈕；讓人選帳號、回到後台；取消了說明原因`, async ({ page }) => {
+  test(`Google 登入（${width} 寬）：讓人選帳號；取消了說明原因；登入後回到原本那一頁，網址與瀏覽器不留憑證`, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
-    const asked = await loginPage(page, true, `#event:${FAKE_ADMIN_EVENT}:prizes`);
+    const place = `#event:${FAKE_ADMIN_EVENT}:prizes`;
+    const { asked } = await loginPage(page, true, place);
     const button = page.getByRole('button', { name: GOOGLE });
     await expect(button).toBeVisible();
     await expectMobileLayoutOk(page);
     expect(await axeProblems(page)).toEqual([]);
     await shot(page, `login-google-${width}`);
-    await button.click();
-    await expect(page.getByRole('heading', { name: '假的 Google' })).toBeVisible();
-    expect(asked[0]!.pathname).toBe('/auth/v1/authorize');
-    expect(Object.fromEntries(asked[0]!.searchParams)).toMatchObject({ provider: 'google', redirect_to: `${base}/app/`, prompt: 'select_account' });
-    // 在 Google 按取消回來：說原因、網址不留英文，再登入一次還記得原本那一頁
-    await page.goto(`${base}/app/#error=access_denied&error_code=user_denied&error_description=denied`);
-    await expect(page.getByRole('alert')).toHaveText('Google 登入取消了。要再試一次，或改用 Email 登入。');
-    expect(new URL(page.url()).hash).toBe(`#event:${FAKE_ADMIN_EVENT}:prizes`);
-    await expect(page.getByRole('button', { name: GOOGLE })).toBeEnabled();
+
+    // 在 Google 按取消回來：說原因、網址不留英文；矮的螢幕也捲得到最下面
+    await page.goto(`${base}/app/?error=access_denied&error_description=denied#error=access_denied&error_description=denied`);
+    await expect(page.getByRole('alert')).toHaveText('登入沒有完成，請再試一次。');
+    expect(new URL(page.url()).search).toBe('');
     await expectMobileLayoutOk(page);
     await shot(page, `login-google-cancel-${width}`);
+    await page.setViewportSize({ width, height: 420 });
+    await page.getByRole('alert').scrollIntoViewIfNeeded();
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(button).toBeEnabled();
+
+    await page.goto(`${base}/`); await page.goto(`${base}/app/${place}`);
+    await button.click();
+    await expect(page.getByRole('heading', { name: '假的 Google' })).toBeVisible();
+    const go = asked[0]!.url;
+    expect(go.pathname).toBe('/auth/v1/authorize');
+    expect(Object.fromEntries(go.searchParams)).toMatchObject({ provider: 'google', prompt: 'select_account', code_challenge_method: 's256' });
+    const to = new URL(go.searchParams.get('redirect_to')!);
+    expect(to.origin + to.pathname).toBe(`${base}/app/`);
+
+    to.searchParams.set('code', 'one-time');
+    await page.goto(to.href);
+    await expect(page.getByTestId('prizes-panel')).toBeVisible();
+    expect(page.url()).toBe(`${base}/app/${place}`);
+    const swap = asked.find((a) => a.url.pathname.endsWith('/token'))!;
+    expect(swap.body).toMatchObject({ auth_code: 'one-time', code_verifier: expect.stringMatching(/^.{40,}$/) });
+    expect(await stored(page)).not.toMatch(/google/);
   });
 }
+
+test('審查回歸：登入信帶回的憑證馬上從網址拿掉；代碼換不到就說明，不會停在載入中', async ({ page }) => {
+  await loginPage(page, true);
+  await page.goto(`${base}/app/?code=other-browser`);
+  await expect(page.getByRole('alert')).toHaveText('登入沒有完成，請再試一次。');
+  expect(page.url()).toBe(`${base}/app/`);
+  const before = await page.evaluate(() => history.length);
+  await page.goto('about:blank'); await page.goto(`${base}/app/#access_token=${SESSION.access_token}&refresh_token=r&type=magiclink`);
+  await expect(page.getByRole('button', { name: '管理' })).toBeVisible();
+  expect(page.url()).toBe(`${base}/app/`);
+  // 沒有多出一筆，帶憑證的那一筆已經換掉
+  expect(await page.evaluate(() => history.length)).toBe(before + 2);
+});
+
+test('審查回歸：取消過 Google、改用 Email 登入，之後登出不會又看到那句話；轉址被停下來，按鈕過一會兒能再按', async ({ page }) => {
+  const seen = await loginPage(page, true);
+  await page.goto(`${base}/app/?error=access_denied`);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByLabel('Email').fill('host@example.test');
+  await page.getByRole('button', { name: '寄驗證碼給我' }).click();
+  await page.getByLabel('驗證碼').fill('123456');
+  await page.getByRole('button', { name: '登入' }).click();
+  await page.getByRole('button', { name: '登出' }).click();
+  await expect(page.getByRole('heading', { name: '發發互動 後台登入' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  seen.stall = true;
+  await page.clock.install();
+  await page.getByRole('button', { name: GOOGLE }).click();
+  await expect(page.getByRole('button', { name: GOOGLE })).toBeDisabled();
+  await expect.poll(() => seen.asked.some((a) => a.url.pathname.endsWith('/authorize'))).toBe(true);
+  await page.clock.runFor(8500);
+  await expect(page.getByRole('button', { name: GOOGLE })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '寄驗證碼給我' })).toBeEnabled();
+});
 
 test('Google 登入：登入服務沒開就沒有按鈕，Email 照常；App 內建的瀏覽器改說要用哪個瀏覽器', async ({ page, browser }) => {
   await loginPage(page, false);

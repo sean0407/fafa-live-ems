@@ -35,6 +35,8 @@ export function authProblems(auth, config, environment) {
   }
   if (!(typeof auth.mailer_otp_exp === 'number' && auth.mailer_otp_exp > 0 && auth.mailer_otp_exp <= OTP.seconds)) bad.push('驗證碼的有效時間超過 10 分鐘，或查不到');
   if (!(typeof auth.mailer_otp_length === 'number' && auth.mailer_otp_length >= OTP.digits)) bad.push('驗證碼少於 6 位，或查不到');
+  // 沒開的話，別人可以先用你的 Email 註冊；之後你用 Google 登入會併進對方設好密碼的帳號
+  if (auth.mailer_autoconfirm !== false) bad.push('沒有要求先驗證 Email（Confirm email）');
   if (auth.external_anonymous_users_enabled !== false) bad.push('匿名登入沒有關閉');
   let site = null;
   try { site = new URL(auth.site_url).origin; } catch { /* 沒設定 */ }

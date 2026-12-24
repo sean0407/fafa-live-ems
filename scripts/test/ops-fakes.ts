@@ -83,7 +83,7 @@ export function world() {
     subdomain: { enabled: false, previews_enabled: false },
     auth: {
       rate_limit_email_sent: 100, rate_limit_otp: 30, rate_limit_verify: 30, rate_limit_token_refresh: 150, mailer_otp_exp: 600, mailer_otp_length: 6,
-      external_anonymous_users_enabled: false, smtp_host: 'smtp.example.test' as string | null,
+      mailer_autoconfirm: false, external_anonymous_users_enabled: false, smtp_host: 'smtp.example.test' as string | null,
     },
     pages: {} as Record<string, number>,
     home: '<html></html>',

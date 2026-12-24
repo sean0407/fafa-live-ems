@@ -29,6 +29,8 @@ export interface FakeAdminOptions {
   rehearsing?: boolean;
   /** 每個獎項已經勾好的身分條件 */
   only?: string[];
+  /** 還沒登入 */
+  signedOut?: boolean;
   /** 有一個還沒回覆的邀請 */
   invited?: boolean;
   /** 塞滿長文字 */
@@ -87,7 +89,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/reconcile': () => ({ items: Array.from({ length: o.open ?? 0 }, (_, i) => issue(i)) }),
     '/roster/chars': () => ({ chars: '林小明' }),
   };
-  await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
+  if (!o.signedOut) await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test', app_metadata: {}, user_metadata: {}, created_at: '' } },
   });
   let staged = 0;
