@@ -159,20 +159,20 @@
 .intro-text { flex: 0 1 auto; min-width: 0; max-height: 100%; display: flex; flex-direction: column; gap: 1.2cqw; }
 /* 字很多時照片讓出位置，整句都要放得完 */
 .stage-panel.intro[data-dense] .intro-photo { max-width: 27cqw; }
-.stage-panel.intro .intro-text > p { margin: 0; overflow-wrap: anywhere; }
+.stage-panel.intro .intro-text > p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .stage-panel.intro .intro-role { font-size: 3cqw; font-weight: 800; line-height: 1.3; }
 .stage-panel.intro .intro-role[data-long] { font-size: 2.2cqw; }
 .stage-panel.intro .intro-line { font-size: 2.8cqw; font-weight: 700; line-height: 1.45; }
 .stage-panel.intro .intro-line[data-long] { font-size: 2.2cqw; }
-.stage-panel.intro .stage-title { font-size: 7.6cqw; }
-.stage-panel.intro .stage-title[data-size="m"] { font-size: 5.2cqw; }
-.stage-panel.intro .stage-title[data-size="l"] { font-size: 3.8cqw; }
-.stage-panel.intro .stage-title[data-size="xl"] { font-size: 3cqw; }
+.stage-panel.intro.intro .stage-title { font-size: 7.6cqw; }
+.stage-panel.intro.intro .stage-title[data-size="m"] { font-size: 5.2cqw; }
+.stage-panel.intro.intro .stage-title[data-size="l"] { font-size: 3.8cqw; }
+.stage-panel.intro.intro .stage-title[data-size="xl"] { font-size: 3cqw; }
 .stage-panel.intro:not([data-photo]) .intro-text { align-items: center; text-align: center; max-width: 74cqw; }
-.stage-panel.intro:not([data-photo]) .stage-title { font-size: 11cqw; }
-.stage-panel.intro:not([data-photo]) .stage-title[data-size="m"] { font-size: 7.2cqw; }
-.stage-panel.intro:not([data-photo]) .stage-title[data-size="l"] { font-size: 5cqw; }
-.stage-panel.intro:not([data-photo]) .stage-title[data-size="xl"] { font-size: 4cqw; }
+.stage-panel.intro.intro:not([data-photo]) .stage-title { font-size: 11cqw; }
+.stage-panel.intro.intro:not([data-photo]) .stage-title[data-size="m"] { font-size: 7.2cqw; }
+.stage-panel.intro.intro:not([data-photo]) .stage-title[data-size="l"] { font-size: 5cqw; }
+.stage-panel.intro.intro:not([data-photo]) .stage-title[data-size="xl"] { font-size: 4cqw; }
 :where(.stage-frame)[data-theme="ticket"] .stage-panel.welcome .stage-card:not([data-stub]) { --px: 30cqw; }
 :where(.stage-frame)[data-theme="ticket"] .stage-panel.welcome .card-stub { justify-content: center; padding: 2cqw; }
 :where(.stage-frame)[data-theme="broadcast"] .stage-panel.welcome .card-stub { justify-content: center; align-items: flex-start; padding: 0 13cqw 0 0; }
@@ -662,6 +662,22 @@
   :where(.stage-frame)[data-theme="roundtable"] > .stage-sheet:has(> .stage-panel.draw[data-single][data-phase="revealed"])::before { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
   :where(.stage-frame)[data-theme="roundtable"] .quiz-podium:not(:has(> :nth-child(4))) li { animation: plate-land .5s cubic-bezier(.2, 1.2, .4, 1); }
 }
+/* 進場：主持人是聚光燈打開，貴賓是幕從中間拉開、字一行一行浮上來，表演是照片衝進來、名稱砸到定位 */
+@media (prefers-reduced-motion: no-preference) {
+  .stage-panel.intro[data-kind="host"] .stage-card { animation: intro-spot .8s cubic-bezier(.2, .7, .3, 1); }
+  .stage-panel.intro[data-kind="guest"] .stage-card { animation: intro-curtain .9s cubic-bezier(.2, .7, .3, 1); }
+  .stage-panel.intro[data-kind="guest"] .intro-text > p { animation: intro-rise .6s .35s ease-out backwards; }
+  .stage-panel.intro[data-kind="guest"] .intro-text > p + p { animation-delay: .55s; }
+  .stage-panel.intro[data-kind="guest"] .intro-text > p + p + p { animation-delay: .75s; }
+  .stage-panel.intro[data-kind="show"] .intro-photo { animation: intro-fly .6s cubic-bezier(.2, 1.1, .3, 1); }
+  .stage-panel.intro[data-kind="show"] .stage-title { animation: intro-slam .5s .15s cubic-bezier(.2, 1.2, .4, 1) backwards; }
+  .stage-panel.intro[data-kind="show"] :is(.intro-role, .intro-line) { animation: intro-rise .4s .5s ease-out backwards; }
+}
+@keyframes intro-spot { from { clip-path: circle(0 at 50% 50%); } to { clip-path: circle(90% at 50% 50%); } }
+@keyframes intro-curtain { from { clip-path: inset(-4cqw 50%); } to { clip-path: inset(-4cqw -4cqw); } }
+@keyframes intro-rise { from { transform: translateY(1.6cqw); opacity: 0; } }
+@keyframes intro-fly { from { transform: translateX(-30cqw) rotate(-8deg); opacity: 0; } }
+@keyframes intro-slam { from { transform: scale(1.7); opacity: 0; } }
 @keyframes plate-land { from { transform: scale(.5); } to { transform: scale(1); } }
 /* 燈跳的位置都是 HALL_TABLES 裡的圓心（除以 16 換成 cqw） */
 @keyframes hall-hop {

@@ -58,7 +58,7 @@ it('轉動時照順序輪流；伺服器沒給名字就不顯示', () => {
 
 describe('畫在場景裡的名字', () => {
   const draw: ShowDraw = { id: 'd1', phase: 'spinning', prize: '頭獎', image: false, single: true, name: null, voided: false, live: 0, sample: ['王小明', '林志強'] };
-  const show = (over: Partial<Show>): Show => ({ view: 'standby', title: '春酒', n: 3, total: 9, recent: ['陳美麗'], qr: false, brand: '#c8200f', draw: null, ...over });
+  const show = (over: Partial<Show>): Show => ({ view: 'standby', title: '春酒', n: 3, total: 9, recent: ['陳美麗'], qr: false, brand: '#c8200f', draw: null, intro: null, ...over });
   it('摸彩券只印現在可以出現的人：收回待機、關掉姓名、問答時一個都不留', () => {
     expect(ticketNames(show({ view: 'welcome' }))).toEqual(['陳美麗']);
     expect(ticketNames(show({ view: 'welcome', recent: [] }))).toEqual([]);

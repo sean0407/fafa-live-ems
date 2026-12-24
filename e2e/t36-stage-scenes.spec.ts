@@ -15,9 +15,10 @@ test.use(SCENE_ON);
 const SHOTS = process.env.SHOTS;
 const KINDS = [['roundtable', 'hall'], ['ticket', 'box'], ['broadcast', 'wall']] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
-const STATES = ['standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'rules-claim'];
+const INTROS = ['intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare'];
+const STATES = [...INTROS, 'standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'rules-claim'];
 /** 字數是一般情況的：名字與獎項一個字都不能少 */
-const WHOLE = ['standby', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
+const WHOLE = [...INTROS, 'standby', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
 
 let server: ViteDevServer;
 let base = '';
@@ -75,7 +76,7 @@ for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：自訂主色、l
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize(SIZES[1]);
   // 黃的有背景圖（紙縮小、標示在紙外面），藍的沒有（標示在畫面裡，不能壓到字）；藍的順便看只有 18 人的場
-  for (const [primary, extra] of [['#ffd60a', { bg: '1' }], ['#123e9c', { total: '18' }]] as [string, Record<string, string>][]) for (const state of ['standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-long', 'draw-10', 'draw-50']) {
+  for (const [primary, extra] of [['#ffd60a', { bg: '1' }], ['#123e9c', { total: '18' }]] as [string, Record<string, string>][]) for (const state of ['standby', 'intro-portrait', 'intro-text', 'intro-full', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-long', 'draw-10', 'draw-50']) {
     const errors = await open(page, theme, state, { primary, marks: '1', logo: '1', ...extra });
     await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 30_000 });
     await expect(page.locator('.stage-marks')).toContainText('彩排');
@@ -86,6 +87,29 @@ for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：自訂主色、l
     expect(errors).toEqual([]);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${kind}-${state}-${primary.slice(1)}.png` });
   }
+});
+
+for (const [theme, kind] of [...KINDS, ['roundtable', 'flat']] as const) test(`出場 ${kind}：三種類型的進場動畫各不相同，演完字都看得到；減少動態時直接顯示（AC-ENT-04）`, async ({ page }) => {
+  await drawAnyway(page);
+  await page.setViewportSize(SIZES[1]);
+  const extra: Record<string, string> = kind === 'flat' ? { solid: '0' } : {};
+  const moves = () => page.locator('.stage-panel.intro').evaluate((el) => [el.querySelector('.stage-card')!, ...el.querySelectorAll('.stage-title, .intro-photo')].map((x) => getComputedStyle(x).animationName).filter((n) => n !== 'none').join());
+  const seen = new Set<string>();
+  for (const state of ['intro-name', 'intro-landscape', 'intro-text']) {
+    const errors = await open(page, theme, state, extra);
+    if (kind !== 'flat') await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+    seen.add(await moves());
+    if (SHOTS) for (const n of [1, 2, 3]) { await page.screenshot({ path: `${SHOTS}/move-${kind}-${state}-${n}.png` }); await page.waitForTimeout(80); }
+    await page.locator('.stage-panel.intro').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    for (const p of await page.locator('.stage-panel.intro p').all()) expect(await p.evaluate((el) => getComputedStyle(el).transform === 'none' && el.getBoundingClientRect().width > 20)).toBe(true);
+    // 場景真的還在演：第一格出錯的話，之後整面都停在那裡
+    expect(errors, state).toEqual([]);
+  }
+  expect(seen).not.toContain('');
+  expect(seen.size).toBe(3);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, theme, 'intro-landscape', extra);
+  expect(await moves()).toBe('');
 });
 
 for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：轉動時頁面上找不到得獎者，揭曉後才出現`, async ({ page }) => {

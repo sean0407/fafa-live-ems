@@ -35,7 +35,8 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const apply = () => {
     print();
     const d = show.view === 'draw' ? show.draw : null;
-    const now = d ? `${d.id}:${d.phase}` : '';
+    const guest = show.view === 'intro' ? show.intro : null;
+    const now = d ? `${d.id}:${d.phase}` : guest ? `intro:${guest.id}:${guest.kind}` : '';
     if (now !== phase) {
       const watched = d?.phase === 'revealed' && phase === `${d.id}:spinning`;
       phase = now;
@@ -47,6 +48,8 @@ export async function start(setup: StageSetup): Promise<StageShow> {
           tossing = setInterval(() => { if (!document.hidden && !setup.away) pile.toss((turn += 1), 0.66); }, TOSS_MS);
         }
       }
+      // 換一位出場：整箱的券往上拋，表演拋得最高
+      if (guest && !setup.still) pile.toss((turn += 1), guest.kind === 'show' ? 1 : guest.kind === 'guest' ? 0.7 : 0.45);
       if (watched && d.live > 0) paper.pop(d.id.length + d.live * 17);
     }
     if (show.view === 'welcome') {

@@ -28,7 +28,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const paper = new Paper(setup.paper, setup);
   let pinned = '';
   let phase = '';
-  const front = () => show.view === 'draw' || show.view === 'board';
+  const front = () => show.view === 'draw' || show.view === 'board' || show.view === 'intro';
   const tick = ticker((dt) => {
     hall.frame(dt, setup.still);
     if (!front()) return;
@@ -55,7 +55,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       const many = show.draw.phase === 'revealed' && !show.draw.single;
       return { az: 0, el: many ? 0.18 : 0.26, fit: 1, at: [0, 0, 0], fov: LONG, screen: many ? { wide: 0.9, y: 0.42 } : { wide: 0.8, y: 0.375 } };
     }
-    if (show.view === 'board') return { az: 0, el: 0.16, fit: 1, at: [0, 0, 0], fov: LONG, screen: { wide: 0.9, y: 0.42 } };
+    if (show.view === 'board' || show.view === 'intro') return { az: 0, el: 0.16, fit: 1, at: [0, 0, 0], fov: LONG, screen: { wide: 0.9, y: 0.42 } };
     if (show.view === 'welcome') return show.qr
       ? { az: 0.36, el: 0.44, fit: 1.42, at: [0, 1.4, 0], dx: -0.19, dy: -0.02 }
       : { az: 0.42, el: 0.4, fit: 1.42, at: [0, 1.4, 0], dx: -0.19, dy: -0.02 };
@@ -81,13 +81,16 @@ export async function start(setup: StageSetup): Promise<StageShow> {
     else hall.text('歡迎光臨', '');
 
     const d = show.view === 'draw' ? show.draw : null;
-    const now = d ? `${d.id}:${d.phase}` : '';
+    const guest = show.view === 'intro' ? show.intro : null;
+    const now = d ? `${d.id}:${d.phase}` : guest ? `intro:${guest.id}:${guest.kind}` : '';
     if (now !== phase) {
       const watched = d?.phase === 'revealed' && phase === `${d.id}:spinning`;
       phase = now;
       if (d?.phase !== 'revealed') paper.clear();
       hall.spinAt = -1;
-      if (d?.phase === 'spinning') hall.sweep = true; else hall.sweep = false;
+      // 表演：燈光一直掃；主持人、貴賓：燈打在台上，全場鼓掌（貴賓久一點）
+      hall.sweep = d?.phase === 'spinning' || guest?.kind === 'show';
+      if (guest && !first) hall.cheer(guest.kind === 'host' ? 2.5 : 4.5);
       if (watched && d.live > 0) { hall.cheer(4.5); paper.pop(d.id.length + d.live * 17); }
     }
     if (!hall.r.shadowMap.autoUpdate) hall.r.shadowMap.needsUpdate = true;

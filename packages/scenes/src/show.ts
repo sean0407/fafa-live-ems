@@ -24,8 +24,8 @@ export interface ShowDraw {
   sample: readonly string[];
 }
 export interface Show {
-  /** standby 待機、welcome 歡迎牆、draw 抽獎、board 規則與得獎名單、rest 場景休息（問答、圖片、全黑） */
-  view: 'standby' | 'welcome' | 'draw' | 'board' | 'rest';
+  /** standby 待機、welcome 歡迎牆、draw 抽獎、board 規則與得獎名單、intro 出場、rest 場景休息（問答、圖片、全黑） */
+  view: 'standby' | 'welcome' | 'draw' | 'board' | 'intro' | 'rest';
   title: string;
   /** 已報到與名單人數；名單還是空的時 total 是 0 */
   n: number;
@@ -36,6 +36,15 @@ export interface Show {
   qr: boolean;
   brand: string;
   draw: ShowDraw | null;
+  intro: ShowIntro | null;
+}
+/** 出場頁：每一種進場的燈光與動作不同 */
+export interface ShowIntro {
+  /** 換一位就換一個 */
+  id: string;
+  kind: 'host' | 'show' | 'guest';
+  /** 燈牆可以排成大字的名稱；有照片或字太多時是 null（用網頁上的字） */
+  big: string | null;
 }
 export interface StageSetup extends Still {
   /** 畫布放在這裡，大小跟著它 */

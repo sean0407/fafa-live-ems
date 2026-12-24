@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DrawView } from '@fafa/protocol';
+import type { DrawView, StageIntro } from '@fafa/protocol';
 import type { SceneKind } from '@fafa/core/color';
 import { maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import type { Show, ShowDraw, StageSetup, StageShow } from '@fafa/scenes/show';
 import { useReducedMotion } from './motion';
+import { denseIntro } from './StageIntro';
 
 const LOAD = {
   hall: () => import('@fafa/scenes/stage-hall'),
@@ -22,12 +23,12 @@ export function showDraw(draw: DrawView, display: WinnerDisplay, reduced: boolea
 }
 
 /** 舞台（或後台預覽）現在的樣子整理給場景用。畫面名稱照舞台的；問答、圖片、全黑時場景休息。 */
-export function toShow({ view, name, brand, feed, recent, qr, draw, display, reduced }: {
+export function toShow({ view, name, brand, feed, recent, qr, draw, intro = null, display, reduced }: {
   view: string; name: string; brand: string; feed: { n: number; total: number } | null; recent: readonly string[]; qr: boolean;
-  draw: DrawView | null; display: WinnerDisplay; reduced: boolean;
+  draw: DrawView | null; /** 正在出場的那一頁；photo 是真的顯示得出來的照片 */ intro?: StageIntro | null; display: WinnerDisplay; reduced: boolean;
 }): Show {
-  const at = view === 'rules' || view === 'winners' ? 'board' : view === 'standby' || view === 'welcome' || view === 'draw' ? view : 'rest';
-  return { view: at, title: name || '發發互動', n: feed?.n ?? 0, total: feed?.total ?? 0, recent, qr, brand, draw: at === 'draw' && draw ? showDraw(draw, display, reduced) : null };
+  const at = view === 'rules' || view === 'winners' ? 'board' : view === 'standby' || view === 'welcome' || view === 'draw' || (view === 'intro' && intro) ? view as Show['view'] : 'rest';
+  return { view: at, title: name || '發發互動', n: feed?.n ?? 0, total: feed?.total ?? 0, recent, qr, brand, draw: at === 'draw' && draw ? showDraw(draw, display, reduced) : null, intro: at === 'intro' && intro ? { id: intro.id, kind: intro.kind, big: intro.photo || denseIntro(intro) ? null : intro.name } : null };
 }
 
 /** 開了省流量模式：場景要多抓約 200 KB 的程式，不抓 */

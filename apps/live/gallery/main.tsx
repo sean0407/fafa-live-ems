@@ -12,7 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { DEFAULT_WINNER_DISPLAY, type WinnerDisplay } from '@fafa/core/winner';
 import { toShow } from '@fafa/ui/stage-scene';
 import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
-import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/protocol';
+import type { DrawPrize, DrawView, DrawWinner, QuizView, StageIntro as IntroPage, TeamView } from '@fafa/protocol';
 import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
 import { HOLD } from '../src/Rescue';
 import { StageDraw } from '@fafa/ui/stage-draw';
@@ -69,10 +69,13 @@ const picture = (w: number, h: number, text: string) => {
 const pic = (w: number, h: number, text: string): Shot => ({ view: 'image', node: () => <StagePicture src={picture(w, h, text)} /> });
 
 const face = (w: number, h: number) => svg(`<rect width="${w}" height="${h}" fill="#cfd9e6"/><rect x="5" y="5" width="${w - 10}" height="${h - 10}" fill="none" stroke="#b3261e" stroke-width="10"/><circle cx="${w / 2}" cy="${h * 0.38}" r="${Math.min(w, h) * 0.2}" fill="#8a6d5a"/><ellipse cx="${w / 2}" cy="${h}" rx="${Math.min(w, h) * 0.42}" ry="${h * 0.36}" fill="#1c2f7a"/>`, w, h);
-const intro = (over: Partial<Parameters<typeof StageIntro>[0]['intro']>, photo: string | null = null): Shot => ({ view: 'intro', node: () => <StageIntro intro={{ kind: 'guest', name: '林美華', title: '總經理', line: '感謝大家這一年的努力', ...over }} photo={photo} /> });
+const intro = (over: Partial<Parameters<typeof StageIntro>[0]['intro']>, photo: string | null = null): Shot => {
+  const i = { id: 'i', kind: 'guest' as const, name: '林美華', title: '總經理', line: '感謝大家這一年的努力', ...over, photo };
+  return { view: 'intro', i, node: () => <StageIntro intro={i} photo={photo} /> };
+};
 const LONG_INTRO = { name: 'Alexandria Montgomery-Wellington 歐陽菲菲菲菲', title: '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展與企業社會責任推動委員會主委', line: '從第一間辦公室開始一路陪著公司走過二十年，帶領團隊完成三次轉型，今晚要親自為大家揭曉年度最大獎並分享明年的三個新目標' };
 
-interface Shot { view: StageViewName; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
+interface Shot { view: StageViewName; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; /** 給立體場景用的出場頁 */ i?: IntroPage; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
 const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: () => <StageDraw draw={d} display={display} /> });
 const withNo = (ws: DrawWinner[]) => ws.map((w, i) => ({ ...w, e: String(100 + i * 37).slice(-3) }));
 const q = (v: QuizView): Shot => ({ view: 'quiz', node: (look) => <StageQuiz view={v} skew={0} theme={look.theme} /> });
@@ -214,7 +217,7 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   // solid=1：演立體場景（要真的顯示卡）；seated 只有歡迎牆用
   const solid = params.get('solid') === '1';
   const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : null };
-  const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
+  const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
     <StageView show={show} flat={!solid} look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
       {shot.node(look)}

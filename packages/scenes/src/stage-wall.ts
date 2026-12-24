@@ -87,6 +87,21 @@ export async function start(setup: StageSetup): Promise<StageShow> {
     };
   };
 
+  /** 進場：主持人是聚光燈打開、貴賓是幕從中間拉開、表演是字衝到定位 */
+  const enter = (kind: 'host' | 'show' | 'guest', then: Draw): Draw => (g, w, h, t) => {
+    // 第一格的時間可能比換節目的時間早一點點（負的）
+    const k = setup.still ? 1 : Math.max(0, Math.min(1, t / 0.9)), e = 1 - (1 - k) ** 3, { mid } = area(h);
+    if (k >= 1) { then(g, w, h, t); return; }
+    g.save();
+    if (kind === 'show') { const s = 2.4 - 1.4 * e; g.translate(w / 2, mid); g.scale(s, s); g.translate(-w / 2, -mid); } else {
+      g.beginPath();
+      if (kind === 'host') g.arc(w / 2, mid, e * w * 0.62, 0, Math.PI * 2); else g.rect(w / 2 - (e * w) / 2, 0, e * w, h);
+      g.clip();
+    }
+    then(g, w, h, t);
+    g.restore();
+  };
+
   /** 燈牆排得出這段字就收起網頁上的同一段（報讀軟體仍讀得到） */
   const light = (on: boolean) => frame.toggleAttribute('data-lit', on);
   let was = '';
@@ -112,6 +127,16 @@ export async function start(setup: StageSetup): Promise<StageShow> {
     }
     was = '';
     if (show.view === 'welcome') { light(show.total > 0); wall.play('crowd', show.total > 0 ? crowd : field(false, null, false)); return; }
+    if (show.view === 'intro' && show.intro) {
+      const { id, kind, big: name } = show.intro, brand = litColor(show.brand);
+      const lines = name === null ? null : fits(name, 3);
+      light(lines !== null);
+      // 主持人是白字、貴賓是琥珀色慢慢掃過光、表演是主色加上滿場的光點
+      const body = !lines ? field(kind === 'show', null, false)
+        : kind === 'host' ? lit(lines, () => WHITE, tone(show.brand, 0.32)) : kind === 'guest' ? lit(lines, sweep(AMBER), '#241005') : field(true, lines, false);
+      wall.play(`intro${id}${kind}${name}${brand}`, enter(kind, body), true);
+      return;
+    }
     if (show.view === 'board') { light(false); wall.play('board', field(false, null, false)); return; }
     const lines = fits(show.title, 3);
     light(lines !== null);
