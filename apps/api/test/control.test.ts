@@ -270,8 +270,13 @@ describe('主控權（AC-OFF-07）', () => {
       const r = await api('POST', `/api/events/${ev.id}/room-token`, { role: 'console', device });
       expect(JSON.parse(atob((r.json.token as string).split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))).d, String(device)).toBeUndefined();
     }
-    // 舞台的憑證不帶裝置
+    // 舞台的憑證也帶裝置編號（顧場畫面分辨是哪一台），但就算和主控同一台，也不能拿來操作
+    expect((await live(ev.id, 'control/take', A)).status).toBe(200);
     const st = await api('POST', `/api/events/${ev.id}/room-token`, { role: 'stage', device: A });
-    expect(JSON.parse(atob((st.json.token as string).split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/'))).d).toBeUndefined();
+    expect(JSON.parse(atob((st.json.token as string).split('.')[0]!.replace(/-/g, '+').replace(/_/g, '/')))).toMatchObject({ r: 'stage', d: A });
+    for (const path of ['control', 'control/take', 'draw/start']) {
+      const r = await call('POST', `/api/live/${ev.id}/${path}`, { body: {}, headers: { authorization: `Room ${st.json.token as string}` } });
+      expect(r.status, path).toBe(403);
+    }
   });
 });
