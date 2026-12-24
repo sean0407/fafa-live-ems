@@ -46,7 +46,7 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
