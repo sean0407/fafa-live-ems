@@ -123,7 +123,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   }
 
   // 自訂網域第一次生效要等憑證，給久一點
-  const back = await readBackUntil(io, production.url, sha, mode === 'first' ? 40 : 10);
+  const back = await readBackUntil(io, production.url, sha, mode === 'first' ? 40 : 10, deploy);
   const missing = missingHeaders(back.headers);
   const checks = [
     { name: '線上就是這個 commit', ok: back.version === sha, detail: back.version === sha ? '' : `線上版本：${typeof back.version === 'string' ? back.version.slice(0, 7) : '讀不到'}` },

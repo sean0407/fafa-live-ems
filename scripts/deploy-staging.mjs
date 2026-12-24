@@ -66,10 +66,11 @@ try {
   if (afterRestore) await inDatabase((query) => guardEvents(io, staging, query, 'after-restore', { takeover }));
   const claim = afterRestore ? await inDatabase((query) => claimDeploy(query, head, previous)) : null;
   if (claim) await inDatabase((query) => holdsClaim(query, claim));
-  if (wranglerDeploy(io, { config: staging, environment: 'staging', wranglerConfig, secrets, head }).status !== 0) fail(`wrangler deploy 失敗。${claim ? AGAIN : ''}`);
+  const deploy = wranglerDeploy(io, { config: staging, environment: 'staging', wranglerConfig, secrets, head });
+  if (deploy.status !== 0) fail(`wrangler deploy 失敗。${claim ? AGAIN : ''}`);
 
   // 7. 線上讀回（新的 workers.dev 網址生效可能要一兩分鐘，最多重試 90 秒）
-  const result = await readBackUntil(io, staging.url, head);
+  const result = await readBackUntil(io, staging.url, head, 10, deploy);
   console.log(`已部署 commit ${head.slice(0, 7)} 到 ${staging.url}`);
   console.log(`讀回：${result.ok ? '網站、API、資料庫連線都正常，線上就是這個 commit' : `失敗（線上版本：${result.version ?? '讀不到'}）`}；安全標頭 ${result.csp ? '有' : '沒有'}`);
   console.log(nearLine(result.near));

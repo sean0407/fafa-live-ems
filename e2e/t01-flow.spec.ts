@@ -161,6 +161,8 @@ test('頁面與 API 都帶安全標頭，而且頁面沒有違反內容安全政
     await page.waitForLoadState('networkidle');
   }
   const api = await page.request.get('/api/health');
+  // 要查資料庫的請求真的轉給靠近資料庫的那一份：設定壞了時前台會自己處理，畫面看不出來
+  expect((await page.request.get('/api/pricing')).headers()['x-fafa-near']).toBe('1');
   expect(api.headers()['x-content-type-options']).toBe('nosniff');
   expect(violations).toEqual([]);
 });

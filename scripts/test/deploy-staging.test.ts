@@ -17,7 +17,7 @@ const HYPERDRIVE = 'ab'.repeat(16);
 let dir = '';
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = ''; });
 
-interface Fake { dirty?: string; remote?: string; caching?: boolean; user?: string; limit?: number; guard?: unknown; build?: number; wrangler?: number; version?: string; csp?: boolean; database?: string; state?: string; db?: 'down' | 'no-password'; dbHost?: string; events?: number; /** 建置之後才開始的活動 */ late?: number; args?: string[]; typed?: string }
+interface Fake { dirty?: string; remote?: string; caching?: boolean; user?: string; limit?: number; guard?: unknown; build?: number; wrangler?: number; /** 線上是上一次部署的（commit 相同） */ before?: boolean; /** 查價格的狀態碼 */ prices?: number; near?: boolean; version?: string; csp?: boolean; database?: string; state?: string; db?: 'down' | 'no-password'; dbHost?: string; events?: number; /** 建置之後才開始的活動 */ late?: number; args?: string[]; typed?: string }
 
 function deploy(fake: Fake = {}) {
   dir = mkdtempSync(join(tmpdir(), 'fafa-deploy-test-'));
@@ -47,11 +47,12 @@ exit ${fake.wrangler ?? 0}`);
     'https://api.supabase.com/v1/projects/abcref/api-keys': [{ type: 'publishable', api_key: 'sb_publishable_test' }],
     'https://demo.example.test/api/ops/deploy-check': fake.guard ?? { ok: true, reason: null, version: fake.database ?? fake.version ?? HEAD },
     'https://demo.example.test/api/health': { ok: true, version: fake.version ?? HEAD },
+    'https://demo.example.test/api/pricing': { tiers: [] },
     'https://demo.example.test/app/': '<!doctype html>',
   };
   // --import 會帶到子程序（部署保護是另外開的 node）；等重試的時間縮成 0
   writeFileSync(join(dir, 'fake.mjs'), `
-    import { appendFileSync, readFileSync } from 'node:fs';
+    import { appendFileSync, existsSync, readFileSync } from 'node:fs';
     const answers = ${JSON.stringify(answers)};
     const later = globalThis.setTimeout;
     globalThis.setTimeout = (fn, ms, ...a) => later(fn, ms === 9000 ? 0 : ms, ...a);
@@ -79,7 +80,11 @@ exit ${fake.wrangler ?? 0}`);
       appendFileSync(${JSON.stringify(calls)}, 'fetch ' + url + '\\n');
       const hit = Object.keys(answers).find((k) => url.startsWith(k));
       if (!hit) throw new Error('測試沒有準備這個網址的回應');
-      const v = answers[hit];
+      let v = answers[hit];
+      // 部署之後，線上回的配對碼就是送上去的設定檔裡的那一個
+      const sent = existsSync(${JSON.stringify(join(dir, 'config-seen.jsonc'))}) ? /"DEPLOY_PAIR":"([^"]+)"/.exec(readFileSync(${JSON.stringify(join(dir, 'config-seen.jsonc'))}, 'utf8'))?.[1] : null;
+      if (/health|deploy-check/.test(hit)) v = { ...v, deploy: ${fake.before === true} ? 'old-pair' : sent };
+      if (hit.endsWith('/api/pricing')) return Response.json(v, { status: ${fake.prices ?? 200}, headers: ${fake.near === false ? '{}' : "{ 'x-fafa-near': '1' }"} });
       return typeof v === 'string'
         ? new Response(v, { headers: ${fake.csp === false ? '{}' : "{ 'content-security-policy': \"default-src 'self'\" }"} })
         : Response.json(v);
@@ -105,13 +110,13 @@ describe('測試環境部署指令', () => {
       'fetch https://api.supabase.com/v1/projects/abcref/api-keys?reveal=false',
       // 先靠近資料庫的那一份，再前台
       ...Array.from({ length: 2 }, () => `npx wrangler deploy --config <暫存檔> --secrets-file <暫存檔> --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:staging --message commit ccccccc`),
-      'fetch https://demo.example.test/api/health', 'fetch https://demo.example.test/api/ops/deploy-check', 'fetch https://demo.example.test/app/',
+      'fetch https://demo.example.test/api/health', 'fetch https://demo.example.test/api/ops/deploy-check', 'fetch https://demo.example.test/api/pricing', 'fetch https://demo.example.test/app/',
     ]);
     expect(JSON.parse(r.seen('secrets-seen.json')!)).toEqual({ ROOM_SECRET: 'room-test', SUPABASE_URL: 'https://abcref.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' });
     expect(r.seen('config-seen.jsonc')).toContain(`"id": "${HYPERDRIVE}"`);
     expect(r.seen('config-seen.jsonc')).toContain('"workers_dev": true');
     expect(r.seen('config-seen.jsonc')).toContain('"services": [{"binding":"API","service":"fafa-live-near-db"}]');
-    expect(r.out).toContain('注意：靠近資料庫的那一份沒有接上');
+    expect(r.out).toContain('查資料庫的請求：由靠近資料庫的那一份處理');
     // 網頁不進程式：這個環境的登入服務網址寫在一起送上去的標頭檔裡，專案裡的那一份不動
     expect(r.seen('config-seen.jsonc')).toMatch(/"directory": "[^"]*fafa-deploy-[^"]*\/public"/);
     expect(r.seen('headers-seen.txt')).toContain("connect-src 'self' https://abcref.supabase.co;");
@@ -185,7 +190,16 @@ describe('測試環境部署指令', () => {
     // 部署檢查一直是舊版留在暫存裡的答案：不能當成新版連得到資料庫
     const stale = deploy({ database: 'old' });
     expect([stale.code, stale.out]).toEqual([1, expect.stringContaining('讀回：失敗')]);
+    // commit 相同、但答的是上一次部署的（還原資料庫後重新部署）：不能當成新的那一次
+    const before = deploy({ before: true });
+    expect([before.code, before.out]).toEqual([1, expect.stringContaining('讀回：失敗')]);
+    // 靠近資料庫的那一份查不到資料庫：等於所有功能都壞了
+    const broken = deploy({ prices: 500 });
+    expect([broken.code, broken.out]).toEqual([1, expect.stringContaining('讀回：失敗')]);
+    // 沒接上只是比較慢：等過了還是沒有，照樣算成功，但要說
+    const apart = deploy({ near: false });
+    expect([apart.code, apart.out]).toEqual([0, expect.stringContaining('注意：靠近資料庫的那一份沒有接上')]);
     const bare = deploy({ csp: false });
     expect([bare.code, bare.out]).toEqual([1, expect.stringContaining('安全標頭 沒有')]);
-  });
+  }, 60_000);
 });

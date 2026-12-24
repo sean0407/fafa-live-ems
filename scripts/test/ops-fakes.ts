@@ -77,6 +77,8 @@ export function world() {
     /** 部署之後端點的回答（沒設就照 guard）；stale：先回幾次舊版留在暫存裡的答案 */
     after: undefined as { ok: unknown; reason: unknown } | number | undefined,
     stale: 0,
+    /** 查資料庫的請求有沒有轉到靠近資料庫的那一份 */
+    near: true,
     hyperdrive: { caching: { disabled: true }, origin_connection_limit: 10, origin: { host: POOLER, port: 5432, database: 'postgres', user: `fafa_app.${production.supabaseRef}` } },
     workerSecrets: ['ROOM_SECRET', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'],
     schedules: [{ cron: '* * * * *' }],
@@ -194,6 +196,8 @@ export function fakeIo(w: World) {
     throw new Error(`沒有準備這個指令：${cmd} ${line}`);
   }
 
+  /** 線上回的配對碼：最後送上去的設定檔裡的那一個 */
+  const pair = () => /"DEPLOY_PAIR":"([^"]+)"/.exec(w.configSeen)?.[1] ?? null;
   async function fetchFake(input: string | URL, init: RequestInit = {}): Promise<Response> {
     const url = new URL(String(input));
     w.calls.push(`fetch ${url}`);
@@ -221,7 +225,8 @@ export function fakeIo(w: World) {
     if (url.host === 'staging.example.test' && url.pathname === '/api/ops/deploy-check') return Response.json({ ok: true, reason: null, version: w.stagingVersion });
     if (url.host === 'staging.example.test' && url.pathname === '/') return new Response(w.home, { headers: w.headers });
     if (url.host === 'live.example.test') {
-      if (url.pathname === '/api/health') return Response.json({ ok: true, version: w.deployed ?? (w.wranglerRan ? HEAD : OLD) });
+      if (url.pathname === '/api/health') return Response.json({ ok: true, version: w.deployed ?? (w.wranglerRan ? HEAD : OLD), deploy: pair() });
+      if (url.pathname === '/api/pricing') return Response.json({ tiers: [] }, { headers: w.near ? { 'x-fafa-near': '1' } : {} });
       if (url.pathname === '/api/ops/deploy-check') {
         const version = w.deployed ?? (w.wranglerRan ? HEAD : OLD);
         const say = w.wranglerRan ? w.after ?? (typeof w.guard === 'object' && w.guard ? w.guard : { ok: true, reason: null }) : w.guard;
@@ -230,7 +235,7 @@ export function fakeIo(w: World) {
         if (say === null) return new Response('', { status: 404 });
         if (typeof say === 'number') return Response.json({ ok: false, reason: null, version }, { status: say });
         if (w.wranglerRan && w.stale > 0) { w.stale -= 1; return Response.json({ ok: true, reason: null, version: OLD }); }
-        return Response.json({ ...say, version });
+        return Response.json({ ...say, version, deploy: pair() });
       }
       return new Response(url.pathname === '/' ? w.home : '<html></html>', { status: w.pages[url.pathname] ?? 200, headers: w.headers });
     }

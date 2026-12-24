@@ -1,4 +1,4 @@
-import { NEAR, askNear, refuseOther } from './near.js';
+import { NEAR, askNear, fromFront } from './near.js';
 import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -59,7 +59,8 @@ app.use('*', async (c, next) => {
   c.res = res;
 });
 
-app.use('/api/*', async (c, next) => refuseOther(c) ?? (await askNear(c)) ?? next());
+// 要查資料庫的 API 轉給靠近資料庫的那一份（near.ts）
+app.use('*', async (c, next) => fromFront(c) ?? (c.req.path.startsWith('/api/') ? await askNear(c) : null) ?? next());
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -148,14 +149,15 @@ function personalLink(origin: string, eventCode: string, code: string): string {
 }
 
 // ---------------------------------------------------------------- 公開
-// version：部署時帶進來的 commit，讓部署腳本確認線上真的是這一版（AC-OPS-02）
-app.get('/api/health', (c) => c.json({ ok: true, version: c.env.BUILD_COMMIT ?? null }));
+// version：部署時帶進來的 commit，讓部署腳本確認線上真的是這一版（AC-OPS-02）。
+// deploy：這一次部署的配對碼。還原資料庫後重新部署時 commit 沒變，要靠它分辨是不是新的那一次
+app.get('/api/health', (c) => c.json({ ok: true, version: c.env.BUILD_COMMIT ?? null, deploy: c.env.DEPLOY_PAIR ?? null }));
 
 /** 部署前檢查：只回答能不能部署，不透露是哪場活動。 */
 app.get('/api/ops/deploy-check', async (c) => {
   // 結果暫存 15 秒，避免被人拿來一直開資料庫連線。
   const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
-  const key = new Request(new URL('/api/ops/deploy-check', c.req.url).toString());
+  const key = new Request(new URL(`/api/ops/deploy-check?${c.env.DEPLOY_PAIR ?? ''}`, c.req.url).toString());
   const hit = await cache?.match(key);
   if (hit) return hit;
   const rows = await withTx(c.env, {}, (q) =>
@@ -171,7 +173,7 @@ app.get('/api/ops/deploy-check', async (c) => {
   const blocked = deployBlockReason(events, new Date()) !== null;
   // 對外只說能不能部署，不說明是哪一種情況
   // version：部署後讀回靠它分辨這是新版答的，還是部署前留在暫存裡的
-  const res = c.json({ ok: !blocked, reason: blocked ? '有活動進行中或即將開始' : null, version: c.env.BUILD_COMMIT ?? null });
+  const res = c.json({ ok: !blocked, reason: blocked ? '有活動進行中或即將開始' : null, version: c.env.BUILD_COMMIT ?? null, deploy: c.env.DEPLOY_PAIR ?? null });
   res.headers.set('cache-control', 'public, max-age=15');
   if (cache) c.executionCtx.waitUntil(cache.put(key, res.clone()));
   return res;
@@ -3767,6 +3769,8 @@ const SPA_ROOTS = ['/app', '/live', '/a'];
 const unlisted = (res: Response) => { const out = new Response(res.body, res); out.headers.set('x-robots-tag', 'noindex'); return out; };
 
 app.all('*', async (c) => {
+  // 沒有這個 API：在這裡就回答，不去找靜態檔（靠近資料庫的那一份沒有靜態檔）
+  if (c.req.path.startsWith('/api/')) return noStore(err('找不到這個功能。請重新整理頁面再試一次。', 404));
   let res = await c.env.ASSETS.fetch(c.req.raw);
   // 「找不到」不准留著：剛換版的幾秒內問到還沒換好的主機，留著的話之後一直都是找不到
   if (res.status === 404) { res = new Response(res.body, res); res.headers.set('cache-control', 'no-store'); }

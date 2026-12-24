@@ -88,7 +88,7 @@ describe('正式環境設定檔', () => {
 
 describe('同一套程式部署成兩份', () => {
   const base = productionWranglerConfig(read('../../apps/api/wrangler.jsonc'), production);
-  const { front, near } = nearConfigs(base, 'p1');
+  const { front, alone, near } = nearConfigs(base, 'p1');
   const n = JSON.parse(near) as Record<string, unknown> & { durable_objects: { bindings: { script_name: string }[] } };
 
   it('靠近資料庫的那一份：在資料庫旁邊、沒有對外網址、不重複跑排程、房間物件用前台的', () => {
@@ -97,17 +97,28 @@ describe('同一套程式部署成兩份', () => {
     expect(n.durable_objects.bindings.map((b) => b.script_name)).toEqual(['fafa-live', 'fafa-live', 'fafa-live']);
   });
   it('前台：只多綁那一份，其他不變', () => {
-    expect(front.replace(/\n {2}"services": [^\n]+\n {2}"vars": [^\n]+/, '')).toBe(base);
+    expect(front.replace(/\n {2}"services": [^\n]+/, '')).toBe(alone);
+    expect(alone.replace(/\n {2}"vars": [^\n]+/, '')).toBe(base);
     expect(front).toContain('"vars": {"DEPLOY_PAIR":"p1"}');
     expect(front).not.toContain('"placement"');
     expect(() => nearConfigs('{}', 'p1')).toThrow();
   });
   it('那一份部署失敗（第一次部署時前台還不在）：前台照樣部署，不綁它，全部自己處理', async () => {
     const seen: string[] = [];
-    const io = { run: (_c: string, args: string[]) => { const text = readFileSync(args[args.indexOf('--config') + 1]!, 'utf8'); seen.push(text); return { status: text.includes('near-db"') ? 1 : 0, out: '', err: '' }; } };
+    const said: string[] = [];
+    const io = { log: (l: string) => { said.push(l); }, run: (_c: string, args: string[]) => { const text = readFileSync(args[args.indexOf('--config') + 1]!, 'utf8'); seen.push(text); return { status: text.includes('near-db"') ? 1 : 0, out: '', err: 'script fafa-live not found, token x' }; } };
     const r = wranglerDeploy(io as never, { config: { ...production, secret: () => 'x' } as never, environment: 'production', wranglerConfig: base, secrets: { SUPABASE_URL: 'https://a.supabase.co' } as never, head: HEAD });
     expect([r.status, r.near, seen.length]).toEqual([0, false, 2]);
     expect(seen[1]).not.toContain('"services"');
+    // 配對碼照樣有：讀回時要認得出是這一次部署
+    expect(seen[1]).toContain(`"DEPLOY_PAIR":"${r.pair}"`);
+    expect(said.join()).toContain('not found');
+  });
+  it('部署第一份時被按 Ctrl-C（沒有結束代碼）：停下來，不接著部署前台', () => {
+    let runs = 0;
+    const io = { log: () => {}, run: () => { runs += 1; return { status: null, out: '', err: '' }; } };
+    expect(() => wranglerDeploy(io as never, { config: { ...production, secret: () => 'x' } as never, environment: 'production', wranglerConfig: base, secrets: { SUPABASE_URL: 'https://a.supabase.co' } as never, head: HEAD })).toThrow(/部署被中斷/);
+    expect(runs).toBe(1);
   });
 });
 

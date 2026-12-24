@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pageFiles } from '../../apps/api/src/page-files.ts';
 import { PLACEHOLDER, POOLER_HOST } from './env-config.mjs';
-import { ROOT, writeNew } from './io.mjs';
+import { ROOT, tail, writeNew } from './io.mjs';
 
 /** 沒有還沒 commit 的改動。 */
 export function assertClean(git) {
@@ -105,7 +105,7 @@ const NEAR_REGION = 'aws:ap-northeast-1';
 
 /**
  * 同一套程式部署成兩份（apps/api/src/near.ts）。從一份設定產生兩份：
- * front：原本的設定，多綁一個 API 指到另一份。
+ * front：原本的設定，多綁一個 API 指到另一份。alone：不綁，全部自己處理。
  * pair 是這一次部署的配對碼：兩份對得上，前台才會轉過去。
  * near：沒有對外網址、沒有靜態檔、沒有排程；房間物件用前台那一份的，不另外開。
  */
@@ -114,8 +114,10 @@ export function nearConfigs(config, pair) {
   const parts = config.split(`"name": ${JSON.stringify(name)},`);
   if (parts.length !== 2) throw new Error('wrangler.jsonc 裡找不到唯一的 name 設定。');
   const near = `${name}-near-db`;
+  const head = `"name": ${JSON.stringify(name)},\n  "vars": ${JSON.stringify({ DEPLOY_PAIR: pair })},`;
   return {
-    front: parts.join(`"name": ${JSON.stringify(name)},\n  "services": [${JSON.stringify({ binding: 'API', service: near })}],\n  "vars": ${JSON.stringify({ DEPLOY_PAIR: pair })},`),
+    alone: parts.join(head),
+    front: parts.join(`${head}\n  "services": [${JSON.stringify({ binding: 'API', service: near })}],`),
     near: JSON.stringify({
       ...rest, name: near, workers_dev: false, preview_urls: false, placement: { region: NEAR_REGION }, vars: { NEAR_DB: '1', DEPLOY_PAIR: pair },
       durable_objects: { bindings: objects.bindings.map((b) => ({ ...b, script_name: name })) },
@@ -125,7 +127,7 @@ export function nearConfigs(config, pair) {
 
 /**
  * 部署一次。先部署靠近資料庫的那一份，再部署前台；前一份失敗不擋（第一次部署時前台還不在，它綁不到房間物件），
- * 前台就不綁它、全部自己處理，下一次部署會接上。回傳前台的結果，near 是有沒有接上。
+ * 前台就不綁它、全部自己處理，下一次部署會接上。回傳前台的結果；near 是有沒有接上，pair 是配對碼，讀回時用。
  * 設定檔與密鑰放在這一次專用、只有自己能讀的暫存資料夾，用完就刪：
  * 不碰專案裡維護者自己的 wrangler.<環境>.jsonc，兩個人同時部署也不會互相蓋掉。
  * 正式環境另外帶官網的網域：只有從這個網址打開才給搜尋引擎收錄（法務頁還是草稿時仍然不收錄）。
@@ -142,8 +144,9 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
     // 網頁的安全標頭裡有這個環境的登入服務網址：在自己的一份靜態檔上產生
     cpSync(join(ROOT, 'apps/api/public'), join(dir, 'public'), { recursive: true });
     for (const [name, content] of Object.entries(pageFiles(secrets.SUPABASE_URL))) writeFileSync(join(dir, 'public', name), content);
+    const pair = randomUUID();
     const plain = absolutePaths(wranglerConfig, join(dir, 'public'));
-    const both = nearConfigs(plain, randomUUID());
+    const both = nearConfigs(plain, pair);
     const configFile = join(dir, 'wrangler.jsonc');
     const nearFile = join(dir, 'wrangler.near.jsonc');
     const secretsFile = join(dir, 'secrets.json');
@@ -153,9 +156,13 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
       cwd: join(ROOT, 'apps/api'),
       env: { CLOUDFLARE_API_TOKEN: config.secret('cloudflareToken'), CLOUDFLARE_ACCOUNT_ID: config.accountId },
     });
-    const near = deploy(nearFile).status === 0;
-    writeNew(configFile, near ? both.front : plain);
-    return { ...deploy(configFile), near };
+    const first = deploy(nearFile);
+    // 沒有結束代碼：被人按 Ctrl-C 或被系統中斷。不能當成失敗、接著部署前台
+    if (first.status === null) throw new Error('部署被中斷，前台沒有更新，線上還是原本的版本。');
+    const near = first.status === 0;
+    if (!near) io.log(`靠近資料庫的那一份沒有部署成功，前台照樣部署：\n${tail(first, Object.values(secrets).concat(config.accountId, config.supabaseRef, config.hyperdriveId, config.secret('cloudflareToken')))}`);
+    writeNew(configFile, near ? both.front : both.alone);
+    return { ...deploy(configFile), near, pair };
   } finally {
     cleanup();
     process.off('exit', cleanup);
@@ -167,32 +174,37 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
 export async function databaseAnswer(io, url) {
   const res = await io.fetch(`${url}/api/ops/deploy-check`, { cache: 'no-store', redirect: 'manual' });
   const v = res.status === 200 ? await res.json().catch(() => null) : null;
-  const near = res.headers.get('x-fafa-near') === '1';
-  return typeof v?.ok === 'boolean' ? { answered: true, near, version: typeof v.version === 'string' ? v.version : null } : { answered: false, near, version: null };
+  return typeof v?.ok === 'boolean' ? { answered: true, version: typeof v.version === 'string' ? v.version : null, deploy: v.deploy } : { answered: false, version: null };
 }
 
 /**
  * 線上讀回一次：commit、資料庫、頁面與安全標頭。
- * 部署檢查端點的回應會暫存 15 秒：要是這一版答的才算數，不然看到的可能是部署前的舊答案。
+ * 部署檢查端點的回應會暫存 15 秒：要是這一版、這一次部署答的才算數，不然看到的可能是部署前的舊答案
+ * （還原資料庫後重新部署時 commit 沒變，舊的那一次連的是舊資料庫）。pair 沒給就只看 commit（退版）。
  */
-export async function readBack(io, url, head) {
+export async function readBack(io, url, head, pair) {
   const health = await io.fetch(`${url}/api/health`, { cache: 'no-store' });
-  const version = health.status === 200 ? (await health.json().catch(() => null))?.version ?? null : null;
+  const h = health.status === 200 ? await health.json().catch(() => null) : null;
+  const version = h?.version ?? null;
+  const same = (v) => pair === undefined || v === pair;
   const db = await databaseAnswer(io, url);
-  const database = db.answered && db.version === head;
+  // 價格表公開、每次都查資料庫，而且會轉給靠近資料庫的那一份：兩份都要連得到資料庫
+  const prices = await io.fetch(`${url}/api/pricing`, { cache: 'no-store' });
+  const near = prices.headers.get('x-fafa-near') === '1';
+  const database = db.answered && db.version === head && same(db.deploy) && prices.status === 200;
   const page = await io.fetch(`${url}/app/`);
-  return { version, database, near: db.near, page: page.ok, headers: page.headers, ok: version === head && database && page.ok, csp: !!page.headers.get('content-security-policy') };
+  return { version, database, near, page: page.ok, headers: page.headers, ok: version === head && same(h?.deploy) && database && page.ok, csp: !!page.headers.get('content-security-policy') };
 }
 
 /** 部署後印一行：查資料庫的請求有沒有走靠近資料庫的那一份。沒有也能用，只是比較慢，不算部署失敗。 */
-export const nearLine = (near) => (near ? '查資料庫的請求：由靠近資料庫的那一份處理' : '注意：靠近資料庫的那一份沒有接上，現在由前台自己查（功能正常，比較慢）。第一次部署一定是這樣，再部署一次就會接上。');
+export const nearLine = (near) => (near ? '查資料庫的請求：由靠近資料庫的那一份處理' : '注意：靠近資料庫的那一份沒有接上，現在由前台自己查（功能正常，比較慢）。正式環境第一次部署一定是這樣，再部署一次就會接上；不是第一次的話，看上面印出的原因。');
 
-/** 新版生效可能要一兩分鐘：隔 9 秒重試，最多 tries 次。 */
-export async function readBackUntil(io, url, head, tries = 10) {
+/** 新版生效可能要一兩分鐘：隔 9 秒重試，最多 tries 次。near：這次有部署靠近資料庫的那一份，也等它接上（等不到不算失敗）。 */
+export async function readBackUntil(io, url, head, tries = 10, { pair, near = false } = {}) {
   let result = { ok: false, csp: false, version: null, database: false, near: false, page: false, headers: new Headers() };
-  for (let i = 0; i < tries && !result.ok; i++) {
+  for (let i = 0; i < tries && !(result.ok && (result.near || !near)); i++) {
     if (i > 0) await io.sleep(9000);
-    result = await readBack(io, url, head).catch(() => result);
+    result = await readBack(io, url, head, pair).catch(() => result);
   }
   return result;
 }

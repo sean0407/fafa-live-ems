@@ -343,6 +343,9 @@ test('歡迎牆原本顯示全名、主辦在沒有人連線時改成不顯示�
   await expect(page.getByTestId('self-options').getByRole('status')).toHaveText('已儲存。');
   await openCheckin(page);
   const bearer = { authorization: `Bearer ${await accessToken(page)}`, 'x-org-id': (await dbAdmin('select org_id from events where id = $1', [eventId]))[0]!.org_id as string };
+  // 審查回歸：登入後呼叫不存在的功能（舊分頁、打錯）回 404，不是 500；而且真的是靠近資料庫的那一份答的
+  const none = await page.request.get('/api/events/nothing/here/at-all', { headers: bearer });
+  expect([none.status(), none.headers()['x-fafa-near']]).toEqual([404, '1']);
   const token = async () => ((await (await page.request.post(`/api/events/${eventId}/room-token`, { headers: bearer, data: { role: 'stage' } })).json()) as { token: string }).token;
   /** 連上房間，回傳收到的前幾個訊息（原樣）。 */
   const listen = async (ms: number) => page.evaluate(async ({ path, tk, ms }) => new Promise<{ t: string; checkin?: { recent: string[] }; recent?: string[] }[]>((resolve) => {
