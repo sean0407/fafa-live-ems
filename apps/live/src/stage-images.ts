@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MEDIA } from './offline-store';
 import type { Scene, StageImage, StageIntro } from '@fafa/protocol';
 
 // 舞台圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕、舞台切換時顯示。
@@ -14,6 +15,21 @@ const IMAGE_SLOW_MS = 8_000;
 const PHOTO_SLOW_MS = 1_500;
 
 export interface ImageList { images: StageImage[]; intros: StageIntro[]; /** 這一份是什麼時候開始問的 */ asked: number }
+
+/** 伺服器的回答。換版的那幾分鐘、退版時，舊的伺服器不會給 intros：當作沒有出場頁，舞台不能因此整個壞掉。 */
+export const toList = (v: { images: StageImage[]; intros?: StageIntro[] }, asked: number): ImageList => ({ images: v.images, intros: v.intros ?? [], asked });
+
+/** 存在這台電腦、但清單上已經沒有的出場照片（刪掉或換過的）：是個資，不能一直留著 */
+export const oldPhotos = (eventId: string, kept: string[], intros: StageIntro[]): string[] =>
+  kept.filter((p) => p.startsWith(`/api/look/${eventId}/intro-`) && !intros.some((i) => i.photo === p));
+async function dropPhotos(eventId: string, intros: StageIntro[]): Promise<void> {
+  if (!('caches' in window)) return;
+  try {
+    const cache = await caches.open(MEDIA);
+    const paths = (await cache.keys()).map((r) => new URL(r.url).pathname);
+    for (const p of oldPhotos(eventId, paths, intros)) await cache.delete(p);
+  } catch { /* 下一次讀清單再清 */ }
+}
 
 /**
  * 讀這場活動的舞台圖片與出場頁清單。active 是 false（沒連著線）時不讀，留著上一次的。
@@ -35,8 +51,9 @@ export function useStageImages(eventId: string, active: boolean, token: () => Pr
       try {
         const res = await fetch(`/api/live/${eventId}/stage/images`, { method: 'POST', headers: { authorization: `Room ${await latest.current()}` }, signal: abort.signal });
         if (res.ok) {
-          const v = (await res.json()) as { images: StageImage[]; intros: StageIntro[] };
-          if (!stop) setList({ images: v.images, intros: v.intros, asked });
+          const v = (await res.json()) as { images: StageImage[]; intros?: StageIntro[] };
+          if (!stop) setList(toList(v, asked));
+          if (v.intros) void dropPhotos(eventId, v.intros);
         }
       } catch { /* 下一次再讀 */ } finally {
         clearTimeout(giveUp);

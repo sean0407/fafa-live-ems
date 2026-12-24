@@ -28,6 +28,9 @@ export interface StageImage { id: string; name: string; ref: string; image: stri
 /** 一頁出場（主持人、表演團體、貴賓）。title 是職稱或單位、line 是一句介紹，沒填是空字串；photo 是照片網址，沒有是 null。 */
 export interface StageIntro { id: string; kind: 'host' | 'show' | 'guest'; name: string; title: string; line: string; photo: string | null }
 
+/** 最後一次放上舞台的出場頁；at 是毫秒 */
+export interface IntroLast { id: string; at: number }
+
 /** 客戶端送給伺服器 */
 /** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張、出場頁是哪一頁；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
  * held：有人在這台按了救場時，正在轉動的那一輪（抽獎編號） */
@@ -176,7 +179,7 @@ export interface OfflineInfo { source?: OfflineSource }
 export type ServerMessage =
   /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
   | { t: 'stages'; v: (StageShown | null)[] }
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */

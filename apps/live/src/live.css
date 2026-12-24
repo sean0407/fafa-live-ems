@@ -3,7 +3,6 @@
 .status[data-s="reconnecting"], .status[data-s="connecting"] { background: #fff4d6; border-color: #f0c96a; }
 .status[data-holder="me"] { background: #e3f6e8; border-color: #8fd19e; }
 .status[data-holder="other"], .status[data-holder="none"] { background: #fff4d6; border-color: #f0c96a; }
-fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .control-bar { border-color: var(--field); }
 .scenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 .scenes button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }

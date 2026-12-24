@@ -115,6 +115,17 @@ for (const [width, height] of [[320, 640], [375, 812], [1366, 768]] as const) {
     await page.getByTestId('intro-row').nth(1).getByRole('button', { name: /^修改/ }).click();
     expect(asked).toContain('出場頁');
     await expect(form.getByLabel('名稱')).toHaveValue('陳大文');
+    // 審查回歸：沒動過照片就不送照片（別人剛上傳的不會被清掉）；儲存中不能再改，免得打了沒存到
+    let sent = '';
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    await page.route(/\/intros\/[0-9a-f-]{36}$/, async (route) => { sent = route.request().postDataBuffer()?.toString() ?? ''; await gate; await route.fulfill({ status: 200, contentType: 'application/json', body: '{"intros":[]}' }); });
+    await form.getByRole('button', { name: '儲存' }).click();
+    await expect(form.getByLabel('名稱')).toBeDisabled();
+    release();
+    await expect(form).toHaveCount(0);
+    expect(sent).toContain('陳大文');
+    expect(sent).not.toContain('photo');
   });
 
   test(`塞滿資料，每一頁在 ${width} 寬都排得好`, async ({ page }) => {

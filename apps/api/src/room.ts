@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type RoomRole, type TeamCommand } from '@fafa/core';
-import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
+import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
   canReceive, helloOverdue, HELLO_TIMEOUT_MS, HOST_RECHECK_MS, hostsToClose, hostTokenComplete, isExpired, isRevokedToken, revokeKey,
@@ -48,6 +48,8 @@ interface RoomState {
   scene: Scene;
   /** 場景是自訂圖片時是哪一張（舞台圖片的代號：編號-指紋） */
   image?: string;
+  /** 最後放過的那一頁出場（控台的「下一位」接在它後面） */
+  introLast?: IntroLast;
   /** 已經開放報到；openTold：每一個分片都送到了 */
   open?: true;
   openTold?: true;
@@ -268,7 +270,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow() } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow(), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -349,6 +351,7 @@ export class EventRoom extends DurableObject<Env> {
     state.scene = scene;
     if (image) state.image = image;
     else delete state.image;
+    if (scene === 'intro' && image) state.introLast = { id: image, at: Date.now() };
     state.seq += 1;
     await this.ctx.storage.put('state', state);
     for (const role of ['console', 'stage', 'station'] as const) this.broadcastLocal({ t: 'scene', seq: state.seq, ...sceneOf(state, role) }, [role]);

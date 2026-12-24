@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
-import type { StageIntro } from '@fafa/protocol';
+import type { IntroLast, StageIntro } from '@fafa/protocol';
 import { INTRO_LABELS } from '@fafa/ui/stage-intro';
 import { WorkPanel } from './Work';
 
-/** 上一位放過的是誰、排在第幾（那一頁後來被刪掉時，從那個位置接下去） */
-export interface IntroSeen { id: string; n: number }
+/** 上一位放過的是誰、排在第幾（那一頁後來被刪掉時，從那個位置接下去）、什麼時候放的 */
+export interface IntroSeen { id: string; n: number; at: number }
+/** 超過這麼久就當作上一次彩排放的，從第一位開始 */
+const SEEN_MS = 12 * 3_600_000;
+
+/** 這台記的和房間記的，用比較新的那一個；太久以前的不算。 */
+export function latestSeen(list: StageIntro[], mine: IntroSeen | null, room: IntroLast | null, now = Date.now()): IntroSeen | null {
+  const at = room ? list.findIndex((i) => i.id === room.id) : -1;
+  // 房間記的那一頁已經不在清單上：不知道排第幾，還是用這台記的
+  const best = room && at >= 0 && room.at > (mine?.at ?? 0) ? { id: room.id, n: at, at: room.at } : mine;
+  return best && now - best.at < SEEN_MS ? best : null;
+}
 
 /** 「下一位」是誰：接在上一位放過的後面。中間換去抽獎、問答也記得；都放過了是 null。 */
 export function nextIntro(list: StageIntro[], seen: IntroSeen | null): StageIntro | null {
@@ -16,20 +26,21 @@ export function nextIntro(list: StageIntro[], seen: IntroSeen | null): StageIntr
 const read = (key: string): IntroSeen | null => {
   try {
     const v = JSON.parse(localStorage.getItem(key) ?? 'null') as IntroSeen | null;
-    return v && typeof v.id === 'string' && Number.isSafeInteger(v.n) && v.n >= 0 ? v : null;
+    return v && typeof v.id === 'string' && Number.isSafeInteger(v.n) && v.n >= 0 && typeof v.at === 'number' ? v : null;
   } catch { return null; }
 };
 /** 記得放到哪一位；重新整理控台也接得下去。別台控台放的也算。 */
-export function useIntroSeen(eventId: string, list: StageIntro[], on: string | null): IntroSeen | null {
+export function useIntroSeen(eventId: string, list: StageIntro[], on: string | null, room: IntroLast | null): IntroSeen | null {
   const key = `fafa-intro-${eventId}`;
   const [seen, setSeen] = useState<IntroSeen | null>(() => read(key));
   const n = list.findIndex((i) => i.id === on);
   useEffect(() => {
     if (!on || n < 0) return;
-    setSeen({ id: on, n });
-    try { localStorage.setItem(key, JSON.stringify({ id: on, n })); } catch { /* 存不了：這一頁開著時還是記得 */ }
+    const now: IntroSeen = { id: on, n, at: Date.now() };
+    setSeen(now);
+    try { localStorage.setItem(key, JSON.stringify(now)); } catch { /* 存不了：這一頁開著時還是記得 */ }
   }, [key, on, n]);
-  return seen;
+  return latestSeen(list, seen, room);
 }
 
 /** 控台的「出場」分頁（AC-ENT-01、03）：大按鈕是下一位，右邊照後台排的順序，也可以直接點要放的那一位。 */

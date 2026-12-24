@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
@@ -126,6 +126,8 @@ export function Console({ eventId }: { eventId: string }) {
   const pwa = usePwa();
   /** 操作區現在是哪個面板（只影響這台，不會動到大螢幕） */
   const [tab, setTab] = useState<WorkTab>('draw');
+  /** 房間記得的上一位出場：別台主控放過的也接得下去 */
+  const [introLast, setIntroLast] = useState<IntroLast | null>(null);
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
   const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); });
@@ -260,6 +262,7 @@ export function Console({ eventId }: { eventId: string }) {
           if (pick && !again) forgetUnsent.current(pick.scene === m.scene);
           setScene(m.scene);
           setStages(m.stages ?? null);
+          setIntroLast(m.intro ?? null);
           setHeard(true);
           setImage(pickedOf(m.scene, m.i));
           setRoomOffline(!!m.offline);
@@ -496,7 +499,7 @@ export function Console({ eventId }: { eventId: string }) {
   const intros = listed?.intros ?? data.local?.pack.intros ?? [];
   const introAt = scene === 'intro' ? intros.findIndex((i) => i.id === image) : -1;
   const shownIntro = intros[introAt] ?? null;
-  const introSeen = useIntroSeen(eventId, intros, shownIntro?.id ?? null);
+  const introSeen = useIntroSeen(eventId, intros, shownIntro?.id ?? null, introLast);
   // 遮名的設定照這台存的離線資料；沒有就當作要遮
   const stageMask = data.local?.pack.look.winner?.mask;
   const stateNow = useRef((): LocalMessage => ({ t: 'state', scene: null, offline: null }));

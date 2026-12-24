@@ -51,9 +51,9 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
     void run(async () => {
       const body = new FormData();
       for (const k of ['kind', 'name', 'title', 'line'] as const) body.set(k, draft[k]);
-      // 不送照片＝不動；none 是拿掉
+      // 不送照片＝不動；none 是拿掉。只有自己按了「拿掉照片」才送，免得清掉別人剛上傳的
       if (draft.file) body.set('photo', draft.file, 'photo.jpg');
-      else if (!draft.photo) body.set('photo', 'none');
+      else if (opened?.photo && !draft.photo) body.set('photo', 'none');
       setIntros((await api<IntroList>(draft.id ? `${base}/${draft.id}` : base, { method: draft.id ? 'PUT' : 'POST', body })).intros);
       setDraft(null);
     });
@@ -117,6 +117,8 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
       {!closed && draft && (
         <form ref={form} className="stack prize-form" onSubmit={save} data-testid="intro-form">
           <h3 style={{ margin: 0 }}>{draft.id ? '修改出場' : '新增出場'}</h3>
+          {/* 儲存中不能再改：送出去之後打的字不會存到 */}
+          <fieldset className="plain stack" disabled={busy}>
           <div className="with-pv">
             <div className="stack">
               <div className="seg intro-kinds" role="group" aria-label="誰上台">
@@ -138,6 +140,7 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
             <button className="primary" disabled={busy}>{draft.id ? '儲存' : '新增'}</button>
             <button type="button" disabled={busy} onClick={() => { if (okToLeave('出場頁')) setDraft(null); }}>取消</button>
           </div>
+          </fieldset>
         </form>
       )}
       {busy && <p className="muted" role="status" style={{ margin: 0 }}>處理中…</p>}

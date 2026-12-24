@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StageImage, StageIntro } from '@fafa/protocol';
-import { mediaUrls, type OfflinePack } from '../src/offline-store';
-import { imageGone, introNow, sceneToShow, type Shown } from '../src/stage-images';
+import { mediaUrls, photoExpired, type OfflinePack } from '../src/offline-store';
+import { imageGone, introNow, oldPhotos, sceneToShow, toList, type Shown } from '../src/stage-images';
 
 const image = (ref: string): StageImage => ({ id: ref, name: ref, ref, image: `/api/look/e/stage-${ref}` });
 
@@ -52,6 +52,26 @@ describe('舞台切到出場頁（AC-ENT-01、02、03）', () => {
     expect(sceneToShow(want, 'loading', before, null)).toEqual({ scene: 'standby', image: null });
     expect(sceneToShow(want, 'loading', before, undefined)).toEqual(before);
     expect(sceneToShow({ scene: 'intro', image: null }, 'ready', before, undefined)).toEqual({ scene: 'standby', image: null });
+  });
+
+  it('審查回歸：舊的伺服器沒有給出場頁：當作沒有，不會壞掉', () => {
+    expect(toList({ images: [image('a')] }, 5)).toEqual({ images: [image('a')], intros: [], asked: 5 });
+  });
+
+  it('審查回歸：刪掉或換過的照片從這台電腦清掉；別場活動的、還在用的、舞台圖片不動', () => {
+    const kept = ['/api/look/e/intro-a-1', '/api/look/e/intro-a-2', '/api/look/e/intro-b-1', '/api/look/f/intro-c-1', '/api/look/e/stage-x'];
+    expect(oldPhotos('e', kept, [intro('a', '/api/look/e/intro-a-2')])).toEqual(['/api/look/e/intro-a-1', '/api/look/e/intro-b-1']);
+  });
+
+  it('審查回歸：沒有離線資料的電腦，出場照片存超過 7 天就清掉', () => {
+    const [id, other] = ['11111111-2222-4333-8444-555555555555', '21111111-2222-4333-8444-555555555555'];
+    const now = Date.parse('2027-02-10T00:00:00Z');
+    const old = 'Mon, 01 Feb 2027 00:00:00 GMT';
+    expect(photoExpired(`/api/look/${id}/intro-a`, old, new Set(), now)).toBe(true);
+    expect(photoExpired(`/api/look/${id}/intro-a`, null, new Set(), now)).toBe(true);
+    expect(photoExpired(`/api/look/${id}/intro-a`, 'Tue, 09 Feb 2027 00:00:00 GMT', new Set([other]), now)).toBe(false);
+    expect(photoExpired(`/api/look/${id}/intro-a`, old, new Set([id]), now)).toBe(false);
+    expect(photoExpired(`/api/look/${id}/stage-a`, old, new Set(), now)).toBe(false);
   });
 
   it('是哪一頁：同一台電腦的控台給的先用；清單比較舊就再等一下，新的清單也沒有才算刪掉', () => {

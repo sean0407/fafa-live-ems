@@ -84,6 +84,7 @@ label > select { width: 100%; min-width: 0; }
 label.side-label { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; white-space: nowrap; }
 label.side-label > select { width: auto; }
 fieldset { min-width: 0; padding: 8px 12px; }
+fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 
 /* 主視覺：參加者頁的色帶與 logo、後台的預覽。舞台畫框的樣式在舞台樣式檔（只給舞台與後台載入）。 */
 .look-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; align-items: start; }

@@ -70,7 +70,7 @@ export interface LocalEvent {
 
 const DB = 'fafa-live';
 const STORE = 'events';
-const MEDIA = 'fafa-live-media';
+export const MEDIA = 'fafa-live-media';
 /** 活動日結束後多久清掉 */
 const KEEP_AFTER_MS = 24 * 3_600_000;
 
@@ -226,6 +226,24 @@ export function localExpired(r: { pack: { event: { date: string }; look: { rehea
   return r.pack.look.rehearsal === true && now > r.savedAt + REHEARSAL_KEEP_MS;
 }
 
+/** 沒有離線資料的電腦（配對的舞台）放過的出場照片最多留多久 */
+const PHOTO_KEEP_MS = 7 * 24 * 3_600_000;
+/** 這張存起來的照片該不該刪了：出場頁的、這台沒有那場活動的離線資料、存了超過 7 天（date 是伺服器給它的時間；讀不出來也刪，要用時會再下載） */
+export function photoExpired(path: string, date: string | null, events: Set<string>, now = Date.now()): boolean {
+  const m = /^\/api\/look\/([0-9a-f-]{36})\/intro-/.exec(path);
+  if (!m || events.has(m[1]!)) return false;
+  const at = Date.parse(date ?? '');
+  return Number.isNaN(at) || now - at > PHOTO_KEEP_MS;
+}
+async function sweepPhotos(events: Set<string>, now: number): Promise<void> {
+  if (!('caches' in window)) return;
+  const cache = await caches.open(MEDIA);
+  for (const req of await cache.keys()) {
+    const path = new URL(req.url).pathname;
+    if (path.includes('/intro-') && photoExpired(path, (await cache.match(req))?.headers.get('date') ?? null, events, now)) await cache.delete(req);
+  }
+}
+
 /** 把過期的離線資料清掉（每個現場頁面開啟時、控台開著時定期做）。回傳清掉了哪幾場。 */
 export async function sweepLocal(now = Date.now()): Promise<string[]> {
   const all = await run<LocalEvent[]>('readonly', (s) => s.getAll() as IDBRequest<LocalEvent[]>);
@@ -236,6 +254,7 @@ export async function sweepLocal(now = Date.now()): Promise<string[]> {
       gone.push(r.eventId);
     }
   }
+  await sweepPhotos(new Set(all.map((r) => r.eventId)), now).catch(() => undefined);
   return gone;
 }
 
