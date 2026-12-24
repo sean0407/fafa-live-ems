@@ -209,7 +209,7 @@ main>[data-scene]{color:var(--i)}
 }
 @media (max-width:480px){.scope{font-size:15px}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}.doc td[data-l]::before{content:attr(data-l) "：";color:var(--muted)}}
 @media (max-width:359px){.go{gap:8px}.go .btn{padding-inline:15px;font-size:17px}.go [data-phase]{min-width:7em}.prices{font-size:14px}.prices :is(th,td){padding-right:4px}.scope{font-size:14px}.scope :is(th,td){padding-inline:2px}}
-@media (prefers-reduced-motion:no-preference){.won b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li{animation:in .25s ease-out}}
+@media (prefers-reduced-motion:no-preference){.won b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li:not(.empty){animation:in .25s ease-out}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play *,.btn,body,main,.top{transition:none!important}}
 @keyframes pop{from{transform:scale(.8);opacity:0}}
 @keyframes in{from{transform:translateY(8px);opacity:0}}

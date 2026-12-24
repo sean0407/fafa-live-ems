@@ -209,6 +209,17 @@ test('外觀：換風格、主色、名稱、logo，上面的示範也一起換�
   expect(errors).toEqual([]);
 });
 
+test('雲端回歸：還沒抽時的提示字一出現就看得清楚，不從透明淡入', async ({ page }) => {
+  // 動畫停在第一格：看得到的樣子就是剛出現的那一刻
+  await page.addInitScript(() => { const add = () => { const s = document.createElement('style'); s.textContent = '.log li{animation-play-state:paused!important}'; document.documentElement.append(s); }; if (document.documentElement) add(); else addEventListener('DOMContentLoaded', add); });
+  for (const style of STYLES) {
+    await page.goto(`${base}/?style=${style}`);
+    const hint = page.locator('.log .empty').first();
+    await expect(hint).toBeAttached();
+    expect(await hint.evaluate((el) => getComputedStyle(el).opacity), style).toBe('1');
+  }
+});
+
 test('審查回歸：只用鍵盤走完三段示範，按鈕換掉時焦點會接到下一步；公布後的人數加起來和作答人數一樣', async ({ page }) => {
   await open(page);
   await demos(page);
