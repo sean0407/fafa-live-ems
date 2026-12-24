@@ -15,9 +15,10 @@ export function Stations() {
   const [n, setN] = useState({ people: 300, minutes: 30, seconds: 10 });
   const [typed, setTyped] = useState<{ key: string; v: string } | null>(null);
   const type = (key: (typeof NUMBERS)[number]['key'], max: number, v: string) => {
-    setTyped({ key, v });
-    const x = Number(v);
-    if (x >= 1) setN({ ...n, [key]: Math.min(max, x) });
+    // 欄位上看到的就是拿來算的：開頭的 0 不收，超過上限馬上變成上限
+    const x = Math.min(max, Number(v));
+    setTyped({ key, v: x ? String(x) : '' });
+    if (x) setN({ ...n, [key]: x });
   };
   return (
     <div className="calc">
@@ -38,7 +39,7 @@ export function Score() {
   const s = half / 2;
   return (
     <div className="calc">
-      <label className="calc-in"><b>{LIMIT} 秒的題目，{s} 秒答對</b><input type="range" min={0} max={LIMIT * 2} value={half} onChange={(e) => setHalf(Number(e.target.value))} aria-label="幾秒答對" aria-valuetext={`${s} 秒`} data-testid="score-range" /></label>
+      <label className="calc-in"><b>{LIMIT} 秒的題目，{s} 秒答對</b><input type="range" min={0} max={LIMIT * 2} value={half} onChange={(e) => setHalf(Number(e.target.value))} aria-valuetext={`${s} 秒`} data-testid="score-range" /></label>
       <div className="price-out" aria-live="polite" data-testid="score-out"><p>得分</p><p className="total">{scorePoints(true, s * 1000, LIMIT * 1000, 'standard')}<small> 分</small></p></div>
     </div>
   );

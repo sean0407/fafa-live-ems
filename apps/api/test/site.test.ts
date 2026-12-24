@@ -256,9 +256,29 @@ describe('尾牙指南', () => {
     for (const [i, r] of RUN_SHEET.entries()) if (i > 0) expect(r.at).toBeGreaterThan(RUN_SHEET[i - 1]!.at);
   });
 
+  it('流程表照得上自己寫的原則：兩輪抽獎隔 30 分鐘以上，頭獎是最後一個抽的', async () => {
+    const draws = RUN_SHEET.map((r, i) => ({ ...r, end: RUN_SHEET[i + 1]?.at ?? r.at })).filter((r) => r.screen.split('、').includes('抽獎'));
+    for (const [i, d] of draws.entries()) if (i > 0) expect(d.at - draws[i - 1]!.end, d.what).toBeGreaterThanOrEqual(30);
+    expect(draws.at(-1)!.what).toContain('頭獎放最後');
+    expect(RUN_SHEET.filter((r) => /加碼/.test(r.what)).every((r) => r.at <= draws.at(-1)!.at)).toBe(true);
+  });
+
+  it('少講就會出事的步驟都有寫，沒有的功能不寫', async () => {
+    const [checkin, quiz, run] = await Promise.all(['/guides/check-in', '/guides/quiz', '/guides/run-sheet'].map(read1));
+    // 賓客手機上只有兌獎 QR，沒有報到用的 QR
+    expect(checkin).not.toContain('手機上的 QR');
+    expect(checkin).toContain('截圖超過 1 分鐘就不能用');
+    expect(quiz).toContain('在報到站報到的人');
+    expect(quiz).toContain('公布答案後');
+    // 平均分只用來顯示；頒獎給前幾名只算個人
+    expect(quiz).toMatch(/平均分只顯示在大螢幕.*「指定頒獎」/);
+    expect(run).toContain('控台顯示「離線就緒」，大螢幕從控台那台電腦開啟');
+    expect(run).toContain('每台報到站都下載離線名單');
+  });
+
   it('提到的按鈕、大螢幕畫面，控台上真的有', async () => {
     const src = readdirSync(new URL('apps/live/src/', root)).filter((f) => /\.tsx?$/.test(f)).map((f) => read(`apps/live/src/${f}`)).join('\n');
-    for (const b of ['確定開始', '指定頒獎', '活動還沒開放報到']) {
+    for (const b of ['確定開始', '指定頒獎', '活動還沒開放報到', '離線就緒']) {
       expect((await Promise.all(ARTICLES.map((a) => read1(a.path)))).join(' '), b).toContain(`「${b}」`);
       expect(src, b).toContain(b);
     }

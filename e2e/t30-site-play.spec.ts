@@ -353,9 +353,17 @@ test('指南的小工具：報到站、計分、流程表、抽獎紀錄都能�
   await expect(out).toContainText('9 站');
   await page.getByTestId('stations-seconds').blur();
   await expect(page.getByTestId('stations-seconds')).toHaveValue('10');
+  // 欄位上的數字就是拿來算的數字：超過上限馬上變成上限，0 不收
+  await page.getByTestId('stations-minutes').fill('999');
+  await expect(page.getByTestId('stations-minutes')).toHaveValue('240');
+  await expect(out).toContainText('3 站');
+  await page.getByTestId('stations-seconds').fill('0');
+  await expect(page.getByTestId('stations-seconds')).toHaveValue('');
 
   await page.goto(`${base}/guides/quiz`);
   const range = page.getByTestId('score-range');
+  // 念出來的名稱就是畫面上那句
+  await expect(range).toHaveAccessibleName('20 秒的題目，5 秒答對');
   const score = page.getByTestId('score-out');
   for (const [half, points] of [[0, 1000], [10, 875], [20, 750], [40, 500]] as const) { await range.fill(String(half)); await expect(score).toContainText(`${points} 分`); }
   await range.focus();

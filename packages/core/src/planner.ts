@@ -19,8 +19,8 @@ export const RUN_SHEET: readonly RunRow[] = [
   { at: 60, what: '全場問答，頒獎給前幾名', screen: '問答', who: '主持人、控台' },
   { at: 80, what: '抽第二輪獎項，開始領獎', screen: '抽獎', who: '控台、領獎處' },
   { at: 100, what: '敬酒、表演', screen: '舞台圖片（贊助商）', who: '主持人' },
-  { at: 130, what: '抽大獎，頭獎放最後', screen: '抽獎', who: '主持人、控台' },
-  { at: 155, what: '現場加碼，公布所有得獎者', screen: '抽獎、得獎者總覽', who: '主持人、控台' },
+  { at: 130, what: '抽大獎和現場加碼，頭獎放最後', screen: '抽獎', who: '主持人、控台' },
+  { at: 155, what: '公布所有得獎者，大合照', screen: '得獎者總覽', who: '主持人、控台' },
   { at: 180, what: '散場，領獎處多留 20 分鐘', screen: '待機', who: '領獎處' },
 ];
 
