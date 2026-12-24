@@ -8,6 +8,8 @@ export default defineConfig({
   base: '/play/',
   plugins: [preact()],
   build: {
+    // 打包進來的第三方程式各自的授權聲明，跟著檔案一起放上網
+    license: { fileName: 'license.md' },
     outDir: '../api/public/play', emptyOutDir: true, target: ['safari15', 'chrome100'], modulePreload: { polyfill: false },
     rollupOptions: {
       input: fileURLToPath(new URL('./src/main.tsx', import.meta.url)),

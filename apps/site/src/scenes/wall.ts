@@ -58,7 +58,7 @@ class Wall {
       return { c, g: c.getContext('2d')! };
     });
     gl.uniform1i(this.u.a!, 0); gl.uniform1i(this.u.b!, 1);
-    this.tick = ticker((dt, now) => this.frame(dt, now), { still: setup.still, slow: (level) => { if (level > 1) return false; this.d = 1; this.size(); return true; } });
+    this.tick = ticker((dt, now) => this.frame(dt, now), setup, (level) => { if (level > 1) return false; this.d = 1; this.size(); return true; });
     this.d = Math.min(devicePixelRatio, 2);
     this.size();
     addEventListener('resize', () => { this.size(); this.tick.wake(); });

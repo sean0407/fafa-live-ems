@@ -3724,6 +3724,8 @@ app.all('*', async (c) => {
     if (!c.req.header('accept')?.includes('text/html') || path.startsWith('/api/')) return res;
     return c.html(notFoundPage((await siteState(c.env)).style), 404, { ...SITE_CACHE, ...NO_INDEX });
   }
+  // 剛換版的幾秒內，新網頁可能問到還沒換好的主機：程式檔少了就老實回 404，不要拿網頁頂替（會被當成程式的內容留著）
+  if (/\/assets\//.test(path)) return res;
   // 要資料夾本身（/live/）而不是 /live/index.html：後者會被靜態檔服務轉址，網址就變了。
   const res2 = await c.env.ASSETS.fetch(new Request(new URL(`${root}/`, c.req.url), { headers: c.req.raw.headers }));
   return unlisted(res2);

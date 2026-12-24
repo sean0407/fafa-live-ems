@@ -57,7 +57,7 @@ class Pile {
       return { body, name: p.name, no, k: i % 6, face: face(p.name, no, i % 6, this.tw, this.th, this.d) };
     });
     Composite.add(this.engine.world, this.tickets.map((t) => t.body));
-    this.tick = ticker((dt, now) => this.frame(dt, now), { still: setup.still, slow: (level) => { if (level > 1) return false; this.d = 1; this.fit(); return true; } });
+    this.tick = ticker((dt, now) => this.frame(dt, now), setup, (level) => { if (level > 1) return false; this.d = 1; this.fit(); return true; });
     if (setup.still) for (let i = 0; i < 700; i += 1) Engine.update(this.engine, 1000 / 61);
     // 視窗大小變了（手機網址列收起來不算）：牆跟著移，券重新鬆開
     let last = innerWidth;

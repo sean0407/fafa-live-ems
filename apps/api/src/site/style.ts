@@ -38,6 +38,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 h1{font-size:clamp(24px,2.3vw,34px);line-height:1.3}
 .lead{font-size:clamp(17px,1.5vw,20px);font-weight:600}
 .pitch{display:grid;gap:14px;justify-items:start;align-content:start}
+.pitch h1{text-wrap:balance}
 .go{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-top:6px}
 .try{display:grid;gap:10px;justify-items:start}
 .won{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;min-height:44px;margin:0;font-weight:700}
@@ -142,6 +143,8 @@ h1{font-size:clamp(24px,2.3vw,34px);line-height:1.3}
 .scene{position:fixed;inset:0 0 auto;width:100%;height:100vh;height:100lvh;z-index:0;pointer-events:none}
 main{position:relative;z-index:1}
 body{background:var(--g);color:var(--text)}
+/* 指南、快速上手、法務這些長文的頁：用紙色當底，不用首頁的場景色 */
+body:not(.hero-top){background:var(--paper)}
 main>[data-scene]{color:var(--i)}
 .band:not([data-scene]){background:var(--sheet,var(--card));color:var(--on-sheet,var(--text));z-index:1}
 .fold[open]{background:var(--card);color:var(--text);padding:4px clamp(14px,2.4vw,28px) 20px;border-radius:var(--r)}
@@ -197,6 +200,7 @@ main>[data-scene]{color:var(--i)}
 .foot .wrap{grid-template-columns:1fr auto;align-items:start}
 .foot .wrap>p:last-child{grid-column:1/-1}
 }
+@media (max-width:359px){.scope{font-size:14px}.scope :is(th,td){padding-inline:2px}}
 @media (max-width:480px){.scope{font-size:15px}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}.doc td[data-l]::before{content:attr(data-l) "：";color:var(--muted)}}
 @media (prefers-reduced-motion:no-preference){.won b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li{animation:in .25s ease-out}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play *,.btn,body,main,.top{transition:none!important}}
@@ -254,7 +258,7 @@ html[data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
 .band[data-scene]{min-height:120svh;padding-block:96px}
 .band[data-scene] .wrap{min-height:calc(120svh - 192px)}
 .band[data-scene] .wrap>*{width:40%}
-.band[data-scene] h2{font-size:min(5.4vw,82px)}
+.band[data-scene] h2{font-size:min(5.4vw,76px)}
 .net .wrap>*{margin-left:58%}
 .net .works{grid-template-columns:minmax(0,1fr)}
 .cost .price-box{grid-template-columns:minmax(0,1fr);gap:24px}
@@ -268,7 +272,7 @@ html[data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
 
 // B 摸彩箱：紅底黃字、滿地的摸彩券；每一段是一張不同顏色的券，中間用齒孔撕開。
 const BOX = `
-h2{font-size:clamp(44px,7.4vw,118px);line-height:1.04;letter-spacing:-.03em}
+h2{font-size:clamp(min(44px,13vw),7.4vw,118px);line-height:1.04;letter-spacing:-.03em}
 .top .wrap,.hero .wrap,.band .wrap,.end .wrap,.foot .wrap{width:min(1280px,100% - max(6vw,32px))}
 .hero{height:100svh;min-height:620px;max-height:1100px;overflow:clip;position:relative;background:var(--g)}
 .hero .wrap{height:100%;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:space-between;padding-block:84px 26px}
@@ -360,14 +364,14 @@ const FONT = '/fonts/fafa-site-900-5.woff2';
 export const STYLES: Record<SiteStyle, StyleSheet> = {
   hall: {
     bar: '#f8afc0', font: FONT, css: HALL,
-    vars: root({ face: `"FaFa Site",${SANS}`, g: '#f8afc0', i: '#430e18', text: '#430e18', 'on-text': '#fff', muted: '#7a3341', bg: '#ffe9ec', card: '#fff', border: '#f4b3c0', field: '#b5566a', brand: '#cf1c26', 'on-brand': '#fff', accent: '#cf1c26', bezel: '#3b0d17', foot: '#430e18', 'on-foot': '#fff', r: '20px', pill: '99px', knob: '50%' }),
+    vars: root({ face: `"FaFa Site",${SANS}`, g: '#f8afc0', paper: '#ffe9ec', i: '#430e18', text: '#430e18', 'on-text': '#fff', muted: '#7a3341', bg: '#ffe9ec', card: '#fff', border: '#f4b3c0', field: '#b5566a', brand: '#cf1c26', 'on-brand': '#fff', accent: '#cf1c26', bezel: '#3b0d17', foot: '#430e18', 'on-foot': '#fff', r: '20px', pill: '99px', knob: '50%' }),
   },
   box: {
     bar: '#c8200f', font: '/fonts/fafa-site-serif-900-1.woff2', css: BOX,
-    vars: root({ face: `"FaFa Site Serif",${SERIF}`, g: '#c8200f', i: '#fff', text: '#2b1400', 'on-text': '#fff', muted: '#6b4a2c', bg: '#f6e4c1', card: '#fffaf0', border: '#d9b98a', field: '#8a6236', brand: '#c8200f', 'on-brand': '#fff', accent: '#b81c0c', bezel: '#2b1400', foot: '#2b1400', 'on-foot': '#fff3dc', r: '6px', pill: '6px', knob: '4px' }),
+    vars: root({ face: `"FaFa Site Serif",${SERIF}`, g: '#c8200f', paper: '#f6e4c1', i: '#fff', text: '#2b1400', 'on-text': '#fff', muted: '#6b4a2c', bg: '#f6e4c1', card: '#fffaf0', border: '#d9b98a', field: '#8a6236', brand: '#c8200f', 'on-brand': '#fff', accent: '#b81c0c', bezel: '#2b1400', foot: '#2b1400', 'on-foot': '#fff3dc', r: '6px', pill: '6px', knob: '4px' }),
   },
   wall: {
     bar: '#0e0308', font: FONT, css: WALL,
-    vars: root({ face: `"FaFa Site",${SANS}`, g: '#0e0308', i: '#fff', text: '#fff', 'on-text': '#2a0510', muted: '#d8b9c2', bg: '#36131f', card: '#1d0812', border: '#5b2c3a', field: '#c58d9b', brand: '#ff4a3d', 'on-brand': '#1a0208', accent: '#ffb000', bezel: '#000', foot: '#0e0308', 'on-foot': '#fff', r: '0px', pill: '0px', knob: '0' }),
+    vars: root({ face: `"FaFa Site",${SANS}`, g: '#0e0308', paper: '#0e0308', i: '#fff', text: '#fff', 'on-text': '#2a0510', muted: '#d8b9c2', bg: '#36131f', card: '#1d0812', border: '#5b2c3a', field: '#c58d9b', brand: '#ff4a3d', 'on-brand': '#1a0208', accent: '#ffb000', bezel: '#000', foot: '#0e0308', 'on-foot': '#fff', r: '0px', pill: '0px', knob: '0' }),
   },
 };

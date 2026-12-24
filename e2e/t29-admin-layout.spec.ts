@@ -1154,3 +1154,56 @@ for (const width of [320, 375, 1280]) {
     if (width < 500) await expectMobileLayoutOk(page);
   });
 }
+
+for (const width of [320, 375, 1366]) {
+  test(`平台後台的官網風格（${width} 寬）：選了才能換、換完寫明現在是哪一個；換不成說得出原因；預覽連結跟著選的走`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await fakeAdmin(page);
+    let style = 'hall', down = false;
+    const sent: unknown[] = [];
+    await page.route('**/api/platform/**', (r) => {
+      const path = new URL(r.request().url()).pathname.replace('/api/platform', '');
+      if (path === '/site-style') {
+        sent.push(r.request().postDataJSON());
+        if (down) return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
+        style = (r.request().postDataJSON() as { style: string }).style;
+        return r.fulfill({ json: { ok: true } });
+      }
+      if (path === '/overview') return r.fulfill({ json: { orgs: [], events: [], orders: [], tiers: [], site: { style, changed_at: null } } });
+      return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
+    });
+    await page.goto(`${base}/app/platform`);
+    const card = page.getByTestId('platform-site');
+    const go = card.getByRole('button', { name: '換成這個' });
+    await expect(card.getByTestId('site-hall')).toContainText('使用中');
+    await expect(go).toBeDisabled();
+    const check = async (state: string) => {
+      await expectMobileLayoutOk(page);
+      await card.scrollIntoViewIfNeeded();
+      if (SHOTS) await card.screenshot({ path: `${SHOTS}/site-style-${state}-${width}.png` });
+      // 三張縮圖都載到了、沒有變形，名字都在一行
+      const m = await card.locator('.theme-option').evaluateAll((els) => els.map((el) => {
+        const i = el.querySelector('img')!, b = i.getBoundingClientRect(), n = el.querySelector<HTMLElement>('.theme-name')!;
+        return { loaded: i.naturalWidth > 0, ratio: Math.abs(b.width / b.height - i.naturalWidth / i.naturalHeight) < 0.03, line: n.offsetHeight < 40 };
+      }));
+      expect(m, state).toEqual(Array(3).fill({ loaded: true, ratio: true, line: true }));
+      expect(await axeProblems(page), state).toEqual([]);
+    };
+    await check('now');
+    // 選了還沒換：官網不動，預覽先看那一個
+    await card.getByTestId('site-box').click();
+    await expect(card.getByRole('link', { name: '預覽「摸彩箱」' })).toHaveAttribute('href', '/?style=box');
+    expect(sent).toEqual([]);
+    down = true;
+    await go.click();
+    await expect(page.getByRole('alert').filter({ hasText: '系統忙碌中' }).first()).toBeVisible();
+    await expect(card.getByTestId('site-hall')).toContainText('使用中');
+    down = false;
+    await go.click();
+    await expect(card.getByTestId('site-box')).toContainText('使用中');
+    await expect(page.getByText('官網已換成「摸彩箱」')).toBeVisible();
+    await expect(go).toBeDisabled();
+    expect(sent).toEqual([{ style: 'box' }, { style: 'box' }]);
+    await check('changed');
+  });
+}

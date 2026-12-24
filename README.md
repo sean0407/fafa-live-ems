@@ -50,4 +50,4 @@ npm run dev           # 建置前端並啟動，打開 http://localhost:8787/app
 - 可以：閱讀、修改、散布、在非正式環境測試。
 - 要付費取得授權：正式使用，包括拿來辦自己公司的活動。請開 issue 聯絡。
 
-`apps/api/public/fonts/` 的字型是第三方素材，各自依資料夾內的授權（SIL OFL 1.1、Apache 2.0），來源見 `design/ASSETS.md`。
+`apps/api/public/fonts/` 的字型是第三方素材，各自依資料夾內的授權（SIL OFL 1.1、Apache 2.0），來源見 `design/ASSETS.md`。打包進網頁的第三方程式，授權聲明在建置時產生，和網頁放在一起（例如 `/play/license.md`）。

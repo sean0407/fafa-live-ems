@@ -32,5 +32,7 @@ function offlineWorker(): Plugin {
 export default defineConfig({
   base: '/live/',
   plugins: [react(), offlineWorker()],
-  build: { outDir: '../api/public/live', emptyOutDir: true },
+  build: {
+    // 打包進來的第三方程式各自的授權聲明，跟著檔案一起放上網
+    license: { fileName: 'license.md' }, outDir: '../api/public/live', emptyOutDir: true },
 });

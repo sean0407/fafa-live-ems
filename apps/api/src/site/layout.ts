@@ -36,7 +36,7 @@ export function notFoundPage(style?: SiteStyle): Html {
 export function page(input: { title: string; description: string; path: string; body: Html; play?: boolean; /** 沒有 site 的頁面（找不到這一頁）才要給 */ style?: SiteStyle | undefined; site?: Site | undefined; /** 結構化資料（JSON-LD，已經跳脫過） */ data?: string | undefined }): Html {
   const key = input.site?.style ?? input.style ?? DEFAULT_SITE_STYLE;
   const style = STYLES[key];
-  const nav: [string, string][] = [['/#price', '價格'], ['/guide', '快速上手'], ['/app/', '登入']];
+  const nav: [string, string][] = [[input.path === '/' ? '#price' : '/#price', '價格'], ['/guide', '快速上手'], ['/app/', '登入']];
   return html`<!doctype html>
 <html lang="zh-Hant-TW" data-style="${key}">
 <head>

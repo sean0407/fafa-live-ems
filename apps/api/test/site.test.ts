@@ -445,6 +445,8 @@ describe('搜尋引擎與分享預覽', () => {
     const lost = await get('/no-such-page');
     expect([lost.status, lost.headers.get('x-robots-tag')]).toEqual([404, 'noindex']);
     expect(await lost.text()).toContain('找不到這一頁');
+    // 換版後不見的程式檔：回網頁的話瀏覽器會當成壞掉的程式，整頁空白（2026-12-24 部署後遇到）
+    for (const path of ['/app/assets/old-1.js', '/live/assets/old-1.js', '/a/assets/old-1.js']) expect((await get(path, '*/*')).status, path).toBe(404);
     for (const [path, accept] of [['/no-such.webp', 'image/avif,image/webp'], ['/api/no-such', 'application/json']] as const) {
       const r = await get(path, accept);
       expect(r.status, path).not.toBe(200);

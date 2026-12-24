@@ -79,7 +79,7 @@ ${drawLog}
 </div></section>
 
 <section class="band net" data-scene="offline" aria-labelledby="offline"><div class="wrap">
-<div class="intro"><h2 id="offline"><span>會場網路斷了，</span><span>照樣辦完</span></h2><p>活動前先存好資料，斷線時由你按「切換離線」。</p></div>
+<div class="intro"><h2 id="offline"><span>會場網路斷了，</span><span>照樣辦完</span></h2><p>活動前先存好資料，斷線時按「切換離線」。</p></div>
 <div class="play" data-play="offline">
 <ul class="works">${OFFLINE_SCOPE.map(([what, works]) => html`<li data-ok="${String(works)}"><b>${what}</b><span>${works ? '照樣能用' : '等網路恢復'}</span></li>`)}</ul>
 </div>
@@ -141,7 +141,7 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <section class="end" data-scene="end" aria-labelledby="try"><div class="wrap">
 <h2 id="try"><span>先用 20 個人</span><span>試一次</span></h2>
 <div class="last">
-<p>不用付費。大螢幕會標示「試用」，30 天後自動刪除。</p>
+<p>大螢幕會標示「試用」，30 天後自動刪除。</p>
 <a class="btn" href="/app/">免費試用</a>
 </div>
 </div></section>`;

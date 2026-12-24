@@ -443,6 +443,7 @@ class Hall {
       this.onTo[i] = 1;
       (this.aOn.array as Float32Array)[i] = 1;
     }
+    this.aOn.needsUpdate = true;
   }
   spin(seconds: number) {
     this.clear();
@@ -501,7 +502,8 @@ class Hall {
     this.cam.updateProjectionMatrix();
   }
   frame(dt: number, snap = false) {
-    dt = Math.min(dt, 0.05);
+    // 直接跳到定位時速度是「無限大」：時間差剛好 0 會算出不是數字的位置，整個場景就不見了
+    dt = Math.min(Math.max(dt, 0.001), 0.05);
     this.t += dt;
     const t = this.t,
       n = this.now,
@@ -527,7 +529,7 @@ class Hall {
       }
       const e = this.hopTo[i]! - hp[i]!;
       if (Math.abs(e) > 0.002) {
-        hp[i] = hp[i]! + e * (1 - Math.exp(-6 * dt));
+        hp[i] = snap ? this.hopTo[i]! : hp[i]! + e * (1 - Math.exp(-6 * dt));
         this.aHop.needsUpdate = true;
       }
     }
@@ -617,7 +619,7 @@ class Hall {
 export async function start(setup: Setup): Promise<Scene> {
   await document.fonts.load('900 80px "FaFa Site"', sceneText());
   const el = canvas(document.body);
-  const { still, phone } = setup,
+  const { phone } = setup,
     max = phone ? 1000 : 3000;
   let hall: Hall;
   try {
@@ -634,19 +636,18 @@ export async function start(setup: Setup): Promise<Scene> {
     (dt) => {
       if (spot === 'hero' && hall.seated >= hall.target && hall.target < hall.count) hall.target += 1;
       look();
-      hall.frame(dt, still);
+      hall.frame(dt, setup.still);
     },
-    {
-      still,
-      slow: (level) => {
-        if (level === 1) {
-          hall.r.setPixelRatio(1);
-          hall.resize();
-          hall.r.shadowMap.autoUpdate = false;
-          return true;
-        }
+    setup,
+    (level) => {
+      if (level > 1) {
+        hall.fill();
         return false;
-      },
+      }
+      hall.r.setPixelRatio(1);
+      hall.resize();
+      hall.r.shadowMap.autoUpdate = false;
+      return true;
     },
   );
   /** 鏡頭與燈：看到哪一段、有沒有人中獎 */
@@ -682,10 +683,10 @@ export async function start(setup: Setup): Promise<Scene> {
       if (spot !== 'hero' || drawn) hall.clear();
       hall.layout(n);
     }
-    if (spot !== 'hero' || still) hall.fill();
+    if (spot !== 'hero' || setup.still) hall.fill();
     if (hall.r.shadowMap.autoUpdate === false) hall.r.shadowMap.needsUpdate = true;
   };
-  if (still) hall.fill();
+  if (setup.still) hall.fill();
   else hall.arrive(212);
   addEventListener('resize', () => {
     hall.resize();

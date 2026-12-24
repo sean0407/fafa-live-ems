@@ -313,6 +313,7 @@ for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
       expect(m, state).toEqual({ wide: 0, squeezed: [], cut: [], rows: [], small: [] });
     };
     await check('一打開');
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     if (width < 500) await expectMobileLayoutOk(page);
     // 看得到的字（收起來的問答、預覽畫面裡的字不算）
     const words = await page.evaluate(() => {
@@ -444,6 +445,7 @@ for (const style of STYLES) test(`快速上手、指南、法務頁與找不到�
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${base}${path}?style=${style}`);
     if (path.startsWith('/guides/')) await expect(page.locator('[data-play]')).toHaveAttribute('data-on', '');
+    await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished)));
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} ${width}`).toBe(0);
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(axe.violations.map((v) => `${v.id}：${v.nodes[0]!.target.join(' ')}`), `${path} ${width}`).toEqual([]);
@@ -464,6 +466,9 @@ for (const style of STYLES) for (const width of [375, 1280]) {
     const held = new Promise<void>((done) => { release = done; });
     await page.route('**/play/assets/demos-*.js', async (r) => { await held; await r.continue(); });
     await open(page, width, 800, style);
+    // 點了連結之後瀏覽器就不再記 LCP，先等它記到
+    const lcp = () => page.evaluate(() => (window as unknown as { lcp: number }).lcp);
+    await expect.poll(lcp, '首屏最大的字出現的時間').toBeGreaterThan(0);
     await page.getByRole('link', { name: '價格', exact: true }).click();
     // 一次在捲動途中放行（最容易停錯地方），一次等捲完才放行
     if (width === 1280) await page.waitForTimeout(150); else await expect(page.locator('#price')).toBeInViewport();
@@ -472,6 +477,9 @@ for (const style of STYLES) for (const width of [375, 1280]) {
     await expect(page.locator('[data-play="look"]')).toHaveAttribute('data-on', '');
     await page.waitForTimeout(800);
     await expect(page.locator('#price')).toBeInViewport();
+    // 回歸：在預覽網址（?style=）按導覽列的「價格」，不能整頁重載變回目前的風格
+    await expect(page.locator('html')).toHaveAttribute('data-style', style);
+    expect(page.url()).toContain(`?style=${style}`);
     await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 300) { window.scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 40)); } });
     const m = await page.evaluate(() => { const w = window as unknown as { cls: number; lcp: number }; return { cls: w.cls, lcp: w.lcp }; });
     console.log(`官網 ${style} ${width}：CLS ${m.cls.toFixed(3)}、LCP ${Math.round(m.lcp)} ms`);
@@ -506,11 +514,20 @@ for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷�
   const { errors } = await open(page, 1280, 720, style);
   const root = page.locator('html');
   await expect(root).toHaveAttribute('data-stage', '', { timeout: 30_000 });
-  /** 純色加幾行字的截圖壓縮後很小；真的有場景的大得多 */
+  /** 畫面上有幾種成片的顏色：沒畫出場景時只有底色、字和按鈕那幾種 */
   const drawn = async (where: string) => {
-    const png = await page.screenshot();
-    expect(png.length, where).toBeGreaterThan(60_000);
+    const png = (await page.screenshot()).toString('base64');
+    const colors = await page.evaluate(async (b64) => {
+      const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+      const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+      const g = c.getContext('2d')!; g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, 320, 180);
+      const d = g.getImageData(0, 0, 320, 180).data; const n = new Map<number, number>();
+      for (let i = 0; i < d.length; i += 4) { const k = (d[i]! >> 4 << 8) | (d[i + 1]! >> 4 << 4) | (d[i + 2]! >> 4); n.set(k, (n.get(k) ?? 0) + 1); }
+      return [...n.values()].filter((x) => x > 58).length;
+    }, png);
+    if (SHOTS) console.log(style, where, '佔千分之一以上的顏色', colors);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/scene-${style}-${where}.png` });
+    expect.soft(colors, where).toBeGreaterThan(8);
   };
   await page.waitForTimeout(500);
   await drawn('hero');
