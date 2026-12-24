@@ -103,12 +103,15 @@ describe('測試環境部署指令', () => {
       'fetch https://demo.example.test/api/ops/deploy-check',
       'npm run build',
       'fetch https://api.supabase.com/v1/projects/abcref/api-keys?reveal=false',
-      `npx wrangler deploy --config <暫存檔> --secrets-file <暫存檔> --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:staging --message commit ccccccc`,
+      // 先靠近資料庫的那一份，再前台
+      ...Array.from({ length: 2 }, () => `npx wrangler deploy --config <暫存檔> --secrets-file <暫存檔> --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:staging --message commit ccccccc`),
       'fetch https://demo.example.test/api/health', 'fetch https://demo.example.test/api/ops/deploy-check', 'fetch https://demo.example.test/app/',
     ]);
     expect(JSON.parse(r.seen('secrets-seen.json')!)).toEqual({ ROOM_SECRET: 'room-test', SUPABASE_URL: 'https://abcref.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' });
     expect(r.seen('config-seen.jsonc')).toContain(`"id": "${HYPERDRIVE}"`);
     expect(r.seen('config-seen.jsonc')).toContain('"workers_dev": true');
+    expect(r.seen('config-seen.jsonc')).toContain('"services": [{"binding":"API","service":"fafa-live-near-db"}]');
+    expect(r.out).toContain('注意：靠近資料庫的那一份沒有接上');
     // 網頁不進程式：這個環境的登入服務網址寫在一起送上去的標頭檔裡，專案裡的那一份不動
     expect(r.seen('config-seen.jsonc')).toMatch(/"directory": "[^"]*fafa-deploy-[^"]*\/public"/);
     expect(r.seen('headers-seen.txt')).toContain("connect-src 'self' https://abcref.supabase.co;");
@@ -159,7 +162,7 @@ describe('測試環境部署指令', () => {
     const steps = (calls: string[]) => calls.filter((c) => /^db (deploying|deployed)$|^npx|^npm|health$/.test(c)).map((c) => c.split(' ').slice(0, 2).join(' '));
     const r = deploy({ state: 'confirmed', args: ['--after-restore'], typed });
     expect(r.code, r.out).toBe(0);
-    expect(steps(r.calls)).toEqual(['npm run', 'db deploying', 'npx wrangler', 'fetch https://demo.example.test/api/health', 'db deployed']);
+    expect(steps(r.calls)).toEqual(['npm run', 'db deploying', 'npx wrangler', 'npx wrangler', 'fetch https://demo.example.test/api/health', 'db deployed']);
     const failed = deploy({ state: 'confirmed', args: ['--after-restore'], typed, csp: false });
     expect([failed.code, failed.out]).toEqual([1, expect.stringContaining('--after-restore --takeover')]);
     expect(failed.calls).not.toContain('db deployed');
@@ -175,7 +178,7 @@ describe('測試環境部署指令', () => {
   it('wrangler 失敗、線上不是這個 commit、沒有安全標頭：都算失敗，暫存檔照樣刪掉', () => {
     const failed = deploy({ wrangler: 1 });
     expect([failed.code, failed.out]).toEqual([1, expect.stringContaining('部署中止：wrangler deploy 失敗。')]);
-    expect(temporary(failed.calls).map((f) => existsSync(f))).toEqual([false, false]);
+    expect(temporary(failed.calls).map((f) => existsSync(f))).toEqual([false, false, false, false]);
     const old = deploy({ version: 'old' });
     expect([old.code, old.out]).toEqual([1, expect.stringContaining('讀回：失敗（線上版本：old）')]);
     expect(old.calls.filter((c) => c.endsWith('/api/health'))).toHaveLength(10);

@@ -1,5 +1,6 @@
 // 測試與正式環境的部署共用的部分：commit 檢查、Hyperdrive 檢查、密鑰與設定的暫存檔、讀回。
 // 對外的呼叫（git、npm、wrangler、fetch）都從 io 進來（scripts/ops/io.mjs），測試換成假的。
+import { randomUUID } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,6 +71,14 @@ export function productionWranglerConfig(base, { hyperdriveId, url }) {
   return parts.join(`"workers_dev": false,\n  "preview_urls": false,\n  "routes": [${route}],`);
 }
 
+/** 本機用的兩份設定（不進版控），放在 apps/api 才讀得到旁邊的 .dev.vars。回傳檔名，前台在前。 */
+export function writeDevConfigs() {
+  const { front, near } = nearConfigs(baseWranglerConfig(), 'local');
+  const files = [['wrangler.dev.jsonc', front], ['wrangler.dev-near.jsonc', near]];
+  for (const [file, text] of files) writeFileSync(join(ROOT, 'apps/api', file), text);
+  return files.map(([file]) => file);
+}
+
 /** Worker 要的密鑰。公開金鑰每次部署時向 Supabase 讀，不另外存。 */
 export async function workerSecrets(io, config) {
   const keys = await supabaseApi(io, config, '/api-keys?reveal=false');
@@ -91,8 +100,33 @@ export function absolutePaths(config, files = join(ROOT, 'apps/api/public')) {
   return out;
 }
 
+/** 靠近資料庫的那一份放在哪裡：和資料庫同一區（東京） */
+const NEAR_REGION = 'aws:ap-northeast-1';
+
 /**
- * 部署一次。設定檔與密鑰放在這一次專用、只有自己能讀的暫存資料夾，用完就刪：
+ * 同一套程式部署成兩份（apps/api/src/near.ts）。從一份設定產生兩份：
+ * front：原本的設定，多綁一個 API 指到另一份。
+ * pair 是這一次部署的配對碼：兩份對得上，前台才會轉過去。
+ * near：沒有對外網址、沒有靜態檔、沒有排程；房間物件用前台那一份的，不另外開。
+ */
+export function nearConfigs(config, pair) {
+  const { name, assets, migrations, triggers, routes, durable_objects: objects, ...rest } = JSON.parse(config.replace(/^\s*\/\/.*$/gm, ''));
+  const parts = config.split(`"name": ${JSON.stringify(name)},`);
+  if (parts.length !== 2) throw new Error('wrangler.jsonc 裡找不到唯一的 name 設定。');
+  const near = `${name}-near-db`;
+  return {
+    front: parts.join(`"name": ${JSON.stringify(name)},\n  "services": [${JSON.stringify({ binding: 'API', service: near })}],\n  "vars": ${JSON.stringify({ DEPLOY_PAIR: pair })},`),
+    near: JSON.stringify({
+      ...rest, name: near, workers_dev: false, preview_urls: false, placement: { region: NEAR_REGION }, vars: { NEAR_DB: '1', DEPLOY_PAIR: pair },
+      durable_objects: { bindings: objects.bindings.map((b) => ({ ...b, script_name: name })) },
+    }, null, 2),
+  };
+}
+
+/**
+ * 部署一次。先部署靠近資料庫的那一份，再部署前台；前一份失敗不擋（第一次部署時前台還不在，它綁不到房間物件），
+ * 前台就不綁它、全部自己處理，下一次部署會接上。回傳前台的結果，near 是有沒有接上。
+ * 設定檔與密鑰放在這一次專用、只有自己能讀的暫存資料夾，用完就刪：
  * 不碰專案裡維護者自己的 wrangler.<環境>.jsonc，兩個人同時部署也不會互相蓋掉。
  * 正式環境另外帶官網的網域：只有從這個網址打開才給搜尋引擎收錄（法務頁還是草稿時仍然不收錄）。
  * wranglerConfig 要先算好再進來，算錯就停，不會留下任何暫存檔。
@@ -105,18 +139,23 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
   process.on('exit', cleanup);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, stop);
   try {
-    const text = absolutePaths(wranglerConfig, join(dir, 'public'));
     // 網頁的安全標頭裡有這個環境的登入服務網址：在自己的一份靜態檔上產生
     cpSync(join(ROOT, 'apps/api/public'), join(dir, 'public'), { recursive: true });
     for (const [name, content] of Object.entries(pageFiles(secrets.SUPABASE_URL))) writeFileSync(join(dir, 'public', name), content);
+    const plain = absolutePaths(wranglerConfig, join(dir, 'public'));
+    const both = nearConfigs(plain, randomUUID());
     const configFile = join(dir, 'wrangler.jsonc');
+    const nearFile = join(dir, 'wrangler.near.jsonc');
     const secretsFile = join(dir, 'secrets.json');
     writeNew(secretsFile, JSON.stringify(secrets));
-    writeNew(configFile, text);
-    return io.run('npx', ['wrangler', 'deploy', '--config', configFile, '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--var', `DEPLOY_ENV:${environment}`, ...(environment === 'production' ? ['--var', `SITE_ORIGIN:${new URL(config.url).origin}`] : []), '--message', `commit ${head.slice(0, 7)}`], {
+    writeNew(nearFile, both.near);
+    const deploy = (file) => io.run('npx', ['wrangler', 'deploy', '--config', file, '--secrets-file', secretsFile, '--var', `BUILD_COMMIT:${head}`, '--var', `DEPLOY_ENV:${environment}`, ...(environment === 'production' ? ['--var', `SITE_ORIGIN:${new URL(config.url).origin}`] : []), '--message', `commit ${head.slice(0, 7)}`], {
       cwd: join(ROOT, 'apps/api'),
       env: { CLOUDFLARE_API_TOKEN: config.secret('cloudflareToken'), CLOUDFLARE_ACCOUNT_ID: config.accountId },
     });
+    const near = deploy(nearFile).status === 0;
+    writeNew(configFile, near ? both.front : plain);
+    return { ...deploy(configFile), near };
   } finally {
     cleanup();
     process.off('exit', cleanup);
@@ -128,7 +167,8 @@ export function wranglerDeploy(io, { config, environment, wranglerConfig, secret
 export async function databaseAnswer(io, url) {
   const res = await io.fetch(`${url}/api/ops/deploy-check`, { cache: 'no-store', redirect: 'manual' });
   const v = res.status === 200 ? await res.json().catch(() => null) : null;
-  return typeof v?.ok === 'boolean' ? { answered: true, version: typeof v.version === 'string' ? v.version : null } : { answered: false, version: null };
+  const near = res.headers.get('x-fafa-near') === '1';
+  return typeof v?.ok === 'boolean' ? { answered: true, near, version: typeof v.version === 'string' ? v.version : null } : { answered: false, near, version: null };
 }
 
 /**
@@ -141,12 +181,15 @@ export async function readBack(io, url, head) {
   const db = await databaseAnswer(io, url);
   const database = db.answered && db.version === head;
   const page = await io.fetch(`${url}/app/`);
-  return { version, database, page: page.ok, headers: page.headers, ok: version === head && database && page.ok, csp: !!page.headers.get('content-security-policy') };
+  return { version, database, near: db.near, page: page.ok, headers: page.headers, ok: version === head && database && page.ok, csp: !!page.headers.get('content-security-policy') };
 }
+
+/** 部署後印一行：查資料庫的請求有沒有走靠近資料庫的那一份。沒有也能用，只是比較慢，不算部署失敗。 */
+export const nearLine = (near) => (near ? '查資料庫的請求：由靠近資料庫的那一份處理' : '注意：靠近資料庫的那一份沒有接上，現在由前台自己查（功能正常，比較慢）。第一次部署一定是這樣，再部署一次就會接上。');
 
 /** 新版生效可能要一兩分鐘：隔 9 秒重試，最多 tries 次。 */
 export async function readBackUntil(io, url, head, tries = 10) {
-  let result = { ok: false, csp: false, version: null, database: false, page: false, headers: new Headers() };
+  let result = { ok: false, csp: false, version: null, database: false, near: false, page: false, headers: new Headers() };
   for (let i = 0; i < tries && !result.ok; i++) {
     if (i > 0) await io.sleep(9000);
     result = await readBack(io, url, head).catch(() => result);

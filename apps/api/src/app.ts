@@ -1,3 +1,4 @@
+import { NEAR, askNear, refuseOther } from './near.js';
 import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -54,8 +55,11 @@ app.use('*', async (c, next) => {
   const res = new Response(c.res.body, c.res);
   for (const [k, v] of Object.entries(securityHeaders(c.env.SUPABASE_URL))) res.headers.set(k, v);
   if (new URL(c.req.url).protocol === 'https:') res.headers.set('strict-transport-security', HSTS);
+  if (c.env.NEAR_DB) res.headers.set(NEAR, '1');
   c.res = res;
 });
+
+app.use('/api/*', async (c, next) => refuseOther(c) ?? (await askNear(c)) ?? next());
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -178,7 +182,7 @@ app.onError((e, c) => {
   if (e instanceof HTTPException) return e.getResponse();
   // 路徑存路由樣板（例如 /api/events/:id/search），不存實際網址：網址裡可能有活動代碼或其他資料
   let where = 'unknown';
-  try { where = routePath(c, -1) || 'unknown'; } catch { /* 沒對到路由 */ }
+  try { where = routePath(c) || 'unknown'; } catch { /* 沒對到路由 */ }
   let eventId: string | undefined;
   // 控台、舞台的路徑用 :eventId；兩種都認，系統通知才說得出是哪一場
   try { eventId = c.req.param('id') ?? c.req.param('eventId'); } catch { /* 沒有 :id */ }

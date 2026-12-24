@@ -1,4 +1,4 @@
-// 後台、控台、賓客頁由離使用者最近的主機直接給，不進程式：程式在東京跑（wrangler.jsonc 的 placement），網頁跟著繞過去每次要多等 0.2 秒。
+// 後台、控台、舞台、報到站的網頁由靜態檔服務直接給，不進程式。
 // 這裡產生靜態檔服務要的兩個檔（public/_headers、_redirects，不進版控）。安全標頭裡有登入服務的網址，每個環境不同，
 // 所以本機啟動與每次部署時才產生（scripts/dev-env.mjs、scripts/ops/deploy.mjs）。
 // 部署腳本用 Node 直接讀這個檔：不要 import 別的檔，也不要用要編譯才有的寫法（enum）。
@@ -34,12 +34,13 @@ export function securityHeaders(supabaseUrl: string): Record<string, string> {
 
 export const HSTS = 'max-age=31536000';
 
-/** 三個前端自己會認的網址 → 它的網頁。沒列到的（打錯的網址）進程式處理。新增網址時要一起加 */
+/**
+ * 前端自己會認的網址 → 它的網頁。沒列到的（賓客頁 /a/活動代碼、打錯的網址）進程式，由程式給同一個網頁。
+ * /a/:code 不能寫在這裡：對應比真的檔案優先，/a/license.md 會變成賓客頁（線上實測，另外寫一條也擋不住）。
+ */
 const PAGES: [string, string][] = [
   ['/app/platform', '/app/'], ['/app/cards/*', '/app/'],
   ['/live/console/*', '/live/'], ['/live/stage/*', '/live/'], ['/live/station/*', '/live/'],
-  // 對應比真的檔案優先：/a/ 底下真的有的檔案要先寫，不然會被當成活動代碼。用到順序，不要排到後面
-  ['/a/license.md', '/a/license.md'], ['/a/:code', '/a/'],
 ];
 
 /** 產生 _headers 與 _redirects。找不到的檔案一律進程式，不會帶到這裡的「留一年」。 */

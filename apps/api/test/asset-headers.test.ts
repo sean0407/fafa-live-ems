@@ -41,9 +41,9 @@ describe('靜態檔', () => {
     const web = read('../../web/src/main.tsx'), live = read('../../live/src/main.tsx');
     // 前端多認一種網址時，page-files.ts 的 PAGES 也要加（沒加也打得開，只是比較慢）
     expect([...`${web}${live}`.matchAll(/\/\^\\\/(app|live)\\\/([^\/\\]+)/g)].map((m) => `/${m[1]}/${m[2]}`)).toEqual(['/app/cards', '/app/platform', '/live/(console|stage)', '/live/station']);
-    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200', '/a/license.md /a/license.md 200', '/a/:code /a/ 200']);
+    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200']);
   });
-  it('程式在資料庫旁邊跑', () => expect(config).toContain('"placement": { "region": "aws:ap-northeast-1" }'));
+  it('前台那一份不能設主機位置：網頁和圖片會跟著繞過去', () => expect(config).not.toContain('"placement"'));
 });
 
 it('登入資料放在瀏覽器的同一格：換了名字，已經登入的人全部會被登出', () => {

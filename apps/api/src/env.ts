@@ -9,6 +9,12 @@ export interface Env {
   /** 系統通知的紀錄與去重（alert-box.ts） */
   ALERT_BOX: DurableObjectNamespace<AlertBox>;
   HYPERDRIVE: Hyperdrive;
+  /** 靠近資料庫的那一份（near.ts）。只有前台有；沒有就自己處理 */
+  API?: Fetcher;
+  /** 這一份就是靠近資料庫的那一份 */
+  NEAR_DB?: string;
+  /** 同一次部署的兩份有同一個配對碼（每次部署都不同）：對得上才轉 */
+  DEPLOY_PAIR?: string;
   /** 參加者換連線憑證的次數限制（AC-OPS-08），設定在 wrangler.jsonc 的 ratelimits */
   SESSION_LIMITER: RateLimit;
   /** 沒登入的舞台要配對碼的次數（每個來源、每場活動每分鐘 10 次） */

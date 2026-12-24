@@ -13,7 +13,7 @@
 // * 撤回見 scripts/rollback-production.mjs 與 docs/runbook/production.md。
 import { fileURLToPath } from 'node:url';
 import { applyMigrations, appliedMigrations, connectionOf, describeMigration, localMigrations, planMigrations, pushMigrations, withDatabase } from './ops/database.mjs';
-import { appHyperdriveProblem, baseWranglerConfig, cloudflare, productionWranglerConfig, readBackUntil, workerSecrets, wranglerDeploy } from './ops/deploy.mjs';
+import { appHyperdriveProblem, baseWranglerConfig, cloudflare, nearLine, productionWranglerConfig, readBackUntil, workerSecrets, wranglerDeploy } from './ops/deploy.mjs';
 import { attempt, missingHeaders, scheduleCheck } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
 import { command, confirmText, gitWith, parseFlags, plainError, realIo, tail } from './ops/io.mjs';
@@ -134,6 +134,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
     await attempt('排程有在跑', () => database(conn, (query) => scheduleCheck(io, production, query, { first: mode !== 'normal' })), values),
   ];
   for (const c of checks) io.log(`${c.ok ? '通過' : '沒過'}　${c.name}${c.detail ? `：${c.detail}` : ''}`);
+  io.log(nearLine(back.near));
   if (checks.some((c) => !c.ok)) {
     io.log(`部署失敗：程式已經送上去，但讀回有 ${checks.filter((c) => !c.ok).length} 項不對。\n${claim ? AGAIN : undo(sha, pending)}`);
     return 1;

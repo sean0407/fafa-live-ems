@@ -53,6 +53,8 @@ apps/api/public/*
 
 # 只在維護者電腦上的東西：測試環境設定、內部筆記的位置、壓測報告
 wrangler.staging.jsonc
+wrangler.dev.jsonc
+wrangler.dev-near.jsonc
 staging.json
 wrangler.production.jsonc
 production.json

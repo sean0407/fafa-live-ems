@@ -7,7 +7,7 @@
 // 各步驟和正式環境共用（scripts/ops/deploy.mjs）；正式環境另外多幾道關卡，見 scripts/deploy-production.mjs。
 // --after-restore：資料庫剛從備份還原、而且確認過，第一次把網站接過來時才用；規則和正式環境相同。
 import { connectionOf, withDatabase } from './ops/database.mjs';
-import { assertClean, assertPushed, baseWranglerConfig, cloudflare, hyperdriveProblem, readBackUntil, withHyperdrive, workerSecrets, wranglerDeploy } from './ops/deploy.mjs';
+import { assertClean, assertPushed, baseWranglerConfig, cloudflare, hyperdriveProblem, nearLine, readBackUntil, withHyperdrive, workerSecrets, wranglerDeploy } from './ops/deploy.mjs';
 import { confirmText, gitWith, parseFlags, plainError, realIo } from './ops/io.mjs';
 import { confirmTakeover, guardEvents, restoreMode } from './ops/production.mjs';
 import { assertUsable, claimDeploy, finishDeploy, holdsClaim, restoreState } from './ops/restore-state.mjs';
@@ -72,6 +72,7 @@ try {
   const result = await readBackUntil(io, staging.url, head);
   console.log(`已部署 commit ${head.slice(0, 7)} 到 ${staging.url}`);
   console.log(`讀回：${result.ok ? '網站、API、資料庫連線都正常，線上就是這個 commit' : `失敗（線上版本：${result.version ?? '讀不到'}）`}；安全標頭 ${result.csp ? '有' : '沒有'}`);
+  console.log(nearLine(result.near));
   if (!result.ok || !result.csp) { if (claim) console.error(AGAIN); process.exit(1); }
   if (claim) await inDatabase((query) => finishDeploy(query, claim)).catch((e) => fail(`程式已經部署、讀回正常，但沒辦法記下「還原後已經部署過」：${plainError(e)}${AGAIN}`));
 } catch (e) {

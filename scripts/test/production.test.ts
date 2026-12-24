@@ -13,7 +13,7 @@ import { AUTH_LIMITS, authProblems, hiddenFromSearch, OTP, workerCrons, workerNa
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { assertSeparate, loadConfig, parseConfig } from '../ops/env-config.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { absolutePaths, productionWranglerConfig } from '../ops/deploy.mjs';
+import { absolutePaths, nearConfigs, productionWranglerConfig, wranglerDeploy } from '../ops/deploy.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { CI_JOBS } from '../ops/production.mjs';
 import { bindings, fakeDatabase, fakeIo, HEAD, OLD, OLDER, production, restored, SECRETS, staging, type World, world } from './ops-fakes';
@@ -86,6 +86,31 @@ describe('正式環境設定檔', () => {
   });
 });
 
+describe('同一套程式部署成兩份', () => {
+  const base = productionWranglerConfig(read('../../apps/api/wrangler.jsonc'), production);
+  const { front, near } = nearConfigs(base, 'p1');
+  const n = JSON.parse(near) as Record<string, unknown> & { durable_objects: { bindings: { script_name: string }[] } };
+
+  it('靠近資料庫的那一份：在資料庫旁邊、沒有對外網址、不重複跑排程、房間物件用前台的', () => {
+    expect(n).toMatchObject({ name: 'fafa-live-near-db', workers_dev: false, preview_urls: false, placement: { region: 'aws:ap-northeast-1' }, vars: { NEAR_DB: '1', DEPLOY_PAIR: 'p1' }, hyperdrive: [{ id: production.hyperdriveId }] });
+    for (const k of ['routes', 'triggers', 'assets', 'migrations', 'services']) expect(n, k).not.toHaveProperty(k);
+    expect(n.durable_objects.bindings.map((b) => b.script_name)).toEqual(['fafa-live', 'fafa-live', 'fafa-live']);
+  });
+  it('前台：只多綁那一份，其他不變', () => {
+    expect(front.replace(/\n {2}"services": [^\n]+\n {2}"vars": [^\n]+/, '')).toBe(base);
+    expect(front).toContain('"vars": {"DEPLOY_PAIR":"p1"}');
+    expect(front).not.toContain('"placement"');
+    expect(() => nearConfigs('{}', 'p1')).toThrow();
+  });
+  it('那一份部署失敗（第一次部署時前台還不在）：前台照樣部署，不綁它，全部自己處理', async () => {
+    const seen: string[] = [];
+    const io = { run: (_c: string, args: string[]) => { const text = readFileSync(args[args.indexOf('--config') + 1]!, 'utf8'); seen.push(text); return { status: text.includes('near-db"') ? 1 : 0, out: '', err: '' }; } };
+    const r = wranglerDeploy(io as never, { config: { ...production, secret: () => 'x' } as never, environment: 'production', wranglerConfig: base, secrets: { SUPABASE_URL: 'https://a.supabase.co' } as never, head: HEAD });
+    expect([r.status, r.near, seen.length]).toEqual([0, false, 2]);
+    expect(seen[1]).not.toContain('"services"');
+  });
+});
+
 describe('部署正式環境', () => {
   it('全部通過：先套用 migration 再部署程式，部署後讀回；暫存的設定檔不會留下', async () => {
     const r = await run(deployProduction);
@@ -95,7 +120,8 @@ describe('部署正式環境', () => {
       'supabase db push --workdir … --remote … --output-format json --agent no --yes --dry-run',
       'npm run build',
       'supabase db push --workdir … --remote … --output-format json --agent no --yes',
-      `npx wrangler deploy --config … --secrets-file … --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:production --var SITE_ORIGIN:${production.url} --message commit ${HEAD.slice(0, 7)}`,
+      // 先靠近資料庫的那一份，再前台
+      ...Array.from({ length: 2 }, () => `npx wrangler deploy --config … --secrets-file … --var BUILD_COMMIT:${HEAD} --var DEPLOY_ENV:production --var SITE_ORIGIN:${production.url} --message commit ${HEAD.slice(0, 7)}`),
     ]);
     expect(r.out).toContain('正式環境已部署 commit');
     expect(r.out).toContain('00000000000002_b.sql：只有新增，要退回時退程式就好');
@@ -292,7 +318,7 @@ describe('部署正式環境', () => {
     it('先拿到資格才部署，讀回都正常才算用掉；舊網站答不出來沒關係；用過一次就不能再用', async () => {
       const r = await run(deployProduction, ['--after-restore']);
       expect(r.code, r.out).toBe(0);
-      expect(states()).toEqual(['資料庫：還原狀態 deploying', 'npx wrangler deploy', '資料庫：還原狀態 deployed']);
+      expect(states()).toEqual(['資料庫：還原狀態 deploying', 'npx wrangler deploy', 'npx wrangler deploy', '資料庫：還原狀態 deployed']);
       const state = w.db.state;
       w = world(); w.db.state = state;
       expect((await run(deployProduction, ['--after-restore'])).out).toMatch(/已經部署過/);
@@ -307,7 +333,7 @@ describe('部署正式環境', () => {
       const results = await Promise.all([go(first), go(other)]);
       expect(results.filter((x) => x === 0)).toHaveLength(1);
       expect(results.find((x) => x !== 0)).toMatch(/沒有拿到這一次的部署資格|5 分鐘前|0 分鐘前開始/);
-      expect([...first.calls, ...other.calls].filter((c) => c.startsWith('npx wrangler deploy'))).toHaveLength(1);
+      expect([...first.calls, ...other.calls].filter((c) => c.startsWith('npx wrangler deploy'))).toHaveLength(2);
     });
 
     it('讀回失敗：資格停在「部署中」，直接重跑會擋；核對線上版本、由人接手後能重跑', async () => {
