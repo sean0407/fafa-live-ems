@@ -1,7 +1,16 @@
 // 會動的場景共用的工具：官網與現場大螢幕都用這一份。
 
 /** 不做動畫，直接畫結果：開了減少動態，或這台電腦跑不動 */
-export interface Still { still: boolean }
+export interface Still {
+  still: boolean;
+  /** 控台的小縮圖：一秒畫 20 張、解析度壓低，同一台電腦的大螢幕才不會跟著變慢 */
+  light?: boolean;
+  /** 縮圖捲到畫面外：先停 */
+  away?: boolean;
+}
+
+/** 畫布一個 CSS 像素畫幾個點。縮圖畫到 960 點寬就夠了 */
+export const sharp = (setup: Still, wide: number, most: number) => Math.min(devicePixelRatio, setup.light ? Math.max(1, 960 / Math.max(1, wide)) : most);
 
 export const canvas = (host: HTMLElement) => {
   const el = document.createElement('canvas');
@@ -30,15 +39,18 @@ export function ticker(frame: (dt: number, now: number) => void, setup: Still, s
   /** 跑不動的電腦：有變化時只畫兩三張，馬上還給捲動和按鈕 */
   let heavy = false;
   let skipped = false;
+  /** 慢於幾毫秒算跑不動：縮圖本來就 50 毫秒才畫一張 */
+  const limit = setup.light ? 90 : 45;
   const loop = (now: number) => {
     id = 0;
+    if (setup.light && now - last < 42) { next(); return; }
     if (calm?.() && !skipped && now - last < 25) { skipped = true; next(); return; }
     skipped = false;
     const gap = now - last;
     last = now;
     frame(Math.min(0.05, Math.max(0.001, gap / 1000)), now);
     // 一張要畫一秒以上的電腦也算（停下來再開始時 last 會重設，不會把休息的時間算進來）
-    late = gap > 45 ? late + (gap > 400 ? 12 : gap > 90 ? 4 : 1) : 0;
+    late = gap > limit ? late + (gap > 400 ? 12 : gap > 90 ? 4 : 1) : 0;
     if (late >= 24 && !heavy) {
       late = 0;
       // 本來就不做動畫的（減少動態）沒有等級可降，直接改成只畫兩三張
@@ -49,7 +61,7 @@ export function ticker(frame: (dt: number, now: number) => void, setup: Still, s
     next();
   };
   const next = () => {
-    if (id || !on || document.hidden || (setup.still && performance.now() > until)) return;
+    if (id || !on || document.hidden || setup.away || (setup.still && performance.now() > until)) return;
     id = requestAnimationFrame(loop);
   };
   // 回到前景一定補畫：減少動態時，在背景收到的變化可能早就過了要畫的時間

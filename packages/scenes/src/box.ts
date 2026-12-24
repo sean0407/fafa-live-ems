@@ -1,5 +1,5 @@
 import { Bodies, Body, Composite, Engine, Sleeping } from 'matter-js';
-import { canvas, damp, seeded, ticker, type Still } from './kit';
+import { canvas, damp, seeded, sharp, ticker, type Still } from './kit';
 
 // 摸彩箱：一疊真的會掉、會撞、撥得動的摸彩券。官網與現場大螢幕用的是同一疊。
 
@@ -88,7 +88,7 @@ export class Pile {
   }
   private fit() { this.el.width = Math.round(this.w * this.d); this.el.height = Math.round(this.h * this.d); }
   private size() {
-    this.w = this.host.clientWidth; this.h = this.host.clientHeight; this.d = Math.min(devicePixelRatio, 2);
+    this.w = this.host.clientWidth; this.h = this.host.clientHeight; this.d = sharp(this.setup, this.w, 2);
     this.fit();
     Composite.remove(this.engine.world, this.walls);
     const wall = (x: number, y: number, w: number, h: number) => Bodies.rectangle(x, y, w, h, { isStatic: true, friction: 0.6 });

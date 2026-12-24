@@ -1,5 +1,5 @@
 import { maskName, stampAutoReveal, type RoomRole } from '@fafa/core';
-import type { DrawView, Scene } from '@fafa/protocol';
+import type { DrawView, Scene, StageShown } from '@fafa/protocol';
 
 /** 連上後要在這段時間內送出 hello，否則斷線。 */
 export const HELLO_TIMEOUT_MS = 10_000;
@@ -25,6 +25,8 @@ export interface Attachment {
   dev?: string;
   /** 這台是什麼機器（從瀏覽器的自我介紹看出來的，只有大類） */
   os?: string;
+  /** 舞台回報的「現在真的在放什麼」 */
+  shown?: StageShown;
   /** 分片房間的編號（只有 RoomShard 的連線有） */
   shard?: number;
   /** 連線憑證到期時間（epoch 秒） */

@@ -21,7 +21,7 @@ const SECRET = 'test-room-secret-test-room-secret';
 type Sent = { t: string; s?: string; i?: string; d?: unknown; draw?: unknown };
 function socket(role: 'console' | 'stage' | 'station' | null, holderKey?: string) {
   const sent: Sent[] = [];
-  let att: object = { role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 600, ...(holderKey ? { holderKey } : {}) };
+  let att: object = { role, eventId: EVENT, openedAt: role ? 0 : Date.now(), exp: Math.floor(Date.now() / 1000) + 600, ...(holderKey ? { holderKey } : {}) };
   return { sent, readyState: 1, send: (d: string) => { sent.push(JSON.parse(d) as Sent); }, close: () => undefined, deserializeAttachment: () => att, serializeAttachment: (v: object) => { att = v; } };
 }
 /** 還沒回的查詢：live 是「現在的主控」，image 是「這張圖還在不在」。 */
@@ -43,7 +43,7 @@ function makeRoom(first: object = { scene: 'welcome' }) {
   const extra: ReturnType<typeof socket>[] = [];
   const ctx = {
     storage: { get: async (k: string) => store.get(k), put: async (k: string, v: unknown) => { store.set(k, v); }, getAlarm: async () => null, setAlarm: async () => undefined },
-    getWebSockets: () => [holder, viewer, stage, station, ...extra], setWebSocketAutoResponse: () => undefined, waitUntil: () => undefined,
+    getWebSockets: () => [holder, viewer, stage, station, ...extra], setWebSocketAutoResponse: () => undefined, getWebSocketAutoResponseTimestamp: (ws: { pinged?: number }) => (ws.pinged ? new Date(ws.pinged) : null), waitUntil: () => undefined,
   };
   const room = new EventRoom(ctx as never, { ROOM_SECRET: SECRET } as Env);
   const pick = (ws: ReturnType<typeof socket>, s: string, i?: string) => room.webSocketMessage(ws as never, JSON.stringify({ t: 'scene', s, ...(i ? { i } : {}) }));
@@ -362,7 +362,7 @@ describe('開放報到的通知（AC-CHK-04）', () => {
       const store = new Map<string, unknown>(first);
       const ctx = {
         storage: { get: async (k: string) => store.get(k), put: async (k: string, v: unknown) => { store.set(k, v); }, getAlarm: async () => null, setAlarm: async () => undefined },
-        getWebSockets: () => [], setWebSocketAutoResponse: () => undefined, waitUntil: () => undefined,
+        getWebSockets: () => [], setWebSocketAutoResponse: () => undefined, getWebSocketAutoResponseTimestamp: (ws: { pinged?: number }) => (ws.pinged ? new Date(ws.pinged) : null), waitUntil: () => undefined,
       };
       return { store, room: new EventRoom(ctx as never, { ROOM_SECRET: SECRET } as Env) };
     };
@@ -372,5 +372,51 @@ describe('開放報到的通知（AC-CHK-04）', () => {
     const gone = empty([['wiped', { eventId: EVENT, left: [], tries: 0 }]]);
     await gone.room.checkinOpened(EVENT);
     expect(gone.store.has('state')).toBe(false);
+  });
+});
+
+describe('房間：舞台回報現在真的在放什麼（控台縮圖用）', () => {
+  beforeEach(() => {
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => (sql.includes('event_members') ? [{ id: USER }] : [{ v: sql.includes('welcome_feed') ? null : LIVE }])) as never);
+  });
+  const told = (ws: { sent: Sent[] }) => ws.sent.filter((m) => m.t === 'stages').map((m) => (m as unknown as { v: unknown }).v);
+  const say = (r: ReturnType<typeof makeRoom>, ws: object, on: object) => r.room.webSocketMessage(ws as never, JSON.stringify({ t: 'shown', on }));
+  const greeted = (ws: { sent: Sent[] }) => ws.sent.filter((m) => m.t === 'welcome').at(-1);
+
+  it('舞台連上、換畫面、關掉：只告訴控台；同樣的話不重複說', async () => {
+    const r = makeRoom();
+    const stage = await r.join('stage');
+    expect(greeted(stage)).toMatchObject({ report: true });
+    await say(r, stage, { s: 'hold', video: true, junk: 'x' });
+    await say(r, stage, { s: 'hold', video: true });
+    expect(told(r.holder)).toEqual([[null], [{ s: 'hold', video: true }]]);
+    expect(told(r.stage)).toEqual([]);
+    expect(told(r.station)).toEqual([]);
+    expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'hold', video: true }] });
+    await r.room.webSocketClose(stage as never, 1001, '', true);
+    expect(told(r.holder).at(-1)).toEqual([]);
+  });
+
+  it('換憑證再打一次招呼：回報過的還在；太久沒回應的舞台不算連著', async () => {
+    const r = makeRoom();
+    const stage = await r.join('stage');
+    await say(r, stage, { s: 'image', i: REF, flat: true });
+    const x = Math.floor(Date.now() / 1000) + 600;
+    const tk = await signRoomToken(secretFromString(SECRET), { e: EVENT, r: 'stage', u: USER, i: x - 600, x } as never);
+    await r.room.webSocketMessage(stage as never, JSON.stringify({ t: 'hello', v: 1, tk }));
+    expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'image', i: REF, flat: true }] });
+    stage.serializeAttachment({ ...stage.deserializeAttachment(), openedAt: Date.now() - 120_000 });
+    expect(greeted(await r.join('console'))).toMatchObject({ stages: [] });
+    Object.assign(stage, { pinged: Date.now() });
+    expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'image' }] });
+  });
+
+  it('控台、報到站不能冒充舞台回報；亂填的不收', async () => {
+    const r = makeRoom();
+    await say(r, r.holder, { s: 'hold' });
+    expect(r.holder.sent.at(-1)).toMatchObject({ t: 'error', code: 'forbidden' });
+    const stage = await r.join('stage');
+    await say(r, stage, { s: 'nope' });
+    expect(stage.sent.at(-1)).toMatchObject({ t: 'error', code: 'bad_message' });
   });
 });

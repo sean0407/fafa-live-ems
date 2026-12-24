@@ -32,8 +32,8 @@ const BOARD_REFRESH_MS = 15_000;
  * 獎項設了自動揭曉時，由主控的這台倒數，到了送出和按「揭曉」一樣的請求；隨時可以提早按，或停下來改成手動。
  * 揭曉之後才能作廢某一位、重抽補缺額（AC-DRW-05）。另有現場加碼（AC-DRW-06）與指定頒獎（AC-DRW-07）。
  */
-export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local, epoch, clock, held, onDenied }: {
-  /** 大螢幕正在放救場畫面：轉動中的這一輪改成手動揭曉 */ held: boolean;
+export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local, epoch, clock, held, stageHeld = false, onDenied }: {
+  /** 大螢幕正在放救場畫面：轉動中的這一輪改成手動揭曉 */ held: boolean; /** 有一台舞台自己按了救場（舞台回報的） */ stageHeld?: boolean;
   /** 操作區現在是不是抽獎；不是的話只是藏起來，自動揭曉照樣倒數 */
   show: boolean;
   eventId: string; online: boolean; draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void; getToken: () => Promise<string>;
@@ -292,7 +292,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   const disabled = busy || !online || gone;
   // 自動揭曉：時間到了叫的就是上面按「揭曉」的同一個 reveal
   const { step: auto, unsaved, stop: stopAuto, sending } = useAutoReveal({
-    eventId, draw, epoch, clock, held, unsynced, online, idle: !busy && !gone && board !== null, reveal: (id, still) => void reveal(id, still),
+    eventId, draw, epoch, clock, held: held || stageHeld, settle: held ? 300 : 2000, unsynced, online, idle: !busy && !gone && board !== null, reveal: (id, still) => void reveal(id, still),
   });
   // 剛揭曉的一秒多，下一步的按鈕先不能按：它就在「揭曉」原本的位置，連點兩下會把剛出現的得獎者換掉
   const revealedId = draw?.phase === 'revealed' ? draw.id : null;

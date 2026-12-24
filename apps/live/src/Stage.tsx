@@ -1,9 +1,9 @@
 import { HOLD, RescueControls, RescuePlayer } from './Rescue';
 import { useRescue } from './rescue-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, isStageImageRef, stageImageUrl, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type TeamView } from '@fafa/protocol';
+import { isScene, isStageImageRef, stageImageUrl, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
-import { connectRoom, OldVersionError, roomUrl } from '@fafa/protocol/client';
+import { connectRoom, OldVersionError, roomUrl, type RoomClient } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
 import { MustUpdate } from './pwa';
 import { reportAsHost } from './report';
@@ -135,6 +135,11 @@ export function Stage({ eventId }: { eventId: string }) {
   const [byHand, setByHand] = useState<Pressed | null>(() => readPressed(eventId));
   useEffect(() => { try { if (byHand?.on) sessionStorage.setItem(pressedKey(eventId), JSON.stringify(byHand)); else sessionStorage.removeItem(pressedKey(eventId)); } catch { /* 記不住：重新整理後照控台的 */ } }, [byHand, eventId]);
   const known = useRef(false);
+  /** 房間要這台回報「現在真的在放什麼」：每次連上加一，就再報一次。0 是房間不收（舊版） */
+  const [asks, setAsks] = useState(0);
+  const client = useRef<RoomClient | null>(null);
+  /** 這台演不動立體場景，退回平面版了 */
+  const [tooSlow, setTooSlow] = useState(false);
   const lastDraw = useRef('');
   const channel = useRef<BroadcastChannel | null>(null);
   const press = (on: boolean) => {
@@ -188,7 +193,7 @@ export function Stage({ eventId }: { eventId: string }) {
         setPairing(e instanceof NeedPairingError ? e.reason : 'none');
       },
       onMessage: (m) => {
-        if (m.t === 'welcome') setRoomOffline(!!m.offline);
+        if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); }
         if (m.t === 'offline') setRoomOffline(m.on);
         if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(isStageImageRef(m.i) ? m.i : null); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
           lastDraw.current = drawKey(m.draw ?? null);
@@ -207,7 +212,8 @@ export function Stage({ eventId }: { eventId: string }) {
         if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent });
       },
     });
-    return () => c.close();
+    client.current = c;
+    return () => { client.current = null; c.close(); };
   }, [eventId, pairing, session]);
 
   // 同一台電腦的控台視窗：連不上房間時，場景與「是不是離線」聽它的（AC-OFF-02：舞台用第二個視窗接同一台電腦）
@@ -288,6 +294,10 @@ export function Stage({ eventId }: { eventId: string }) {
   const teaming = !cut && shown === 'quiz' && shownTeam !== null;
   // 個人模式的問答只有房間有：連著房間時照房間給的顯示（切離線後停在目前進度，AC-OFF-02）；連不上就不顯示過時的
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
+  // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
+  const flat = look.scene !== null && (!solid.on || tooSlow);
+  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered ? { video: true } : {}) });
+  useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
@@ -295,7 +305,7 @@ export function Stage({ eventId }: { eventId: string }) {
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />}>
+      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
@@ -321,8 +331,8 @@ export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
  * 全黑時沒有紙，只剩標示。還沒讀到這場活動的資料前，紙上先不放東西。
  */
-export function StageView({ look: chosen, name, settled, loaded, scene, view, offline, show = null, flat = false, seated = 0, aside = false, attrs, cover = null, children }: {
-  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 立體場景要演的內容；沒給就是平面版 */ show?: Show | null; /** 這台電腦把立體場景關掉了：用平面版自己的配色 */ flat?: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
+export function StageView({ look: chosen, name, settled, loaded, scene, view, offline, show = null, flat = false, light = false, onGone, seated = 0, aside = false, attrs, cover = null, children }: {
+  look: PublicLook; name: string; settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 立體場景要演的內容；沒給就是平面版 */ show?: Show | null; /** 控台的小縮圖：畫得省一點 */ light?: boolean; /** 這台演不動，退回平面版了 */ onGone?: (gone: boolean) => void; /** 這台電腦把立體場景關掉了：用平面版自己的配色 */ flat?: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
   attrs?: Record<`data-${string}`, string | boolean>; /** 蓋在整個畫框上、標示下面的東西（救場影片） */ cover?: ReactNode; children?: ReactNode;
 }) {
   const dark = view === 'blackout';
@@ -350,7 +360,7 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
       {/* 全黑時沒有紙；有立體場景時紙留著但看不見，回來時不用重新載入 */}
       {(!dark || kind) && (
         <div className="stage-sheet" data-dark={dark ? '' : undefined}>
-          {kind && show && <StageScene kind={kind} show={show} onLive={setPainted} onGone={setGone} />}
+          {kind && show && <StageScene kind={kind} show={show} light={light} onLive={setPainted} onGone={(v) => { setGone(v); onGone?.(v); }} />}
           {look.theme === 'roundtable' && loaded && !live && !dark && view !== 'image' && <StageHall seated={seated} aside={aside} />}
           {/* 待機畫面的活動名稱是大標、logo 在票根上，刊頭就不重複 */}
           {/* 自訂圖片佔滿整張紙，沒有刊頭 */}

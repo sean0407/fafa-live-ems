@@ -35,6 +35,8 @@ export interface AutoRevealInput {
   unsynced: boolean; online: boolean;
   /** 大螢幕正在放救場畫面 */
   held: boolean;
+  /** 救場持續多久才把這一輪改成手動（毫秒）；舞台回報的會慢一點到，等久一點才算 */
+  settle: number;
   /** 現在可以送請求（沒有別的請求在跑、面板讀好了） */
   idle: boolean;
   /** still：真的要送出去的前一刻再問一次，回 false 就不送 */
@@ -90,13 +92,13 @@ export function useAutoReveal(input: AutoRevealInput): { step: AutoRevealStep; u
   const sending = useCallback((which: string) => put(`sent:${which}`), [put]);
 
   // 轉動到一半按了救場：這一輪改成手動揭曉，免得名字在救場時跑出來、把救場畫面換掉（AC-RES-08）
-  const { held } = input;
+  const { held, settle } = input;
   // 隔一下才記：在救場時按「開始」，房間會先說「轉動了」再說「換到抽獎」，那一輪不算在救場裡。這段時間 due 與 still 一樣不會送
   useEffect(() => {
     if (!held || id === null) return;
-    const t = setTimeout(() => { if (!(marks.current ?? []).includes(`stop:${id}`)) stop(id); }, 300);
+    const t = setTimeout(() => { if (!(marks.current ?? []).includes(`stop:${id}`)) stop(id); }, settle);
     return () => clearTimeout(t);
-  }, [held, id, stop]);
+  }, [held, settle, id, stop]);
 
   const counting = step.do === 'wait' || step.do === 'reveal';
   useEffect(() => {

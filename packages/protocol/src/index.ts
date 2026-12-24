@@ -23,6 +23,9 @@ export const stageImageUrl = (eventId: string, ref: string): string => `/api/loo
 export interface StageImage { id: string; name: string; ref: string; image: string }
 
 /** 客戶端送給伺服器 */
+/** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張；flat：這台是平面版；video：正在播救場影片 */
+export interface StageShown { s: Scene; i?: string; flat?: true; video?: true }
+
 export type ClientMessage =
   /**
    * d：這一次開啟頁面的裝置編號（自動重連沿用同一個）；take：這是剛打開頁面的第一次連線，
@@ -31,6 +34,8 @@ export type ClientMessage =
   | { t: 'hello'; v: number; tk: string; seq?: number; d?: string; take?: boolean }
   /** i：切到自訂圖片時是哪一張（舞台圖片的代號） */
   | { t: 'scene'; s: Scene; i?: string }
+  /** 舞台換了畫面：回報現在真的在放什麼，給控台的縮圖用。welcome 帶 report 的房間才收 */
+  | { t: 'shown'; on: StageShown }
   /** 作答：第幾次出題（QuizView.round）、選項、手機量到的作答時間（毫秒）、去重用編號 */
   | { t: 'answer'; q: number; c: number; id: string; ms?: number }
   /** 校時：手機送出的時間（手機的時鐘，毫秒） */
@@ -162,7 +167,9 @@ export type OfflineSource = 'synced' | 'all';
 export interface OfflineInfo { source?: OfflineSource }
 
 export type ServerMessage =
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
+  | { t: 'stages'; v: (StageShown | null)[] }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
@@ -227,6 +234,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
   if (o.t === 'scene' && o.s === 'image') return isStageImageRef(o.i) ? { t: 'scene', s: o.s, i: o.i } : null;
   if (o.t === 'scene' && isScene(o.s)) return { t: 'scene', s: o.s };
+  if (o.t === 'shown' && o.on && typeof o.on === 'object') {
+    const v = o.on as Record<string, unknown>;
+    if (!isScene(v.s) || (v.i !== undefined && !isStageImageRef(v.i))) return null;
+    return { t: 'shown', on: { s: v.s, ...(isStageImageRef(v.i) ? { i: v.i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(v.video === true ? { video: true } : {}) } };
+  }
   if (
     o.t === 'answer' &&
     Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 &&

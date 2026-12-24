@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
+import { buildLook, publicLook } from '@fafa/core/color';
 
 // 假的伺服器：讓控台不用後端就能操作（量版面、數點擊、拍截圖用）。
 // 抽獎與連線的真正行為由 t08、t09、t12～t16 對著真的伺服器測，這裡只求每個畫面都走得到。
@@ -24,10 +25,10 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 }
 
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+export interface FakeOptions { /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; shown: unknown[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -61,10 +62,12 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
-  const welcome = () => send({ t: 'welcome', ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
+  const welcome = () => send({ t: 'welcome', ...(o.report ? { report: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
   let cut = false;
   /** 房間收到過的換場景 */
   const heard: string[] = [];
+  /** 舞台回報過的畫面 */
+  const shown: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const room = { deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
@@ -77,11 +80,13 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
       if (m.t === 'hello') welcome();
       if (m.t === 'ping') send({ t: 'pong' });
+      if (m.t === 'shown') shown.push((m as unknown as { on: unknown }).on);
       if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), no: true }); else toScene(m.s!, m.i); }
     });
   });
   const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: fakeRef(i), image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));
-  const look = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: false, winner: { show: 'name_dept', mask: false } };
+  const flat = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: false, winner: { show: 'name_dept', mask: false } };
+  const look = o.solid ? { ...publicLook(buildLook(FAKE_EVENT, { theme: flat.theme, trial: false })), winner: flat.winner } : flat;
   const api = (path: string, body: Record<string, unknown>): unknown => {
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
@@ -149,5 +154,5 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const say = (m: unknown) => { const v = m as { t: string; s: string; i?: string }; if (v.t === 'scene') { scene = v.s; image = v.i; } send(m); };
   /** 網路回來：下次重連就連得上 */
   const back = () => { cut = false; };
-  return { welcome, drop, back, say, heard, room };
+  return { welcome, drop, back, say, heard, shown, room };
 }

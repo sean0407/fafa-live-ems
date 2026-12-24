@@ -1,4 +1,4 @@
-import { canvas, damp, ticker, type Still } from './kit';
+import { canvas, damp, sharp, ticker, type Still } from './kit';
 
 // LED 牆：節目畫在一張很小的畫布上（一格就是一顆燈珠），再由顯示卡把每一格畫成會發光的燈珠。官網與現場大螢幕用的是同一面。
 
@@ -60,7 +60,7 @@ export class Wall {
     });
     gl.uniform1i(this.u.a!, 0); gl.uniform1i(this.u.b!, 1);
     this.tick = ticker((dt, now) => this.frame(dt, now), setup, (level) => { if (level > 1) { slow?.(); return false; } this.d = 1; this.size(); return true; });
-    this.d = Math.min(devicePixelRatio, 2);
+    this.d = sharp(setup, host.clientWidth, 2);
     this.size();
     addEventListener('resize', () => { this.size(); this.tick.wake(); }, { signal: this.off.signal });
     addEventListener('pointermove', (e) => { const r = this.el.getBoundingClientRect(); this.mouse = { x: (e.clientX - r.left) * this.d, y: (r.height - (e.clientY - r.top)) * this.d }; }, { passive: true, signal: this.off.signal });

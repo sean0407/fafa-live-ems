@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, drawSeq, isStageImageRef, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type TeamView } from '@fafa/protocol';
+import { isScene, drawSeq, isStageImageRef, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
@@ -11,6 +11,8 @@ import { StagePairs } from './StagePairs';
 import { StageLive } from './StageLive';
 import { RescueCard } from './Rescue';
 import { useRescue } from './rescue-store';
+import { useSolid } from './solid';
+import { useSteady } from './steady';
 import { firstTab, TAB_OF, WorkFrame, WorkPanel, type WorkTab } from './Work';
 import { useEventLook } from './look';
 import { sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
@@ -88,6 +90,7 @@ export function Console({ eventId }: { eventId: string }) {
   const beforeHold = useRef<{ scene: Scene; image: string | null } | null>(null);
   beforeHold.current ??= readBefore(eventId);
   const rescue = useRescue(eventId);
+  const solid = useSolid();
   /** 現在的畫面，給下面隔一下才做的事用 */
   const sceneNow = useRef({ scene, image });
   sceneNow.current = { scene, image };
@@ -135,6 +138,8 @@ export function Console({ eventId }: { eventId: string }) {
   const [skew, setSkew] = useState(0);
   /** 最近一次收到伺服器時間的那一刻（自動揭曉的倒數用；不受這台電腦改時間影響） */
   const [clock, setClock] = useState<ClockAnchor | null>(null);
+  /** 每一台連著的舞台回報的畫面；null 是房間沒說（還沒連上） */
+  const [stages, setStages] = useState<(StageShown | null)[] | null>(null);
   const client = useRef<RoomClient | null>(null);
   // 抽獎畫面有兩個來源（房間的即時訊息、這台自己送出的請求的回應），先後不一定：
   // 用和房間同一套規則決定要不要換，晚到的舊內容不會蓋掉新的（例如已揭曉退回轉動中）。
@@ -253,6 +258,7 @@ export function Console({ eventId }: { eventId: string }) {
           // 房間已經是這個場景（上次其實有送到）、或不必送了：不再記著
           if (pick && !again) forgetUnsent.current(pick.scene === m.scene);
           setScene(m.scene);
+          setStages(m.stages ?? null);
           setHeard(true);
           setImage(isStageImageRef(m.i) ? m.i : null);
           setRoomOffline(!!m.offline);
@@ -260,6 +266,7 @@ export function Console({ eventId }: { eventId: string }) {
         if (m.t === 'offline') { setRoomOffline(m.on); void loadControl.current(); }
         if (m.t === 'welcome') { setSkew(m.now - Date.now()); setClock(anchorAt(m.now)); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setError(''); if (m.checkin) setFeed(m.checkin); fromRoom.current(m.draw ?? null, m.drawLast ?? 0); void loadControl.current(); }
         if (m.t === 'control') void loadControl.current();
+        if (m.t === 'stages') setStages(m.v);
         if (m.t === 'draw') fromRoom.current(m.d, m.d === null || m.d.phase === 'ready' ? m.last ?? 0 : undefined);
         if (m.t === 'scene') {
           setScene(m.s);
@@ -569,12 +576,23 @@ export function Console({ eventId }: { eventId: string }) {
   const stageDrawNow = offlineHere ? stageLocal.draw : stageDraw;
   // 和伺服器斷線、還沒切離線：不知道舞台現在怎樣，縮圖標成斷線前的畫面，不當成現在的
   const stale = status !== 'online' && !offlineHere;
+  // 縮圖照舞台自己回報的畫；離線進行、還沒回報、或幾台舞台放的不一樣時，照控台指定的畫
+  const seen = status === 'online' && !offlineHere ? stages : null;
+  const real = seen?.[0] && seen.every((s) => JSON.stringify(s) === JSON.stringify(seen[0])) ? seen[0] : null;
+  const stageHeld = !!seen?.some((s) => s?.s === 'hold');
+  const mirror = real ? { scene: real.s, image: real.i ?? null } : stageNowShown;
+  const odd = seen?.find((s) => s && s.s !== scene);
+  const [cannot, setCannot] = useState(false);
+  const flatStage = real ? real.flat === true : !solid.on;
+  // 剛換畫面時舞台會慢一點點：真的不一樣一陣子才說
+  const stageNote = useSteady(seen === null ? '' : seen.length === 0 ? '沒有舞台連線，這是預覽'
+    : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${odd.s === 'image' ? '圖片' : SCENE_LABELS[odd.s]}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
   const stageBox = (
     /* 舞台現在的畫面：縮圖給眼睛看，下面一行字說明現在是什麼 */
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
-      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={stageNowShown.scene} image={stageNowShown.image ? stageImageUrl(eventId, stageNowShown.image) : null} offline={offlineHere} online={status === 'online'}
-        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} getToken={getToken.current} />}
+      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.image ? stageImageUrl(eventId, mirror.image) : null} offline={offlineHere} online={status === 'online'}
+        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={real?.video ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         <span className="muted">{stale ? '斷線前的舞台' : '目前舞台'}</span>
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
@@ -585,6 +603,7 @@ export function Console({ eventId }: { eventId: string }) {
           : <span data-testid="stage-mini-draw">還沒選獎項</span>)}
         {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・舞台模式・${TEAM_PHASE_LABELS[shownTeam.phase]}` : stageQuiz && stageQuiz.phase !== 'ended' ? `${stageQuiz.name}・${QUIZ_PHASE_LABELS[stageQuiz.phase]}` : '沒有進行中的問答'}</span>}
         {scene === 'welcome' && feed && <span>已報到 {feed.n}／{feed.total}</span>}
+        {stageNote && <span className="stage-mini-odd" role="status" data-testid="stage-mini-odd">{stageNote}</span>}
       </p>
     </div>
   );
@@ -700,7 +719,7 @@ export function Console({ eventId }: { eventId: string }) {
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
                 {!offline && <QuizConsole show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
                 {!offline && <DrawPanel show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
-                  epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} onDenied={onDrawDenied.current} />}
+                  epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} stageHeld={stageHeld} onDenied={onDrawDenied.current} />}
               </fieldset>
             </fieldset>
           ))}

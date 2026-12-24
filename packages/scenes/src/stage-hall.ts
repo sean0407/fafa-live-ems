@@ -1,4 +1,4 @@
-import { canvas, ticker } from './kit';
+import { canvas, sharp, ticker } from './kit';
 import { Hall, type View } from './hall';
 import { Paper } from './paper';
 import { pinTo, type Show, type StageSetup, type StageShow } from './show';
@@ -22,7 +22,8 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const el = canvas(host);
   let hall: Hall;
   try {
-    hall = new Hall(el, { max: MAX, font: FONT, brand: show.brand, screen: (11.1 * PANEL.h) / PANEL.w, ratio: Math.min(devicePixelRatio, 1.5) });
+    hall = new Hall(el, { max: MAX, font: FONT, brand: show.brand, screen: (11.1 * PANEL.h) / PANEL.w, ratio: sharp(setup, host.clientWidth, 1.5) });
+    if (setup.light) hall.r.shadowMap.autoUpdate = false;
   } catch (e) { el.remove(); throw e; }
   const paper = new Paper(setup.paper, setup);
   let pinned = '';

@@ -1,13 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import { applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type RoomRole, type TeamCommand } from '@fafa/core';
-import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type QuizResult, type QuizView, type Scene, type ServerMessage, type TeamView } from '@fafa/protocol';
+import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
   canReceive, helloOverdue, HELLO_TIMEOUT_MS, HOST_RECHECK_MS, hostsToClose, hostTokenComplete, isExpired, isRevokedToken, revokeKey,
   DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, nextSweepAt, pruneRevoked, sceneOf, stampDraw, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
   type Attachment, type RevokedUsers, type RoomControl,
 } from './room-rules.js';
-import { deviceOs, keepLeft, mergeDevices, roomDevice, type RoomDevice } from './watch.js';
+import { deviceOs, HOST_QUIET_MS, keepLeft, mergeDevices, roomDevice, type RoomDevice } from './watch.js';
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
@@ -259,12 +259,16 @@ export class EventRoom extends DurableObject<Env> {
         return;
       }
       if (ws.readyState !== WebSocket.OPEN) return;
+      // 換憑證時再打一次招呼：這台回報過的畫面還是它的（上面等資料庫時可能又回報過，拿最新的）
+      const was = (ws.deserializeAttachment() as Attachment).shown;
+      if (was && next.role === 'stage') next.shown = was;
       ws.serializeAttachment(next);
       const { s: scene, ...which } = sceneOf(state, next.role);
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow() } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
       // 通知沒送到而房間記的是舊設定：改過來，其他已經連著的舞台也一起重送
@@ -282,6 +286,14 @@ export class EventRoom extends DurableObject<Env> {
     const state = await this.load();
     if (!state) {
       ws.close(1011, 'no state');
+      return;
+    }
+
+    if (msg.t === 'shown') {
+      if (att.role !== 'stage') { this.fail(ws, 'forbidden'); return; }
+      // 上面等過儲存空間：身分可能剛換過新的，只改這一欄
+      ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), shown: msg.on });
+      this.tellStages();
       return;
     }
 
@@ -1212,6 +1224,29 @@ export class EventRoom extends DurableObject<Env> {
     return mergeDevices(live, (await this.ctx.storage.get<RoomDevice[]>('left')) ?? [], Date.now());
   }
 
+  /** 連著的每一台舞台現在在放什麼。太久沒回應的（睡著了、拔網路）不算連著。 */
+  private stagesNow(gone?: WebSocket): (StageShown | null)[] {
+    const now = Date.now();
+    const out: (StageShown | null)[] = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === gone || ws.readyState !== WebSocket.OPEN) continue;
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (att?.role !== 'stage' || !canReceive(att, Math.floor(now / 1000))) continue;
+      if (now - Math.max(att.openedAt, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0) > HOST_QUIET_MS) continue;
+      out.push(att.shown ?? null);
+    }
+    return out;
+  }
+  /** 有變才告訴控台 */
+  private stagesTold = '';
+  private tellStages(gone?: WebSocket): void {
+    const v = this.stagesNow(gone);
+    const key = JSON.stringify(v);
+    if (key === this.stagesTold) return;
+    this.stagesTold = key;
+    this.broadcastLocal({ t: 'stages', v }, ['console']);
+  }
+
   /** 記下剛離開的控台或舞台。clean：對方自己關的（關分頁）；不是就算斷線。 */
   private leaving: Promise<unknown> = Promise.resolve();
   private noteLeft(ws: WebSocket, clean: boolean): Promise<unknown> {
@@ -1229,6 +1264,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   override async webSocketClose(ws: WebSocket, code: number, _reason?: string, wasClean?: boolean): Promise<void> {
+    this.tellStages(ws);
     // 1008 是這裡關的（憑證到期、版本太舊）：對那台來說是斷線
     await this.noteLeft(ws, wasClean !== false && (code === 1000 || code === 1001 || code === 1005));
     try {
@@ -1239,6 +1275,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
+    this.tellStages(ws);
     await this.noteLeft(ws, false);
   }
 
@@ -1282,6 +1319,8 @@ export class EventRoom extends DurableObject<Env> {
       }
       for (const att of closing) this.fail(byAtt.get(att)!, att.userId || att.pairing ? 'revoked' : 'expired');
     }
+    // 沒說一聲就不見的舞台（拔網路、睡著）：控台的縮圖一分鐘內知道
+    this.tellStages();
     const next = nextSweepAt(first.alive.filter((a) => !closing.has(a)), nowMs);
     // 抽獎畫面放太久（活動結束後沒有人收起來）：丟掉，得獎者的姓名不留在房間的儲存裡。還沒到期就記得到期時再醒來一次。
     const state = await this.load();

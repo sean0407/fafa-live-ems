@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DrawView } from '@fafa/protocol';
 import type { SceneKind } from '@fafa/core/color';
 import { maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
-import type { Show, ShowDraw, StageShow } from '@fafa/scenes/show';
+import type { Show, ShowDraw, StageSetup, StageShow } from '@fafa/scenes/show';
 import { useReducedMotion } from './motion';
 
 const LOAD = {
@@ -42,7 +42,7 @@ const CALM_MS = 10 * 60_000;
  * 立體場景的畫布。文字與按鈕都在別的地方：場景還沒載好、畫不出來、或電腦跑不動時，原本的平面版就在下面。
  * onLive：場景開始畫了（true）或收起來了（false）。onGone：這台電腦演不動，不再試了（true）。
  */
-export function StageScene({ kind, show, onLive, onGone }: { kind: SceneKind; show: Show; onLive: (on: boolean) => void; onGone?: (gone: boolean) => void }) {
+export function StageScene({ kind, show, light = false, onLive, onGone }: { kind: SceneKind; show: Show; /** 控台的小縮圖 */ light?: boolean; onLive: (on: boolean) => void; onGone?: (gone: boolean) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const running = useRef<StageShow | null>(null);
@@ -66,7 +66,8 @@ export function StageScene({ kind, show, onLive, onGone }: { kind: SceneKind; sh
     let calm: ReturnType<typeof setTimeout> | undefined;
     const drop = () => { if (gone) return; gone = true; clearTimeout(calm); live.current(false); made?.stop(); made = null; running.current = null; };
     const fail = (forGood = false) => { if (gone) return; drop(); tries.current = forGood ? TRIES : tries.current + 1; setRound((n) => n + 1); };
-    void LOAD[kind]().then((m) => (gone ? null : m.start({ gone: () => gone, host: el, paper: paper.current!, frame: el.parentElement!, show: latest.current, still, fail }))).then((s) => {
+    const setup: StageSetup = { gone: () => gone, host: el, paper: paper.current!, frame: el.parentElement!, show: latest.current, still, light, fail };
+    void LOAD[kind]().then((m) => (gone ? null : m.start(setup))).then((s) => {
       if (!s || gone) { s?.stop(); return; }
       made = s; running.current = s;
       s.set(latest.current);
@@ -75,8 +76,11 @@ export function StageScene({ kind, show, onLive, onGone }: { kind: SceneKind; sh
     }).catch(() => fail());
     const sized = new ResizeObserver(() => made?.size());
     sized.observe(el);
-    return () => { sized.disconnect(); drop(); };
-  }, [kind, round, still]);
+    // 縮圖捲出畫面就停，回來再接著演
+    const near = light ? new IntersectionObserver(([e]) => { const away = !e?.isIntersecting; if (setup.away === away) return; setup.away = away; if (!away) made?.set(latest.current); }) : null;
+    near?.observe(el);
+    return () => { sized.disconnect(); near?.disconnect(); drop(); };
+  }, [kind, round, still, light]);
   // 內容變了才告訴場景（畫框重畫不算）
   const key = JSON.stringify(show);
   useEffect(() => { running.current?.set(latest.current); }, [key]);
