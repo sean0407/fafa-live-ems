@@ -122,6 +122,8 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
       // 支援模式的授權與一筆刪除紀錄（規則由 retention.test.ts 測）
       await c.query("insert into support_grants (org_id, event_id, opened_by, expires_at) values ($1, $2, $3, now() + interval '1 hour')", [a.orgId, eventOfA, a.owner.id]);
       await c.query(`insert into deletion_log (org_id, event_id, event_name, kind, counts) values ($1, $2, '測試', 'host_purge', '{"attendees": 1}')`, [a.orgId, eventOfA]);
+      // 現場電腦回報的錯誤（規則由 onsite-watch.test.ts 測）
+      await c.query("select app.device_errors_add($1, 'console', 'aaaaaaaa', '[{\"name\": \"TypeError\"}]'::jsonb)", [eventOfA]);
       await c.query("select app.reconcile_add($1, $2, 'chain_gap', 'members-test', null, null, null, null, 'c-' || repeat('a', 40), 1, '{\"reason\": \"apply\"}'::jsonb)", [a.orgId, eventOfA]);
     });
     // 舞台配對：一組等待中的配對碼

@@ -258,8 +258,15 @@ test('沒存就離開會先問：關分頁、重新整理、回活動列表、�
   await page.getByTestId('prizes-panel').getByRole('button', { name: '取消' }).click();
   await openAdmin(page, 'quiz');
   await expect(text).toHaveValue('改到一半的題目');
+  // 按鈕消失的同一刻就不該再問：晚一步的話，馬上重新整理會被攔下來
+  await page.evaluate(() => new MutationObserver((_, o) => {
+    if ([...document.querySelectorAll('button')].some((b) => b.textContent === '放棄修改')) return;
+    o.disconnect();
+    document.body.dataset.asks = String(!window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  }).observe(document.body, { childList: true, subtree: true }));
   await page.getByRole('button', { name: '放棄修改' }).click();
   await expect(page.getByRole('button', { name: '放棄修改' })).toBeHidden(); // 重讀完才算放棄
+  await expect(page.locator('body')).toHaveAttribute('data-asks', 'false');
   asked.length = 0;
   await page.reload();
   await expect(page.getByTestId('nav-home')).toBeVisible();

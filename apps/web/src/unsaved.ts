@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 // 填到一半還沒存的：關分頁、重新整理、離開這場活動之前先問一次。
 // 換活動裡的分頁不用問：填到一半的都還在（只是藏起來）。
@@ -8,7 +8,8 @@ const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue =
 
 /** 這一塊有沒有還沒存的內容。name 是畫面上的名稱，問的時候會唸出來。 */
 export function useUnsaved(name: string, dirty: boolean): void {
-  useEffect(() => {
+  // 和畫面同一刻生效：用 useEffect 會晚一步，剛存好就關分頁還會被攔下來問
+  useLayoutEffect(() => {
     if (!dirty) return;
     const key = Symbol(name);
     // 有東西要守的時候才掛：一直掛著的話，瀏覽器不能把這一頁留在上一頁的快取裡
