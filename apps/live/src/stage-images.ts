@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { toMusicSettings, type MusicSettings } from '@fafa/core/music';
 import { MEDIA } from './offline-store';
 import type { Scene, StageImage, StageIntro } from '@fafa/protocol';
 
@@ -14,10 +15,10 @@ const IMAGE_SLOW_MS = 8_000;
 /** 出場頁的照片：等不到就先放沒有照片的版面，人已經要上台了 */
 const PHOTO_SLOW_MS = 1_500;
 
-export interface ImageList { images: StageImage[]; intros: StageIntro[]; /** 這一份是什麼時候開始問的 */ asked: number }
+export interface ImageList { images: StageImage[]; intros: StageIntro[]; /** 背景音樂的設定 */ music: MusicSettings; /** 這一份是什麼時候開始問的 */ asked: number }
 
 /** 伺服器的回答。換版的那幾分鐘、退版時，舊的伺服器不會給 intros：當作沒有出場頁，舞台不能因此整個壞掉。 */
-export const toList = (v: { images: StageImage[]; intros?: StageIntro[] }, asked: number): ImageList => ({ images: v.images, intros: v.intros ?? [], asked });
+export const toList = (v: { images: StageImage[]; intros?: StageIntro[]; music?: unknown }, asked: number): ImageList => ({ images: v.images, intros: v.intros ?? [], music: toMusicSettings(v.music), asked });
 
 /** 存在這台電腦、但清單上已經沒有的出場照片（刪掉或換過的）：是個資，不能一直留著 */
 export const oldPhotos = (eventId: string, kept: string[], intros: StageIntro[]): string[] =>
@@ -51,7 +52,7 @@ export function useStageImages(eventId: string, active: boolean, token: () => Pr
       try {
         const res = await fetch(`/api/live/${eventId}/stage/images`, { method: 'POST', headers: { authorization: `Room ${await latest.current()}` }, signal: abort.signal });
         if (res.ok) {
-          const v = (await res.json()) as { images: StageImage[]; intros?: StageIntro[] };
+          const v = (await res.json()) as { images: StageImage[]; intros?: StageIntro[]; music?: unknown };
           if (!stop) setList(toList(v, asked));
           if (v.intros) void dropPhotos(eventId, v.intros);
         }

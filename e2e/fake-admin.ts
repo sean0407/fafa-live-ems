@@ -79,6 +79,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     event_date: new Date(Date.now() + 8 * 3600_000 + (i % 2 ? -7 * i : 5 + 9 * i) * 86_400_000).toISOString().slice(0, 10), trial_delete_at: i === 0 ? new Date(Date.now() + 3 * 86_400_000).toISOString() : null,
   }));
   const issue = (i: number) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: new Date().toISOString(), decidedAt: null, device: 'abcd1234', seq: i, affected: 0, claimed: 0, detail: {}, cancels: null, winner: null, draw: null, people: [] });
+  let music = { mode: 'auto', spots: {} as Record<string, string> };
   const answers: Record<string, () => unknown> = {
     '': () => ({
       event, usage: { trial: true, limit: 20, roster: people, total: people }, lastImport: null, search: '', look, rehearsal: o.rehearsing ? '99999999-2222-4333-8444-555555555555' : null,
@@ -96,6 +97,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       id: `44444444-2222-4333-8444-${String(i).padStart(12, '0')}`, kind: (['host', 'show', 'guest'] as const)[i % 3], name: o.long ? `Alexandria Montgomery-Wellington 歐陽菲 ${i}` : ['王小明', '勁舞社', '林美華'][i % 3],
       title: o.long ? '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展推動委員會主委' : ['', '開場熱舞', '總經理'][i % 3], line: '', photo: null,
     })) }),
+    '/music': () => ({ ...(answers['/intros']!() as object), music }),
     '/winners': () => ({ rows: Array.from({ length: o.winners ?? 0 }, (_, i) => {
       const state = i % 5 === 4 ? 'void' : i % 3 === 0 ? 'claimed' : 'won';
       return { id: `w${i}`, prize: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）` : `第 ${i + 1} 獎`, round: 1, method: '抽獎', name: o.long ? `Alexandria Montgomery-Featherstonehaugh ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', state, status: { void: '已作廢', claimed: '已領取', won: '未領取' }[state], claimedAt: state === 'claimed' ? new Date().toISOString() : null, station: null };
@@ -135,6 +137,8 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   if (!o.signedOut) await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test', app_metadata: {}, user_metadata: {}, created_at: '' } },
   });
+  // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
+  await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let staged = 0;
   let round = 0;
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
@@ -167,6 +171,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (at === '/demo/restart') { o.rehearsing = true; o.arrived = 12; round += 1; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', cleared: true }, 201); }
     if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
+    if (at === '/music' && route.request().method() === 'PUT') { const b = route.request().postDataJSON() as { mode?: string; spot?: string; track?: string }; music = b.mode ? { ...music, mode: b.mode } : b.spot ? { ...music, spots: { ...music.spots, [b.spot]: b.track! } } : music; return json(answers['/music']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);
   });

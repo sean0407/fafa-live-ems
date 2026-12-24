@@ -28,7 +28,7 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 }
 
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+export interface FakeOptions { /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
 export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; shown: unknown[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
@@ -39,6 +39,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const prizes: FakePrize[] = (o.prizes ?? ['三獎 氣炸鍋', '二獎 雙人來回機票', '頭獎 旅遊券']).map((n, i) => ({ id: `p${i}`, name: n, kind: 'normal', animation: 'slot', image: null, provider: null, quantity, left: quantity, perDraw: Math.min(o.perDraw ?? 1, quantity), rounds: 0, next: Math.min(o.perDraw ?? 1, quantity), version: 1, vacant: 0, autoReveal: null }));
   let scene = 'standby';
   let image: string | undefined;
+  let music: unknown = { on: true, vol: 70, picks: {} };
   let seq = 0;
   let draw: Record<string, unknown> | null = null;
   let quiz: Record<string, unknown> | null = null;
@@ -65,7 +66,9 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
-  const welcome = () => send({ t: 'welcome', ...(o.report ? { report: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
+  const welcome = () => send({ t: 'welcome', music, ...(o.report ? { report: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
+  // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
+  await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let cut = false;
   /** 房間收到過的換場景 */
   const heard: string[] = [];
@@ -83,6 +86,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
       if (m.t === 'hello') welcome();
       if (m.t === 'ping') send({ t: 'pong' });
+      if (m.t === 'music') { music = (m as unknown as { v: unknown }).v; heard.push('music'); send({ t: 'music', v: music }); }
+      if (m.t === 'sfx') heard.push(`sfx:${(m as unknown as { k: string }).k}`);
       if (m.t === 'shown') shown.push((m as unknown as { on: unknown }).on);
       if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), no: true }); else toScene(m.s!, m.i); }
     });
@@ -113,7 +118,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         send({ t: 'offline', on: !!offline });
         return { offline };
       case 'connections': return { attendees: 231, partial: false };
-      case 'stage/images': return { images: pictures, intros };
+      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} } };
       case 'stage/list': return { stages: [] };
       case 'stage/board': return { rules: ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
       case 'self-qr': return { mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30_000, checkin: 'open' };

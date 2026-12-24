@@ -34,7 +34,9 @@ async function openLive(context: BrowserContext, page: Page) {
   await openTab(consolePage, 'intro');
   return { consolePage, stage };
 }
-const panel = (stage: Page) => stage.getByTestId('stage-panel');
+const panel = (stage: Page) => stage.locator('.stage-panel');
+/** 舞台正在放哪一首背景音樂（曲子的代號；安靜時是空的） */
+const playing = (stage: Page) => expect(stage.locator('[data-bgm]'));
 const photoReady = (stage: Page) => stage.locator('.stage-frame .intro-photo').evaluate((el) => { const i = (el.matches('img') ? el : el.querySelector('img')) as HTMLImageElement; return i.complete && i.naturalWidth > 0; });
 
 test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 → 手機只說請看大螢幕 → 刪掉正在放的那一頁回待機（AC-ENT-01、02、03）', async ({ browser }) => {
@@ -74,7 +76,25 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(panel(stage)).toContainText('主持人');
   await expect(stage.locator('.stage-frame .intro-photo')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('陳大文');
+  // 背景音樂跟著換；控台暫停、換首、音效都經過真的房間到舞台（AC-BGM-03、04、06）
+  await playing(stage).toHaveAttribute('data-bgm', 'spotlight');
+  await openTab(consolePage, 'music');
+  await consolePage.getByTestId('music-play').click();
+  await playing(stage).toHaveAttribute('data-bgm', '');
+  await consolePage.getByTestId('music-play').click();
+  await playing(stage).toHaveAttribute('data-bgm', 'spotlight');
+  await consolePage.getByTestId('con-tracks').getByRole('button', { name: '搶答', exact: true }).click();
+  await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
+  // 後台指定下一位的曲子：開著的控台與舞台馬上照新的
+  await openAdmin(page, 'music');
+  await page.getByLabel('勁舞社', { exact: true }).selectOption({ label: '星光' });
+  await stage.mouse.click(900, 500);
+  await expect(consolePage.getByTestId('music-trouble')).toHaveCount(0);
+  await consolePage.getByTestId('sfx-applause').click();
+  await playing(stage).toHaveAttribute('data-sfx', 'applause');
+  await openTab(consolePage, 'intro');
   await next.click();
+  await playing(stage).toHaveAttribute('data-bgm', 'starlight');
   await expect(panel(stage)).toContainText('開場熱舞');
 
   // 有照片的那一頁：按下去到照片和名字都在，不超過 1 秒（兩個視窗在同一台電腦，時鐘相同）
@@ -166,6 +186,8 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 1 人');
   await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-media')).keys()).filter((r) => r.url.includes('/intro-')).length), { timeout: 20_000 }).toBe(1);
+  // 會用到的曲子與 8 個音效也先存好（AC-BGM-04 斷網照放）
+  await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(12);
   await context.setOffline(true);
   down = true;
   for (const close of cut) close();
@@ -180,11 +202,16 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   await consolePage.getByTestId('intro-next').click();
   await expect(panel(stage)).toContainText('林美華');
   await expect.poll(() => photoReady(stage)).toBe(true);
+  await playing(stage).toHaveAttribute('data-bgm', 'triumph');
+  await openTab(consolePage, 'music');
+  await consolePage.getByTestId('con-tracks').getByRole('button', { name: '搶答', exact: true }).click();
+  await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   // 兩個視窗都重開：現在是哪一頁還在
   await consolePage.reload();
   await expect(consolePage.getByTestId('console-scene')).toHaveText('林美華');
   await stage.reload();
   await expect(panel(stage)).toContainText('林美華');
+  await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   // 網路回來：這台放的那一頁送給房間
   down = false;
   await context.setOffline(false);
@@ -194,5 +221,8 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   await card.getByTestId('offline-leave').click();
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('林美華');
+  // 斷網時換的曲子也送給房間了
+  await stage.reload();
+  await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   await context.close();
 });

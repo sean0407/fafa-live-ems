@@ -208,13 +208,13 @@ describe('現場讀出場頁', () => {
     const elsewhere = await makeEvent();
     const all = introsOf(await add(ev.id, { name: '林美華' }));
     const read = (tk: string) => live(ev.id, 'stage/images', tk);
-    expect((await read(await token(ev.id))).json).toEqual({ images: [], intros: all });
-    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: [], intros: all });
+    expect((await read(await token(ev.id))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
+    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
     const pair = await call('POST', '/api/stage/pair', { body: { event: ev.id, secret: 'stage-secret-0001-abcdefghijklmnopqrstuvwxyz' } });
     const paired = await token(ev.id, { r: 'stage', p: pair.json.id });
     expect((await read(paired)).status, '還沒在控台輸入配對碼').toBe(401);
     await live(ev.id, 'stage/pair', undefined, { code: pair.json.code });
-    expect((await read(paired)).json).toEqual({ images: [], intros: all });
+    expect((await read(paired)).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
     await live(ev.id, 'stage/unpair', undefined, { id: pair.json.id });
     for (const [why, tk] of [
       ['解除配對', paired], ['別場活動', await token(elsewhere.id)], ['別家公司', await token(ev.id, { r: 'console', u: other.user.id, d: TEST_DEVICE })], ['參加者', await token(ev.id, { r: 'attendee', a: crypto.randomUUID(), s: 0 })],

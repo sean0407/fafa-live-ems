@@ -18,6 +18,7 @@ import type { GameQuestion } from './quiz-room.js';
 import type { QuizCommandResult, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
+import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
 import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
@@ -526,9 +527,9 @@ app.post('/api/live/:eventId/stage/board', async (c) => {
   return noStore(c.json(board));
 });
 
-type IntroRow = { id: string; kind: StageIntro['kind']; name: string; title: string; line: string; hash: string | null };
+type IntroRow = { id: string; kind: StageIntro['kind']; name: string; title: string; line: string; hash: string | null; music?: string | null };
 const stageIntros = (eventId: string, rows: IntroRow[]): StageIntro[] =>
-  rows.map(({ hash, ...r }) => ({ ...r, photo: hash ? `/api/look/${eventId}/intro-${r.id}-${hash}` : null }));
+  rows.map(({ hash, music, ...r }) => ({ ...r, ...(music ? { music } : {}), photo: hash ? `/api/look/${eventId}/intro-${r.id}-${hash}` : null }));
 type StageImageRow = { id: string; name: string; hash: string };
 const stageImages = (eventId: string, rows: StageImageRow[]): StageImage[] =>
   rows.map((r) => ({ id: r.id, name: r.name, ref: `${r.id}-${r.hash}`, image: stageImageUrl(eventId, `${r.id}-${r.hash}`) }));
@@ -538,9 +539,9 @@ app.post('/api/live/:eventId/stage/images', async (c) => {
   const eventId = c.req.param('eventId');
   const who = await stageReader(c);
   if (who instanceof Response) return who;
-  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null }>(c.env, 'select app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros', [eventId, who.user, who.pairing]);
+  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null; music: unknown }>(c.env, 'select app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros, app.live_music($1, $2, $3) as music', [eventId, who.user, who.pairing]);
   if (!row?.v || !row.intros) return err('請重新登入。', 401);
-  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros) }));
+  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros), music: toMusicSettings(row.music) }));
 });
 
 // ---------------------------------------------------------------- 抽獎（控台）
@@ -697,7 +698,7 @@ type PackRow = {
   roster: unknown[]; here: unknown[]; won: unknown[]; pending: boolean;
   prizes: (Record<string, unknown> & { id: string; image: string | null })[];
   quizzes: (Record<string, unknown> & { questions: (Record<string, unknown> & { id: string; image: string | null })[] })[];
-  images: StageImageRow[]; intros: IntroRow[];
+  images: StageImageRow[]; intros: IntroRow[]; music: unknown;
 };
 
 /**
@@ -711,8 +712,8 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
   // 同步金鑰：離線時驗證報到站交過來的同步碼與同步檔用（只有主控拿得到）
   // synced：這台控台的離線紀錄已經入帳到第幾筆（已經算在這份資料裡，控台重算時要跳過，不然會算兩次）
   // controlKey：控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開）。同時記下這台在這個世代當過主控（之後才能上傳離線紀錄）
-  // images、intros：舞台圖片與出場頁的清單，沒有網路時控台也能切
-  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb), 'intros', coalesce(app.live_intros($1, $2, null), '[]'::jsonb)) as v", [eventId, t.user, t.device]);
+  // images、intros、music：舞台圖片與出場頁的清單、背景音樂的設定，沒有網路時控台也能切
+  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb), 'intros', coalesce(app.live_intros($1, $2, null), '[]'::jsonb), 'music', app.live_music($1, $2, null)) as v", [eventId, t.user, t.device]);
   if (v instanceof Response) return v;
   return noStore(c.json({
     ...v,
@@ -721,6 +722,7 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
     quizzes: v.quizzes.map((z) => ({ ...z, questions: z.questions.map((x) => ({ ...x, image: questionImageUrl(eventId, x.id, x.image) })) })),
     images: stageImages(eventId, v.images),
     intros: stageIntros(eventId, v.intros),
+    music: toMusicSettings(v.music),
   }));
 });
 
@@ -2364,6 +2366,36 @@ orgScoped.delete('/events/:id/intros/:introId', async (c) => {
   });
   assetCache.purge(`${id}/intro-${introId}-`);
   imagesChanged(c, id, introId);
+  return noStore(c.json(out));
+});
+
+// 背景音樂（AC-BGM-02）-----------------------------------------------------------
+async function musicSetup(q: Query, eventId: string) {
+  const [row] = await q<{ v: unknown }>('select app.music_get($1) as v', [eventId]);
+  return { music: toMusicSettings(row!.v), ...(await introList(q, eventId)) };
+}
+orgScoped.get('/events/:id/music', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => musicSetup(q, id))));
+});
+
+/** 改一件事：mode（自動或手動）、spot＋track（某種場景放哪一首）、intro＋track（某一頁出場；track 是 null 就照這一類的）。 */
+orgScoped.put('/events/:id/music', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const { mode, spot, intro, track } = await jsonBody(c);
+  const bad = () => err(RULE_ERRORS.bad_music![0], 400, 'bad_music');
+  if (typeof intro === 'string') {
+    if (!UUID.test(intro)) return err(RULE_ERRORS.intro_not_found![0], 404, 'intro_not_found');
+    if (track !== null && !isBuiltIn(track)) return bad();
+  } else if (spot !== undefined ? !(MUSIC_SPOTS as readonly unknown[]).includes(spot) || !isBuiltIn(track) : mode !== 'auto' && mode !== 'manual') return bad();
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    if (typeof intro === 'string') await q('select app.intro_music($1, $2, $3)', [id, intro, track]);
+    else await q('select app.music_save($1, $2::jsonb)', [id, JSON.stringify(spot !== undefined ? { spots: { [spot as string]: track } } : { mode })]);
+    return musicSetup(q, id);
+  });
+  imagesChanged(c, id);
   return noStore(c.json(out));
 });
 

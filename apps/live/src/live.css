@@ -108,7 +108,8 @@
 
 .work { position: relative; min-width: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); container-type: inline-size; }
 .work-tabs { display: flex; gap: 4px; min-width: 0; border-bottom: 2px solid var(--border); }
-.work-tabs button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-weight: 700; }
+.work-tabs button { flex: 1 1 0; min-width: 0; padding: 0; font-weight: 700; white-space: nowrap; }
+@media (max-width: 360px) { .work-tabs { gap: 2px; } }
 [data-mode] .con .work-tabs button { border: 0; border-radius: 12px 12px 0 0; background: transparent; }
 [data-mode] .con .work-tabs button[aria-selected="true"] { background: var(--primary); color: var(--primary-text); box-shadow: inset 0 0 0 var(--field-w) var(--primary-edge, transparent); }
 [data-mode]:not([data-theme="roundtable"]) .con .work-tabs button { border-radius: 0; }
@@ -282,3 +283,15 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
 .scan-stack > .scanner { align-self: start; }
 .scan-stack[data-over] > .scanner, .scan-stack[data-over] > .result { grid-area: 1 / 1; }
 .scan-stack[data-over] > .result { position: relative; z-index: 1; align-self: start; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+/* 音樂分頁：音量、音效鍵盤、曲子清單 */
+.con .music-vol { grid-template-columns: auto minmax(0, 1fr) 3ch; align-items: center; gap: 12px; font-weight: 700; }
+.music-vol input { min-height: 44px; padding: 0; border: 0; background: none; accent-color: var(--primary); }
+.music-vol output { font-variant-numeric: tabular-nums; text-align: right; }
+.sfx-pad { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.con .sfx-pad button { min-height: 56px; padding: 0 4px; font-weight: 700; }
+.con-tracks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.con-tracks li { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.con-track { flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 10px; text-align: left; font-weight: 700; }
+.con-track > span { min-width: 0; overflow-wrap: anywhere; }
+.con-track small { font-weight: 400; font-size: 14px; }
+.con-track[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }

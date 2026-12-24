@@ -49,6 +49,7 @@ rehearsal-out/
 # 前端建置後放進 Worker 的靜態檔（字型與官網圖片是放進版控的素材，登記在 design/ASSETS.md）
 apps/api/public/*
 !apps/api/public/fonts/
+!apps/api/public/music/
 !apps/api/public/site/
 
 # 只在維護者電腦上的東西：測試環境設定、內部筆記的位置、壓測報告

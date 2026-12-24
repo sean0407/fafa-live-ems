@@ -55,7 +55,7 @@ describe('舞台切到出場頁（AC-ENT-01、02、03）', () => {
   });
 
   it('審查回歸：舊的伺服器沒有給出場頁：當作沒有，不會壞掉', () => {
-    expect(toList({ images: [image('a')] }, 5)).toEqual({ images: [image('a')], intros: [], asked: 5 });
+    expect(toList({ images: [image('a')] }, 5)).toEqual({ images: [image('a')], intros: [], music: { mode: 'auto', spots: {} }, asked: 5 });
   });
 
   it('審查回歸：刪掉或換過的照片從這台電腦清掉；別場活動的、還在用的、舞台圖片不動', () => {

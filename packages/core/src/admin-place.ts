@@ -2,7 +2,7 @@ import { reconcileTarget } from './offline-control.js';
 
 // 後台現在開到哪裡，記在網址的 # 後面（不送到伺服器）：重新整理、上一頁、把連結傳給同事都回到同一頁。
 
-export const ADMIN_TABS = ['home', 'roster', 'prizes', 'quiz', 'intro', 'look', 'live', 'rehearsal', 'watch', 'results', 'settings'] as const;
+export const ADMIN_TABS = ['home', 'roster', 'prizes', 'quiz', 'intro', 'music', 'look', 'live', 'rehearsal', 'watch', 'results', 'settings'] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number];
 export interface AdminPlace { id: string; tab: AdminTab }
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DrawView, OfflineSource, StageBoard, StageIntro, TeamView } from '@fafa/protocol';
 import { sweepControl } from './control-store';
+import { MUSIC_START, musicUsed, toMusicSettings, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import { saveMusic } from './bgm';
 import { clearLocal, getLocal, keepForever, localExpired, mediaUrls, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
 import type { Pwa } from './pwa';
@@ -20,7 +22,7 @@ export interface OfflineData {
   error: string;
   refresh: () => Promise<void>;
   clear: () => Promise<void>;
-  patch: (change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty'>>) => Promise<void>;
+  patch: (change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty'>>) => Promise<void>;
   /** 改各報到站的同步狀態：讀、改、寫在同一筆交易裡（兩個視窗同時收也不會互相蓋掉）。fn 回傳 null 表示不改。 */
   /** 回傳有沒有成功（寫進這台了，或本來就不用改）。false：沒有寫成功 */
   stations: (fn: (prev: Stations) => Stations | null) => Promise<boolean>;
@@ -82,6 +84,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       const pack = await livePost<OfflinePack>(eventId, 'offline/pack', {}, getToken.current());
       // 這場活動主題的字型順便存到這台電腦。不等它：存不了或很慢都不影響離線就緒（離線時改用系統字型）
       void saveFonts(pack.look.theme, pack.look.scene);
+      void saveMusic(musicUsed(toMusicSettings(pack.music), MUSIC_START, pack.intros ?? []));
       const [media, keep] = await Promise.all([saveMedia(mediaUrls(pack)), keepForever()]);
       const savedAt = Date.now();
       // 下載圖片的這段時間裡這台被清除、失去主控或權限了：抓回來的名單不能再寫進去
@@ -130,7 +133,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
 
   // 這台自己記的改動一個接一個寫：連按兩個場景時，後按的一定後寫（重新整理後看到的是最後按的那一個）
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const patch = useRef((change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty'>>) => {
+  const patch = useRef((change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty'>>) => {
     const mine = gen.current;
     const work = queue.current.then(async () => {
       const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, ...change } : null)).catch(() => null);
@@ -267,6 +270,8 @@ export function OfflineCard(props: {
 export const localChannel = (eventId: string) => new BroadcastChannel(`fafa-live:${eventId}`);
 export type LocalMessage =
   | { t: 'ask' }
+  /** 控台按了一個氣氛音效（連不上房間時走這裡） */
+  | { t: 'sfx'; k: SfxId }
   /** 舞台視窗上按了救場（或收起）：控台跟著換，抽獎才會停在這裡 */
   | { t: 'rescue'; on: boolean }
-  | { t: 'state'; scene: string | null; /** 控台剛按了救場（on）或收起（off）、房間還沒回覆：舞台就算還連著也先照這個 */ rescue?: 'on' | 'off'; /** 場景是自訂圖片時是哪一張、出場頁時是哪一頁 */ image?: string | null; /** 那一頁出場的內容 */ intro?: StageIntro | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };
+  | { t: 'state'; scene: string | null; /** 控台剛按了救場（on）或收起（off）、房間還沒回覆：舞台就算還連著也先照這個 */ rescue?: 'on' | 'off'; /** 場景是自訂圖片時是哪一張、出場頁時是哪一頁 */ image?: string | null; /** 那一頁出場的內容 */ intro?: StageIntro | null; /** 背景音樂：控台現在調成怎樣、後台的設定 */ music?: { state: MusicState; settings: MusicSettings }; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };

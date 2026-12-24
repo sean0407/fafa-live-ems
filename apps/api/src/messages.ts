@@ -31,6 +31,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   stage_image_not_found: ['找不到這張舞台圖片，可能剛被刪除，或清單剛被別人改過。請重新整理。', 404],
   bad_intro: [`出場頁要填名稱（${INTRO_MAX.name} 個字以內）；職稱最多 ${INTRO_MAX.title} 個字、介紹最多 ${INTRO_MAX.line} 個字。請修改後再存。`, 400],
   too_many_intros: [`一場活動最多 ${INTRO_LIMIT} 頁出場，請先刪除不用的。`, 409],
+  bad_music: ['這首曲子不能用，可能剛從清單移除。請重新整理後再選一次。', 400],
   intro_not_found: ['找不到這一頁出場，可能剛被刪除，或順序剛被別人改過。請重新整理。', 404],
   event_not_found: ['找不到這場活動。請重新整理，或確認網址。', 404],
   event_closed: ['活動已經結束或過了使用期限，現在只能查看與匯出。需要延長請與我們聯絡。', 409],

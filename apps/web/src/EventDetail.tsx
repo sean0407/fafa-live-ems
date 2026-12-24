@@ -10,6 +10,7 @@ import { Help } from './Help';
 import { FontCheckCard } from './WinnerDisplay';
 import { LookEditor, type LookPart } from './Look';
 import { IntrosPanel } from './Intros';
+import { MusicPanel } from './Music';
 import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
 import { PrizesPanel } from './Prizes';
@@ -32,8 +33,8 @@ interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null;
 const SOURCE_LABELS = { import: '', manual: '個別新增', walk_in: '現場新增' } as const;
 const TAIPEI = { timeZone: 'Asia/Taipei' } as const;
 /** 按總覽的座位要到哪一頁、哪一塊 */
-type ShowPart = 'prizes' | 'quiz' | 'intro';
-const isShow = (tab: AdminTab): tab is ShowPart => tab === 'prizes' || tab === 'quiz' || tab === 'intro';
+type ShowPart = 'prizes' | 'quiz' | 'intro' | 'music';
+const isShow = (tab: AdminTab): tab is ShowPart => tab === 'prizes' || tab === 'quiz' || tab === 'intro' || tab === 'music';
 /** 「現場」的四塊：報到、彩排、顧場、結果 */
 type LivePart = 'live' | 'rehearsal' | 'watch' | 'results';
 const LIVE_PARTS: [LivePart, string][] = [['live', '報到'], ['rehearsal', '彩排'], ['watch', '顧場'], ['results', '結果']];
@@ -342,7 +343,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         <StageDefs />
         <div hidden={view !== 'show'}>
           <div className="seg" role="group" aria-label="節目">
-            {([['prizes', '獎項'], ['quiz', '問答'], ['intro', '出場']] as const).map(([k, t]) => (
+            {([['prizes', '獎項'], ['quiz', '問答'], ['intro', '出場'], ['music', '音樂']] as const).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={part === k} onClick={() => go('show', null, k)}>{t}</button>
             ))}
           </div>
@@ -356,6 +357,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           <div hidden={part !== 'intro'}>{has('show-intro') && (
             <IntrosPanel key={`intro-${purges}`} eventId={id} eventName={event.name} look={data.look} closed={closed} />
           )}</div>
+          <div hidden={part !== 'music'}>{has('show-music') && <MusicPanel eventId={id} active={view === 'show' && part === 'music'} closed={closed} />}</div>
         </div>
 
         <div hidden={view !== 'look'}>{has('look') && <>

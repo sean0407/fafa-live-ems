@@ -3,6 +3,8 @@
  * 鍵名簡短、單則上限 1 KB。伺服器的廣播都帶遞增的 seq。
  */
 
+import { isSfx, isTrackId, toMusicState, type MusicState, type SfxId } from '@fafa/core/music';
+
 export const PROTOCOL_VERSION = 1;
 
 /** image：自訂圖片（主辦在後台上傳的舞台圖片）、intro：出場頁（AC-ENT-01），是哪一張、哪一頁另外帶在 i。hold：救場畫面（AC-RES-01）。 */
@@ -26,7 +28,7 @@ export const stageImageUrl = (eventId: string, ref: string): string => `/api/loo
 /** 控台與舞台拿到的舞台圖片（照後台排的順序）。 */
 export interface StageImage { id: string; name: string; ref: string; image: string }
 /** 一頁出場（主持人、表演團體、貴賓）。title 是職稱或單位、line 是一句介紹，沒填是空字串；photo 是照片網址，沒有是 null。 */
-export interface StageIntro { id: string; kind: 'host' | 'show' | 'guest'; name: string; title: string; line: string; photo: string | null }
+export interface StageIntro { id: string; kind: 'host' | 'show' | 'guest'; name: string; title: string; line: string; photo: string | null; /** 後台另外指定的背景音樂；沒有就照這一類的 */ music?: string }
 
 /** 最後一次放上舞台的出場頁；at 是毫秒 */
 export interface IntroLast { id: string; at: number }
@@ -34,7 +36,8 @@ export interface IntroLast { id: string; at: number }
 /** 客戶端送給伺服器 */
 /** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張、出場頁是哪一頁；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
  * held：有人在這台按了救場時，正在轉動的那一輪（抽獎編號） */
-export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string }
+/** snd：這台舞台有沒有聲音（wait 是瀏覽器還在等人點一下）；bgm：正在放的背景音樂。沒有 snd 的是舊版 */
+export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string; snd?: 'on' | 'off' | 'wait'; bgm?: string }
 
 export type ClientMessage =
   /**
@@ -46,6 +49,10 @@ export type ClientMessage =
   | { t: 'scene'; s: Scene; i?: string }
   /** 舞台換了畫面：回報現在真的在放什麼，給控台的縮圖用。welcome 帶 report 的房間才收 */
   | { t: 'shown'; on: StageShown }
+  /** 主控調背景音樂（整份送） */
+  | { t: 'music'; v: MusicState }
+  /** 主控按了一個氣氛音效 */
+  | { t: 'sfx'; k: SfxId }
   /** 作答：第幾次出題（QuizView.round）、選項、手機量到的作答時間（毫秒）、去重用編號 */
   | { t: 'answer'; q: number; c: number; id: string; ms?: number }
   /** 校時：手機送出的時間（手機的時鐘，毫秒） */
@@ -177,9 +184,13 @@ export type OfflineSource = 'synced' | 'all';
 export interface OfflineInfo { source?: OfflineSource }
 
 export type ServerMessage =
+  /** 背景音樂現在的狀態（只給控台與舞台） */
+  | { t: 'music'; v: MusicState }
+  /** 放一個氣氛音效（只給舞台） */
+  | { t: 'sfx'; k: SfxId }
   /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
   | { t: 'stages'; v: (StageShown | null)[] }
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
@@ -251,8 +262,13 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     const v = o.on as Record<string, unknown>;
     const i = pickedOf(v.s, v.i);
     if (!isScene(v.s) || (v.i !== undefined && !i)) return null;
-    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}) } };
+    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}), ...(v.snd === 'on' || v.snd === 'off' || v.snd === 'wait' ? { snd: v.snd } : {}), ...(isTrackId(v.bgm) ? { bgm: v.bgm } : {}) } };
   }
+  if (o.t === 'music') {
+    const v = toMusicState(o.v);
+    return v && { t: 'music', v };
+  }
+  if (o.t === 'sfx' && isSfx(o.k)) return { t: 'sfx', k: o.k };
   if (
     o.t === 'answer' &&
     Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 &&

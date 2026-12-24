@@ -71,3 +71,19 @@
 | `stage-portrait.jpg` | 舞台圖片：直式，四個角有色塊，用來看有沒有被裁到 | 1080×1920 | 74 KB |
 | `quiz-circles.png` | 題目圖片：7 個圓 | 1000×560 | 20 KB |
 | `quiz-shape.png` | 題目圖片：三角形 | 1000×560 | 6 KB |
+
+## 背景音樂與氣氛音效（2026-12-25，T45、T48）
+
+放在 `apps/api/public/music/`，檔名帶內容指紋。清單與推薦在 `packages/core/src/music.ts`。
+
+| 檔案 | 用途 | 來源與授權 |
+|---|---|---|
+| `starlight-9a38a0f8.m4a` | 背景音樂「星光」 | 自製，程式合成（加減法合成與雜訊，沒有取樣別人的錄音），權利歸本專案 |
+| `spotlight-7d49fd4a.m4a` | 背景音樂「聚光燈」 | 同上 |
+| `triumph-f019b5fa.m4a` | 背景音樂「凱旋」 | 同上 |
+| `suspense-4c9a0cd7.m4a` | 背景音樂「懸念」 | 同上 |
+| `quickfire-51eb932b.m4a` | 背景音樂「搶答」 | 同上 |
+| `applause-b28ba4d5.m4a`、`cheer-de000046.m4a`、`drumroll-cdf7155b.m4a`、`fanfare-b96afa37.m4a`、`boom-b99538d3.m4a`、`correct-9f96c11b.m4a`、`wrong-9f641a3c.m4a`、`trombone-c85f5220.m4a` | 氣氛音效：掌聲、歡呼、鼓聲、號角、禮炮、答對、答錯、可惜 | 同上 |
+
+- 外來曲子只收放棄著作權（CC0）的，逐首打開原始頁面確認後，在這裡登記作者、網址、確認日期。
+- 循環曲的檔案前後各多 0.25 秒繞回去的內容，播放時從 0.25 秒開始循環一整圈，壓縮造成的幾毫秒位移不會讓接頭斷掉。

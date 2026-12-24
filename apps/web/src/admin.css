@@ -251,3 +251,11 @@ button.google svg { flex: none; }
 .watch-errors ul { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
 .watch-errors li { overflow-wrap: anywhere; font-size: 15px; }
 @media (min-width: 560px) { .watch-state { grid-column: auto; text-align: right; } }
+
+/* 背景音樂：一種場景一列，右邊試聽 */
+.music-mode { margin-bottom: 0; }
+.music-rows { display: grid; gap: 12px 32px; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
+.music-row { display: flex; align-items: end; gap: 8px; min-width: 0; }
+.music-row > div { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; }
+.music-row select { width: 100%; min-width: 0; }
+.music-what { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

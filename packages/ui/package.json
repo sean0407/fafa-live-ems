@@ -9,6 +9,7 @@
     "./stage.css": "./src/stage.css",
     "./phone.css": "./src/phone.css",
     "./qr": "./src/qr.ts",
+    "./listen": "./src/Listen.tsx",
     "./qr-code": "./src/QrCode.tsx",
     "./stage-box": "./src/StageBox.tsx",
     "./phone": "./src/Phone.tsx",

@@ -40,6 +40,11 @@ label { display: grid; gap: 4px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .muted { color: var(--muted); }
 .warn-text { color: var(--warn-text, #7a4f00); }
+/* 試聽：沒在播是三角形，播放中是方塊 */
+[data-mode] button.listen, button.listen { flex: none; width: 44px; height: 44px; min-width: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.listen > span { width: 14px; height: 16px; margin-left: 3px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+[data-mode] button.listen[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+.listen[aria-pressed="true"] > span { width: 14px; height: 14px; margin: 0; clip-path: none; }
 .error { color: var(--danger-text, var(--danger)); }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }

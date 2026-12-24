@@ -57,6 +57,8 @@ export function pageFiles(supabaseUrl: string): { _headers: string; _redirects: 
     ...['/app', '/live', '/a'].flatMap((r): [string, string[][]][] => [[r, page], [`${r}/*`, page], [`${r}/assets/*`, [forever]]]),
     ['/play/*', safe], ['/play/assets/*', [forever]],
     ['/fonts/*', week], ['/site/*', week],
+    // 音樂的檔名也帶內容指紋
+    ['/music/*', [forever, ['x-content-type-options', 'nosniff']]],
   ];
   return {
     _headers: rules.map(([path, lines]) => `${path}\n${lines.map(([k, v]) => `  ${k}: ${v}\n`).join('')}`).join(''),

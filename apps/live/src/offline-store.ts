@@ -1,6 +1,7 @@
 import type { PublicLook } from '@fafa/core/color';
 import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
+import type { MusicSettings, MusicState } from '@fafa/core/music';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
 import type { OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
 
@@ -34,6 +35,8 @@ export interface OfflinePack {
   images?: StageImage[];
   /** 出場頁，照順序 */
   intros?: StageIntro[];
+  /** 背景音樂的設定 */
+  music?: MusicSettings;
   /** 驗證報到站同步碼、同步檔用的金鑰（這場活動專用；和報到站拿到的是同一把） */
   syncKey?: string;
   /** 控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開：報到站做不出控台的備份檔） */
@@ -64,6 +67,9 @@ export interface LocalEvent {
   image?: string | null;
   /** 沒有網路的期間在這台換過場景、還沒送給房間：連上後只有這種情況才把這台的場景送過去 */
   sceneDirty?: boolean;
+  /** 控台調的背景音樂；musicDirty 是沒有網路時調的，還沒送給房間 */
+  music?: MusicState;
+  musicDirty?: boolean;
   /** 離線時從各報到站收來的報到狀態（同步碼、同步檔）：每站只留最新的一份，鍵是報到站的裝置編號 */
   stations?: Record<string, StationSnapshot>;
 }

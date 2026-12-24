@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * 舞台的音效（AC-LIV-05）：抽獎滾動、揭曉、倒數、時間到、公布答案。
- * 聲音全部由程式當場合成（Web Audio），沒有音檔：不用另外下載、離線也播得出來，也沒有素材授權的問題。
+ * 這些短音效由程式當場合成（Web Audio），沒有音檔：不用另外下載、離線也播得出來，也沒有素材授權的問題。
  * 開關與音量記在這台電腦上（舞台通常就是接喇叭的那一台）。
  */
 export type SoundKind = 'tick' | 'reveal' | 'count' | 'go' | 'end' | 'answer';
@@ -53,9 +53,26 @@ const played = { last: '', count: 0 };
 const notify = () => { for (const l of listeners) l(); };
 
 function audio(): AudioContext | null {
-  try { ctx ??= new AudioContext(); } catch { return null; }
+  if (!ctx) {
+    try { ctx = new AudioContext(); } catch { return null; }
+    ctx.onstatechange = notify;
+    // 全部的聲音（音效、背景音樂）都經過這裡：關掉、調音量一次管到
+    main = ctx.createGain();
+    main.gain.value = loud();
+    // 好幾種聲音疊在一起時不要破音
+    const guard = ctx.createDynamicsCompressor();
+    guard.threshold.value = -3; guard.knee.value = 0; guard.ratio.value = 20; guard.attack.value = 0.002; guard.release.value = 0.12;
+    main.connect(guard).connect(ctx.destination);
+  }
   return ctx;
 }
+let main: GainNode | null = null;
+const loud = () => (prefs.on ? prefs.volume : 0);
+/** 給背景音樂與氣氛音效接的出口（bgm.ts） */
+export const outlet = (): { ctx: AudioContext; out: AudioNode } | null => { const a = audio(); return a && main ? { ctx: a, out: main } : null; };
+let ducked: (kind: SoundKind) => void = () => {};
+/** 抽獎、問答的音效響的時候通知一聲：背景音樂要壓低 */
+export const onDuck = (f: (kind: SoundKind) => void): void => { ducked = f; };
 
 /** 瀏覽器要在使用者點按的當下才讓網頁出聲：舞台上任何一次點按都順便打開。 */
 export function unlockSound(): void {
@@ -65,6 +82,7 @@ export function unlockSound(): void {
 
 export function setSoundPrefs(next: SoundPrefs): void {
   prefs = readSoundPrefs(JSON.stringify(next));
+  if (ctx && main) main.gain.setTargetAtTime(loud(), ctx.currentTime, 0.05);
   try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* 存不了就只這次有效 */ }
   notify();
 }
@@ -80,14 +98,15 @@ export function playSound(kind: SoundKind): void {
     osc.type = note.wave;
     osc.frequency.value = note.f;
     // 起音、收尾都帶一點斜度，免得「啪」一聲
-    const peak = 0.3 * prefs.volume * note.gain;
+    const peak = 0.3 * note.gain;
     gain.gain.setValueAtTime(0, t0 + note.at);
     gain.gain.linearRampToValueAtTime(peak, t0 + note.at + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + note.at + note.len);
-    osc.connect(gain).connect(a.destination);
+    osc.connect(gain).connect(main!);
     osc.start(t0 + note.at);
     osc.stop(t0 + note.at + note.len + 0.02);
   }
+  ducked(kind);
   played.last = kind;
   played.count += 1;
   notify();
@@ -111,6 +130,14 @@ export function useSound(): SoundState {
     l();
     return () => { listeners.delete(l); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
   }, []);
+  return s;
+}
+
+/** 這台有沒有聲音：on 有、off 關掉了、wait 瀏覽器還在等人點一下。只在變了的時候重畫（滾動時每 0.1 秒響一聲也不會）。 */
+export function useSoundState(): 'on' | 'off' | 'wait' {
+  const read = () => (!prefs.on || prefs.volume <= 0 ? 'off' as const : ctx?.state === 'running' ? 'on' as const : 'wait' as const);
+  const [s, set] = useState(read);
+  useEffect(() => { const l = () => set(read()); listeners.add(l); l(); return () => { listeners.delete(l); }; }, []);
   return s;
 }
 

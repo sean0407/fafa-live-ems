@@ -71,7 +71,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   await stagePage.mouse.move(400, 300);
   await stagePage.mouse.move(420, 320);
   await expect(stagePage.getByTestId('stage-sound-panel')).toHaveAttribute('data-shown', 'true');
-  await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('音效：開');
+  await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('聲音：開');
   await expect(stagePage.getByTestId('stage-sound-panel')).toHaveCSS('opacity', '1');
   await shot(stagePage, 't11d-stage-sound-panel');
 
@@ -88,7 +88,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   // 關掉音效後不再出聲（重新整理也記得）
   await stagePage.mouse.move(430, 330);
   await stagePage.getByTestId('stage-sound-toggle').click();
-  await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('音效：關');
+  await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('聲音：關');
   await expect(sound).toHaveAttribute('data-on', 'false');
   await consolePage.getByRole('button', { name: '得獎者總覽', exact: true }).click();
   await expect(stagePage.getByTestId('winners-prize')).toHaveText('頭獎');

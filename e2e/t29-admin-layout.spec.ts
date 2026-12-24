@@ -128,6 +128,35 @@ for (const [width, height] of [[320, 640], [375, 812], [1366, 768]] as const) {
     expect(sent).not.toContain('photo');
   });
 
+  test(`背景音樂（${width} 寬）：每種場景與 20 頁出場都排得好；選了就存；試聽只在這台；手動時收起選單（AC-BGM-02、07）`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, { ...FULL, intros: 20 });
+    await page.getByTestId('nav-show').click();
+    await page.getByTestId('seg-music').click();
+    const box = page.getByTestId('music-setup');
+    await expect(box.getByRole('combobox')).toHaveCount(28);
+    await expectMobileLayoutOk(page);
+    await shot(page, `music-${width}`, true);
+    await expect(box.getByLabel('抽獎', { exact: true })).toHaveValue('suspense');
+    await box.getByLabel('抽獎', { exact: true }).selectOption({ label: '搶答' });
+    await expect(box.getByLabel('抽獎', { exact: true })).toHaveValue('quickfire');
+    await box.getByLabel('問答', { exact: true }).selectOption({ label: '不放音樂' });
+    await expect(box.getByLabel('問答', { exact: true })).toHaveValue('none');
+    // 試聽：一次只有一個在播，再按一次就停
+    const listen = box.locator('.listen');
+    await listen.nth(0).click();
+    await expect(listen.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await listen.nth(5).click();
+    await expect(listen.nth(5)).toHaveAttribute('aria-pressed', 'true');
+    await expect(listen.nth(0)).toHaveAttribute('aria-pressed', 'false');
+    await listen.nth(5).click();
+    await expect(box.locator('.listen[aria-pressed="true"]')).toHaveCount(0);
+    await box.getByRole('button', { name: '手動換' }).click();
+    await expect(box.getByRole('combobox')).toHaveCount(0);
+    await expectMobileLayoutOk(page);
+    await shot(page, `music-manual-${width}`);
+  });
+
   test(`塞滿資料，每一頁在 ${width} 寬都排得好`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, FULL);

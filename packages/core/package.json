@@ -17,7 +17,8 @@
     "./offline-scope": "./src/offline-scope.ts",
     "./planner": "./src/planner.ts",
     "./site-style": "./src/site-style.ts",
-    "./quiz": "./src/quiz.ts"
+    "./quiz": "./src/quiz.ts",
+    "./music": "./src/music.ts"
   },
   "dependencies": {
     "fflate": "^0.8.4"

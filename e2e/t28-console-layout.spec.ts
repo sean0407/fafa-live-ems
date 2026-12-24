@@ -151,6 +151,45 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
   });
 }
 
+for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
+  test(`音樂（${width} 寬）：播放、音量、換首、音效都按得到；只能看的控台按不動（AC-BGM-04、06、09）`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const fake = await open(page, { ...long, intros: 3, stages: [{ s: 'standby', snd: 'wait' }] });
+    await page.getByTestId('work-music').click();
+    const box = page.getByTestId('music-panel');
+    await expect(box.getByTestId('music-now')).toHaveText('星光');
+    await expect(box.getByTestId('music-trouble')).toContainText('在畫面上點一下');
+    if (width >= 1000) await expectNoScroll(page, box.getByTestId('music-play'), '音樂');
+    await expectMobileLayoutOk(page);
+    for (const b of await box.locator('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await shot(page, `music-${width}`, true);
+    fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', bgm: 'starlight' }, { s: 'standby', snd: 'on' }] });
+    await expect(box.getByTestId('music-trouble')).toContainText('2 台舞台同時出聲');
+    fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', bgm: 'starlight' }] });
+    await expect(box.getByTestId('music-trouble')).toHaveCount(0);
+    await box.getByTestId('sfx-applause').click();
+    await box.getByRole('button', { name: '凱旋', exact: true }).click();
+    await expect(box.getByTestId('music-now')).toHaveText('凱旋');
+    await box.getByTestId('music-play').click();
+    await expect(box.getByTestId('music-play')).toContainText('播放');
+    await expect.poll(() => fake.heard).toEqual(['sfx:applause', 'music', 'music']);
+    // 換了場景就是那個場景的
+    fake.say({ t: 'scene', s: 'draw' });
+    await expect(box.getByTestId('music-now')).toHaveText('懸念');
+    fake.say({ t: 'scene', s: 'hold' });
+    await expect(box.getByTestId('music-track').first()).toBeDisabled();
+    await expectMobileLayoutOk(page);
+  });
+}
+
+test('音樂：只能看的控台按不動，試聽還可以', async ({ page }) => {
+  await open(page, { holder: 'other' });
+  await page.getByTestId('work-music').click();
+  const box = page.getByTestId('music-panel');
+  for (const id of ['music-play', 'sfx-applause', 'music-vol']) await expect(box.getByTestId(id)).toBeDisabled();
+  await expect(box.locator('.listen').first()).toBeEnabled();
+});
+
 test('出場：沒有出場頁時說得出去哪裡新增；別人放上大螢幕時說得出是誰，操作區不跟著跑', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page, { intros: 0 });
@@ -270,7 +309,7 @@ test('審查回歸：換到還沒載好的圖片時，縮圖先留著上一個�
   await expect(frame).toHaveAttribute('data-view', 'image');
 });
 
-for (const width of [1366, 375]) {
+for (const width of [1366, 375, 320]) {
   test(`審查回歸（${width} 寬）：切換離線時操作區不重來；離線抽完一輪，上方就提醒備份`, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
     const fake = await open(page);
@@ -283,6 +322,8 @@ for (const width of [1366, 375]) {
     await expect(page.getByTestId('offline-area')).toBeAttached();
     for (const id of ['stage-mini', 'board', 'offline-card']) expect(await page.getByTestId(id).evaluate((el) => (el as HTMLElement & { kept?: boolean }).kept), id).toBe(true);
     await expectMobileLayoutOk(page);
+    // 離線時有 7 個分頁：每個都還是一行字
+    for (const h of await page.locator('.work-tabs button').evaluateAll((all) => all.map((b) => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().height; }))) expect(h).toBeLessThan(32);
     await shot(page, `off${width}-gear`, true);
     await page.getByTestId('work-draw').click();
     const panel = page.getByTestId('offline-area').getByTestId('draw-panel');

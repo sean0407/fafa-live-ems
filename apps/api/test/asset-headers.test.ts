@@ -29,8 +29,9 @@ describe('靜態檔', () => {
   });
   it('留在瀏覽器的只有程式檔、字型、圖片；同一個標頭不會送兩次；每一行都在上限內', () => {
     for (const a of ['app', 'live', 'a', 'play']) expect(sent(`/${a}/assets/x-1.js`)).toContain('cache-control: public, max-age=31536000, immutable');
+    expect(sent('/music/x.m4a')).toContain('cache-control: public, max-age=31536000, immutable');
     for (const a of ['fonts', 'site']) expect(sent(`/${a}/x`)).toContain('cache-control: public, max-age=604800');
-    for (const url of ['/app/assets/x.js', '/live/assets/x.js', '/a/assets/x.js', '/play/assets/x.js', '/play/site.js', '/fonts/x', '/site/x']) {
+    for (const url of ['/app/assets/x.js', '/live/assets/x.js', '/a/assets/x.js', '/play/assets/x.js', '/play/site.js', '/fonts/x', '/site/x', '/music/x.m4a']) {
       const names = sent(url).map((l) => l.split(':')[0]);
       expect(new Set(names).size, url).toBe(names.length);
       expect(names, url).toContain('x-content-type-options');

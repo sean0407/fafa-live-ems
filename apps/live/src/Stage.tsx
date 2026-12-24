@@ -20,6 +20,9 @@ import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
+import { MUSIC_START, type MusicSettings, type MusicState } from '@fafa/core/music';
+import { playSfx, useMusicPlaying, useStageMusic } from './bgm';
+import { useSoundState } from './sound';
 import { StageScene, toShow } from '@fafa/ui/stage-scene';
 import { useReducedMotion } from '@fafa/ui/motion';
 import type { Show } from '@fafa/scenes/show';
@@ -118,11 +121,13 @@ export function Stage({ eventId }: { eventId: string }) {
   const [draw, setDraw] = useState<DrawView | null>(null);
   const [quiz, setQuiz] = useState<QuizView | null>(null);
   const [team, setTeam] = useState<TeamView | null>(null);
+  /** 控台調的背景音樂 */
+  const [music, setMusic] = useState<MusicState>(MUSIC_START);
   const [skew, setSkew] = useState(0);
   /** 房間說現場是離線進行 */
   const [roomOffline, setRoomOffline] = useState(false);
   /** 同一台電腦的控台說的（沒有網路時舞台跟著它） */
-  const [local, setLocal] = useState<{ rescue: 'on' | 'off' | null; scene: Scene | null; image: string | null; intro: Intro | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
+  const [local, setLocal] = useState<{ rescue: 'on' | 'off' | null; scene: Scene | null; image: string | null; intro: Intro | null; music: { state: MusicState; settings: MusicSettings } | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
   /** 最近有沒有收到同一台電腦控台視窗的消息 */
   const heard = useRef(0);
   const [heardLately, setHeardLately] = useState(false);
@@ -196,6 +201,9 @@ export function Stage({ eventId }: { eventId: string }) {
       onMessage: (m) => {
         if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); }
         if (m.t === 'offline') setRoomOffline(m.on);
+        if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
+        if (m.t === 'music') setMusic(m.v);
+        if (m.t === 'sfx') void playSfx(m.k);
         if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(pickedOf(m.scene, m.i)); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
           lastDraw.current = drawKey(m.draw ?? null);
           // 斷線的時候控台換過畫面了：在這台按的救場收起來；沒換過就留著
@@ -224,6 +232,7 @@ export function Stage({ eventId }: { eventId: string }) {
     channel.current = ch;
     ch.onmessage = (ev: MessageEvent<LocalMessage>) => {
       const m = ev.data;
+      if (m?.t === 'sfx') { void playSfx(m.k); return; }
       if (m?.t !== 'state') return;
       // 抽獎與問答畫面只在離線進行時跟著控台視窗（線上的畫面一律由房間給）
       heard.current = Date.now();
@@ -231,11 +240,12 @@ export function Stage({ eventId }: { eventId: string }) {
       // （控台重新整理時會先說「還不知道」，那不算換畫面）
       if (m.scene !== null) {
         const key = sceneKey(m.scene, m.image ?? null);
-        if (lastLocal.current !== null && lastLocal.current !== key) setByHand(null);
+        // 控台是跟著這裡一起進救場的話就不用收：房間的通知還沒到，收了會閃回原本的畫面
+        if (lastLocal.current !== null && lastLocal.current !== key) setByHand((v) => (v?.on && m.scene === 'hold' ? v : null));
         lastLocal.current = key;
       }
       setHeardLately(true);
-      setLocal({ rescue: m.rescue ?? null, scene: isScene(m.scene) ? m.scene : null, image: pickedOf(m.scene, m.image), intro: m.intro ?? null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
+      setLocal({ rescue: m.rescue ?? null, scene: isScene(m.scene) ? m.scene : null, image: pickedOf(m.scene, m.image), intro: m.intro ?? null, music: m.music ?? null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
     };
     ch.postMessage({ t: 'ask' } satisfies LocalMessage);
     // 控台視窗還在不在：每 10 秒問一次，30 秒沒回就當它關了（主控可能已經換到別台電腦）
@@ -297,9 +307,13 @@ export function Stage({ eventId }: { eventId: string }) {
   const teaming = !cut && shown === 'quiz' && shownTeam !== null;
   // 個人模式的問答只有房間有：連著房間時照房間給的顯示（切離線後停在目前進度，AC-OFF-02）；連不上就不顯示過時的
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
+  // 背景音樂（AC-BGM-03）：跟著畫面換；連不上房間時照同一台電腦的控台
+  useStageMusic(pairing ? null : (following ? local.music?.settings : null) ?? images?.music ?? local?.music?.settings ?? null, (following ? local.music?.state : null) ?? music, { scene: shown, intro: now.intro ?? null }, images?.intros ?? []);
+  const sounding = useSoundState();
+  const playing = useMusicPlaying().id;
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
-  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}) });
+  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';

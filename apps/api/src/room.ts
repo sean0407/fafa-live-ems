@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type RoomRole, type TeamCommand } from '@fafa/core';
+import { MUSIC_START, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
@@ -50,6 +50,8 @@ interface RoomState {
   image?: string;
   /** 最後放過的那一頁出場（控台的「下一位」接在它後面） */
   introLast?: IntroLast;
+  /** 背景音樂（AC-BGM-04）：控台調過才有 */
+  music?: MusicState;
   /** 已經開放報到；openTold：每一個分片都送到了 */
   open?: true;
   openTold?: true;
@@ -139,6 +141,8 @@ export class EventRoom extends DurableObject<Env> {
   private imageCheck: { ref: string; at: number; there: Promise<boolean> } | null = null;
   /** 每條控台連線最後一次按的場景是第幾次：連按時先按的那次查得比較慢，也不會蓋掉後按的 */
   private picks = new WeakMap<WebSocket, number>();
+  /** 每台控台調了幾次音樂（同一個道理） */
+  private musicTurn = new WeakMap<WebSocket, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -270,7 +274,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow(), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow(), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -297,6 +301,26 @@ export class EventRoom extends DurableObject<Env> {
       // 上面等過儲存空間：身分可能剛換過新的，只改這一欄
       ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), shown: msg.on, saidAt: Date.now() });
       this.tellStages();
+      return;
+    }
+
+    // 背景音樂與氣氛音效：和換場景一樣，只有主控的那台可以（每次都問現在的主控，問不到才用房間記的）
+    if (msg.t === 'music' || msg.t === 'sfx') {
+      if (att.role !== 'console') { this.fail(ws, 'forbidden'); return; }
+      const turn = (this.musicTurn.get(ws) ?? 0) + 1;
+      if (msg.t === 'music') this.musicTurn.set(ws, turn);
+      const live = await this.liveNow(state);
+      if (!isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
+        this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
+        if (msg.t === 'music') this.send(ws, { t: 'music', v: state.music ?? MUSIC_START });
+        return;
+      }
+      if (msg.t === 'sfx') { this.broadcastLocal({ t: 'sfx', k: msg.k }, ['stage']); return; }
+      // 等資料庫的時候同一台又調了一次：以後到的為準
+      if (this.musicTurn.get(ws) !== turn) return;
+      state.music = msg.v;
+      await this.ctx.storage.put('state', state);
+      this.broadcastLocal({ t: 'music', v: msg.v }, ['console', 'stage']);
       return;
     }
 

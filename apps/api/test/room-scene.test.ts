@@ -467,3 +467,58 @@ describe('房間：舞台回報現在真的在放什麼（控台縮圖用）', (
     expect(stage.sent.at(-1)).toMatchObject({ t: 'error', code: 'bad_message' });
   });
 });
+
+describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
+  const V = { on: true, vol: 40, picks: { draw: 'quickfire' } };
+  const say = (r: ReturnType<typeof makeRoom>, ws: ReturnType<typeof socket>, m: unknown) => r.room.webSocketMessage(ws as never, JSON.stringify(m));
+  const got = (ws: ReturnType<typeof socket>, t: string) => ws.sent.filter((m) => m.t === t);
+
+  it('主控調的：控台與舞台都收到、房間記著，報到站收不到；重新連線的舞台與控台拿得到現在的狀態', async () => {
+    const r = makeRoom();
+    const work = say(r, r.holder, { t: 'music', v: V });
+    await settle();
+    await answer('live', LIVE);
+    await work;
+    for (const ws of [r.holder, r.viewer, r.stage]) expect(got(ws, 'music')).toEqual([{ t: 'music', v: V }]);
+    expect(got(r.station, 'music')).toEqual([]);
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => (sql.includes('event_members') ? [{ id: USER }] : [{ v: sql.includes('welcome_feed') ? null : LIVE }])) as never);
+    for (const role of ['console', 'stage'] as const) expect((await r.join(role)).sent.find((m) => m.t === 'welcome')).toMatchObject({ music: V });
+    expect((await r.join('station')).sent.find((m) => m.t === 'welcome')).not.toHaveProperty('music');
+  });
+
+  it('音效只送給舞台，不記下來', async () => {
+    const r = makeRoom();
+    const work = say(r, r.holder, { t: 'sfx', k: 'applause' });
+    await settle();
+    await answer('live', LIVE);
+    await work;
+    expect(got(r.stage, 'sfx')).toEqual([{ t: 'sfx', k: 'applause' }]);
+    for (const ws of [r.holder, r.viewer, r.station]) expect(got(ws, 'sfx')).toEqual([]);
+    expect(r.state()).not.toHaveProperty('sfx');
+  });
+
+  it('不是主控、是舞台或報到站：都不理，還把現在的狀態送回去；看不懂的內容不收', async () => {
+    const r = makeRoom();
+    for (const m of [{ t: 'music', v: V }, { t: 'sfx', k: 'applause' }]) {
+      const work = say(r, r.viewer, m);
+      await settle();
+      await answer('live', LIVE);
+      await work;
+      await say(r, r.stage, m);
+      await say(r, r.station, m);
+    }
+    expect(got(r.viewer, 'music')).toEqual([{ t: 'music', v: { on: true, vol: 70, picks: {} } }]);
+    for (const m of [{ t: 'music', v: { ...V, vol: 200 } }, { t: 'music' }, { t: 'sfx', k: 'nope' }, { t: 'sfx' }]) await say(r, r.holder, m);
+    expect(waiting).toEqual([]);
+    expect([...got(r.stage, 'sfx'), ...got(r.stage, 'music')]).toEqual([]);
+  });
+
+  it('連續拉音量：等資料庫的時候又拉了一次，只放出最後那一次', async () => {
+    const r = makeRoom();
+    const works = [10, 20, 30].map((vol) => say(r, r.holder, { t: 'music', v: { ...V, vol } }));
+    await settle();
+    while (waiting.length) await answer('live', LIVE);
+    await Promise.all(works);
+    expect(got(r.stage, 'music')).toEqual([{ t: 'music', v: { ...V, vol: 30 } }]);
+  });
+});

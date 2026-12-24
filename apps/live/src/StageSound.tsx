@@ -2,6 +2,7 @@ import type { Solid } from './solid';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DrawView, QuizView, TeamView } from '@fafa/protocol';
 import { cueSound, drawCue, quizCue, teamCue, type Cue } from './stage-cues';
+import { useMusicPlaying } from './bgm';
 import { playSound, setSoundPrefs, useLoop, useSound } from './sound';
 
 /** 狀態字變了就照 cueSound 的規則響一聲。 */
@@ -29,11 +30,12 @@ function useServerNow(active: boolean, skew: number): number {
 }
 
 /**
- * 舞台的音效與音量（AC-LIV-05）：抽獎滾動與揭曉、問答倒數、時間到、公布答案。手機不出聲。
+ * 舞台的聲音與音量（AC-LIV-05、AC-BGM）：關掉時背景音樂也一起關。音效有：抽獎滾動與揭曉、問答倒數、時間到、公布答案。手機不出聲。
  * 控制鈕平常藏著，滑鼠一動才出現在右下角；瀏覽器還不讓出聲時，左下角提示點一下。
  */
 export function StageSound({ draw, quiz, team, skew, solid, children }: { /** 同一列的其他控制（救場） */ children?: ReactNode; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
   const s = useSound();
+  const music = useMusicPlaying();
   const live = quiz !== null && (quiz.phase === 'ready' || quiz.phase === 'open');
   const now = useServerNow(live, skew);
   useLoop(draw?.phase === 'spinning');
@@ -53,11 +55,11 @@ export function StageSound({ draw, quiz, team, skew, solid, children }: { /** �
 
   return (
     <>
-      <span hidden data-testid="stage-sound" data-on={s.on} data-ready={s.ready} data-last={s.last} data-count={s.count} />
+      <span hidden data-testid="stage-sound" data-on={s.on} data-ready={s.ready} data-last={s.last} data-count={s.count} data-bgm={music.id ?? ''} data-sfx={music.sfx} data-sfx-count={music.sfxCount} />
       {s.on && !s.ready && <button type="button" className="stage-sound-unlock" data-testid="stage-sound-unlock">點一下啟用聲音</button>}
       <div className="stage-sound" data-shown={shown || undefined} data-testid="stage-sound-panel">
         <button type="button" aria-pressed={s.on} data-testid="stage-sound-toggle" onClick={() => setSoundPrefs({ ...s, on: !s.on })}>
-          {s.on ? '音效：開' : '音效：關'}
+          {s.on ? '聲音：開' : '聲音：關'}
         </button>
         <label>
           音量
