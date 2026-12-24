@@ -130,10 +130,12 @@ export function Console({ eventId }: { eventId: string }) {
   const [tab, setTab] = useState<WorkTab>('draw');
   /** 房間記得的上一位出場：別台主控放過的也接得下去 */
   const [introLast, setIntroLast] = useState<IntroLast | null>(null);
-  /** 背景音樂調成怎樣。房間記著；沒有網路時調的先記在這台（musicDirty），連上再送 */
+  /** 背景音樂調成怎樣。房間記著；沒有網路時調的先記在這台（owedMusic），連上再送 */
   const [music, setMusic] = useState<MusicState>(MUSIC_START);
   const roomMusic = useRef<{ v: MusicState; after: number } | null>(null);
-  const musicDirty = useRef(false);
+  const owedMusic = useRef<MusicState | null>(null);
+  /** 房間收不收音樂的訊息：剛更新時房間可能還是舊版，送過去會被斷線 */
+  const [roomPlays, setRoomPlays] = useState(true);
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
   const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); });
@@ -270,7 +272,8 @@ export function Console({ eventId }: { eventId: string }) {
           setStages(m.stages ?? null);
           setIntroLast(m.intro ?? null);
           roomMusic.current = { v: m.music ?? MUSIC_START, after: asked.current };
-          if (!musicDirty.current) setMusic(roomMusic.current.v);
+          setRoomPlays(m.music !== undefined);
+          if (!owedMusic.current) setMusic(roomMusic.current.v);
           setHeard(true);
           setImage(pickedOf(m.scene, m.i));
           setRoomOffline(!!m.offline);
@@ -281,7 +284,7 @@ export function Console({ eventId }: { eventId: string }) {
         if (m.t === 'stages') setStages(m.v);
         if (m.t === 'music') {
           setMusic(m.v);
-          if (musicDirty.current) { musicDirty.current = false; void off.current.patch({ musicDirty: false }); }
+          if (owedMusic.current) { owedMusic.current = null; void off.current.patch({ musicDirty: false }); }
         }
         if (m.t === 'draw') fromRoom.current(m.d, m.d === null || m.d.phase === 'ready' ? m.last ?? 0 : undefined);
         if (m.t === 'scene') {
@@ -352,28 +355,30 @@ export function Console({ eventId }: { eventId: string }) {
   live.current = { offline: !!offline, holder: mine };
   // 沒有網路時在這台換的場景，房間還沒回覆收到（存在這台的 sceneDirty 是同一件事，重新整理後靠它接回來）
   const restored = useRef(false);
-  const musicBack = useRef(false);
   if (data.loaded && !restored.current) {
     restored.current = true;
     if (data.local?.sceneDirty && data.local.scene) unsent.current = { scene: data.local.scene, image: data.local.image ?? null };
   }
-  if (data.loaded && !musicBack.current) {
-    musicBack.current = true;
-    if (data.local?.musicDirty) musicDirty.current = true;
-  }
+  // 重開之前調過、還沒送出去的音樂：房間可能先回話了，仍然以這台調的為準
+  useEffect(() => {
+    if (!data.loaded || owedMusic.current || !data.local?.musicDirty || !data.local.music) return;
+    owedMusic.current = data.local.music;
+    setMusic(data.local.music);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在剛讀到這台存的資料時接回來一次
+  }, [data.loaded]);
   const savedMusic = data.local?.music;
   useEffect(() => { if (savedMusic && status !== 'online' && roomMusic.current === null) setMusic(savedMusic); }, [savedMusic, status]);
   // 沒有網路時調的音樂：連上、確認這台還是主控才送；主控換過人就照房間的
   useEffect(() => {
-    if (status !== 'online' || !control || !musicDirty.current || !roomMusic.current || askedNow <= roomMusic.current.after) return;
-    if (control.holder === 'me') { client.current?.send({ t: 'music', v: music }); return; }
-    musicDirty.current = false;
+    if (status !== 'online' || !roomPlays || !control || !owedMusic.current || !roomMusic.current || askedNow <= roomMusic.current.after) return;
+    if (control.holder === 'me') { client.current?.send({ t: 'music', v: owedMusic.current }); return; }
+    owedMusic.current = null;
     setMusic(roomMusic.current.v);
     void data.patch({ musicDirty: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在連上並問到主控時送一次；之後調的走 putMusic
-  }, [status, control, askedNow]);
+  }, [status, control, askedNow, roomPlays, data.loaded]);
   // 這台是主控時跟著記現在的音樂：沒有網路重開時接得下去
-  useEffect(() => { if (mine && !musicDirty.current && status === 'online' && data.local && JSON.stringify(data.local.music) !== JSON.stringify(music)) void data.patch({ music }); }, [music, mine, status, data.local === null]);
+  useEffect(() => { if (mine && !owedMusic.current && status === 'online' && data.local && JSON.stringify(data.local.music) !== JSON.stringify(music)) void data.patch({ music }); }, [music, mine, status, data.local === null]);
   // 這台是主控時跟著記現在的場景：沒有網路重開時，舞台接著顯示同一個畫面。離線時換的還沒送到房間之前不能被蓋掉
   useEffect(() => { if (!unsent.current && !data.local?.sceneDirty && control?.holder === 'me' && status === 'online' && scene && data.local && (data.local.scene !== scene || (data.local.image ?? null) !== image)) void data.patch({ scene, image }); }, [scene, image, status, control?.holder, data.local?.scene, data.local?.image, data.local?.sceneDirty, data.local === null]);
 
@@ -534,7 +539,7 @@ export function Console({ eventId }: { eventId: string }) {
   function putMusic(v: MusicState) {
     setMusic(v);
     if (status === 'online') client.current?.send({ t: 'music', v });
-    else if (offline && mine) { musicDirty.current = true; void data.patch({ music: v, musicDirty: true }); }
+    else if (offline && mine) { owedMusic.current = v; void data.patch({ music: v, musicDirty: true }); }
   }
   function putSfx(k: SfxId) {
     if (status === 'online') client.current?.send({ t: 'sfx', k });
@@ -670,8 +675,8 @@ export function Console({ eventId }: { eventId: string }) {
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <Board eventId={eventId} feed={feed} />}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!mine || (status !== 'online' && !offline)} pick={(id) => pickScene('intro', id)} />
-      <MusicPanel show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={musicTrouble}
-        disabled={!mine || (status !== 'online' && !offline)} put={putMusic} sfx={putSfx} />
+      <MusicPanel show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
+        disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備">
         <div className="side stack">
           {!fatal && <OfflineCard data={data} pwa={pwa} mine={mine} online={status === 'online'} offline={offline} suggest={suggest} busy={offBusy} error={offError} notice={offNotice}

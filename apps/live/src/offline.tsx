@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DrawView, OfflineSource, StageBoard, StageIntro, TeamView } from '@fafa/protocol';
 import { sweepControl } from './control-store';
-import { MUSIC_START, musicUsed, toMusicSettings, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import type { MusicSettings, MusicState, SfxId } from '@fafa/core/music';
 import { saveMusic } from './bgm';
 import { clearLocal, getLocal, keepForever, localExpired, mediaUrls, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
@@ -84,7 +84,8 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       const pack = await livePost<OfflinePack>(eventId, 'offline/pack', {}, getToken.current());
       // 這場活動主題的字型順便存到這台電腦。不等它：存不了或很慢都不影響離線就緒（離線時改用系統字型）
       void saveFonts(pack.look.theme, pack.look.scene);
-      void saveMusic(musicUsed(toMusicSettings(pack.music), MUSIC_START, pack.intros ?? []));
+      // 音樂比較大：名單與圖片先存好能用，音樂存完再記上
+      const tunes = saveMusic().catch(() => false);
       const [media, keep] = await Promise.all([saveMedia(mediaUrls(pack)), keepForever()]);
       const savedAt = Date.now();
       // 下載圖片的這段時間裡這台被清除、失去主控或權限了：抓回來的名單不能再寫進去
@@ -100,12 +101,17 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       const record = await updateLocal(eventId, (prev) => {
         if (gen.current !== mine) return null;
         const offline: LocalOffline | null = prev?.offline && !prev.offline.reported ? prev.offline : pack.event.offline ? { ...pack.event.offline, reported: true } : null;
-        return { eventId, pack, savedAt, epoch: pack.event.epoch, media, offline, ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
+        return { eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes === true, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
       });
       if (!record) return;
       setLocal(record);
       setKept(keep);
       setError(media ? '' : '有些圖片沒有存成功，等一下會再試。');
+      void tunes.then(async (ok) => {
+        if (ok === (record.tunes === true) || gen.current !== mine) return;
+        const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, tunes: ok } : null));
+        if (next && gen.current === mine) setLocal(next);
+      }).catch(() => undefined);
     } catch (e) {
       const { status, code } = e as { status?: number; code?: string };
       // 伺服器明說不行（不是成員了、活動不見了、活動日過了）：這台的名單也清掉
@@ -212,7 +218,7 @@ export function OfflineCard(props: {
             ? '這個瀏覽器不肯長期保存資料，存好的活動資料可能被它自己清掉，所以不算離線就緒。請改用 Chrome 或 Edge 的一般視窗（不要用無痕模式），並把這一頁加入書籤後重新整理。'
             : !pwa.shell
               ? '程式還沒完整存到這台電腦。請在有網路時重新整理這一頁一次。'
-              : !local.media ? '有些圖片還沒存好，等一下會再試。' : '正在確認…'}
+              : !local.media ? '有些圖片還沒存好，等一下會再試。' : !local.tunes ? '音樂還沒存好，等一下會再試。' : '正在確認…'}
         </p>
       )}
       {data.error && <p className="error" role="alert" style={{ margin: 0 }}>{data.error}</p>}

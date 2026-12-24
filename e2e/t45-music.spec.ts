@@ -14,13 +14,20 @@ test.afterAll(async () => { await server?.close(); });
 /** 在喇叭前面接一個量測點：window.level() 是現在的音量（均方根），window.quietest() 是這段時間裡最長的無聲（毫秒） */
 const meter = () => {
   const real = AudioNode.prototype.connect as (...a: unknown[]) => AudioNode;
-  const w = window as unknown as { level: () => number; peak: () => number; live: () => number };
+  const w = window as unknown as { level: () => number; peak: () => number; live: () => number; most: () => number; hush: () => Promise<void>; wake: () => Promise<void> };
+  /** 每個聲音從第幾秒響到第幾秒（照排定的時間） */
+  const spans: { from: number; to: number }[] = [];
+  const mine = new WeakMap<AudioBufferSourceNode, { from: number; to: number }>();
+  let ctx: AudioContext | null = null;
   let tap: AnalyserNode | null = null;
   let live = 0;
   const start = AudioBufferSourceNode.prototype.start as (...a: unknown[]) => void;
-  AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...a: unknown[]) { live += 1; this.addEventListener('ended', () => { live -= 1; }); start.apply(this, a); } as never;
+  AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...a: unknown[]) { const from = Math.max(Number(a[0] ?? 0), this.context.currentTime); const s = { from, to: this.loop ? Infinity : from + this.buffer!.duration }; spans.push(s); mine.set(this, s); live += 1; this.addEventListener('ended', () => { live -= 1; }); start.apply(this, a); } as never;
+  const stop = AudioBufferSourceNode.prototype.stop as (...a: unknown[]) => void;
+  AudioBufferSourceNode.prototype.stop = function (this: AudioBufferSourceNode, ...a: unknown[]) { const s = mine.get(this); if (s) s.to = Number(a[0] ?? 0); stop.apply(this, a); } as never;
   AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
     if (a[0] === this.context.destination && this !== tap) {
+      ctx = this.context as AudioContext;
       tap = this.context.createAnalyser();
       tap.fftSize = 2048;
       real.call(tap, this.context.destination);
@@ -32,6 +39,9 @@ const meter = () => {
   w.level = () => Math.sqrt(read().reduce((s, v) => s + v * v, 0) / 2048);
   w.peak = () => read().reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   w.live = () => live;
+  w.most = () => Math.max(0, ...spans.map((s) => spans.filter((o) => o.from <= s.from && o.to > s.from && o.to > o.from && s.to > s.from).length));
+  w.hush = async () => { await ctx!.suspend(); };
+  w.wake = async () => { await ctx!.resume(); };
 };
 async function openStage(context: BrowserContext, o: FakeOptions = {}, click = true) {
   const page = await context.newPage();
@@ -130,6 +140,61 @@ test('氣氛音效：每一個都響得出來、0.5 秒內；連按不破音；�
   for (let i = 0; i < 12; i++) fake.say({ t: 'sfx', k: i % 2 ? 'applause' : 'fanfare' });
   expect(await peak, '疊在一起也不超過滿格').toBeLessThanOrEqual(1);
   await expect.poll(() => page.evaluate(() => (window as unknown as { live: () => number }).live())).toBeLessThanOrEqual(3);
+  // 審查回歸：被擠掉的那個先收完，新的才開始
+  expect(await page.evaluate(() => (window as unknown as { most: () => number }).most()), '同時響的個數').toBeLessThanOrEqual(3);
+});
+
+test('審查回歸：舞台還沒開始出聲時按的音效，之後不會一起補放', async ({ context }) => {
+  const { page, fake, bgm } = await openStage(context, { music: { mode: 'manual', spots: {} } });
+  await page.waitForTimeout(3500);
+  await page.evaluate(() => (window as unknown as { hush: () => Promise<void> }).hush());
+  for (const k of ['applause', 'cheer', 'fanfare']) fake.say({ t: 'sfx', k });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => (window as unknown as { wake: () => Promise<void> }).wake());
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { live: () => number }).live())).toBe(0);
+  await expect(bgm).toHaveAttribute('data-sfx-count', '0');
+});
+
+test('審查回歸：剛換首就全黑，上一首也要馬上停；選了「不放音樂」，換到自訂圖片也不會自己放起來', async ({ context }) => {
+  const { page, fake, bgm } = await openStage(context, { music: { mode: 'auto', spots: { quiz: 'none' } } });
+  await page.route(/\/api\/look\/.*\/stage-/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>' }));
+  await expect(bgm).toHaveAttribute('data-bgm', 'starlight');
+  await page.waitForTimeout(3000);
+  // 這一首先解開，換過去才是馬上
+  fake.say({ t: 'scene', s: 'draw' });
+  await expect(bgm).toHaveAttribute('data-bgm', 'suspense');
+  await page.waitForTimeout(1800);
+  fake.say({ t: 'scene', s: 'standby' });
+  await expect(bgm).toHaveAttribute('data-bgm', 'starlight');
+  fake.say({ t: 'scene', s: 'blackout' });
+  await expect(bgm).toHaveAttribute('data-bgm', '');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { live: () => number }).live()), { timeout: 700, intervals: [50] }).toBe(0);
+  fake.say({ t: 'scene', s: 'quiz' });
+  await page.waitForTimeout(300);
+  fake.say({ t: 'scene', s: 'image', i: fakeRef(0) });
+  await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'image');
+  await page.waitForTimeout(800);
+  await expect(bgm).toHaveAttribute('data-bgm', '');
+});
+
+test('審查回歸：這台舞台不能再用了（登入或配對失效）就馬上安靜；下載不到的曲子過一下會再試', async ({ context }) => {
+  const { page, fake, bgm } = await openStage(context);
+  await expect(bgm).toHaveAttribute('data-bgm', 'starlight');
+  let down = true;
+  await page.route('**/music/suspense*', (route) => (down ? route.abort() : route.fallback()));
+  await page.waitForTimeout(3500);
+  await page.evaluate(() => caches.delete('fafa-live-music'));
+  fake.say({ t: 'scene', s: 'draw' });
+  await page.waitForTimeout(1000);
+  await expect(bgm).toHaveAttribute('data-bgm', 'starlight');
+  down = false;
+  await expect(bgm).toHaveAttribute('data-bgm', 'suspense', { timeout: 12_000 });
+  await page.route('**/room-token', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"請重新登入"}' }));
+  fake.drop();
+  fake.back();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { live: () => number }).live()), { timeout: 15_000 }).toBe(0);
+  await expect(page.locator('[data-bgm]:not([data-bgm=""])')).toHaveCount(0);
 });
 
 test('舞台回報有沒有聲音：還沒點過是等人點、關掉是關著（AC-BGM-09）', async ({ context }) => {

@@ -310,7 +310,8 @@ export class EventRoom extends DurableObject<Env> {
       const turn = (this.musicTurn.get(ws) ?? 0) + 1;
       if (msg.t === 'music') this.musicTurn.set(ws, turn);
       const live = await this.liveNow(state);
-      if (!isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
+      // 等資料庫的時候可能已經換人接手，問到的是舊的：房間現在記的也要是這台
+      if (!isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
         this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
         if (msg.t === 'music') this.send(ws, { t: 'music', v: state.music ?? MUSIC_START });
         return;

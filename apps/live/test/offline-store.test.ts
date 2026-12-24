@@ -8,13 +8,14 @@ const at = (iso: string) => new Date(iso).getTime();
 describe('離線就緒（AC-OFF-01）', () => {
   it('程式、活動資料、圖片、長期保存、沒過期：全部到齊才算，少任何一項都不算', () => {
     const day = at('2027-01-15T00:00:00');
-    const local = { pack: pack('2027-01-15'), savedAt: day, media: true };
+    const local = { pack: pack('2027-01-15'), savedAt: day, media: true, tunes: true };
     expect(offlineReady(true, true, local, day)).toBe(true);
     expect(offlineReady(false, true, local, day), '程式沒存好').toBe(false);
     expect(offlineReady(true, false, local, day), '瀏覽器不肯長期保存').toBe(false);
     expect(offlineReady(true, null, local, day), '還不知道肯不肯').toBe(false);
     expect(offlineReady(true, true, null, day), '沒有活動資料').toBe(false);
     expect(offlineReady(true, true, { ...local, media: false }, day), '圖片沒存好').toBe(false);
+    expect(offlineReady(true, true, { ...local, tunes: false }, day), '音樂沒存好').toBe(false);
     expect(offlineReady(true, true, local, day + 49 * HOUR), '過期').toBe(false);
   });
 });

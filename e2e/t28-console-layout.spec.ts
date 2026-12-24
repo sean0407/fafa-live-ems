@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { makePng } from '../apps/api/test/png';
+import { SFX, TRACKS } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab, worstTextContrast } from './helpers';
 
@@ -181,6 +182,64 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
     await expectMobileLayoutOk(page);
   });
 }
+
+test('審查回歸：更新離線資料不會忘了音樂調成怎樣；離線時調的，重開後就算房間先回話，也照這台的送過去', async ({ page }) => {
+  // 這台存的資料讀得比連線慢
+  await page.addInitScript(() => {
+    const real = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...a: Parameters<IDBFactory['open']>) {
+      const req = real.apply(this, a);
+      Object.defineProperty(req, 'onsuccess', { set: (f: (e: Event) => void) => req.addEventListener('success', (e) => setTimeout(() => f.call(req, e), 1200)) });
+      return req;
+    };
+  });
+  const fake = await open(page);
+  const kept = () => page.evaluate(async (id) => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('fafa-live', 1); r.addEventListener('success', () => ok(r.result)); });
+    const row = await new Promise<{ music?: { picks: object }; tunes?: boolean; savedAt: number }>((ok) => { const r = db.transaction('events').objectStore('events').get(id); r.onsuccess = () => ok(r.result as never); });
+    db.close();
+    return row;
+  }, FAKE_EVENT);
+  await page.getByTestId('work-gear').click();
+  await expect(page.getByTestId('offline-saved')).toBeVisible();
+  await page.getByTestId('work-music').click();
+  const box = page.getByTestId('music-panel');
+  await box.getByRole('button', { name: '凱旋', exact: true }).click();
+  await expect.poll(async () => (await kept()).music?.picks).toEqual({ standby: 'triumph' });
+  const before = (await kept()).savedAt;
+  await page.getByTestId('work-gear').click();
+  await page.getByRole('button', { name: '立即更新離線資料' }).click();
+  await expect.poll(async () => (await kept()).savedAt).toBeGreaterThan(before);
+  expect((await kept()).music?.picks).toEqual({ standby: 'triumph' });
+  // 每一首、每個音效都存好了才算
+  await expect.poll(async () => (await kept()).tunes, { timeout: 15_000 }).toBe(true);
+  expect(await page.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length)).toBe(TRACKS.length + SFX.length);
+
+  await page.getByTestId('offline-enter').click();
+  await page.getByText(/全部名單都算已到/).click();
+  await page.getByTestId('offline-confirm').click();
+  await expect(page.getByTestId('offline-area')).toBeAttached();
+  fake.drop();
+  await page.getByTestId('work-music').click();
+  await expect(box.getByTestId('music-play')).toBeEnabled();
+  await box.getByRole('button', { name: '搶答', exact: true }).click();
+  await expect.poll(async () => (await kept()).music?.picks).toEqual({ standby: 'quickfire' });
+  expect(fake.lastMusic()).toMatchObject({ picks: { standby: 'triumph' } });
+  fake.back();
+  await page.reload();
+  await expect.poll(() => fake.lastMusic(), { timeout: 15_000 }).toMatchObject({ picks: { standby: 'quickfire' } });
+  await page.getByTestId('work-music').click();
+  await expect(box.getByTestId('music-now')).toHaveText('搶答');
+});
+
+test('審查回歸：房間還是舊版時，音樂按不動、也不送它看不懂的訊息', async ({ page }) => {
+  const fake = await open(page, { oldRoom: true });
+  await page.getByTestId('work-music').click();
+  const box = page.getByTestId('music-panel');
+  await expect(box.getByTestId('music-trouble')).toContainText('系統更新中');
+  for (const id of ['music-play', 'sfx-applause', 'music-vol']) await expect(box.getByTestId(id)).toBeDisabled();
+  expect(fake.heard).toEqual([]);
+});
 
 test('音樂：只能看的控台按不動，試聽還可以', async ({ page }) => {
   await open(page, { holder: 'other' });

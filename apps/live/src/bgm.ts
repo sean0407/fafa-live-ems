@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LOOP_FROM, musicNow, musicStops, musicUrl, musicUsed, SFX, trackOf, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import { LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, TRACKS, trackOf, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
 import { onDuck, outlet } from './sound';
 
 /**
@@ -15,6 +15,7 @@ export const DUCK = 0.25;
 const CACHE = 'fafa-live-music';
 /** 解開的曲子一首約 10～50 MB：只留現在這首和剛換掉的 */
 const KEEP_DECODED = 2;
+const RETRY_MS = 5_000;
 
 interface Deck { id: string; gain: GainNode; src: AudioBufferSourceNode; buffer: AudioBuffer; loop: number; /** 從第幾秒、在聲音時鐘的幾秒開始放 */ from: number; at: number }
 let deck: Deck | null = null;
@@ -23,7 +24,10 @@ let held: { id: string; from: number } | null = null;
 let ducker: GainNode | null = null;
 let level: GainNode | null = null;
 let turn = 0;
-let failed: string | null = null;
+/** 選了「不放音樂」：換到沒有自己音樂的畫面（自訂圖片）時也不要自己放起來 */
+let quiet = false;
+/** 正在淡出的（換首時上一首還會響一下）：救場、全黑要一起停 */
+const leaving = new Set<Deck>();
 const listeners = new Set<() => void>();
 const notify = () => { for (const l of listeners) l(); };
 
@@ -64,10 +68,11 @@ function wire(): { ctx: AudioContext; to: AudioNode } | null {
 const posOf = (d: Deck, now: number) => { const p = d.from + Math.max(0, now - d.at); return LOOP_FROM + ((p - LOOP_FROM) % d.loop); };
 function fadeOut(ctx: AudioContext, d: Deck, secs: number): void {
   const now = ctx.currentTime;
+  leaving.add(d);
   d.gain.gain.cancelScheduledValues(now);
   d.gain.gain.setTargetAtTime(0, now, secs / 4);
   d.src.stop(now + secs);
-  d.src.onended = () => { d.src.disconnect(); d.gain.disconnect(); };
+  d.src.onended = () => { leaving.delete(d); d.src.disconnect(); d.gain.disconnect(); };
 }
 
 export interface MusicWant { /** 曲子代號；none 是安靜；undefined 是不換，繼續放原本的 */ track: string | undefined; /** 要不要出聲（暫停、救場、全黑時是 false） */ on: boolean; /** 馬上停（救場、全黑） */ cut?: boolean }
@@ -77,6 +82,8 @@ export async function putMusic(want: MusicWant): Promise<void> {
   const w = wire();
   if (!w) return;
   const { ctx } = w;
+  if (want.track !== undefined) quiet = want.track === NO_MUSIC;
+  if (want.cut) for (const d of leaving) fadeOut(ctx, d, STOP_S);
   const id = want.track ?? deck?.id ?? held?.id ?? null;
   if (id === null) return;
   const track = trackOf(id);
@@ -88,14 +95,14 @@ export async function putMusic(want: MusicWant): Promise<void> {
     } else if (held && held.id !== id) held = track ? { id, from: LOOP_FROM } : null;
     // 停著的時候換了首：接回來時放新的那一首
     if (!held && track) held = { id, from: LOOP_FROM };
-    failed = null;
     notify();
     return;
   }
-  if (deck?.id === id) { failed = null; notify(); return; }
+  if (deck?.id === id) return;
   let buf: AudioBuffer;
   try { buf = await buffer(ctx, track.file, KEEP_DECODED); } catch {
-    if (mine === turn) { failed = id; notify(); }
+    // 網路不穩下載不到：過一下再試，還是這一首才放
+    setTimeout(() => { if (mine === turn) void putMusic(want); }, RETRY_MS);
     return;
   }
   if (mine !== turn) return;
@@ -115,8 +122,13 @@ export async function putMusic(want: MusicWant): Promise<void> {
   src.start(now, from);
   deck = { id, gain, src, buffer: buf, loop: track.loop, from, at: now };
   held = null;
-  failed = null;
   notify();
+}
+/** 這台不能再播了（配對被解除、離開舞台）：馬上安靜，也不記得放到哪裡 */
+function stopMusic(): void {
+  if (deck || held || leaving.size) void putMusic({ track: NO_MUSIC, on: false, cut: true });
+  else turn += 1;
+  quiet = false;
 }
 
 /** 音量 0～100；聽起來均勻，所以用平方 */
@@ -140,28 +152,35 @@ onDuck((kind) => { if (kind !== 'tick') duck(kind === 'reveal' ? 2.6 : 1.4); });
 
 /** 同一個音效最多同時響幾個：連按不會越疊越大聲 */
 const SFX_VOICES = 3;
+const SFX_GAIN = 0.9;
 const voices: { gain: GainNode; src: AudioBufferSourceNode }[] = [];
 export const sfxPlayed = { last: '', count: 0 };
 export async function playSfx(k: SfxId): Promise<void> {
   const o = outlet();
   const s = SFX.find((x) => x.id === k);
-  if (!o || !s) return;
+  // 瀏覽器還沒讓這台出聲：不排進去，免得之後點一下全部一起響
+  if (!o || !s || o.ctx.state !== 'running') return;
   const pressed = performance.now();
   const buf = await buffer(o.ctx, s.file, KEEP_DECODED).catch(() => null);
   // 等太久才下載好的不補放：現場已經過了那個時機
-  if (!buf || performance.now() - pressed > 1500) return;
+  if (!buf || performance.now() - pressed > 1500 || (o.ctx.state as string) !== 'running') return;
   const now = o.ctx.currentTime;
+  let at = now;
   while (voices.length >= SFX_VOICES) {
     const old = voices.shift()!;
-    old.gain.gain.setTargetAtTime(0, now, 0.03);
-    old.src.stop(now + 0.15);
+    // 最早的那個先很快收掉，新的才開始：同時響的不會超過上限
+    at = now + 0.02;
+    old.gain.gain.cancelScheduledValues(now);
+    old.gain.gain.setValueAtTime(SFX_GAIN, now);
+    old.gain.gain.linearRampToValueAtTime(0, at);
+    old.src.stop(at);
   }
   const gain = o.ctx.createGain();
-  gain.gain.value = 0.9;
+  gain.gain.value = SFX_GAIN;
   const src = o.ctx.createBufferSource();
   src.buffer = buf;
   src.connect(gain).connect(o.out);
-  src.start();
+  src.start(at);
   const me = { gain, src };
   voices.push(me);
   src.onended = () => { const i = voices.indexOf(me); if (i >= 0) voices.splice(i, 1); gain.disconnect(); };
@@ -177,13 +196,20 @@ export async function readySounds(tracks: string[]): Promise<void> {
   const o = outlet();
   if (o) for (const s of SFX) await buffer(o.ctx, s.file, KEEP_DECODED).catch(() => undefined);
 }
-/** 控台準備離線資料時用：只存檔，不解開 */
-export const saveMusic = async (tracks: string[]): Promise<void> => {
-  for (const f of [...tracks.flatMap((id) => trackOf(id)?.file ?? []), ...SFX.map((s) => s.file)]) await fetchSound(f).catch(() => undefined);
-};
+/** 控台準備離線資料時用：每一首、每個音效都存（沒有網路時控台每一首都選得到）。只存檔，不解開。全部都存到了才回 true。 */
+export async function saveMusic(): Promise<boolean> {
+  const cache = 'caches' in window ? await caches.open(CACHE).catch(() => null) : null;
+  if (!cache) return false;
+  let all = true;
+  for (const { file } of [...SFX, ...TRACKS]) {
+    if (await cache.match(musicUrl(file))) continue;
+    all = await cache.add(musicUrl(file)).then(() => all, () => false);
+  }
+  return all;
+}
 
-export interface MusicPlaying { /** 正在放的 */ id: string | null; /** 下載不到的那一首 */ failed: string | null; sfx: string; sfxCount: number }
-const snap = (): MusicPlaying => ({ id: deck?.id ?? null, failed, sfx: sfxPlayed.last, sfxCount: sfxPlayed.count });
+export interface MusicPlaying { /** 正在放的 */ id: string | null; sfx: string; sfxCount: number }
+const snap = (): MusicPlaying => ({ id: deck?.id ?? null, sfx: sfxPlayed.last, sfxCount: sfxPlayed.count });
 export function useMusicPlaying(): MusicPlaying {
   const [s, set] = useState(snap);
   useEffect(() => { const l = () => set(snap()); listeners.add(l); l(); return () => { listeners.delete(l); }; }, []);
@@ -195,9 +221,11 @@ export function useStageMusic(settings: MusicSettings | null, state: MusicState,
   const track = settings ? musicNow(settings, state, at) : undefined;
   const stop = musicStops(at.scene);
   useEffect(() => {
-    if (settings) void putMusic({ track: track ?? (deckOrHeld() ? undefined : at.scene === 'image' ? musicNow(settings, state, { scene: 'standby' }) : undefined), on: state.on && !stop, cut: stop });
+    if (!settings) stopMusic();
+    else void putMusic({ track: track ?? (deckOrHeld() || quiet ? undefined : at.scene === 'image' ? musicNow(settings, state, { scene: 'standby' }) : undefined), on: state.on && !stop, cut: stop });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看結果：設定換了但該放的沒變就不動
   }, [settings === null, track, state.on, stop]);
+  useEffect(() => stopMusic, []);
   useEffect(() => setMusicVolume(state.vol), [state.vol]);
   const used = settings ? musicUsed(settings, state, intros).sort().join() : null;
   useEffect(() => {

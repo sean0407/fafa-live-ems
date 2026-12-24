@@ -60,6 +60,8 @@ export interface LocalEvent {
   epoch: number;
   /** 圖片都存好了 */
   media: boolean;
+  /** 背景音樂與音效都存好了 */
+  tunes?: boolean;
   offline: LocalOffline | null;
   /** 舞台的場景（這台是主控時跟著記；沒有網路重開時用它） */
   scene?: Scene;
@@ -219,8 +221,8 @@ export function staleLocalOffline(off: Pick<LocalOffline, 'since' | 'epoch'>, co
 const REHEARSAL_KEEP_MS = 24 * 3_600_000;
 
 /** 能不能顯示「離線就緒」（AC-OFF-01）：程式、活動資料、圖片都存好了、瀏覽器答應長期保存、而且還沒過期。少一項都不算。 */
-export const offlineReady = (shell: boolean, kept: boolean | null, local: { pack: OfflinePack; savedAt: number; media: boolean } | null, now?: number): boolean =>
-  shell && kept === true && local !== null && local.media && !localExpired(local, now);
+export const offlineReady = (shell: boolean, kept: boolean | null, local: { pack: OfflinePack; savedAt: number; media: boolean; tunes?: boolean } | null, now?: number): boolean =>
+  shell && kept === true && local !== null && local.media && local.tunes === true && !localExpired(local, now);
 
 /**
  * 這一份離線資料該不該刪了：活動日（當地時間）結束後超過 24 小時；彩排分身的資料存了超過 24 小時。

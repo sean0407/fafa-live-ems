@@ -513,6 +513,21 @@ describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
     expect([...got(r.stage, 'sfx'), ...got(r.stage, 'music')]).toEqual([]);
   });
 
+  it('審查回歸：換人接手後，舊主控較晚才問到的結果不能蓋掉新主控的音樂', async () => {
+    const r = makeRoom();
+    const old = say(r, r.holder, { t: 'music', v: { ...V, vol: 10 } });
+    await settle();
+    const taken = say(r, r.viewer, { t: 'music', v: { ...V, vol: 90 } });
+    await settle();
+    // 新主控的先問到
+    waiting.reverse();
+    await answer('live', { control: { epoch: 2, key: 'x'.repeat(64) }, offline: null });
+    await taken;
+    await answer('live', LIVE);
+    await old;
+    expect(got(r.stage, 'music')).toEqual([{ t: 'music', v: { ...V, vol: 90 } }]);
+  });
+
   it('連續拉音量：等資料庫的時候又拉了一次，只放出最後那一次', async () => {
     const r = makeRoom();
     const works = [10, 20, 30].map((vol) => say(r, r.holder, { t: 'music', v: { ...V, vol } }));
