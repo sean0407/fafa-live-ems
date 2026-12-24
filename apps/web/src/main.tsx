@@ -13,11 +13,15 @@ import { Dashboard } from './Dashboard';
 import { Cards } from './Cards';
 import { Platform } from './Platform';
 import { applyAdminTheme } from './admin-theme';
+import { takeReturnProblem } from './after-login';
 
 // 座位卡是另外開的分頁（要列印），用自己的網址
 const cards = /^\/app\/cards\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
 // 平台後台（只有平台管理員能讀到資料，伺服器每個請求都檢查）
 const platform = /^\/app\/platform\/?$/.test(location.pathname);
+
+// 登入信或 Google 帶回來的失敗原因：在登入套件讀網址之前先拿
+const problem = takeReturnProblem();
 
 function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -47,7 +51,7 @@ function App() {
     );
   }
   if (session === undefined) return <main className="page"><p className="muted">載入中…</p></main>;
-  if (!session) return <Login />;
+  if (!session) return <Login problem={problem} />;
   // 換了登入帳號就整個重來，不沿用前一個帳號的活動、名單或平台資料
   if (platform) return <Platform key={session.user.id} />;
   return cards ? <Cards key={session.user.id} eventId={cards} /> : <Dashboard key={session.user.id} email={session.user.email ?? ''} />;

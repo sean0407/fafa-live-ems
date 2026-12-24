@@ -889,3 +889,56 @@ test('成員與操作紀錄讀不到時：說得出原因、有重試的按鈕�
     await expect(page.getByRole('button', { name: '再試一次' })).toBeEnabled();
   }
 });
+
+// Google 登入：假的登入服務，只看畫面與送出去的網址；真的登入要在測試站用真帳號走一次
+async function loginPage(page: Page, google: boolean, hash = '') {
+  const asked: URL[] = [];
+  await page.route((url) => url.pathname === '/api/config', (r) => r.fulfill({ json: { supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' } }));
+  await page.route('http://127.0.0.1:54321/**', (r) => {
+    const url = new URL(r.request().url());
+    if (url.pathname.endsWith('/settings')) return r.fulfill({ json: { external: { google, email: true } }, headers: { 'access-control-allow-origin': '*' } });
+    asked.push(url);
+    return r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>假的 Google</h1>' });
+  });
+  await page.goto(`${base}/app/${hash}`);
+  await expect(page.getByRole('heading', { name: '發發互動 後台登入' })).toBeVisible();
+  return asked;
+}
+const GOOGLE = '使用 Google 帳戶登入';
+
+for (const width of [320, 375, 1366] as const) {
+  test(`Google 登入（${width} 寬）：開了才有按鈕；讓人選帳號、回到後台；取消了說明原因`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    const asked = await loginPage(page, true, `#event:${FAKE_ADMIN_EVENT}:prizes`);
+    const button = page.getByRole('button', { name: GOOGLE });
+    await expect(button).toBeVisible();
+    await expectMobileLayoutOk(page);
+    expect(await axeProblems(page)).toEqual([]);
+    await shot(page, `login-google-${width}`);
+    await button.click();
+    await expect(page.getByRole('heading', { name: '假的 Google' })).toBeVisible();
+    expect(asked[0]!.pathname).toBe('/auth/v1/authorize');
+    expect(Object.fromEntries(asked[0]!.searchParams)).toMatchObject({ provider: 'google', redirect_to: `${base}/app/`, prompt: 'select_account' });
+    // 在 Google 按取消回來：說原因、網址不留英文，再登入一次還記得原本那一頁
+    await page.goto(`${base}/app/#error=access_denied&error_code=user_denied&error_description=denied`);
+    await expect(page.getByRole('alert')).toHaveText('Google 登入取消了。要再試一次，或改用 Email 登入。');
+    expect(new URL(page.url()).hash).toBe(`#event:${FAKE_ADMIN_EVENT}:prizes`);
+    await expect(page.getByRole('button', { name: GOOGLE })).toBeEnabled();
+    await expectMobileLayoutOk(page);
+    await shot(page, `login-google-cancel-${width}`);
+  });
+}
+
+test('Google 登入：登入服務沒開就沒有按鈕，Email 照常；App 內建的瀏覽器改說要用哪個瀏覽器', async ({ page, browser }) => {
+  await loginPage(page, false);
+  await expect(page.getByRole('button', { name: '寄驗證碼給我' })).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: GOOGLE })).toHaveCount(0);
+  const line = await browser.newPage({ viewport: { width: 320, height: 700 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.9.0' });
+  await loginPage(line, true);
+  await expect(line.getByText('要用 Google 登入，請用 Safari 或 Chrome 打開這一頁。')).toBeVisible();
+  await expect(line.getByRole('button', { name: GOOGLE })).toHaveCount(0);
+  await expectMobileLayoutOk(line);
+  await shot(line, 'login-google-line-320');
+  await line.close();
+});

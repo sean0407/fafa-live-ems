@@ -23,6 +23,7 @@ ${draft()}
 <h2>我們處理哪些資料</h2>
 <table><thead><tr><th>對象</th><th>資料</th><th>用途</th></tr></thead><tbody>
 <tr><th scope="row">主辦方</th><td>Email、組織名稱、訂單、匯款帳號末五碼、操作紀錄</td><td>登入、開通、對帳、查核操作</td></tr>
+<tr><th scope="row">主辦方用 Google 登入時</th><td>Google 提供的 Email、姓名與大頭照網址。不會拿到 Google 密碼，也看不到信件、雲端硬碟等內容</td><td>登入</td></tr>
 <tr><th scope="row">賓客</th><td>姓名、員工編號、部門、桌次、葷素，以及主辦方選擇匯入的抽獎資格、到職日、身分類別、標籤與備註</td><td>報到、帶位、判斷抽獎資格</td></tr>
 <tr><th scope="row">賓客的報到驗證碼</th><td>主辦方有提供時才有。只存加密運算後的結果，不存原本的驗證碼，匯入後不會再顯示</td><td>自助報到時核對身分</td></tr>
 <tr><th scope="row">活動中產生</th><td>報到時間、中獎與領獎紀錄、問答作答與成績</td><td>進行活動、核銷獎項、匯出清冊</td></tr>
@@ -33,6 +34,7 @@ ${draft()}
 <ul>
 <li>資料庫由 Supabase 提供，目前在日本東京的機房。<strong>正式環境的位置待確認。</strong></li>
 <li>網站與活動中的即時連線由 Cloudflare 提供，資料可能經過它在全球各地的節點。</li>
+<li>主辦方選擇用 Google 登入時，由 Google 確認身分。賓客不需要登入，資料不會因此交給 Google。</li>
 <li>這代表資料會傳到台灣以外的地方。</li>
 </ul>
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { inAppBrowser, visibleRegion } from '../src/Scanner';
+import { inAppBrowser } from '@fafa/core';
+import { visibleRegion } from '../src/Scanner';
 
 describe('App 內建的瀏覽器（AC-UXD-07）', () => {
   it('LINE、Facebook、Instagram、Android WebView 認得出來；Safari、Chrome 不會誤認', () => {

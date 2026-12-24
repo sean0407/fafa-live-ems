@@ -50,6 +50,10 @@
 
 `icon.svg` 是網頁分頁上的小圖示（自己畫的圓桌：一張桌子、一圈座位），官網、後台、控台、手機頁共用。
 
+## Google 登入按鈕（2026-12-24）
+
+登入頁「使用 Google 帳戶登入」上的 G 是 Google 的商標，照 Google 的登入品牌規定使用（developers.google.com/identity/branding-guidelines）：標準四色、白底、不改形狀與顏色，按鈕底色 `#FFFFFF`、框線 `#747775`、字色 `#1F1F1F`。畫在 `apps/web/src/Login.tsx`，只用在登入按鈕，不當作合作或推薦的標示。
+
 ## 彩排假資料的圖片（2026-12-22，T27）
 
 放在 `scripts/rehearsal/`，只給 `npm run seed:rehearsal` 建立的假活動用，不隨產品部署。全部自製（用 HTML 畫好再截圖），沒有真人、商標或外部素材；文字用上面的 `fafa-sans-900`。

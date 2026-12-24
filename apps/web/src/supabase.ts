@@ -12,10 +12,21 @@ async function netFetch(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+const config = (): Promise<{ supabaseUrl: string; supabasePublishableKey: string }> => netFetch('/api/config')
+  .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json(); });
+
+/** 登入服務有沒有開 Google。問不到就當沒有：還有 Email 可以登入。 */
+export async function googleReady(): Promise<boolean> {
+  try {
+    const cfg = await config();
+    const res = await fetch(`${cfg.supabaseUrl}/auth/v1/settings`, { headers: { apikey: cfg.supabasePublishableKey } });
+    return res.ok && ((await res.json()) as { external?: { google?: boolean } }).external?.google === true;
+  } catch { return false; }
+}
+
 /** 設定由伺服器提供，不寫死在程式裡。 */
 export function supabase(): Promise<SupabaseClient> {
-  client ??= netFetch('/api/config')
-    .then((r) => { if (!r.ok) throw new ApiError(NETWORK_MESSAGE, 0, 'network'); return r.json() as Promise<{ supabaseUrl: string; supabasePublishableKey: string }>; })
+  client ??= config()
     .then((cfg) => createClient(cfg.supabaseUrl, cfg.supabasePublishableKey));
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
   const mine = client;

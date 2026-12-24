@@ -12,7 +12,7 @@ export function guidePage(site?: Site): Html {
 
 <h2>活動前</h2>
 <ol>
-<li><strong>登入。</strong>到<a href="/app/">後台</a>輸入 Email，按「寄驗證碼給我」，再輸入信裡的 6 位數碼。第一次登入要先建立你的組織。</li>
+<li><strong>登入。</strong>到<a href="/app/">後台</a>輸入 Email，按「寄驗證碼給我」，再輸入信裡的 6 位數碼；頁面上有 Google 按鈕時，也可以直接用 Google 帳戶登入。第一次登入要先建立你的組織。</li>
 <li><strong>建立活動。</strong>填活動名稱和日期，按「建立活動」。</li>
 <li><strong>匯入名單。</strong>到「名單」按「下載名單範本」，填好後按「上傳並預覽」。看過沒問題，再按「確認匯入」。名單不要放身分證字號。沒有員工編號的人想自己報到，就在「驗證碼」欄替他填一組（6 到 20 個英文字母或數字），報到時輸入姓名和驗證碼。</li>
 <li><strong>設定獎項、題目和畫面。</strong>

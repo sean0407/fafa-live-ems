@@ -33,6 +33,7 @@
    - 登入信的主旨與內容照 `supabase/config.jsonc` 與 `supabase/templates/otp.html`；驗證碼 6 位、10 分鐘有效。
    - Site URL 填正式網址。關閉匿名登入。
    - 次數限制不能比 `supabase/config.jsonc` 的 `rate_limit` 寬。
+   - 要開 Google 登入：在 Google Cloud 建一組「網頁應用程式」的 OAuth 用戶端。「已授權的重新導向 URI」填 Supabase 後台 Google 登入設定頁顯示的回呼網址，「已授權的 JavaScript 來源」填正式網址；範圍只用 openid、email、profile。用戶端編號與密鑰由本人直接填進 Supabase 後台，不寫進 repo。開啟後登入頁會自己出現 Google 按鈕，不用重新部署。正式環境和測試環境各用一組。
 10. 先部署到測試環境並看過，再預演第一次部署：`npm run deploy:production -w apps/api -- --first --dry-run`。
 11. 【本人】全部通過後執行：`npm run deploy:production -w apps/api -- --first`。
     - `--first` 要同時符合兩件事才收：Cloudflare 明確回答沒有這個 Worker（404、代碼 10007），而且資料庫沒有任何應用資料。連不上、回應 500、部署紀錄是空的，都不能當成第一次。

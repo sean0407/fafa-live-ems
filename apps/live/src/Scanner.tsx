@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { inAppBrowser } from '@fafa/core';
 
 interface Detector { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> }
 interface DetectorCtor { new (opts: { formats: string[] }): Detector; getSupportedFormats?: () => Promise<string[]> }
@@ -7,9 +8,6 @@ interface DetectorCtor { new (opts: { formats: string[] }): Detector; getSupport
 const SCAN_EVERY_MS = 140;
 /** 同一個 QR 要連續這麼多格沒看到（約 1.5 秒），才算「拿開了」，可以再掃一次。 */
 const GONE_FRAMES = 10;
-
-/** LINE、Facebook、Instagram 等 App 內建的瀏覽器：常常不給網頁用相機（AC-UXD-07）。 */
-export const inAppBrowser = (ua: string): boolean => /\bLine\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|; wv\)/i.test(ua);
 
 /** 影片用 object-fit: cover 顯示時，畫面上實際看得到的那一塊（影片座標）。只辨識這一塊，畫面外的 QR 不算。 */
 export function visibleRegion(videoW: number, videoH: number, boxW: number, boxH: number): { x: number; y: number; w: number; h: number } {
