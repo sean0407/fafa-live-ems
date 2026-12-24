@@ -46,10 +46,11 @@ const login = (page: Page) => page.getByRole('heading', { name: '發發互動 �
 const version = () => /VERSION = '([^']+)'/.exec(sw)![1]!;
 /** 這一版裝好、而且完全接手了（剛接手的那一瞬間就換頁，瀏覽器可能還沒把它記下來） */
 const installed = async (page: Page, v: string) => {
-  await page.waitForFunction(async (k) => {
+  // 換版時頁面會自己重新載入：那一刻問不到就再問
+  await expect.poll(() => page.evaluate(async (k) => {
     const reg = await navigator.serviceWorker.getRegistration('/app/');
     return !!navigator.serviceWorker.controller && reg?.active?.state === 'activated' && !reg.installing && !reg.waiting && (await caches.keys()).includes(k);
-  }, `fafa-app-shell-${v}`);
+  }, `fafa-app-shell-${v}`).catch(() => false), { timeout: 20_000 }).toBe(true);
   await page.waitForTimeout(500);
 };
 
@@ -103,7 +104,7 @@ test('@layout 審查回歸：伺服器退回沒有離線外殼的舊版：這台
   await installed(page, version());
   gone = true;
   await page.goto(`${base}/app/`);
-  await page.waitForFunction(async () => !(await navigator.serviceWorker.getRegistration('/app/')) && (await caches.keys()).length === 0);
+  await expect.poll(() => page.evaluate(async () => !(await navigator.serviceWorker.getRegistration('/app/')) && (await caches.keys()).length === 0).catch(() => false)).toBe(true);
   await expect(login(page)).toBeVisible();
 });
 
