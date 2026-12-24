@@ -104,10 +104,19 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   await expect(plate).toHaveAttribute('data-phase', 'done');
   const second = (await won.locator('b').textContent())!;
   expect(second, '不會再抽到作廢的人').not.toBe(first);
-  // 審查回歸：18 個人抽完再按重抽，照樣留下作廢那一筆，並說明名單重新開始；原本的紀錄不會不見
-  // （後面只看規則，用減少動態的速度抽）
+  // 都在這一頁裡算，沒有送出任何東西（往下捲才會載的圖和示範除外）
+  expect(asked.slice(before).filter((x) => !/^GET \/(site|play|fonts)\//.test(x))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// 只看規則，一開始就用減少動態打開：一次抽 18 個人，場景一直動的話很慢
+test('審查回歸：18 個人抽完再按重抽，照樣留下作廢那一筆，並說明名單重新開始；原本的紀錄不會不見', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (let i = 0; i < 16; i += 1) { await plate.click(); await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 }); }
+  const { errors } = await open(page);
+  const plate = page.getByTestId('hero-draw');
+  const won = page.getByTestId('hero-won');
+  const log = page.getByTestId('log').locator('li');
+  for (let i = 0; i < 18; i += 1) { await plate.click(); await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 5000 }); }
   const last = (await won.locator('b').textContent())!;
   const kept = (await log.last().innerText());
   await page.getByTestId('log-redo').click();
@@ -115,8 +124,6 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   await expect(log).toHaveText([/抽出頭獎|揭曉/, new RegExp(last), new RegExp(`作廢：${last}`), /示範名單重新開始/, /重抽頭獎 1 名.*17 人/, /揭曉/]);
   expect(await log.nth(1).innerText()).toBe(kept);
   expect(names.filter((n) => n !== last)).toContain(await won.locator('b').textContent());
-  // 都在這一頁裡算，沒有送出任何東西（往下捲才會載的圖和示範除外）
-  expect(asked.slice(before).filter((x) => !/^GET \/(site|play|fonts)\//.test(x))).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -458,8 +465,29 @@ for (const style of STYLES) test(`快速上手、指南、法務頁與找不到�
   }
 });
 
-for (const style of STYLES) for (const width of [375, 1280]) {
-  test(`速度 ${style} ${width}：示範換上去時版面不跳，首屏很快出現 @layout`, async ({ page }) => {
+for (const style of STYLES) test(`價格 ${style}：價格表每一格都在卡片裡；試用按鈕滑過去還看得見 @layout`, async ({ page }) => {
+  for (const width of [320, 375, 1280]) {
+    await open(page, width, 800, style);
+    await page.locator('.fold > summary').click();
+    const out = await page.getByTestId('price-table').evaluate((t) => {
+      const wrap = t.closest('.wrap')!.getBoundingClientRect().right;
+      return [...t.querySelectorAll('th, td')].filter((c) => { const r = document.createRange(); r.selectNodeContents(c); return r.getBoundingClientRect().right > Math.min(wrap, t.parentElement!.getBoundingClientRect().right) - 2; }).map((c) => c.textContent);
+    });
+    expect(out, `${style} ${width} 貼到或超出卡片右邊的字`).toEqual([]);
+    const go = page.getByTestId('price-out').locator('.btn');
+    await go.hover();
+    await page.waitForTimeout(250);
+    const c = await go.evaluate((b) => [getComputedStyle(b).backgroundColor, getComputedStyle(b).color, getComputedStyle(b.closest('.price-out')!).backgroundColor]);
+    expect(new Set(c).size, `${style} ${width} 按鈕、字、卡片三個顏色都不同：${c.join(' ')}`).toBe(3);
+  }
+});
+
+for (const style of STYLES) for (const width of [375, 1280]) for (const gpu of style === 'box' ? [true] : [true, false]) {
+  test(`速度 ${style} ${width}${gpu ? '' : ' 沒有顯示卡'}：示範換上去時版面不跳，首屏很快出現 @layout`, async ({ page }) => {
+    if (!gpu) await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return /webgl/.test(kind) ? null : real.call(this, kind as '2d', o); } as typeof real;
+    });
     await page.addInitScript(() => {
       const w = window as unknown as { cls: number; lcp: number };
       w.cls = 0; w.lcp = 0;

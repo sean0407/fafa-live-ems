@@ -5,7 +5,7 @@ import { canvas, damp, seeded, ticker, type Scene, type Setup, type Spot } from 
 // C LED 牆：整頁背景是一面燈牆。節目畫在一張很小的畫布上（一格就是一顆燈珠），再由顯示卡把每一格畫成會發光的燈珠。
 
 const VS = 'attribute vec2 p; void main(){gl_Position=vec4(p,0.,1.);}';
-// 指標附近的燈珠變大變亮；zoom 越大離牆面越近（開場從一顆燈珠拉遠到整面牆）
+// 指標附近的燈珠變大變亮；zoom 越大離牆面越近（開場從近處拉遠到整面牆）
 const FS = `precision highp float;
 uniform vec2 res,m,grid; uniform float cell,t,zoom,flash,mixv; uniform sampler2D a,b;
 float h(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}
@@ -39,7 +39,7 @@ class Wall {
     const gl = this.el.getContext('webgl', { antialias: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
     if (!gl) { this.el.remove(); throw new Error('no webgl'); }
     this.gl = gl;
-    this.zoom = setup.still ? 1 : 22;
+    this.zoom = setup.still ? 1 : 6;
     const make = (kind: number, text: string) => { const s = gl.createShader(kind)!; gl.shaderSource(s, text); gl.compileShader(s); return s; };
     const p = gl.createProgram()!;
     gl.attachShader(p, make(gl.VERTEX_SHADER, VS)); gl.attachShader(p, make(gl.FRAGMENT_SHADER, FS));
@@ -68,7 +68,7 @@ class Wall {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     this.el.width = Math.round(w * this.d); this.el.height = Math.round(h * this.d);
     this.gl.viewport(0, 0, this.el.width, this.el.height);
-    this.cell = Math.max(2, Math.round((w < 700 ? 4 : Math.max(6, w / 190)) * this.d));
+    this.cell = Math.max(2, Math.round((w < 700 ? 3 : Math.max(6, w / 190)) * this.d));
     this.cols = this.el.width / this.cell; this.rows = this.el.height / this.cell;
     for (const s of this.src) { s.c.width = Math.ceil(this.cols); s.c.height = Math.ceil(this.rows); }
   }
@@ -99,10 +99,12 @@ class Wall {
   }
 }
 
+/** 首屏的文字面板從畫面的哪裡開始（0 到 1）：窄的手機面板比較高，抽完多一行字也會變高 */
+let panel = 1;
 /** 牆面上看得到的那一塊：上面有選單、下面有文字面板 */
 const area = (w: number, h: number, spot: Spot) => {
   const phone = h > w, top = h * (phone ? 0.09 : 0.08);
-  const bottom = spot === 'hero' ? h * (phone ? 0.68 : 0.83) : h * (phone ? 0.66 : 0.7);
+  const bottom = spot === 'hero' ? h * Math.min(phone ? 0.68 : 0.83, panel - 0.01) : spot === 'end' ? h * (phone ? 0.66 : 0.7) : h * (phone ? 0.45 : 0.51);
   return { phone, top, mid: (top + bottom) / 2, tall: bottom - top };
 };
 const font = (g: CanvasRenderingContext2D, size: number) => { g.font = `900 ${size}px "FaFa Site", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; };
@@ -186,7 +188,11 @@ const trial: Draw = (g, w, h, t) => {
 
 export async function start(setup: Setup): Promise<Scene> {
   await document.fonts.load('900 40px "FaFa Site"', sceneText());
+  const desk = setup.spots.find((s) => s.dataset.scene === 'hero')?.querySelector('.pitch');
+  const measure = () => { if (desk) panel = (desk.getBoundingClientRect().top + scrollY) / innerHeight; };
+  measure();
   const wall = new Wall(setup);
+  if (desk) new ResizeObserver(() => { measure(); wall.tick.wake(); }).observe(desk);
   const head = hero([[...SHOUTS.wall], [SHOUTS.wall.join('')]]);
   const count = { n: 300, to: 300 };
   let spot: Spot = 'hero', cut = false, spinning = 0;

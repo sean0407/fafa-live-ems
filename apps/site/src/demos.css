@@ -42,7 +42,13 @@
 .line small, .problem { font-size: 15px; font-weight: 400; }
 .problem { padding: 8px 16px; border-radius: var(--r); background: #fff; color: #b3131e; }
 
-@media (max-width: 760px) { .picker-view .look-phone { zoom: .8; } }
+@media (max-width: 760px) {
+  .picker-view .look-phone { zoom: .8; }
+  /* 按手機上的按鈕時，大螢幕要在同一個畫面裡 */
+  .demo .look-phone { zoom: .8; min-height: 460px; }
+  .demo .look-phone button { min-height: 58px; }
+  .demo-next { min-height: 64px; }
+}
 /* 手機上四種風格、六個顏色各排成一列，不留一個落單 */
 @media (max-width: 480px) {
   .themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }

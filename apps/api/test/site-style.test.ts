@@ -54,7 +54,7 @@ describe('官網風格', () => {
     expect(overview.json.site).toMatchObject({ style: 'box', changed_at: expect.any(String) });
     // 官網每台主機隔 10 秒才再問一次資料庫
     for (const path of ['/', '/guide', '/no-such-page']) {
-      await expect.poll(async () => (await call('GET', path)).text, { timeout: 15_000, interval: 500 }).toContain('data-style="box"');
+      await expect.poll(async () => (await call('GET', path, { headers: { accept: 'text/html' } })).text, { timeout: 15_000, interval: 500 }).toContain('data-style="box"');
     }
   }, 60_000);
 

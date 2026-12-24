@@ -49,6 +49,7 @@ export function Price() {
               {q.addonTotal > 0 && <div><dt>加購</dt><dd>{ntd(q.addonTotal)}</dd></div>}
             </dl>
             <p>{open ? '可以線上下單。' : '這個人數目前要先洽詢。'}</p>
+            <a className="btn" href="/app/">免費試用</a>
           </>
         ) : <p className="total ask"><span>超過 {SELF_ORDER_MAX.toLocaleString('en-US')} 人，</span><span>請洽詢</span></p>}
       </div>

@@ -16,6 +16,6 @@ export const SHOUTS: Record<SiteStyle, readonly string[]> = { hall: ['整場尾�
 
 /** 動畫裡大螢幕、燈牆上出現的字。畫在畫布上的字也要在標題字型裡，少一個會變細（site.test.ts 檢查） */
 export const SCENE_WORDS = {
-  seated: '已報到', of: '共', people: '人', seats: '位賓客', prize: '頭獎', trip: '雙人機票', drawing: '抽獎中', ready: '抽頭獎', online: '連線中', cut: '網路斷了', works: '照樣辦', trial: '先試', welcome: '歡迎',
+  seated: '已報到', of: '共', people: '人', seats: '位賓客', prize: '頭獎', trip: '雙人機票', drawing: '抽獎中', ready: '抽頭獎', online: '連線中', cut: '網路斷了', works: '照樣辦完', trial: '先試', welcome: '歡迎',
 } as const;
 export const sceneText = () => [...Object.values(SHOUTS).flat(), ...Object.values(SCENE_WORDS), ...DEMO_ROSTER.flatMap((p) => [p.name, p.department])].join('');

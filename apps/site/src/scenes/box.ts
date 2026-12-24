@@ -46,9 +46,14 @@ class Pile {
   tick;
   constructor(private host: HTMLElement, count: number, private setup: Setup, private desk: HTMLElement | null) {
     this.el = canvas(host); this.g = this.el.getContext('2d')!;
-    this.tw = setup.phone ? 104 : 168; this.th = setup.phone ? 43 : 68;
     this.engine.gravity.y = 1.1;
     this.size();
+    // 券的大小照放得下的地方決定：一堆疊起來不會蓋到上面的大字
+    const box = host.getBoundingClientRect(), side = desk?.getBoundingClientRect();
+    const top = (host.querySelector(desk ? '.shout' : '.btn')?.getBoundingClientRect().bottom ?? box.top) - box.top;
+    const floor = side ? side.top - box.top : this.h;
+    const room = Math.max(0, floor - top) * this.w + (side ? (this.w - side.width) * (this.h - floor) : 0);
+    this.tw = Math.min(setup.phone ? 104 : 168, Math.max(64, Math.sqrt((room * 0.5) / count / 0.41))); this.th = this.tw * 0.41;
     const r = seeded(5);
     this.tickets = Array.from({ length: count }, (_, i) => {
       const p = DEMO_ROSTER[(i * 7) % DEMO_ROSTER.length]!;
@@ -58,7 +63,8 @@ class Pile {
     });
     Composite.add(this.engine.world, this.tickets.map((t) => t.body));
     this.tick = ticker((dt, now) => this.frame(dt, now), setup, (level) => { if (level > 1) return false; this.d = 1; this.fit(); return true; });
-    if (setup.still) for (let i = 0; i < 700; i += 1) Engine.update(this.engine, 1000 / 61);
+    // 一出現就已經有券在半空中，不從一片空白開始
+    for (let i = 0; i < (setup.still ? 700 : 70); i += 1) Engine.update(this.engine, 1000 / 61);
     // 這一段的大小變了（手機網址列收起來不會變）：牆跟著移，券重新鬆開
     addEventListener('resize', () => { if (host.clientWidth === this.w && host.clientHeight === this.h) return; this.size(); this.loosen(); this.tick.wake(); });
     host.addEventListener('pointermove', (e) => this.brush(e), { passive: true });
@@ -156,7 +162,7 @@ class Pile {
 export async function start(setup: Setup): Promise<Scene> {
   await Promise.all([document.fonts.load('900 40px "FaFa Site Serif"', DEMO_ROSTER.map((p) => p.name).join('')), document.fonts.load('600 20px "FaFa Num"', '0123')]);
   const [hero, end] = ['hero', 'end'].map((k) => setup.spots.find((s) => s.dataset.scene === k)!);
-  const box = new Pile(hero!, setup.phone ? 28 : 38, setup, hero!.querySelector<HTMLElement>('.pitch'));
+  const box = new Pile(hero!, setup.phone ? 18 : 28, setup, hero!.querySelector<HTMLElement>('.pitch'));
   let trial: Pile | null = null;
   let spot: Spot = 'hero', on = false, turn = 0;
   const go = () => {

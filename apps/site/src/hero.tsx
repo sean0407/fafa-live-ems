@@ -24,7 +24,7 @@ export function Log() {
         <button type="button" className="btn ghost" data-testid="log-redo" aria-disabled={s.phase !== 'done'} onClick={() => draw(true)}>人不在場，重抽</button>
       </div>
       <ol className="log" data-testid="log">
-        {shown.length === 0 && <li className="empty">按「抽一位」，看紀錄怎麼留下來。</li>}
+        {shown.length === 0 && <li className="empty">按「抽一位」看紀錄。</li>}
         {shown.map((e) => <li key={e.id}><time>{e.at}</time><b>{e.text}</b><small>{e.note}</small></li>)}
       </ol>
       <p className="hint">名字是虛構的。</p>
