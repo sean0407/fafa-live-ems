@@ -1,5 +1,5 @@
 import type { Solid } from './solid';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DrawView, QuizView, TeamView } from '@fafa/protocol';
 import { cueSound, drawCue, quizCue, teamCue, type Cue } from './stage-cues';
 import { playSound, setSoundPrefs, useLoop, useSound } from './sound';
@@ -32,7 +32,7 @@ function useServerNow(active: boolean, skew: number): number {
  * 舞台的音效與音量（AC-LIV-05）：抽獎滾動與揭曉、問答倒數、時間到、公布答案。手機不出聲。
  * 控制鈕平常藏著，滑鼠一動才出現在右下角；瀏覽器還不讓出聲時，左下角提示點一下。
  */
-export function StageSound({ draw, quiz, team, skew, solid }: { draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
+export function StageSound({ draw, quiz, team, skew, solid, children }: { /** 同一列的其他控制（救場） */ children?: ReactNode; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
   const s = useSound();
   const live = quiz !== null && (quiz.phase === 'ready' || quiz.phase === 'open');
   const now = useServerNow(live, skew);
@@ -67,6 +67,7 @@ export function StageSound({ draw, quiz, team, skew, solid }: { draw: DrawView |
             {solid.on ? '立體場景：開' : '立體場景：關'}
           </button>
         )}
+        {children}
       </div>
     </>
   );

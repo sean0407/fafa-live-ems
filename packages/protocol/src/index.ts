@@ -5,8 +5,8 @@
 
 export const PROTOCOL_VERSION = 1;
 
-/** image：自訂圖片（主辦在後台上傳的舞台圖片），是哪一張另外帶在 i（AC-LIV-01）。 */
-export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'blackout'] as const;
+/** image：自訂圖片（主辦在後台上傳的舞台圖片），是哪一張另外帶在 i（AC-LIV-01）。hold：救場畫面（AC-RES-01）。 */
+export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'blackout', 'hold'] as const;
 export type Scene = (typeof SCENES)[number];
 
 export function isScene(v: unknown): v is Scene {

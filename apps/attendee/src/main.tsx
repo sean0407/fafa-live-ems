@@ -244,6 +244,7 @@ const SCENE_TEXT: Record<Scene, string> = {
   winners: '請看大螢幕上的得獎名單。',
   image: '請看大螢幕。',
   blackout: '請看大螢幕。',
+  hold: '請稍候，節目馬上繼續。',
 };
 
 /** 這場活動的主題顏色（主題加主辦主色算出來的，對比都檢查過）。舊資料沒有主題時用預設的圓桌。 */

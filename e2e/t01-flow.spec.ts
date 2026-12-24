@@ -59,6 +59,14 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
     await expect(consolePage.getByTestId('stage-mini')).toHaveAttribute('data-scene', scene);
   }
 
+  // 救場（AC-RES-01）：舞台一秒內換，手機說等一下；再按一次回到原本的畫面
+  await consolePage.getByTestId('scene-rescue').click();
+  await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'hold', { timeout: 1000 });
+  await expect(stagePage.getByTestId('stage-panel')).toContainText('稍候片刻');
+  await expect(phonePage.getByTestId('attendee-scene')).toHaveText('請稍候，節目馬上繼續。');
+  await consolePage.getByTestId('scene-rescue').click();
+  await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome', { timeout: 1000 });
+
   // 手機重新整理後不必再掃，仍回到目前畫面
   await phonePage.reload();
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'welcome');

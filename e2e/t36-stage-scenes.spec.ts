@@ -15,9 +15,9 @@ test.use(SCENE_ON);
 const SHOTS = process.env.SHOTS;
 const KINDS = [['roundtable', 'hall'], ['ticket', 'box'], ['broadcast', 'wall']] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
-const STATES = ['standby', 'standby-long', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'rules-claim'];
+const STATES = ['standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'rules-claim'];
 /** 字數是一般情況的：名字與獎項一個字都不能少 */
-const WHOLE = ['standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
+const WHOLE = ['standby', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
 
 let server: ViteDevServer;
 let base = '';

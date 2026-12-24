@@ -148,6 +148,16 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0);
   // 場景按鈕在切換離線之前不能按（沒有連線、也還沒離線）
   await expect(consolePage.getByRole('button', { name: '歡迎牆' })).toBeDisabled();
+  // 救場按得動；沒有網路時選的影片存在這台電腦，舞台重新整理後照樣播（AC-RES-03、04）
+  await openTab(consolePage, 'gear');
+  await consolePage.getByTestId('rescue-file').setInputFiles('e2e/fixtures/rescue.mp4');
+  await expect(consolePage.getByTestId('rescue-name')).toHaveText('rescue.mp4');
+  await consolePage.getByTestId('scene-rescue').click();
+  await expect(stage.getByTestId('stage-rescue')).toHaveAttribute('data-on', 'true');
+  await stage.reload();
+  await expect(stage.getByTestId('stage-rescue')).toHaveAttribute('data-on', 'true');
+  await consolePage.getByTestId('scene-rescue').click();
+  await expect(stage.getByTestId('stage-rescue')).not.toHaveAttribute('data-on', 'true');
 
   // 這台電腦的時鐘調回現在（上面調快 3 天只是為了證明資料還在；伺服器不收「未來才開始」的離線）
   await context.clock.setSystemTime(new Date());

@@ -18,7 +18,8 @@ interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]
  * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
  * 這裡做的每件事都寫成這台的離線紀錄，回到線上後補傳。
  */
-export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQuiz, resetDraw, onStage, pausedGame, tab, notes, onBackupDue }: {
+export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQuiz, resetDraw, onStage, pausedGame, tab, notes, held, onBackupDue }: {
+  /** 大螢幕正在放救場畫面 */ held: boolean;
   eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
   draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void;
   /** 開始了一場問答：大螢幕換到問答 */
@@ -107,7 +108,7 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQ
       {notes && createPortal(warnings, notes)}
       {ready && <>
       <OfflineTeam onStart={onQuiz} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
-      <DrawPanel show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" />
+      <DrawPanel show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       </>}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}

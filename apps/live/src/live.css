@@ -13,11 +13,23 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .stage > .stage-frame { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
 /* 音效控制：平常藏著，滑鼠一動才出現（投影畫面上不留東西） */
 .stage-sound { position: fixed; right: 12px; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, .8); color: #fff; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-.stage-sound[data-shown], .stage-sound:focus-within { opacity: 1; pointer-events: auto; }
+.stage-sound[data-shown], .stage-sound:focus-within, .stage-sound:has(dialog[open]) { opacity: 1; pointer-events: auto; }
 .stage-sound button { min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #fff; background: transparent; color: #fff; font: inherit; cursor: pointer; }
 .stage-sound button[aria-pressed="true"] { background: #fff; color: #111; }
 .stage-sound label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .stage-sound input[type="range"] { width: 120px; }
+.stage-sound { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 24px); }
+/* 選救場影片：控台的「設備」與舞台右下角 */
+.rescue-now { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.rescue-now video { flex: none; width: min(240px, 100%); aspect-ratio: 16 / 9; background: #000; border-radius: 8px; }
+.rescue-now p { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.rescue-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 16px; border: 0; border-radius: 14px; background: #fff; color: #111; }
+.rescue-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.stage-sound .rescue-dialog button { min-height: 44px; border-color: #111; color: #111; }
+.stage-sound .rescue-dialog > button { margin-top: 12px; }
+/* 救場：和換場景的按鈕分開，一眼找得到 */
+.scene-rescue { min-height: 52px; font-weight: 800; background: #fff; color: #a3241c; border: 2px solid #a3241c; }
+.scene-rescue[data-on] { background: #a3241c; color: #fff; }
 .stage-sound-unlock { position: fixed; left: 12px; bottom: 12px; z-index: 20; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid #fff; background: rgba(0, 0, 0, .8); color: #fff; font-size: 14px; cursor: pointer; }
 
 /* 報到站（design.md 9.5）：單手拿手機操作，按鈕大、結果用整張大卡片 */

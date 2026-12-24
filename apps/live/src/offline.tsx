@@ -267,4 +267,4 @@ export function OfflineCard(props: {
 export const localChannel = (eventId: string) => new BroadcastChannel(`fafa-live:${eventId}`);
 export type LocalMessage =
   | { t: 'ask' }
-  | { t: 'state'; scene: string | null; /** 場景是自訂圖片時是哪一張 */ image?: string | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };
+  | { t: 'state'; scene: string | null; /** 控台斷線時按了救場、還沒送到房間：舞台就算還連著也先放救場 */ rescue?: boolean; /** 場景是自訂圖片時是哪一張 */ image?: string | null; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };

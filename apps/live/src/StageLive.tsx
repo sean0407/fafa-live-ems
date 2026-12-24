@@ -1,6 +1,7 @@
 import type { CheckinFeed, DrawView, QuizView, Scene, StageBoard, TeamView } from '@fafa/protocol';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import type { EventLook } from './look';
+import { HOLD } from './Rescue';
 import { StagePicture, StageStandby, StageView, showsQr, StageWelcome, useSelfQr, type StageViewName } from './Stage';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { StageDraw } from '@fafa/ui/stage-draw';
@@ -30,7 +31,7 @@ export function StageLive({ eventId, look, scene, image, offline, online, feed, 
       <StageView look={look.look} name={look.name} settled={look.settled} loaded={look.loaded} scene={scene ?? 'standby'} view={view} offline={offline} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)}>
         {view === 'draw' && draw && <StageDraw key={draw.phase === 'ready' ? `ready:${draw.prize.id}` : draw.id} draw={draw} display={display} />}
         {view === 'quiz' && (team ? <StageTeam view={team} theme={look.look.theme} /> : quiz && <StageQuiz view={quiz} skew={skew} theme={look.look.theme} />)}
-        {view === 'standby' && <StageStandby name={look.name} logo={look.look.logo} cut={false} />}
+        {view === 'standby' && <StageStandby name={scene === 'hold' ? HOLD.title : look.name} logo={look.look.logo} state={scene === 'hold' ? 'hold' : 'before'} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
         {view === 'image' && image && <StagePicture src={image} />}
         {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}

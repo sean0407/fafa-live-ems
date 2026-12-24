@@ -65,6 +65,8 @@ app.use('*', async (c, next) => {
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       `img-src 'self' data: blob: ${supabase}`,
+      // blob：存在舞台電腦上的救場影片
+      "media-src 'self' blob:",
       // 'self' 已涵蓋同源的 WebSocket（房間連線），不開放連到其他主機
       `connect-src 'self' ${supabase}`,
       "frame-ancestors 'none'",

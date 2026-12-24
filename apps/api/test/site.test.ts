@@ -449,6 +449,8 @@ describe('搜尋引擎與分享預覽', () => {
       const r = await get(path);
       expect([r.status, r.headers.get('x-robots-tag')], path).toEqual([200, 'noindex']);
       expect(r.headers.get('content-security-policy'), path).toContain("script-src 'self'");
+      // 救場影片存在舞台電腦上（blob:）：少了這條，現場按救場會播不出來
+      expect(r.headers.get('content-security-policy'), path).toContain("media-src 'self' blob:");
     }
     // 法務頁還是草稿：設了正式網域也不收錄、沒有網站地圖
     expect((await get('/guide', 'text/html', own)).headers.get('x-robots-tag')).toBe('noindex');

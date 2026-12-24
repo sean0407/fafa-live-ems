@@ -1,0 +1,218 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import type { ViteDevServer } from 'vite';
+import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
+import { expectMobileLayoutOk, openTab } from './helpers';
+
+// 救場畫面（T39）：控台與舞台都不用後端，房間由 fake-console.ts 假裝（控台、舞台各有各的假房間）。
+// 真的房間與配對由 t14-stage-rehearsal、t14-offline 對著伺服器測。設 SHOTS=資料夾 會存截圖。
+
+const SHOTS = process.env.SHOTS;
+const CLIP = 'e2e/fixtures/rescue.mp4';
+let server: ViteDevServer;
+let base = '';
+test.beforeAll(async () => { ({ server, base } = await serveConsole()); if (SHOTS) mkdirSync(SHOTS, { recursive: true }); });
+test.afterAll(async () => { await server?.close(); });
+
+const shot = async (page: Page, name: string, fullPage = false) => { if (SHOTS) { await page.waitForTimeout(700); await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage }); } };
+async function openConsole(context: BrowserContext, o: FakeOptions = {}) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await fakeConsole(page, o);
+  await page.goto(`${base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  return { page, fake, button: page.getByTestId('scene-rescue') };
+}
+async function openStage(context: BrowserContext, prepare?: (page: Page) => Promise<void>) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const fake = await fakeConsole(page);
+  await prepare?.(page);
+  await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
+  const scene = page.getByTestId('stage-scene');
+  await expect(scene).toHaveAttribute('data-online', 'true');
+  return { page, fake, scene, clip: page.getByTestId('stage-rescue') };
+}
+/** 舞台右下角的控制平常藏著，動一下滑鼠才出現 */
+const wake = async (page: Page) => { await page.mouse.move(600, 300); await page.mouse.move(640, 340); };
+
+test('控台：按救場換成救場畫面，再按一次回到原本的場景；只能看的控台按不動（AC-RES-01）', async ({ context }) => {
+  const { page, fake, button } = await openConsole(context);
+  await page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' }).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('救場');
+  await expect(button).toHaveText('收起救場');
+  await expect(page.getByTestId('stage-mini')).toContainText('稍候片刻');
+  await shot(page, 'console-1366-hold');
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+  expect(fake.heard).toEqual(['welcome', 'hold', 'welcome']);
+  // 別台按的救場（這台沒按過）：收起時一樣回得去
+  fake.say({ t: 'scene', s: 'rules' });
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎規則');
+  fake.say({ t: 'scene', s: 'hold' });
+  await expect(button).toHaveText('收起救場');
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎規則');
+  const other = await openConsole(context, { holder: 'other' });
+  await expect(other.button).toBeDisabled();
+});
+
+test('控台斷線、還沒切離線：救場按得動，同一台電腦還連著的舞台也跟著換；連回來後送給房間（AC-RES-04）', async ({ context }) => {
+  const c = await openConsole(context);
+  const s = await openStage(context);
+  s.fake.say({ t: 'scene', s: 'welcome' });
+  await expect(s.scene).toHaveAttribute('data-scene', 'welcome');
+  c.fake.drop();
+  await expect(c.page.getByTestId('console-status')).not.toHaveText('已連線');
+  await expect(c.page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' })).toBeDisabled();
+  await c.button.click();
+  await expect(c.button).toHaveText('收起救場');
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  // 舞台也斷線：照樣是救場
+  s.fake.drop();
+  await expect(s.scene).toHaveAttribute('data-online', 'false');
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  c.fake.back();
+  await expect(c.page.getByTestId('console-status')).toHaveText('已連線', { timeout: 40_000 });
+  await expect.poll(() => c.fake.heard).toEqual(['hold']);
+  await expect(c.page.getByTestId('console-scene')).toHaveText('救場');
+});
+
+test('影片：不能播的檔當場說明；選好的重新整理後還在、按救場就蓋住整個畫面從頭播、標示仍在；移除後回到內建畫面（AC-RES-02、03、07、09）', async ({ context }) => {
+  const c = await openConsole(context);
+  await openTab(c.page, 'gear');
+  const card = c.page.getByTestId('rescue-card');
+  await expect(card).toHaveAttribute('data-has', 'no');
+  await card.getByTestId('rescue-file').setInputFiles({ name: '壞掉的.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a video') });
+  await expect(card.getByRole('alert')).toContainText('播不出這支影片');
+  await card.getByTestId('rescue-file').setInputFiles({ name: '節目表.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') });
+  await expect(card.getByRole('alert')).toContainText('這不是影片檔');
+  await expect(card).toHaveAttribute('data-has', 'no');
+  const s = await openStage(context);
+  await card.getByTestId('rescue-file').setInputFiles(CLIP);
+  await expect(card.getByTestId('rescue-name')).toHaveText('rescue.mp4');
+  await expect(card.getByRole('alert')).toHaveCount(0);
+  await card.scrollIntoViewIfNeeded();
+  await shot(c.page, 'console-1366-card');
+  // 同一台電腦的舞台視窗馬上知道；重新整理後還在
+  await expect(s.clip).toHaveAttribute('src', /^blob:/);
+  await s.page.reload();
+  await expect(s.scene).toHaveAttribute('data-online', 'true');
+  await expect(s.clip).toHaveAttribute('src', /^blob:/);
+  await expect(s.clip).not.toHaveAttribute('data-on', 'true');
+  s.fake.say({ t: 'offline', on: true });
+  s.fake.say({ t: 'scene', s: 'hold' });
+  await expect(s.clip).toHaveAttribute('data-on', 'true');
+  expect(await s.clip.evaluate((v: HTMLVideoElement) => ({ playing: !v.paused, loop: v.loop, box: [v.clientWidth, v.clientHeight], wide: v.videoWidth }))).toMatchObject({ playing: true, loop: true, wide: 320 });
+  const mark = s.page.getByTestId('offline-mark');
+  await expect(mark).toBeVisible();
+  // 標示真的在影片上面，不是被蓋住
+  expect(await mark.evaluate((el) => {
+    const clip = document.querySelector<HTMLElement>('.stage-rescue')!;
+    for (const x of [el as HTMLElement, clip]) x.style.pointerEvents = 'auto';
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })).toBe(true);
+  await shot(s.page, 'stage-video');
+  s.fake.say({ t: 'scene', s: 'standby' });
+  await expect(s.clip).not.toHaveAttribute('data-on', 'true');
+  expect(await s.clip.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+  // 手機寬度的控台、舞台上選影片的視窗都不超出畫面
+  for (const width of [320, 375]) {
+    await c.page.setViewportSize({ width, height: 700 });
+    await expectMobileLayoutOk(c.page);
+    await card.scrollIntoViewIfNeeded();
+    await shot(c.page, `console-${width}-card`);
+    await c.page.evaluate(() => scrollTo(0, 0));
+    await c.button.scrollIntoViewIfNeeded();
+    await shot(c.page, `console-${width}-button`);
+  }
+  await c.page.setViewportSize({ width: 1366, height: 768 });
+  await card.getByRole('button', { name: '移除' }).click();
+  await expect(card).toHaveAttribute('data-has', 'no');
+  await expect(s.clip).toHaveCount(0);
+  s.fake.say({ t: 'scene', s: 'hold' });
+  await expect(s.page.getByTestId('stage-panel')).toContainText('稍候片刻');
+});
+
+test('舞台自己按救場：重新整理還在，控台換畫面就收起；也能在這台選影片（AC-RES-05）', async ({ context }) => {
+  const s = await openStage(context);
+  s.fake.say({ t: 'scene', s: 'welcome' });
+  const toggle = s.page.getByTestId('stage-rescue-toggle');
+  await wake(s.page);
+  await toggle.click();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  await expect(s.page.getByTestId('stage-panel')).toContainText('節目馬上繼續');
+  await shot(s.page, 'stage-hold-controls');
+  await s.page.reload();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  await wake(s.page);
+  await toggle.click();
+  await expect(s.scene).not.toHaveAttribute('data-scene', 'hold');
+  await wake(s.page);
+  await toggle.click();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  s.fake.say({ t: 'scene', s: 'rules' });
+  await expect(s.scene).toHaveAttribute('data-scene', 'rules');
+  await wake(s.page);
+  await s.page.getByTestId('stage-rescue-open').click();
+  const box = s.page.getByTestId('rescue-dialog');
+  await box.getByTestId('rescue-file').setInputFiles(CLIP);
+  await expect(box.getByTestId('rescue-name')).toHaveText('rescue.mp4');
+  await s.page.waitForTimeout(4000);
+  await expect(box, '滑鼠停著不動時，視窗不會跟著控制列一起消失').toBeVisible();
+  expect(await box.evaluate((el) => Number(getComputedStyle(el.parentElement!).opacity))).toBe(1);
+  await shot(s.page, 'stage-dialog');
+  for (const width of [320, 375]) {
+    await s.page.setViewportSize({ width, height: 700 });
+    const r = (await box.boundingBox())!;
+    expect(r.x >= 0 && r.x + r.width <= width && r.y >= 0 && r.y + r.height <= 700, `${width} 寬的視窗在畫面裡`).toBe(true);
+    await shot(s.page, `stage-dialog-${width}`);
+  }
+  await box.getByRole('button', { name: '關閉' }).click();
+  await expect(box).toBeHidden();
+});
+
+test('配對的舞台斷線 60 秒自動救場，觀眾看不到「連線中斷」；連回來回到控台指定的畫面（AC-RES-06）', async ({ context }) => {
+  await context.clock.install();
+  const token = `${Buffer.from(JSON.stringify({ x: 4102444800 })).toString('base64url')}.sig`;
+  const s = await openStage(context, async (page) => {
+    await page.addInitScript((id) => localStorage.setItem(`fafa-stage-pair:${id}`, JSON.stringify({ id: 'p1', secret: 's1' })), FAKE_EVENT);
+    await page.route('**/api/stage/pair/status', (r) => r.fulfill({ json: { state: 'paired', token } }));
+  });
+  s.fake.say({ t: 'scene', s: 'welcome' });
+  await expect(s.scene).toHaveAttribute('data-scene', 'welcome');
+  s.fake.drop();
+  await expect(s.scene).toHaveAttribute('data-online', 'false');
+  await context.clock.runFor(50_000);
+  await expect(s.scene).toHaveAttribute('data-scene', 'welcome');
+  await context.clock.runFor(12_000);
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  await expect(s.scene).not.toContainText('連線中斷');
+  await expect(s.page.getByTestId('stage-net')).toHaveText('連線中斷，正在重新連線…');
+  s.fake.back();
+  await context.clock.runFor(40_000);
+  await expect(s.scene).toHaveAttribute('data-online', 'true');
+  await expect(s.scene).not.toHaveAttribute('data-scene', 'hold');
+});
+
+test('轉動中按救場：這一輪不自動揭曉，收起後改成手動（AC-RES-08）', async ({ context }) => {
+  const { page, button } = await openConsole(context, { autoReveal: 4 });
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  await big.click();
+  await expect(page.getByTestId('draw-ready')).toBeVisible();
+  await big.click();
+  await expect(page.getByTestId('draw-confirm')).toBeVisible();
+  await big.click();
+  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('救場');
+  await page.waitForTimeout(6000);
+  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+  await expect(page.getByTestId('console-scene')).toHaveText('救場');
+  await button.click();
+  await page.getByTestId('draw-panel').getByRole('button', { name: '揭曉' }).click();
+  await expect(page.getByTestId('draw-spinning')).toHaveCount(0);
+});

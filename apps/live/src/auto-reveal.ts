@@ -33,6 +33,8 @@ export interface AutoRevealInput {
   /** 伺服器時間的錨點；還沒收到過是 null（不倒數）。local：離線進行，用這台電腦自己的時間，每一輪重新取一次錨點 */
   clock: ClockAnchor | 'local' | null;
   unsynced: boolean; online: boolean;
+  /** 大螢幕正在放救場畫面 */
+  held: boolean;
   /** 現在可以送請求（沒有別的請求在跑、面板讀好了） */
   idle: boolean;
   /** still：真的要送出去的前一刻再問一次，回 false 就不送 */
@@ -86,6 +88,13 @@ export function useAutoReveal(input: AutoRevealInput): { step: AutoRevealStep; u
   }, [eventId, redraw]);
   const stop = useCallback((which: string) => put(`stop:${which}`), [put]);
   const sending = useCallback((which: string) => put(`sent:${which}`), [put]);
+
+  // 轉動到一半按了救場：這一輪改成手動揭曉，免得名字在救場時跑出來、把救場畫面換掉（AC-RES-08）
+  const { held } = input;
+  useEffect(() => {
+    const now = latest.current.spin?.id;
+    if (held && now && !holds(marks.current ?? [], now)) stop(now);
+  }, [held, stop]);
 
   const counting = step.do === 'wait' || step.do === 'reveal';
   useEffect(() => {

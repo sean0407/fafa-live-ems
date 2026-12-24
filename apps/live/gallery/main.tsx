@@ -14,6 +14,7 @@ import { toShow } from '@fafa/ui/stage-scene';
 import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, TeamView } from '@fafa/protocol';
 import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
+import { HOLD } from '../src/Rescue';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageRules, StageWinners } from '../src/StageBoard';
 import { autoDrawRules } from '@fafa/core/rules';
@@ -87,8 +88,9 @@ const play = (a: DrawPrize['animation'], n: number): Shot => ({ view: 'draw', pl
 const FEED = { n: 128, total: 300, recent: people(9).map((p) => p.n.replace(/^(.).(.*)$/, '$1○$2')) };
 
 export const STATES: Record<string, Shot> = {
-  'standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} cut={false} /> },
-  'standby-long': { view: 'standby', name: LONG_EVENT, node: (look) => <StageStandby name={LONG_EVENT} logo={look.logo} cut /> },
+  'standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} state="before" /> },
+  'hold': { view: 'standby', name: HOLD.title, node: (look) => <StageStandby name={HOLD.title} logo={look.logo} state="hold" /> },
+  'standby-long': { view: 'standby', name: LONG_EVENT, node: (look) => <StageStandby name={LONG_EVENT} logo={look.logo} state="wait" /> },
   'welcome-qr': { view: 'welcome', node: () => <StageWelcome qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} feed={FEED} online /> },
   'welcome-noqr': { view: 'welcome', node: () => <StageWelcome qr={{ url: null, checkin: 'open' }} feed={{ n: 0, total: 300, recent: [] }} online /> },
   'draw-ready': draw({ phase: 'ready', prize: prize(), count: 1, eligible: 286 }),

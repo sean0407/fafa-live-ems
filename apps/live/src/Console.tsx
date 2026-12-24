@@ -9,6 +9,8 @@ import { offlineReady, staleLocalOffline } from './offline-store';
 import { maskForStage } from './stage-mask';
 import { StagePairs } from './StagePairs';
 import { StageLive } from './StageLive';
+import { RescueCard } from './Rescue';
+import { useRescue } from './rescue-store';
 import { firstTab, TAB_OF, WorkFrame, WorkPanel, type WorkTab } from './Work';
 import { useEventLook } from './look';
 import { sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
@@ -20,7 +22,9 @@ import { ControlSync, OfflinePanels } from './offline-panels';
 import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
 import { TEAM_PHASE_LABELS } from './TeamConsole';
 
-const SCENE_LABELS: Record<Exclude<Scene, 'image'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑' };
+const SCENE_LABELS: Record<Exclude<Scene, 'image'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
+/** 「大螢幕放」裡排成一格一格的；救場另外放，斷線時也按得動 */
+const SCENE_BUTTONS = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'blackout'] as const;
 const PHASE_LABELS: Record<DrawView['phase'], string> = { ready: '準備抽', spinning: '抽獎中（還沒揭曉）', revealed: '已揭曉' };
 const STATUS_LABELS: Record<ConnectionStatus, string> = {
   connecting: '連線中', online: '已連線', reconnecting: '重新連線中', closed: '已斷線',
@@ -71,8 +75,11 @@ export function Console({ eventId }: { eventId: string }) {
   const [tick, setTick] = useState(0);
   /** 沒有網路時在這台換的場景，連上後等確認這台還是主控就送給房間 */
   const [resend, setResend] = useState<{ scene: Scene; image: string | null; after: number } | null>(null);
-  const unsent = useRef<{ scene: Scene; image: string | null } | null>(null);
-  const forgetUnsent = useRef(() => { unsent.current = null; void off.current.patch({ sceneDirty: false }); });
+  const unsent = useRef<{ scene: Scene; image: string | null; /** 斷線時按的救場（或收起救場）：沒切離線也要送 */ rescue?: true } | null>(null);
+  /** 救場之前的畫面，收起時回到這裡 */
+  const beforeHold = useRef<{ scene: Scene; image: string | null }>({ scene: 'standby', image: null });
+  const rescue = useRescue(eventId);
+  const forgetUnsent = useRef(() => { if (unsent.current?.rescue) { unsent.current = null; channel.current?.postMessage(stateNow.current()); } unsent.current = null; void off.current.patch({ sceneDirty: false }); });
   /** 問到主控狀態的次數（用來分辨「連上之後問到的」和連上之前的舊答案） */
   const asked = useRef(0);
   const [askedNow, setAskedNow] = useState(0);
@@ -214,7 +221,7 @@ export function Console({ eventId }: { eventId: string }) {
           // 先照房間的顯示；要不要把這台的送過去，等伺服器確認這台還是主控再說（見下面的 resend）
           const mineNow = live.current;
           const pick = unsent.current;
-          const again = pick && mineNow.offline && mineNow.holder && (pick.scene !== m.scene || pick.image !== (m.i ?? null)) ? { ...pick, after: asked.current } : null;
+          const again = pick && (mineNow.offline || pick.rescue) && mineNow.holder && (pick.scene !== m.scene || pick.image !== (m.i ?? null)) ? { ...pick, after: asked.current } : null;
           setResend(again);
           // 房間已經是這個場景（上次其實有送到）、或不必送了：不再記著
           if (pick && !again) forgetUnsent.current();
@@ -445,7 +452,7 @@ export function Console({ eventId }: { eventId: string }) {
   // 遮名的設定照這台存的離線資料；沒有就當作要遮
   const stageMask = data.local?.pack.look.winner?.mask;
   const stateNow = useRef((): LocalMessage => ({ t: 'state', scene: null, offline: null }));
-  stateNow.current = () => ({ t: 'state', scene, image, offline: offSource ? { source: offSource } : null, ...(offSource ? maskForStage(stageLocal, stageMask) : {}) });
+  stateNow.current = () => ({ t: 'state', scene, image, rescue: unsent.current?.rescue === true && unsent.current.scene === 'hold', offline: offSource ? { source: offSource } : null, ...(offSource ? maskForStage(stageLocal, stageMask) : {}) });
   useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, offSource, stageLocal, stageMask]);
   // 離線時在這台操作的畫面（抽獎、舞台模式問答）
   const offlineHere = !!offline && mine && data.local !== null;
@@ -480,6 +487,18 @@ export function Console({ eventId }: { eventId: string }) {
     }
     // 離線中又連不上：場景記在這台，舞台視窗跟著這台；連上後要把這台的送給房間（sceneDirty）
     else if (offline && mine) { setScene(s); setImage(i); unsent.current = { scene: s, image: i }; void data.patch({ scene: s, image: i, sceneDirty: true }); }
+  }
+
+  // 一直記著最後一個不是救場的畫面：別台按的救場，這台收起時也回得去
+  useEffect(() => { if (scene && scene !== 'hold') beforeHold.current = { scene, image }; }, [scene, image]);
+  /** 救場（AC-RES-01、04）：再按一次回到原本的畫面。 */
+  function toggleRescue() {
+    const to = scene === 'hold' ? beforeHold.current : { scene: 'hold' as const, image: null };
+    if (status === 'online' || offline) { pickScene(to.scene, to.image, false); return; }
+    // 斷線又還沒切離線：先換這台電腦的舞台視窗，連上後再告訴房間
+    setResend(null);
+    setScene(to.scene); setImage(to.image);
+    unsent.current = { ...to, rescue: true };
   }
 
   // 離線時在這台準備、開始、揭曉一輪：大螢幕跟著換到抽獎（和線上由房間換的規則一樣，不用另外按一次）
@@ -548,6 +567,7 @@ export function Console({ eventId }: { eventId: string }) {
             <p className="muted" style={{ margin: 0 }}>按「開啟舞台視窗」，把新視窗拖到投影機或 LED 的螢幕，按 F11 全螢幕。</p>
             {!fatal && <StagePairs eventId={eventId} online={status === 'online'} getToken={getToken.current} />}
           </div>
+          {!fatal && <RescueCard rescue={rescue} where="console" />}
         </div>
       </WorkPanel>
     </WorkFrame>
@@ -615,11 +635,13 @@ export function Console({ eventId }: { eventId: string }) {
         <nav className="con-scenes" aria-label="大螢幕放什麼">
           <h2>大螢幕放</h2>
           <div className="scenes">
-            {(Object.keys(SCENE_LABELS) as (keyof typeof SCENE_LABELS)[]).map((s) => (
+            {SCENE_BUTTONS.map((s) => (
               <button key={s} aria-pressed={scene === s} disabled={!mine || (status !== 'online' && !offline)}
                 onClick={() => pickScene(s)}>{SCENE_LABELS[s]}</button>
             ))}
           </div>
+          {/* 出狀況時先按這個：斷線、還沒切離線時也按得動，同一台電腦的舞台會跟著換 */}
+          <button className="scene-rescue" data-testid="scene-rescue" data-on={scene === 'hold' || undefined} disabled={!mine} onClick={toggleRescue}>{scene === 'hold' ? '收起救場' : '救場'}</button>
           {/* 主辦上傳的舞台圖片，一張一個按鈕（沒有就不出現） */}
           {images.length > 0 && (
             <div className="scenes scene-images">
@@ -634,7 +656,7 @@ export function Console({ eventId }: { eventId: string }) {
         </nav>
         {frame(!fatal && offlineHere && offline && data.local && view
           ? <OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => toScene.current('quiz')}
-              resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} onBackupDue={setBackupDue} />
+              resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} />
           : !fatal && (
             /* 不是主控的控台只能看：整塊操作區鎖起來。主控換人（世代編號變了）時整塊重讀 */
             <fieldset className="plain" disabled={!mine || !!offline} data-testid="control-area" key={control?.epoch ?? -1}>
@@ -642,7 +664,7 @@ export function Console({ eventId }: { eventId: string }) {
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
                 {!offline && <QuizConsole show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
                 {!offline && <DrawPanel show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
-                  epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} onDenied={onDrawDenied.current} />}
+                  epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} onDenied={onDrawDenied.current} />}
               </fieldset>
             </fieldset>
           ))}

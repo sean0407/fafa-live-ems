@@ -24,10 +24,10 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 }
 
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+export interface FakeOptions { /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[] }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -63,6 +63,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   });
   const welcome = () => send({ t: 'welcome', ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
   let cut = false;
+  /** 房間收到過的換場景 */
+  const heard: string[] = [];
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -72,7 +74,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
       if (m.t === 'hello') welcome();
       if (m.t === 'ping') send({ t: 'pong' });
-      if (m.t === 'scene') toScene(m.s!, m.i);
+      if (m.t === 'scene') { heard.push(m.s!); toScene(m.s!, m.i); }
     });
   });
   const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: fakeRef(i), image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));
@@ -108,7 +110,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { view: draw, stage: true, base: seq, version: 1 };
       case 'draw/start':
         seq += 1;
-        draw = { phase: 'spinning', prize: cast(p!), count: Math.min(p!.perDraw, p!.left), id: `d${seq}`, seq, round: p!.rounds + 1, sample: Array.from({ length: 24 }, (_, i) => person(i).n) };
+        draw = { phase: 'spinning', prize: cast(p!), count: Math.min(p!.perDraw, p!.left), id: `d${seq}`, seq, round: p!.rounds + 1, sample: Array.from({ length: 24 }, (_, i) => person(i).n), ...(o.autoReveal ? { auto: { s: o.autoReveal, epoch, at: Date.now() + o.autoReveal * 1000 } } : {}) };
         send({ t: 'draw', d: draw });
         return { view: draw, stage: true };
       case 'draw/reveal': {
@@ -140,5 +142,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   });
   /** 斷線，而且連不回來 */
   const drop = () => { cut = true; hangUp(); };
-  return { welcome, drop };
+  /** 網路回來：下次重連就連得上 */
+  const back = () => { cut = false; };
+  return { welcome, drop, back, say: (m) => send(m), heard };
 }
