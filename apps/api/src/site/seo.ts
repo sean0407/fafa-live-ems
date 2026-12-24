@@ -17,8 +17,12 @@ export function siteAt(url: string, own: string | undefined, draft: boolean = LE
   return { origin: own, index: !draft && here === own };
 }
 
+/** 指南的網址與連結名稱（內容在 articles.ts）。 */
+export const GUIDE_LINKS = [['/guides/fair-draw', '抽獎怎麼辦才公平'], ['/guides/check-in', '報到怎麼不排隊'], ['/guides/quiz', '問答遊戲怎麼玩'], ['/guides/run-sheet', '當天流程表']] as const;
+export type ArticlePath = (typeof GUIDE_LINKS)[number][0];
+
 /** 官網的頁面：網站地圖、結尾多打一個斜線時的轉址都看這裡。 */
-export const SITE_PATHS = ['/', '/guide', '/terms', '/privacy', '/data-processing'] as const;
+export const SITE_PATHS = ['/', '/guide', ...GUIDE_LINKS.map(([path]) => path), '/terms', '/privacy', '/data-processing'] as const;
 
 /** 只拿去訓練模型的爬蟲。搜尋與引用用的（OAI-SearchBot、Claude-SearchBot、PerplexityBot…）沒有列，照一般規則可以抓。 */
 export const TRAINING_BOTS = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'meta-externalagent', 'Bytespider'];
@@ -46,6 +50,17 @@ export function homeData(site: Site): string {
       },
     ],
   };
-  // 寫在 <script> 裡：把 < 換掉，內容就不可能提早結束那個標籤
-  return JSON.stringify(data).replace(/</g, '\\u003c');
+  return inScript(data);
+}
+
+/** 寫在 <script> 裡：把 < 換掉，內容就不可能提早結束那個標籤 */
+const inScript = (data: unknown) => JSON.stringify(data).replace(/</g, '\\u003c');
+
+/** 指南的結構化資料：標題、說明、作者、更新日期都和頁面上看得到的一樣。 */
+export function articleData(site: Site, a: { path: string; h1: string; description: string; updated: string }): string {
+  const who = { '@type': 'Organization', name: '發發互動', url: `${site.origin}/` };
+  return inScript({
+    '@context': 'https://schema.org', '@type': 'Article', mainEntityOfPage: `${site.origin}${a.path}`, headline: a.h1, description: a.description,
+    image: `${site.origin}/site/${SHARE.file}`, dateModified: a.updated, inLanguage: 'zh-Hant-TW', author: who, publisher: who,
+  });
 }

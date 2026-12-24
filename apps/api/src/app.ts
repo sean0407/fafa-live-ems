@@ -22,6 +22,7 @@ import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
 import { getUser, type AuthUser } from './auth.js';
 import { queryOnce, withTx, type Query } from './db.js';
+import { ARTICLES, articlePage } from './site/articles.js';
 import { guidePage } from './site/guide.js';
 import { homePage } from './site/home.js';
 import { notFoundPage, type Html } from './site/layout.js';
@@ -3609,6 +3610,7 @@ const sitePage = async (c: Ctx, make: (site: Site) => Html | Promise<Html>) => {
 };
 app.get('/', (c) => sitePage(c, async (site) => homePage({ open: await openTierKeys(c.env), now: Date.now(), site })));
 app.get('/guide', (c) => sitePage(c, guidePage));
+for (const a of ARTICLES) app.get(a.path, (c) => sitePage(c, (site) => articlePage(a, site)));
 app.get('/terms', (c) => sitePage(c, termsPage));
 app.get('/privacy', (c) => sitePage(c, privacyPage));
 app.get('/data-processing', (c) => sitePage(c, dataProcessingPage));

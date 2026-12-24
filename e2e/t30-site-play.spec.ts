@@ -10,8 +10,10 @@ import { build } from 'vite';
 import { quote, TIERS } from '../packages/core/src/pricing';
 import { DEMO_QUIZ, DEMO_ROSTER } from '../packages/core/src/demo';
 import { keepDates } from '../packages/core/src/keep';
+import { RUN_SHEET, runTime } from '../packages/core/src/planner';
 import { OFFLINE_SCOPE } from '../packages/core/src/offline-scope';
 import { expectMobileLayoutOk } from './helpers';
+import { ARTICLES, articlePage } from '../apps/api/src/site/articles';
 import { guidePage } from '../apps/api/src/site/guide';
 import { homePage } from '../apps/api/src/site/home';
 import { notFoundPage } from '../apps/api/src/site/layout';
@@ -26,6 +28,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const PAGES: Record<string, () => unknown> = {
   '/': () => homePage({ open: new Set(['t100', 't300']), now: Date.now(), site: { origin: base, index: true } }),
+  ...Object.fromEntries(ARTICLES.map((a) => [a.path, () => articlePage(a)])),
   '/guide': guidePage, '/terms': termsPage, '/privacy': privacyPage, '/data-processing': dataProcessingPage, '/not-found': notFoundPage,
 };
 let server: Server;
@@ -335,6 +338,76 @@ for (const width of [320, 375, 768, 1280, 1920]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('指南的小工具：報到站、計分、流程表、抽獎紀錄都能操作；欄位清空時留著上一個結果', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}/guides/check-in`);
+  const out = page.getByTestId('stations-out');
+  await expect(out).toContainText('2 站');
+  await page.getByTestId('stations-people').fill('3000');
+  await expect(out).toContainText('17 站');
+  await page.getByTestId('stations-minutes').fill('60');
+  await expect(out).toContainText('9 站');
+  await page.getByTestId('stations-seconds').fill('');
+  await expect(out).toContainText('9 站');
+  await page.getByTestId('stations-seconds').blur();
+  await expect(page.getByTestId('stations-seconds')).toHaveValue('10');
+
+  await page.goto(`${base}/guides/quiz`);
+  const range = page.getByTestId('score-range');
+  const score = page.getByTestId('score-out');
+  for (const [half, points] of [[0, 1000], [10, 875], [20, 750], [40, 500]] as const) { await range.fill(String(half)); await expect(score).toContainText(`${points} 分`); }
+  await range.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(range).toHaveAttribute('aria-valuetext', '19.5 秒');
+
+  await page.goto(`${base}/guides/run-sheet`);
+  const times = page.getByTestId('run').locator('tbody th');
+  await expect(times).toHaveText(RUN_SHEET.map((r) => runTime('18:00', r.at)!));
+  await page.getByTestId('run-start').fill('12:15');
+  await expect(times).toHaveText(RUN_SHEET.map((r) => runTime('12:15', r.at)!));
+  await page.getByTestId('run-start').fill('');
+  await expect(times.first()).toHaveText('11:15');
+
+  await page.goto(`${base}/guides/fair-draw`);
+  await page.getByTestId('log-draw').click();
+  await expect(page.getByTestId('log-redo')).toBeEnabled({ timeout: 5000 });
+  await page.getByTestId('log-redo').click();
+  await expect(page.getByTestId('log').locator('li')).toHaveCount(5, { timeout: 5000 });
+  await expect(page.getByTestId('log')).toContainText('作廢：');
+  expect(errors).toEqual([]);
+});
+
+test('指南：各種寬度不橫向捲動、字不擠成直排、欄位夠大、無障礙沒有問題；載不到程式時內容都在 @layout', async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const plain of [false, true]) {
+    if (plain) await page.route('**/play/**', (r) => r.abort());
+    for (const a of ARTICLES) for (const width of plain ? [320] : [320, 375, 768, 1280]) {
+      const where = `${a.path} ${width}${plain ? ' 沒有程式' : ''}`;
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${base}${a.path}`);
+      const play = page.locator('[data-play]');
+      if (plain) { if (await play.count()) expect((await play.innerText()).length, where).toBeGreaterThan(40); } else await expect(play, where).toHaveAttribute('data-on', '');
+      // 淡入到一半時量對比會誤判
+      await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished)));
+      const m = await page.evaluate(() => ({
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        squeezed: Array.from(document.querySelectorAll<HTMLElement>('main *')).filter((el) => {
+          const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('').trim();
+          const size = parseFloat(getComputedStyle(el).fontSize);
+          return [...own].length >= 8 && getComputedStyle(el).display !== 'inline' && !el.closest('.sr') && el.offsetWidth < size * 5 && el.offsetHeight > size * 3;
+        }).map((el) => (el.textContent ?? '').slice(0, 12)),
+        small: Array.from(document.querySelectorAll<HTMLElement>('main :is(button, .btn, input, .also a), footer a')).filter((el) => el.getBoundingClientRect().height < 43.5).map((el) => (el.textContent ?? '').slice(0, 12)),
+      }));
+      expect(m, where).toEqual({ wide: 0, squeezed: [], small: [] });
+      if (width < 500) await expectMobileLayoutOk(page);
+      const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      expect(axe.violations.map((v) => `${v.id}：${v.nodes[0]!.target.join(' ')}`), where).toEqual([]);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/guide-${a.path.split('/')[2]}-${width}${plain ? '-plain' : ''}.png`, fullPage: true });
+    }
+  }
+});
 
 test('快速上手、法務頁與找不到的頁：換成新的配色之後，各種寬度都不橫向捲動、無障礙沒有問題 @layout', async ({ page }) => {
   for (const path of ['/guide', '/terms', '/privacy', '/data-processing', '/not-found']) for (const width of [320, 375, 1280]) {

@@ -23,7 +23,7 @@ function screens(): string {
   for (const dir of ['apps/web/src', 'apps/live/src', 'apps/attendee/src', 'apps/api/src', 'packages/core/src', 'packages/ui/src', 'packages/protocol/src']) {
     for (const f of readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' })) {
       // 官網的操作指南也是手冊，不能拿來證明手冊
-      if (/\.tsx?$/.test(f) && !f.endsWith('site/guide.ts')) all += `${read(`${dir}/${f}`)}\n`;
+      if (/\.tsx?$/.test(f) && !/site\/(guide|articles)\.ts$|^planner\.ts$/.test(f)) all += `${read(`${dir}/${f}`)}\n`;
     }
   }
   const code = all.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');

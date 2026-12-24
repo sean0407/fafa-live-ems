@@ -1,15 +1,17 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ADDONS, EARLY_BIRD_END, ntd, TIERS, type TierKey } from '@fafa/core';
+import { ADDONS, EARLY_BIRD_END, GROUP_MIN, ntd, scorePoints, TIERS, type TierKey } from '@fafa/core';
+import { RUN_SHEET, runTime, stationsFor } from '@fafa/core/planner';
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
+import { ARTICLES, articlePage } from '../src/site/articles.js';
 import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
 import { homePage } from '../src/site/home.js';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { openTierCache } from '../src/site/tiers.js';
-import { homeData, robotsTxt, siteAt, SITE_PATHS, sitemapXml, TRAINING_BOTS } from '../src/site/seo.js';
+import { articleData, GUIDE_LINKS, homeData, robotsTxt, siteAt, SITE_PATHS, sitemapXml, TRAINING_BOTS } from '../src/site/seo.js';
 import { SHARE, SHOTS } from '../src/site/shots.js';
 import { notFoundPage } from '../src/site/layout.js';
 import { BACKUP_DAYS, dataProcessingPage, privacyPage, termsPage } from '../src/site/legal.js';
@@ -20,9 +22,11 @@ const root = new URL('../../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
 const home = async (open: TierKey[] = [], now = EARLY_BIRD_END - 1) => String(await homePage({ open: new Set(open), now }));
 const text = (page: string) => page.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
-const all = async () => ({
+const articles = async (site?: Parameters<typeof articlePage>[1]) => Object.fromEntries(await Promise.all(ARTICLES.map(async (a) => [a.path, String(await articlePage(a, site))] as const)));
+const all = async (): Promise<Record<string, string>> => ({
   '/': await home(['t100']),
   '/guide': String(await guidePage()),
+  ...await articles(),
   '/terms': String(await termsPage()),
   '/privacy': String(await privacyPage()),
   '/data-processing': String(await dataProcessingPage()),
@@ -32,9 +36,10 @@ describe('官網（T20）', () => {
   it('每一頁不載程式也讀得到全部內容、有標題與說明、還是草稿時不給搜尋引擎收錄，頁尾連得到三份法務頁', async () => {
     for (const [path, page] of Object.entries(await all())) {
       expect(page, path).toMatch(/^<!doctype html>/);
-      // 只有首頁多一支自己的程式（把示範換成能操作的）；沒有寫在網頁裡的程式碼
-      expect(page.match(/<script[\s\S]*?<\/script>/g) ?? [], path).toEqual(path === '/' ? ['<script type="module" src="/play/site.js"></script>'] : []);
-      expect(page.match(/<script/gi) ?? [], path).toHaveLength(path === '/' ? 1 : 0);
+      // 只有首頁和指南多一支自己的程式（把示範換成能操作的）；沒有寫在網頁裡的程式碼
+      const play = path === '/' || path.startsWith('/guides/');
+      expect(page.match(/<script[\s\S]*?<\/script>/g) ?? [], path).toEqual(play ? ['<script type="module" src="/play/site.js"></script>'] : []);
+      expect(page.match(/<script/gi) ?? [], path).toHaveLength(play ? 1 : 0);
       expect(page, path).not.toMatch(/\son[a-z]+=|javascript:/i);
       expect(page, path).toMatch(/<title>[^<]{5,}<\/title>/);
       expect(page, path).toMatch(/<meta name="description" content="[^"]{10,}">/);
@@ -212,6 +217,74 @@ describe('官網（T20）', () => {
   });
 });
 
+describe('尾牙指南', () => {
+  const read1 = async (path: string) => text((await articles())[path]!).replace(/\s+/g, ' ');
+
+  it('四頁都連得到：首頁、每一頁的頁尾、彼此之間；結尾有試用；第一段就是答案', async () => {
+    expect(ARTICLES.map((a) => a.path)).toEqual(GUIDE_LINKS.map(([path]) => path));
+    for (const [path, page] of Object.entries(await all())) {
+      const foot = page.slice(page.indexOf('<footer'));
+      const main = page.slice(page.indexOf('<main'), page.indexOf('</main>'));
+      for (const a of ARTICLES) {
+        expect(foot, path).toContain(`href="${a.path}"`);
+        if (path === '/' || (path.startsWith('/guides/') && path !== a.path)) expect(main, path).toContain(`href="${a.path}"`);
+      }
+      if (!path.startsWith('/guides/')) continue;
+      expect(main, path).toMatch(/<\/h1>\s*<p class="by">[\s\S]*?<\/p>\s*<p class="answer">[^<]{40,}<\/p>/);
+      expect(main, path).toContain('<a class="btn" href="/app/">免費試用</a>');
+    }
+  });
+
+  it('寫的數字和系統一致：分數、上榜人數、報到站、流程表的時間都由同一份算式來', async () => {
+    const quiz = await read1('/guides/quiz');
+    for (const s of [1, 5, 10, 15, 20]) expect(quiz).toContain(`${s} 秒 ${scorePoints(true, s * 1000, 20_000, 'standard')} 分`);
+    expect(scorePoints(true, 20_000, 20_000, 'standard') * 2, '最後一秒有一半').toBe(scorePoints(true, 0, 20_000, 'standard'));
+    expect(quiz).toContain(`有 ${GROUP_MIN} 個人以上作答就列入`);
+    const checkin = await read1('/guides/check-in');
+    for (const n of [100, 300, 500, 1000, 2000, 3000]) expect(checkin).toContain(`${n.toLocaleString('en-US')} 人 ${stationsFor(n, 30, 10)} 站`);
+    expect(checkin).toContain('是我們的估計');
+    const run = await read1('/guides/run-sheet');
+    for (const r of RUN_SHEET) expect(run).toContain(`${runTime('18:00', r.at)} ${r.what}`);
+  });
+
+  it('報到站試算與流程表的時刻：剛好整除、多一人、不合理的數字、跨過午夜', () => {
+    expect([stationsFor(180, 30, 10), stationsFor(181, 30, 10), stationsFor(1, 30, 10), stationsFor(3000, 30, 10)]).toEqual([1, 2, 1, 17]);
+    for (const bad of [[0, 30, 10], [300, 0, 10], [300, 30, 0], [NaN, 30, 10], [1.5, 30, 10]] as const) expect(stationsFor(...bad)).toBeNull();
+    expect([runTime('18:00', -60), runTime('00:30', -60), runTime('22:30', 180), runTime('12:05', 0)]).toEqual(['17:00', '23:30', '01:30', '12:05']);
+    for (const bad of ['', '24:00', '18:60', '8:00']) expect(runTime(bad, 0), bad).toBeNull();
+    // 由早到晚排，沒有兩列同一個時間
+    for (const [i, r] of RUN_SHEET.entries()) if (i > 0) expect(r.at).toBeGreaterThan(RUN_SHEET[i - 1]!.at);
+  });
+
+  it('提到的按鈕、大螢幕畫面，控台上真的有', async () => {
+    const src = readdirSync(new URL('apps/live/src/', root)).filter((f) => /\.tsx?$/.test(f)).map((f) => read(`apps/live/src/${f}`)).join('\n');
+    for (const b of ['確定開始', '指定頒獎', '活動還沒開放報到']) {
+      expect((await Promise.all(ARTICLES.map((a) => read1(a.path)))).join(' '), b).toContain(`「${b}」`);
+      expect(src, b).toContain(b);
+    }
+    for (const name of new Set(RUN_SHEET.flatMap((r) => r.screen.split('、')))) if (!name.startsWith('舞台圖片')) expect(src, name).toContain(`'${name}'`);
+  });
+
+  it('不寫查不到來源的話：沒有客戶評價、使用場次、排名、百分比', async () => {
+    for (const a of ARTICLES) expect(await read1(a.path), a.path).not.toMatch(/\d+(\.\d+)?\s*[%％]|客戶(說|推薦|好評)|第一名的系統|業界最|全台最|研究(顯示|指出)|根據統計/);
+  });
+
+  it('結構化資料和頁面上看得到的一樣：標題、作者、更新日期', async () => {
+    const site = { origin: 'https://fafa.example', index: true };
+    for (const a of ARTICLES) {
+      const page = (await articles(site))[a.path]!;
+      const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(page)![1]!;
+      expect(raw).toBe(articleData(site, { ...a, h1: a.h1.join('') }));
+      expect(raw).not.toContain('<');
+      const data = JSON.parse(raw);
+      expect(data).toMatchObject({ '@type': 'Article', headline: a.h1.join(''), description: a.description, dateModified: a.updated, mainEntityOfPage: `${site.origin}${a.path}`, author: { name: '發發互動' } });
+      expect(/<h1>([\s\S]*?)<\/h1>/.exec(page)![1]!.replace(/<[^>]+>/g, '')).toBe(data.headline);
+      expect(page).toContain(`<time datetime="${data.dateModified}">`);
+      expect(raw).not.toMatch(/"(aggregateRating|review)"/);
+    }
+  });
+});
+
 describe('搜尋引擎與分享預覽', () => {
   const own = 'https://fafa.example';
   const live = { origin: own, index: true };
@@ -225,7 +298,7 @@ describe('搜尋引擎與分享預覽', () => {
   });
 
   it('每一頁有自己的標題、描述、標準網址與分享圖；給收錄時才拿掉 noindex；圖片檔真的有，尺寸正確', async () => {
-    const pages = { '/': String(await homePage({ open: new Set<TierKey>(), now: 0, site: live })), '/guide': String(await guidePage(live)), '/terms': String(await termsPage(live)), '/privacy': String(await privacyPage(live)), '/data-processing': String(await dataProcessingPage(live)) };
+    const pages: Record<string, string> = { '/': String(await homePage({ open: new Set<TierKey>(), now: 0, site: live })), '/guide': String(await guidePage(live)), ...await articles(live), '/terms': String(await termsPage(live)), '/privacy': String(await privacyPage(live)), '/data-processing': String(await dataProcessingPage(live)) };
     expect(Object.keys(pages)).toEqual([...SITE_PATHS]);
     const seen = { title: new Set<string>(), description: new Set<string>() };
     for (const [path, page] of Object.entries(pages)) {
@@ -239,8 +312,8 @@ describe('搜尋引擎與分享預覽', () => {
       expect(description.length, path).toBeLessThanOrEqual(110);
       seen.title.add(title); seen.description.add(description);
     }
-    expect([seen.title.size, seen.description.size]).toEqual([5, 5]);
-    for (const word of ['尾牙', '春酒', '報到系統', '大螢幕抽獎', '問答遊戲']) expect(pages['/'].slice(0, pages['/'].indexOf('<style>')), word).toContain(word);
+    expect([seen.title.size, seen.description.size]).toEqual([9, 9]);
+    for (const word of ['尾牙', '春酒', '報到系統', '大螢幕抽獎', '問答遊戲']) expect(pages['/']!.slice(0, pages['/']!.indexOf('<style>')), word).toContain(word);
     const jpg = readFileSync(new URL(`apps/api/public/site/${SHARE.file}`, root));
     expect(jpg.length).toBeLessThan(200 * 1024);
     const sof = jpg.indexOf(Buffer.from([0xff, 0xc0]));
@@ -287,7 +360,7 @@ describe('搜尋引擎與分享預覽', () => {
       ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/live/' ? new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }) : new Response('not found', { status: 404 })) },
     }) as unknown as Env;
     const get = (path: string, accept = 'text/html', site?: string) => app.request(`${own}${path}`, { headers: { accept } }, env(site));
-    for (const path of ['/live/', '/live/console/x', '/guide']) {
+    for (const path of ['/live/', '/live/console/x', '/guide', ...ARTICLES.map((a) => a.path)]) {
       const r = await get(path);
       expect([r.status, r.headers.get('x-robots-tag')], path).toEqual([200, 'noindex']);
       expect(r.headers.get('content-security-policy'), path).toContain("script-src 'self'");

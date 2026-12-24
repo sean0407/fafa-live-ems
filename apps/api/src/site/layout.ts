@@ -1,11 +1,11 @@
 import { html, raw } from 'hono/html';
 import { themeVars } from '@fafa/core/theme';
-import { homeData, LEGAL_DRAFT, type Site } from './seo.js';
+import { GUIDE_LINKS, LEGAL_DRAFT, type Site } from './seo.js';
 import { SHARE, SHOTS } from './shots.js';
 import { SITE_CSS } from './style.js';
 
 // 官網與法務頁（T20，AC-PLT-10）：伺服器直接輸出完整的 HTML，不靠 JavaScript 也讀得到全部內容。
-// 只有首頁（play）多載一支自己的程式，把示範換成能操作的。
+// 首頁與指南（play）多載一支自己的程式，把示範換成能操作的。
 // 只用 hono/html 的樣板：帶進去的值都會跳脫。
 
 /** 對外的聯絡方式還沒決定時是 null，畫面照實說「還沒公布」。 */
@@ -34,7 +34,7 @@ export function notFoundPage(): Html {
   });
 }
 
-export function page(input: { title: string; description: string; path: string; body: Html; play?: boolean; site?: Site | undefined }): Html {
+export function page(input: { title: string; description: string; path: string; body: Html; play?: boolean; site?: Site | undefined; /** 結構化資料（JSON-LD，已經跳脫過） */ data?: string | undefined }): Html {
   const nav: [string, string][] = [['/#price', '價格'], ['/guide', '快速上手'], ['/app/', '登入']];
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
@@ -60,7 +60,7 @@ ${input.site ? html`<link rel="canonical" href="${input.site.origin}${input.path
 <link rel="icon" href="/site/icon.svg" type="image/svg+xml">
 <style>:root{${raw(cssVars(themeVars('roundtable', null)))}}${raw(SITE_CSS)}</style>
 ${input.play ? raw('<script type="module" src="/play/site.js"></script>') : ''}
-${input.play && input.site ? raw(`<script type="application/ld+json">${homeData(input.site)}</script>`) : ''}
+${input.data ? raw(`<script type="application/ld+json">${input.data}</script>`) : ''}
 </head>
 <body>
 <a class="skip" href="#main">跳到內容</a>
@@ -72,6 +72,7 @@ ${input.play && input.site ? raw(`<script type="application/ld+json">${homeData(
 <footer class="foot"><div class="wrap">
 <p><strong>發發互動 FaFa Live</strong><br>企業尾牙、春酒的報到系統、大螢幕抽獎、現場問答</p>
 <nav aria-label="頁尾"><a href="/terms">服務條款</a><a href="/privacy">隱私權政策</a><a href="/data-processing">個資委託處理說明</a><a href="/guide">快速上手</a></nav>
+<nav class="guides" aria-label="尾牙指南">${GUIDE_LINKS.map(([href, label]) => html`<a href="${href}">${label}</a>`)}</nav>
 <p>聯絡我們：${CONTACT ? html`<a href="${CONTACT.href}">${CONTACT.label}</a>` : '聯絡方式還沒公布，正式開放前會放在這裡。'}</p>
 </div></footer>
 </body>

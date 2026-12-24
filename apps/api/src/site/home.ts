@@ -2,8 +2,9 @@ import { html } from 'hono/html';
 import { ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
 import { STAGE_IMAGE_LIMIT } from '@fafa/core/color';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
+import { drawLog } from './demo-log.js';
 import { page, shot, type Html } from './layout.js';
-import type { Site } from './seo.js';
+import { GUIDE_LINKS, homeData, type Site } from './seo.js';
 
 // 官網首頁。看得懂的事用能操作的示範表達，文字只留標題和一句話；細節收在常見問題。
 // data-play 的區塊載入 /play/site.js（apps/site）之後會換成能操作的；這裡輸出的是載不到程式時看到的文字與圖片，內容要各自完整。
@@ -57,13 +58,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?
 <section class="band pale" aria-labelledby="fair"><div class="wrap pair">
 <div class="intro"><h2 id="fair">按下開始，結果就定了</h2><p>動畫開始前就用亂數選好，揭曉前操作的人也看不到。作廢、重抽都再記一筆，原本的改不掉。</p></div>
 <div class="play" data-play="log">
-<ol class="log">
-<li><time>19:40</time><b>抽出頭獎 1 名</b><small>286 人參加</small></li>
-<li><time>19:41</time><b>揭曉：林志強</b><small>業務部</small></li>
-<li><time>19:43</time><b>作廢：林志強</b><small>原因：不在場。原本那一筆還在</small></li>
-<li><time>19:44</time><b>重抽頭獎 1 名</b><small>標明是補抽</small></li>
-</ol>
-<p class="hint">名字是虛構的。</p>
+${drawLog}
 </div>
 </div></section>
 
@@ -76,7 +71,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?
 <div class="screen">${shot('stage-draw-broadcast', { alt: '同一個揭曉畫面換成「轉播」風格' })}</div>
 </div>
 </div>
-<p class="after">也能放背景圖，都不另外收費。</p>
+<p class="after">也能放背景圖，不另外收費。</p>
 </div></section>
 
 <section class="band net" aria-labelledby="offline"><div class="wrap">
@@ -94,7 +89,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?
 </div>
 <div class="terms">
 ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EARLY_BIRD_RATE * 10)} 折。</strong>加購不打折。</p>` : ''}
-<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人或一年辦很多場，請洽詢。${anyOpen ? '' : '目前還沒有開放線上下單的級距。'}</p>
+<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人或一年辦多場，請洽詢。${anyOpen ? '' : '目前還沒有開放線上下單的級距。'}</p>
 </div>
 <details class="fold"><summary>看全部價格</summary>
 <table class="prices" data-testid="price-table">
@@ -117,18 +112,18 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 <li><b>隔年 3 月 31 日</b><span>中獎清冊留到這天，方便報稅</span></li>
 </ol>
 </div>
-<p>組織擁有者隨時能提早刪。名單只有你們組織的成員和報到站人員看得到；你開啟支援模式或委託我們時，還有我們的人員。<a href="/privacy">隱私權政策</a></p>
+<p>組織擁有者隨時能刪。名單只有組織成員和報到站人員看得到；你開啟支援模式或委託我們時，還有我們的人員。<a href="/privacy">隱私權政策</a></p>
 </div></section>
 
 <section class="band pale" aria-labelledby="prepare"><div class="wrap">
 <h2 id="prepare">主辦要準備的事</h2>
 <ol class="steps">
-<li><b>匯入名單</b><span>用 Excel 範本，有錯會逐列告訴你</span></li>
-<li><b>設定獎項和題目</b><span>可以限定年資或部門</span></li>
-<li><b>印座位卡</b><span>不印也行，現場掃同一個 QR</span></li>
+<li><b>匯入名單</b><span>用 Excel 範本，有錯會標出來</span></li>
+<li><b>設定獎項和題目</b><span>可限定年資或部門</span></li>
+<li><b>印座位卡</b><span>不印也行，現場掃 QR</span></li>
 <li><b>彩排一次</b><span>不影響正式活動</span></li>
 </ol>
-<p><a href="/guide">看完整的快速上手</a></p>
+<ul class="also"><li><a href="/guide">快速上手</a></li>${GUIDE_LINKS.map(([href, label]) => html`<li><a href="${href}">${label}</a></li>`)}</ul>
 </div></section>
 
 <section class="band" aria-labelledby="faq"><div class="wrap">
@@ -146,6 +141,6 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
   return page({
     title: '尾牙報到、抽獎、問答系統｜發發互動',
     description: `尾牙、春酒用的報到系統、大螢幕抽獎和現場問答遊戲。賓客掃 QR 就能參加，不用裝 App；網路斷了也能辦完。每場 ${ntd(TIERS[0]!.price)} 起，20 人內免費試用。`,
-    path: '/', body, play: true, site: input.site,
+    path: '/', body, play: true, site: input.site, data: input.site && homeData(input.site),
   });
 }

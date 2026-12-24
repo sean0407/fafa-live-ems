@@ -59,7 +59,7 @@ test('官網：示範載得到、能操作，沒有被安全標頭擋下，也�
 test('官網：320 到 1920 寬度都不橫向捲動，圖片都載得到、不變形、可以留在瀏覽器裡，沒有外部連線 @layout', async ({ browser, request, baseURL }) => {
   test.setTimeout(120_000);
   for (const width of [320, 375, 768, 1280, 1920]) {
-    for (const path of ['/', '/guide']) {
+    for (const path of ['/', '/guide', '/guides/check-in']) {
       const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 700 });
       const page = await ctx.newPage();
       // 這裡看的是載不到互動程式時的網頁；換上互動之後的版面在 t30-site-play
@@ -94,7 +94,7 @@ test('官網：320 到 1920 寬度都不橫向捲動，圖片都載得到、不�
       expect(outside, `${path} ${width}：連到別的網站`).toEqual([]);
       if (process.env.SHOTS) {
         mkdirSync(process.env.SHOTS, { recursive: true });
-        writeFileSync(`${process.env.SHOTS}/site-${path.slice(1) || 'home'}-${width}.png`, await page.screenshot({ fullPage: true }));
+        writeFileSync(`${process.env.SHOTS}/site-${path.slice(1).replace('/', '-') || 'home'}-${width}.png`, await page.screenshot({ fullPage: true }));
       }
       if (path === '/' && width === 1280) {
         const srcs = await page.evaluate(() => Array.from(document.images).map((i) => new URL(i.currentSrc).pathname));

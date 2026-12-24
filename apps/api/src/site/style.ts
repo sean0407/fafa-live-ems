@@ -1,7 +1,7 @@
 // 官網的樣式：和產品同一個「圓桌」主題（顏色由 core 的 themeVars 算，寫在頁面的 :root）。
 // 首屏與結尾是同一張從上往下看的圓桌；中間每一段都是可以操作的示範。互動換上去前後的版面用同一份樣式。
 export const SITE_CSS = `
-@font-face{font-family:"FaFa Site";src:url("/fonts/fafa-site-900-3.woff2") format("woff2");font-weight:900;font-display:swap}
+@font-face{font-family:"FaFa Site";src:url("/fonts/fafa-site-900-4.woff2") format("woff2");font-weight:900;font-display:swap}
 :root{--hei:"PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",system-ui,sans-serif;--black:"FaFa Site","PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif;--digits:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","PingFang TC","Noto Sans TC","Noto Sans CJK TC","Microsoft JhengHei",sans-serif}
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
@@ -140,6 +140,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 
 .foot{position:relative;padding-block:44px;background:var(--text);color:#fff}
 .foot .wrap{display:grid;gap:22px}
+.foot .guides{grid-column:1/-1}
 .foot nav{display:flex;flex-wrap:wrap;gap:0 24px}
 .foot nav a{min-height:44px;display:inline-flex;align-items:center}
 
@@ -150,9 +151,30 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .doc ul,.doc ol{padding-left:1.4em;margin:0 0 12px}
 .doc table{width:100%;border-collapse:collapse;margin:8px 0 16px}
 .doc th,.doc td{text-align:left;vertical-align:top;padding:12px 12px 12px 0;border-bottom:1px solid var(--border)}
+.doc .answer{font-size:19px;font-weight:600;margin-bottom:0}
+.doc .by{color:var(--muted);font-size:15px;margin-bottom:20px}
+.grid tbody th{font-weight:700}
+.doc .log{padding:0;margin:0}
+.doc .log li{margin:0;box-shadow:inset 0 0 0 1px var(--border)}
+.doc .play{margin:16px 0 20px}
+.doc .play .price-out p{margin:0}
+.calc{display:grid;gap:20px}
+.calc .total{white-space:nowrap}
+.calc .total small{font:700 24px/1 var(--hei)}
+.calc-in{display:grid;gap:14px;align-content:center}
+.calc .people{justify-content:space-between}
+.calc .unit{display:inline-block;min-width:2.1em}
+.doc .try{display:grid;gap:14px;justify-items:start;margin-top:56px;padding:clamp(24px,4vw,36px);border-radius:32px;background:var(--bg)}
+.doc .try p{margin:0}
+.also{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:0 24px}
+.doc .also{padding:0}
+.also li{margin:0}
+.also a{min-height:44px;display:inline-flex;align-items:center;font-weight:600}
 .doc .draft{border:2px solid var(--brand);border-radius:24px;padding:14px 22px;margin-bottom:28px;font-weight:700}
 
 @media (min-width:760px){
+.calc{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:36px}
+.grid tbody th{min-width:6.5em}
 .three{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,64px)}
 .three li{grid-template-columns:1fr;align-content:start}
 .band .pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(36px,6vw,88px);align-items:start}
@@ -173,7 +195,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .pitch{padding-bottom:60px}
 .round{margin-bottom:-12%}
 }
-@media (max-width:480px){.disc{--spill:-36px;margin-block:36px calc(36px - 9%)}.disc>div{width:calc(66% + 47px)}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}}
+@media (max-width:480px){.disc{--spill:-36px;margin-block:36px calc(36px - 9%)}.disc>div{width:calc(66% + 47px)}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}.doc td[data-l]::before{content:attr(data-l) "：";color:var(--muted)}}
 @media (prefers-reduced-motion:no-preference){.round svg[data-phase=spin]{animation:turn 1.7s cubic-bezier(.3,.1,.1,1)}.plate[data-phase=done] b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li{animation:in .25s ease-out}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play *,.net{transition:none!important}}
 @keyframes turn{to{transform:rotate(360deg)}}
