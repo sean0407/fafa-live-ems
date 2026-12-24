@@ -27,12 +27,19 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'apply-update') void self.skipWaiting();
+  if (event.data === 'let-go') { waiting.abort(); waiting = new AbortController(); }
   if (event.data === 'version') event.source?.postMessage({ t: 'version', version: VERSION });
 });
 
+// 還沒回來的請求。瀏覽器要等這一份手上的請求都結束才肯換新版：會場網路卡住時，按「更新」會一直沒反應。
+// 所以換版前頁面會先說「放手」，把還在等的都取消（設定檔改用存好的那份）。
+let waiting = new AbortController();
+// 舊瀏覽器沒有 AbortSignal.any：照一般方式拿，頁面等不到換版會自己重新載入
+const net = (request) => fetch(request, AbortSignal.any ? { signal: AbortSignal.any([waiting.signal, request.signal]) } : undefined);
+
 async function fromShell(path, request) {
   const hit = await (await caches.open(SHELL)).match(path);
-  return hit ?? fetch(request);
+  return hit ?? net(request);
 }
 
 const FONT = /^\/fonts\/[a-z0-9-]+\.woff2$/;
@@ -41,7 +48,7 @@ async function keep(request, name) {
   const cache = await caches.open(name);
   const hit = await cache.match(request.url);
   if (hit) return hit;
-  const res = await fetch(request);
+  const res = await net(request);
   if (res.ok) await cache.put(request.url, res.clone()).catch(() => undefined);
   return res;
 }
@@ -50,7 +57,7 @@ async function keep(request, name) {
 async function config(request) {
   const cache = await caches.open(SHELL);
   try {
-    const res = await fetch(request);
+    const res = await net(request);
     if (res.ok) await cache.put('/api/config', res.clone()).catch(() => undefined);
     return res;
   } catch (e) {

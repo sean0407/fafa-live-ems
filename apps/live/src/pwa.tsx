@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
  * - shell：這一頁的程式已經存在這台電腦上，而且這一頁由它管（沒有網路重開也打得開）。
  * - waiting：有新版裝好了在等。不會自己套用（活動進行中不能自己換版），按「更新」才換。
  */
-export interface Pwa { shell: boolean; waiting: boolean; apply: () => void; check: () => Promise<boolean> }
+export interface Pwa { shell: boolean; waiting: boolean; applying: boolean; apply: () => void; check: () => Promise<boolean> }
 
-const state = { shell: false, waiting: false };
+const state = { shell: false, waiting: false, applying: false };
 const listeners = new Set<() => void>();
 let registration: ServiceWorkerRegistration | null = null;
 let started = false;
@@ -50,8 +50,18 @@ export function startPwa(): void {
   }).catch(() => undefined);
 }
 
+/** 換成等著的那一版。舊的那份手上還有沒回來的請求時，瀏覽器不會換，所以先請它放手。 */
+function swap(reg: ServiceWorkerRegistration) {
+  reg.active?.postMessage('let-go');
+  reg.waiting?.postMessage('apply-update');
+}
+
 function apply() {
-  registration?.waiting?.postMessage('apply-update');
+  if (!registration?.waiting || state.applying) return;
+  set({ applying: true });
+  swap(registration);
+  // 換好會自己重新載入（上面的 controllerchange）；等不到就直接重新載入，這一頁沒回來的請求也會跟著結束
+  setTimeout(() => location.reload(), 5_000);
 }
 
 /** 向伺服器問有沒有新版。回傳問完之後有沒有新版在等（或正在裝）。 */
@@ -90,7 +100,7 @@ export async function updateNow(): Promise<void> {
       });
     }
     if (reg.waiting) {
-      reg.waiting.postMessage('apply-update');
+      swap(reg);
       // 換版後會自己重新載入（上面的 controllerchange）；等不到就自己來
       await new Promise((resolve) => setTimeout(resolve, 5_000));
     } else {
@@ -112,7 +122,7 @@ export function UpdateBar() {
   return (
     <div className="update-bar" role="status" data-testid="update-bar">
       <span>有新版本。按「更新」會重新載入這一頁；活動進行中建議等空檔再按。</span>
-      <button onClick={pwa.apply}>更新</button>
+      <button disabled={pwa.applying} onClick={pwa.apply}>{pwa.applying ? '更新中…' : '更新'}</button>
     </div>
   );
 }
