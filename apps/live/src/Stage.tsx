@@ -85,6 +85,19 @@ export function useSelfQr(eventId: string, active: boolean, token: () => Promise
 /** 配對的舞台斷線多久之後收起內容 */
 export const PAIRED_CUT_MS = 60_000;
 
+/** 大螢幕要放的場景；自訂圖片時帶是哪一張 */
+interface Picked { scene: Scene; image: string | null }
+const HOLDING: Picked = { scene: 'hold', image: null };
+const sceneKey = (scene: string, image: string | null) => `${scene}:${image ?? ''}`;
+const drawKey = (d: DrawView | null) => (d === null ? '' : d.phase === 'ready' ? `ready:${d.prize.id}` : `${d.phase}:${d.id}`);
+const pressedKey = (eventId: string) => `fafa.rescue:${eventId}`;
+function readPressed(eventId: string): { on: boolean; over: string | null } | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(pressedKey(eventId)) ?? 'null') as { on?: unknown; over?: unknown } | null;
+    return v?.on === true ? { on: true, over: typeof v.over === 'string' ? v.over : null } : null;
+  } catch { return null; }
+}
+
 /** 同一台電腦的控台視窗多久沒消息就當它不在了 */
 const LOCAL_SILENT_MS = 30_000;
 
@@ -107,7 +120,7 @@ export function Stage({ eventId }: { eventId: string }) {
   /** 房間說現場是離線進行 */
   const [roomOffline, setRoomOffline] = useState(false);
   /** 同一台電腦的控台說的（沒有網路時舞台跟著它） */
-  const [local, setLocal] = useState<{ rescue: boolean; scene: Scene | null; image: string | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
+  const [local, setLocal] = useState<{ rescue: 'on' | 'off' | null; scene: Scene | null; image: string | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
   /** 最近有沒有收到同一台電腦控台視窗的消息 */
   const heard = useRef(0);
   const [heardLately, setHeardLately] = useState(false);
@@ -116,9 +129,18 @@ export function Stage({ eventId }: { eventId: string }) {
   const [outdated, setOutdated] = useState(false);
   /** 用配對顯示的舞台連不上伺服器太久了：收起內容（這段時間控台可能已經解除配對，這台收不到通知） */
   const [cut, setCut] = useState(false);
-  // 救場（AC-RES-05）：在這台按的優先，直到控台換畫面。null 是沒有按過（照控台的；配對的舞台斷線太久就自動救場）
-  const [byHand, setByHand] = useState<boolean | null>(() => { try { return sessionStorage.getItem(`fafa.rescue:${eventId}`) === '1' ? true : null; } catch { return null; } });
-  useEffect(() => { try { if (byHand) sessionStorage.setItem(`fafa.rescue:${eventId}`, '1'); else sessionStorage.removeItem(`fafa.rescue:${eventId}`); } catch { /* 記不住：重新整理後照控台的 */ } }, [byHand, eventId]);
+  // 救場（AC-RES-05）：在這台按的優先，直到控台換畫面。null 是沒有按過（照控台的；配對的舞台斷線太久就自動救場）。
+  // over 是按的時候控台指定的畫面（還沒聽過房間說話時是 null）
+  const [byHand, setByHand] = useState<{ on: boolean; over: string | null } | null>(() => readPressed(eventId));
+  useEffect(() => { try { if (byHand?.on) sessionStorage.setItem(pressedKey(eventId), JSON.stringify(byHand)); else sessionStorage.removeItem(pressedKey(eventId)); } catch { /* 記不住：重新整理後照控台的 */ } }, [byHand, eventId]);
+  const known = useRef(false);
+  const lastDraw = useRef('');
+  const channel = useRef<BroadcastChannel | null>(null);
+  const press = (on: boolean) => {
+    setByHand({ on, over: known.current ? sceneKey(scene, image) : null });
+    // 同一台電腦的控台是主控時會跟著換：抽獎停在這裡，其他舞台也一起
+    channel.current?.postMessage({ t: 'rescue', on } satisfies LocalMessage);
+  };
   const rescue = useRescue(eventId);
   const [covered, setCovered] = useState(false);
   const { name, look, loaded, settled } = useEventLook(eventId);
@@ -167,8 +189,15 @@ export function Stage({ eventId }: { eventId: string }) {
       onMessage: (m) => {
         if (m.t === 'welcome') setRoomOffline(!!m.offline);
         if (m.t === 'offline') setRoomOffline(m.on);
-        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(isStageImageRef(m.i) ? m.i : null); setFeed(m.checkin ?? null); setDraw(m.draw ?? null); }
-        if (m.t === 'draw') setDraw(m.d);
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(isStageImageRef(m.i) ? m.i : null); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
+          lastDraw.current = drawKey(m.draw ?? null);
+          // 斷線的時候控台換過畫面了：在這台按的救場收起來；沒換過就留著
+          const now = sceneKey(m.scene, isStageImageRef(m.i) ? m.i : null);
+          setByHand((v) => (v === null || v.over === null ? v && { ...v, over: now } : v.over === now ? v : null));
+          known.current = true;
+        }
+        // 控台繼續抽獎（換獎項、開始、揭曉）：場景本來就是抽獎，不會另外通知換場景
+        if (m.t === 'draw') { if (drawKey(m.d) !== lastDraw.current) setByHand(null); lastDraw.current = drawKey(m.d); setDraw(m.d); }
         if (m.t === 'scene') { setByHand(null); setScene(m.s); setImage(isStageImageRef(m.i) ? m.i : null); }
         if (m.t === 'images') setListChanges((n) => n + 1);
         if (m.t === 'quiz') setQuiz(m.v);
@@ -183,6 +212,7 @@ export function Stage({ eventId }: { eventId: string }) {
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = localChannel(eventId);
+    channel.current = ch;
     ch.onmessage = (ev: MessageEvent<LocalMessage>) => {
       const m = ev.data;
       if (m?.t !== 'state') return;
@@ -195,7 +225,7 @@ export function Stage({ eventId }: { eventId: string }) {
         lastLocal.current = m.scene;
       }
       setHeardLately(true);
-      setLocal({ rescue: !!m.rescue, scene: isScene(m.scene) ? m.scene : null, image: isStageImageRef(m.image) ? m.image : null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
+      setLocal({ rescue: m.rescue ?? null, scene: isScene(m.scene) ? m.scene : null, image: isStageImageRef(m.image) ? m.image : null, offline: !!m.offline, draw: m.offline ? m.draw ?? null : null, team: m.offline ? m.team ?? null : null, board: m.offline ? m.board ?? null : null });
     };
     ch.postMessage({ t: 'ask' } satisfies LocalMessage);
     // 控台視窗還在不在：每 10 秒問一次，30 秒沒回就當它關了（主控可能已經換到別台電腦）
@@ -203,11 +233,11 @@ export function Stage({ eventId }: { eventId: string }) {
       if (Date.now() - heard.current > LOCAL_SILENT_MS) setHeardLately(false);
       ch.postMessage({ t: 'ask' } satisfies LocalMessage);
     }, 10_000);
-    return () => { clearInterval(timer); ch.close(); };
+    return () => { channel.current = null; clearInterval(timer); ch.close(); };
   }, [eventId]);
   // 配對的舞台（另一台電腦，沒有登入）斷線超過 PAIRED_CUT_MS：收起內容，自動放救場畫面（AC-RES-06）。連回來（配對還在）就恢復
   useEffect(() => {
-    if (online || pairing) { setCut(false); setByHand((v) => (v === false ? null : v)); return; }
+    if (online || pairing) { setCut(false); return; }
     const timer = setTimeout(() => { if (loadPair(eventId)) setCut(true); }, PAIRED_CUT_MS);
     return () => clearTimeout(timer);
   }, [online, pairing, eventId, session]);
@@ -215,11 +245,20 @@ export function Stage({ eventId }: { eventId: string }) {
   // 現場離線進行、同一台電腦的控台也說離線：就算還連得上房間也跟著控台（離線的抽獎與問答只在那個視窗）
   // 連得上房間時，控台視窗 30 秒沒消息就不再跟（它關掉了、或主控換到別台），改回聽房間的
   const following = local !== null && !cut && (!online || (roomOffline && local.offline && heardLately));
-  const told: Scene = cut || (local?.rescue && heardLately) ? 'hold' : following ? local.scene ?? scene : scene;
-  const asked: Scene = byHand ? 'hold' : byHand === false && told === 'hold' ? 'standby' : told;
+  const fromRoom: Picked = { scene, image };
+  const fromLocal: Picked = local?.scene ? { scene: local.scene, image: local.image } : fromRoom;
+  const base = following ? fromLocal : fromRoom;
+  // 控台剛按、房間還沒回覆的救場（或收起）
+  const just = heardLately ? local?.rescue ?? null : null;
+  const told: Picked = cut || just === 'on' ? HOLDING : just === 'off' && base.scene === 'hold' ? fromLocal : base;
+  /** 救場之前的畫面：在這台收起時先回到這裡 */
+  const before = useRef<Picked>({ scene: 'standby', image: null });
+  useEffect(() => { if (told.scene !== 'hold') before.current = { scene: told.scene, image: told.image }; }, [told.scene, told.image]);
+  const picked: Picked = byHand?.on ? HOLDING : byHand && told.scene === 'hold' ? (cut ? { scene: 'standby', image: null } : before.current) : told;
+  const asked = picked.scene;
   const offline = following ? local.offline : roomOffline;
   // 自訂圖片（AC-LIV-01）：載入好才換上去；載不到或已經被刪掉就顯示待機
-  const ref = asked !== 'image' ? null : following && local.scene ? local.image : image;
+  const ref = asked !== 'image' ? null : picked.image;
   const want = useRef<{ ref: string; since: number } | null>(null);
   if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
   const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
@@ -267,7 +306,7 @@ export function Stage({ eventId }: { eventId: string }) {
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
       <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null}>
-        <RescueControls rescue={rescue} on={holding} onToggle={() => setByHand(!holding)} />
+        <RescueControls rescue={rescue} on={holding} onToggle={() => press(!holding)} />
         {!online && !following && <span role="status" data-testid="stage-net">連線中斷，正在重新連線…</span>}
       </StageSound>
     </div>

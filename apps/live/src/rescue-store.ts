@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * 救場影片：存在這台電腦的瀏覽器（IndexedDB），不上傳。沒有網路也播得出來。
  * 每場活動各存一支，不會播到別場的。和離線資料（名單）分開放：清名單不會清掉影片。
  */
-export interface RescueVideo { eventId: string; name: string; size: number; seconds: number; blob: Blob; /** 最後一次打開這場活動的時間 */ usedAt: number }
+export interface RescueVideo { eventId: string; name: string; size: number; seconds: number; blob: Blob }
 export type RescueInfo = Pick<RescueVideo, 'name' | 'size' | 'seconds'>;
 
 export const RESCUE_MAX_BYTES = 500 * 1024 * 1024;
@@ -14,44 +14,44 @@ export const rescueStale = (v: { usedAt: number }, now: number): boolean => now 
 
 const DB = 'fafa-rescue';
 const STORE = 'videos';
+/** 每場活動最後一次打開的時間，和影片分開記：更新時間不必把整支影片重寫一次 */
+const USED = 'used';
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => { req.result.createObjectStore(STORE, { keyPath: 'eventId' }); };
+    req.onupgradeneeded = () => { req.result.createObjectStore(STORE, { keyPath: 'eventId' }); req.result.createObjectStore(USED, { keyPath: 'eventId' }); };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('這個瀏覽器不能存影片。'));
   });
 }
-async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore, out: (v: T) => void) => void): Promise<T | undefined> {
+async function run<T>(mode: IDBTransactionMode, work: (videos: IDBObjectStore, used: IDBObjectStore, out: (v: T) => void) => void): Promise<T | undefined> {
   const db = await open();
   try {
     return await new Promise<T | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
+      const tx = db.transaction([STORE, USED], mode);
       let value: T | undefined;
-      work(tx.objectStore(STORE), (v) => { value = v; });
+      work(tx.objectStore(STORE), tx.objectStore(USED), (v) => { value = v; });
       tx.oncomplete = () => resolve(value);
       tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('影片沒有存成功。'));
     });
   } finally { db.close(); }
 }
 
-/** 讀這場活動的影片，順便記下「今天用過」、清掉很久沒用的別場影片。 */
-export async function loadRescue(eventId: string, now = Date.now()): Promise<RescueVideo | null> {
-  return (await run<RescueVideo | null>('readwrite', (store, out) => {
-    const get = store.get(eventId) as IDBRequest<RescueVideo | undefined>;
-    get.onsuccess = () => { out(get.result ?? null); if (get.result) store.put({ ...get.result, usedAt: now }); };
-    const walk = store.openCursor();
-    walk.onsuccess = () => {
-      const c = walk.result;
-      if (!c) return;
-      const v = c.value as RescueVideo;
-      if (v.eventId !== eventId && rescueStale(v, now)) c.delete();
-      c.continue();
-    };
+export async function loadRescue(eventId: string): Promise<RescueVideo | null> {
+  return (await run<RescueVideo | null>('readonly', (videos, _used, out) => {
+    const get = videos.get(eventId) as IDBRequest<RescueVideo | undefined>;
+    get.onsuccess = () => out(get.result ?? null);
   })) ?? null;
 }
-const saveRescue = (v: RescueVideo) => run('readwrite', (store) => { store.put(v); });
-const dropRescue = (eventId: string) => run('readwrite', (store) => { store.delete(eventId); });
+/** 記下這場活動今天用過，順便清掉很久沒用的別場影片。 */
+const touchRescue = (eventId: string, now = Date.now()) => run('readwrite', (videos, used) => {
+  const has = videos.getKey(eventId);
+  has.onsuccess = () => { if (has.result !== undefined) used.put({ eventId, usedAt: now }); };
+  const all = used.getAll() as IDBRequest<{ eventId: string; usedAt: number }[]>;
+  all.onsuccess = () => { for (const u of all.result) if (u.eventId !== eventId && rescueStale(u, now)) { videos.delete(u.eventId); used.delete(u.eventId); } };
+});
+const saveRescue = (v: RescueVideo) => run('readwrite', (videos, used) => { videos.put(v); used.put({ eventId: v.eventId, usedAt: Date.now() }); });
+const dropRescue = (eventId: string) => run('readwrite', (videos, used) => { videos.delete(eventId); used.delete(eventId); });
 
 /** 選檔當下就擋得掉的（副檔名、大小）；能不能播要真的打開才知道 */
 export function rescueRefusal(file: { type: string; size: number }): string | null {
@@ -103,13 +103,17 @@ export function useRescue(eventId: string): Rescue {
     let turn = 0;
     reload.current = async () => {
       const mine = ++turn;
-      const v = await loadRescue(eventId).catch(() => null);
+      let v: RescueVideo | null = null;
+      let failed = false;
+      try { v = await loadRescue(eventId); } catch { failed = true; }
       if (stop || mine !== turn) return;
+      if (failed) setError('讀不到這台電腦存的救場影片。請重新整理一次；還是不行就重選一次。按「救場」照樣會放內建的畫面。');
       if (url) URL.revokeObjectURL(url);
       url = v ? URL.createObjectURL(v.blob) : null;
       setState({ info: v ? { name: v.name, size: v.size, seconds: v.seconds } : null, url });
     };
     void reload.current();
+    void touchRescue(eventId).catch(() => undefined);
     const ch = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`fafa-rescue:${eventId}`);
     if (ch) ch.onmessage = () => void reload.current();
     channel.current = ch;
@@ -131,7 +135,7 @@ export function useRescue(eventId: string): Rescue {
     const seconds = await probe(file);
     // 請瀏覽器長期保留；不肯也照存（空間吃緊時才可能被清掉）
     void navigator.storage?.persist?.().catch(() => false);
-    await saveRescue({ eventId, name: file.name, size: file.size, seconds, blob: new Blob([file], { type: file.type }), usedAt: Date.now() });
+    await saveRescue({ eventId, name: file.name, size: file.size, seconds, blob: new Blob([file], { type: file.type }) });
   }), [change, eventId]);
   const remove = useCallback(() => change(() => dropRescue(eventId)), [change, eventId]);
   return { ...state, busy, error, pick, remove };

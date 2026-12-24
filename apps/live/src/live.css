@@ -13,7 +13,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .stage > .stage-frame { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); }
 /* 音效控制：平常藏著，滑鼠一動才出現（投影畫面上不留東西） */
 .stage-sound { position: fixed; right: 12px; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, .8); color: #fff; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-.stage-sound[data-shown], .stage-sound:focus-within, .stage-sound:has(dialog[open]) { opacity: 1; pointer-events: auto; }
+.stage-sound[data-shown], .stage-sound:has(:focus-visible), .stage-sound:has(dialog[open]) { opacity: 1; pointer-events: auto; }
 .stage-sound button { min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid #fff; background: transparent; color: #fff; font: inherit; cursor: pointer; }
 .stage-sound button[aria-pressed="true"] { background: #fff; color: #111; }
 .stage-sound label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }

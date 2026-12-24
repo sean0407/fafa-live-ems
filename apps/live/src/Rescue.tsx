@@ -15,6 +15,8 @@ export function RescuePlayer({ url, on, onCover }: { url: string | null; on: boo
   const s = useSound();
   const told = useRef(onCover);
   told.current = onCover;
+  const silent = useRef(true);
+  silent.current = !(s.on && s.ready && s.volume > 0);
   const covered = on && url !== null && playing;
   useEffect(() => { told.current(covered); }, [covered]);
   useEffect(() => { setPlaying(false); }, [url]);
@@ -23,14 +25,18 @@ export function RescuePlayer({ url, on, onCover }: { url: string | null; on: boo
     if (!v) return;
     v.volume = s.volume;
     // 還沒有人在這個視窗點過：瀏覽器不讓出聲，先靜音播，點過之後就有聲音
-    v.muted = !(s.on && s.ready && s.volume > 0);
+    v.muted = silent.current;
   }, [url, s.on, s.ready, s.volume]);
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
     if (!on) { v.pause(); setPlaying(false); return; }
+    let stop = false;
     v.currentTime = 0;
-    v.play().catch(() => { v.muted = true; v.play().catch(() => setPlaying(false)); });
+    v.muted = silent.current;
+    // 只有「瀏覽器不讓出聲」才改成靜音再播；剛按就收起造成的中斷不算
+    v.play().catch((e: Error) => { if (stop || e.name !== 'NotAllowedError') return; v.muted = true; v.play().catch(() => setPlaying(false)); });
+    return () => { stop = true; };
   }, [on, url]);
   if (!url) return null;
   return <video ref={ref} className="stage-rescue" data-on={covered || undefined} data-testid="stage-rescue" src={url} loop playsInline muted preload="auto" tabIndex={-1} aria-hidden="true"

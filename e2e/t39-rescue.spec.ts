@@ -55,6 +55,13 @@ test('控台：按救場換成救場畫面，再按一次回到原本的場景�
   await expect(button).toHaveText('收起救場');
   await button.click();
   await expect(page.getByTestId('console-scene')).toHaveText('抽獎規則');
+  // 審查回歸：控台重新整理後，收起一樣回到原本的畫面
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('救場');
+  await page.reload();
+  await expect(button).toHaveText('收起救場');
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎規則');
   const other = await openConsole(context, { holder: 'other' });
   await expect(other.button).toBeDisabled();
 });
@@ -200,13 +207,7 @@ test('配對的舞台斷線 60 秒自動救場，觀眾看不到「連線中斷�
 
 test('轉動中按救場：這一輪不自動揭曉，收起後改成手動（AC-RES-08）', async ({ context }) => {
   const { page, button } = await openConsole(context, { autoReveal: 4 });
-  const big = page.getByTestId('draw-panel').locator('.next button.primary');
-  await big.click();
-  await expect(page.getByTestId('draw-ready')).toBeVisible();
-  await big.click();
-  await expect(page.getByTestId('draw-confirm')).toBeVisible();
-  await big.click();
-  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+  await spin(page);
   await button.click();
   await expect(page.getByTestId('console-scene')).toHaveText('救場');
   await page.waitForTimeout(6000);
@@ -215,4 +216,110 @@ test('轉動中按救場：這一輪不自動揭曉，收起後改成手動（AC
   await button.click();
   await page.getByTestId('draw-panel').getByRole('button', { name: '揭曉' }).click();
   await expect(page.getByTestId('draw-spinning')).toHaveCount(0);
+});
+
+/** 選獎項、開始抽，停在轉動中 */
+async function spin(page: Page) {
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  await big.click();
+  await expect(page.getByTestId('draw-ready')).toBeVisible();
+  await big.click();
+  await expect(page.getByTestId('draw-confirm')).toBeVisible();
+  await big.click();
+  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+}
+
+test('審查回歸：轉動中在舞台上按救場，同一台電腦的控台跟著進救場，這一輪也不自動揭曉；從舞台收起時控台一起回去', async ({ context }) => {
+  const c = await openConsole(context, { autoReveal: 5 });
+  const s = await openStage(context);
+  await spin(c.page);
+  await wake(s.page);
+  await s.page.getByTestId('stage-rescue-toggle').click();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  await expect(c.page.getByTestId('console-scene')).toHaveText('救場');
+  // 真的房間會同時通知舞台；這裡兩頁各有各的假房間，替它說
+  s.fake.say({ t: 'scene', s: 'hold' });
+  await c.page.waitForTimeout(7000);
+  await expect(c.page.getByTestId('draw-spinning')).toBeVisible();
+  await wake(s.page);
+  await s.page.getByTestId('stage-rescue-toggle').click();
+  await expect(c.page.getByTestId('console-scene')).toHaveText('抽獎');
+  expect(c.fake.heard.slice(-2)).toEqual(['hold', 'draw']);
+});
+
+test('審查回歸：舞台按的救場，斷線時控台換過畫面、或控台繼續抽獎，就收起來；沒換過就留著', async ({ context }) => {
+  const s = await openStage(context);
+  const toggle = s.page.getByTestId('stage-rescue-toggle');
+  const hold = async () => { await wake(s.page); await toggle.click(); await expect(s.scene).toHaveAttribute('data-scene', 'hold'); };
+  const reconnect = async () => { s.fake.back(); await expect(s.scene).toHaveAttribute('data-online', 'true', { timeout: 40_000 }); };
+  await hold();
+  s.fake.drop();
+  await expect(s.scene).toHaveAttribute('data-online', 'false');
+  await reconnect();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  s.fake.drop();
+  await expect(s.scene).toHaveAttribute('data-online', 'false');
+  s.fake.room.set('rules');
+  await reconnect();
+  await expect(s.scene).toHaveAttribute('data-scene', 'rules');
+  await hold();
+  s.fake.say({ t: 'draw', d: { phase: 'ready', prize: { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null }, count: 1, eligible: 9 } });
+  await expect(s.scene).toHaveAttribute('data-scene', 'rules');
+});
+
+test('審查回歸：連線看起來還在、其實送不到時，按救場也馬上有用；控台斷線時收得起房間裡的救場', async ({ context }) => {
+  const c = await openConsole(context);
+  const s = await openStage(context);
+  c.fake.room.deaf = true;
+  await c.button.click();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  expect(c.fake.heard).toEqual([]);
+  c.fake.room.deaf = false;
+  c.fake.drop();
+  await expect(c.page.getByTestId('console-status')).not.toHaveText('已連線');
+  s.fake.say({ t: 'scene', s: 'hold' });
+  await c.button.click();
+  await expect(c.button).toHaveText('救場');
+  await expect(s.scene).toHaveAttribute('data-scene', 'standby');
+});
+
+test('審查回歸：原本那張圖片在救場時被刪掉，收起就回到待機，不會卡住', async ({ context }) => {
+  const { page, fake, button } = await openConsole(context, { images: 1 });
+  await page.getByTestId('scene-image').click();
+  await expect.poll(() => fake.heard).toEqual(['image']);
+  await button.click();
+  await expect.poll(() => fake.heard).toEqual(['image', 'hold']);
+  fake.room.refuse = 'image';
+  await button.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('待機');
+  await expect(button).toHaveText('救場');
+});
+
+test('審查回歸：用滑鼠按完救場，控制列會自己收起；連按幾下影片仍有聲音；很久沒用的別場影片會清掉', async ({ context }) => {
+  const s = await openStage(context);
+  await s.page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('fafa-rescue', 1); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const tx = db.transaction(['videos', 'used'], 'readwrite');
+    for (const [eventId, days] of [['old', 31], ['new', 29]] as const) {
+      tx.objectStore('videos').put({ eventId, name: 'x', size: 1, seconds: 1, blob: new Blob(['x']) });
+      tx.objectStore('used').put({ eventId, usedAt: Date.now() - days * 86_400_000 });
+    }
+    await new Promise((ok) => { tx.oncomplete = ok; });
+    db.close();
+  });
+  await wake(s.page);
+  await s.page.getByTestId('stage-rescue-open').click();
+  await s.page.getByTestId('rescue-file').setInputFiles(CLIP);
+  await expect(s.page.getByTestId('rescue-name')).toHaveText('rescue.mp4');
+  await s.page.getByTestId('rescue-dialog').getByRole('button', { name: '關閉' }).click();
+  const toggle = s.page.getByTestId('stage-rescue-toggle');
+  await wake(s.page);
+  for (let i = 0; i < 5; i += 1) await toggle.click();
+  await expect(s.clip).toHaveAttribute('data-on', 'true');
+  expect(await s.clip.evaluate((v: HTMLVideoElement) => ({ muted: v.muted, paused: v.paused }))).toEqual({ muted: false, paused: false });
+  const bar = toggle.locator('xpath=..');
+  await expect.poll(() => bar.evaluate((el) => Number(getComputedStyle(el.closest('.stage-sound') ?? el).opacity)), { timeout: 8000 }).toBe(0);
+  await s.page.reload();
+  const kept = () => s.page.evaluate(() => new Promise<unknown>((ok) => { const r = indexedDB.open('fafa-rescue', 1); r.onsuccess = () => { const q = r.result.transaction('videos').objectStore('videos').getAllKeys(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; }));
+  await expect.poll(kept).toEqual([FAKE_EVENT, 'new']);
 });

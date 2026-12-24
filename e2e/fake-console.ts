@@ -27,7 +27,7 @@ interface FakePrize { id: string; name: string; kind: string; animation: string;
 export interface FakeOptions { /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[] }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -65,16 +65,19 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let cut = false;
   /** 房間收到過的換場景 */
   const heard: string[] = [];
+  /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
+  const room = { deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
     hangUp = () => void ws.close({ code: 1011 });
     send = (m) => { if ((m as { t: string }).t === 'draw') roomDraw = (m as { d: unknown }).d; ws.send(JSON.stringify(m)); };
     ws.onMessage((raw) => {
+      if (raw === 'ping') { ws.send('pong'); return; }
       const m = JSON.parse(String(raw)) as { t: string; s?: string; i?: string };
       if (m.t === 'hello') welcome();
       if (m.t === 'ping') send({ t: 'pong' });
-      if (m.t === 'scene') { heard.push(m.s!); toScene(m.s!, m.i); }
+      if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), no: true }); else toScene(m.s!, m.i); }
     });
   });
   const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: fakeRef(i), image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));
@@ -142,7 +145,9 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   });
   /** 斷線，而且連不回來 */
   const drop = () => { cut = true; hangUp(); };
+  /** 房間說一句話；換場景的話，之後重連、重新整理也是那個場景 */
+  const say = (m: unknown) => { const v = m as { t: string; s: string; i?: string }; if (v.t === 'scene') { scene = v.s; image = v.i; } send(m); };
   /** 網路回來：下次重連就連得上 */
   const back = () => { cut = false; };
-  return { welcome, drop, back, say: (m) => send(m), heard };
+  return { welcome, drop, back, say, heard, room };
 }
