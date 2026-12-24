@@ -84,7 +84,7 @@ describe('房間：切到出場頁（AC-ENT-01、03）', () => {
     await r.room.imagesChanged(EVENT, A);
     expect(r.scenes(r.stage)).toEqual([`intro:${A}`, 'standby']);
     // 審查回歸：換一台電腦開控台，也知道上一位放的是誰；舞台與報到站拿不到
-    vi.mocked(queryOnce).mockImplementation((async () => [{ v: null }]) as never);
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => (sql.includes('event_members') ? [{ id: USER }] : [{ v: sql.includes('welcome_feed') ? null : LIVE }])) as never);
     const welcome = async (role: 'console' | 'stage' | 'station') => (await r.join(role)).sent.find((m) => m.t === 'welcome') as { intro?: { id: string; at: number } };
     expect((await welcome('console')).intro).toEqual({ id: A, at: expect.any(Number) });
     expect(await welcome('stage')).not.toHaveProperty('intro');
