@@ -188,7 +188,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
               {THEMES.map((t) => (
                 <label key={t} className="theme-option" data-testid={`theme-${t}`}>
                   <input type="radio" name={`theme-${eventId}`} value={t} checked={theme === t} onChange={() => setTheme(t)} />
-                  {sceneOf(t) ? <img className="theme-thumb" src={SCENE_THUMBS[sceneOf(t)!]} width={480} height={270} alt="" /> : (
+                  {sceneOf(t) ? <img style={{ aspectRatio: '16 / 9' }} className="theme-thumb" src={SCENE_THUMBS[sceneOf(t)!]} width={480} height={270} alt="" /> : (
                     <span className="theme-thumb stage-frame" aria-hidden="true" data-view="standby" {...frame(t, 'system')}>
                       <StandbySheet name={eventName} hall={t === 'roundtable'} />
                     </span>
@@ -201,7 +201,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
           {SCENE_OF[theme] && (
             <div className="row">
               <label className="check"><input type="checkbox" checked={!flat} disabled={busy} onChange={(e) => setFlat(!e.target.checked)} data-testid="scene-on" />立體場景</label>
-              <Help label="立體場景說明">大螢幕會動的場景。控台接的電腦演不動時，會自動換成平面版；也可以在舞台動一下滑鼠，從右下角只關那一台。</Help>
+              <Help label="立體場景說明">大螢幕會動的場景。接大螢幕的電腦演不動時，會自動換成平面版；也可以在舞台動一下滑鼠，從右下角只關那一台。</Help>
             </div>
           )}
           <div className="row">

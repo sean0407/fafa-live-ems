@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { seatOrder } from './show';
 import { SCENE_WORDS as W } from '@fafa/core/site-style';
 import { DEMO_ROSTER } from '@fafa/core/demo';
 import { contrast } from '@fafa/core/color';
@@ -460,19 +461,14 @@ export class Hall {
     }
   }
   /** 開場：客人陸續入座 */
-  arrive(from: number) {
+  /** keep：椅子數變了，已經坐下的人照樣坐著，不從頭入座 */
+  arrive(from: number, keep = false) {
     const a = this.aOn.array as Float32Array;
     for (let i = 0; i < this.max; i++) {
-      a[i] = 0;
+      if (!keep || i >= this.count) a[i] = 0;
       this.onTo[i] = 0;
     }
-    const ord = Array.from({ length: this.count }, (_, i) => i),
-      q = seeded(3);
-    for (let i = ord.length - 1; i > 0; i--) {
-      const j = Math.floor(q() * (i + 1));
-      [ord[i], ord[j]] = [ord[j]!, ord[i]!];
-    }
-    this.order = ord;
+    this.order = seatOrder(this.count, this.max);
     this.seated = 0;
     this.target = from;
   }

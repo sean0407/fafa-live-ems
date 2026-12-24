@@ -10,16 +10,18 @@ export class Paper {
   private at = -99;
   private bits: number[][] = [];
   private tick;
+  /** 自己記有沒有跑不動：彩紙太慢只收掉彩紙，不能讓整個場景跟著停 */
+  private own: Still = { still: false };
   constructor(private host: HTMLElement, private setup: Still) {
     this.el.className = 'scene-paper';
     this.el.setAttribute('aria-hidden', 'true');
     host.append(this.el);
-    this.tick = ticker(() => this.frame(), setup, () => false);
+    this.tick = ticker(() => this.frame(), this.own, () => false);
     this.size();
   }
   size() { this.el.width = this.host.clientWidth; this.el.height = this.host.clientHeight; }
   pop(seed: number) {
-    if (this.setup.still) return;
+    if (this.setup.still || this.own.still) return;
     const r = seeded(seed * 131 + 7);
     this.bits = Array.from({ length: 150 }, () => [r(), r(), r(), r(), r()]);
     this.at = performance.now();
@@ -28,7 +30,7 @@ export class Paper {
   clear() { this.at = -99_999; this.g.clearRect(0, 0, this.el.width, this.el.height); this.tick.run(false); }
   private frame() {
     const { g, el } = this, t = (performance.now() - this.at) / 1000, w = el.width, h = el.height;
-    if (t > LASTS || this.setup.still) { this.clear(); return; }
+    if (t > LASTS || this.setup.still || this.own.still) { this.clear(); return; }
     g.clearRect(0, 0, w, h);
     const s = w / 110;
     this.bits.forEach(([x, y, v, a, k], i) => {

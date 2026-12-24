@@ -100,10 +100,10 @@ export class Pile {
     }
     Composite.add(this.engine.world, this.walls);
   }
-  /** 換券上的字 */
-  write(label: (i: number) => { name: string; no: string }) {
+  /** 換券上的字（給的是第幾張和現在的名字） */
+  write(label: (i: number, was: string) => { name: string; no: string }) {
     this.tickets.forEach((t, i) => {
-      const { name, no } = label(i);
+      const { name, no } = label(i, t.name);
       if (t.name === name && t.no === no) return;
       t.name = name; t.no = no; t.face = face(name, no, t.k, this.tw, this.th, this.d, this.fonts);
     });

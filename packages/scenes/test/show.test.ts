@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrast } from '@fafa/core/color';
-import { bigLines, lit, pinTo, rolling } from '../src/show';
+import { bigLines, drawKey, lit, newcomers, pinTo, rolling, seatOrder, ticketNames, type Show, type ShowDraw } from '../src/show';
 
 // 立體場景共用的小工具：大字怎麼折行、字怎麼貼到場內的大螢幕上、轉動時顯示誰。
 
@@ -54,4 +54,33 @@ it('轉動時照順序輪流；伺服器沒給名字就不顯示', () => {
   expect([0, 1, 2, 3].map((i) => rolling(['甲', '乙', '丙'], i))).toEqual(['甲', '乙', '丙', '甲']);
   expect(rolling(['甲', '乙'], -1)).toBe('乙');
   expect(rolling([], 5)).toBeNull();
+});
+
+describe('畫在場景裡的名字', () => {
+  const draw: ShowDraw = { id: 'd1', phase: 'spinning', prize: '頭獎', image: false, single: true, name: null, voided: false, live: 0, sample: ['王小明', '林志強'] };
+  const show = (over: Partial<Show>): Show => ({ view: 'standby', title: '春酒', n: 3, total: 9, recent: ['陳美麗'], qr: false, brand: '#c8200f', draw: null, ...over });
+  it('摸彩券只印現在可以出現的人：收回待機、關掉姓名、問答時一個都不留', () => {
+    expect(ticketNames(show({ view: 'welcome' }))).toEqual(['陳美麗']);
+    expect(ticketNames(show({ view: 'welcome', recent: [] }))).toEqual([]);
+    expect(ticketNames(show({ view: 'draw', draw }))).toEqual(['王小明', '林志強']);
+    for (const view of ['standby', 'board', 'rest'] as const) expect(ticketNames(show({ view, draw })), view).toEqual([]);
+    expect(ticketNames(show({ view: 'draw', draw: { ...draw, phase: 'revealed', name: '王小明' } }))).toEqual([]);
+  });
+  it('開場第一位報到的人也掉券；中途重開舞台時本來就有的不重演', () => {
+    expect(newcomers(['王小明'], null)).toEqual([]);
+    expect(newcomers(['王小明'], [])).toEqual(['王小明']);
+    expect(newcomers(['丙', '乙', '甲'], ['甲'])).toEqual(['乙', '丙']);
+  });
+  it('多一張椅子：其他人坐的位子和順序都不變', () => {
+    const a = seatOrder(300, 1800), b = seatOrder(301, 1800);
+    expect([...a].sort((x, y) => x - y)).toEqual(Array.from({ length: 300 }, (_, i) => i));
+    expect(b.filter((i) => i !== 300)).toEqual(a);
+  });
+  it('同一輪改成遮名：燈牆要重畫；沒變就不重畫', () => {
+    const won = { ...draw, phase: 'revealed', name: '王小明', sample: [], live: 1 } as const;
+    expect(drawKey({ ...won })).toBe(drawKey(won));
+    expect(drawKey({ ...won, name: '王○明' })).not.toBe(drawKey(won));
+    expect(drawKey({ ...won, voided: true })).not.toBe(drawKey(won));
+    expect(drawKey({ ...draw, sample: ['王○明', '林○強'] })).not.toBe(drawKey(draw));
+  });
 });

@@ -460,7 +460,7 @@ describe('公開讀取只給主視覺', () => {
     await asApp({ userId: owner.id, orgId }, (c) => c.query(`select app.add_attendee($1, '{"name": "不該出現的人", "employee_no": "SECRET1"}', 'manual')`, [ev.id]));
     const res = await call('GET', `/api/look/${ev.id}`);
     expect(Object.keys(res.json).sort()).toEqual(['look', 'name']);
-    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
     expect(res.text).not.toContain('不該出現的人');
     expect(res.text).not.toContain(ev.code);
     expect(res.text).not.toContain(orgId);
@@ -478,7 +478,7 @@ describe('公開讀取只給主視覺', () => {
     const code = await signPersonalCode(new Uint8Array(secret), 1, 1);
     const session = async () => (await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look as LookJson;
     expect(await session()).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', trial: true, bg: expect.stringContaining(`/api/look/${ev.id}/bg-`), bgSmall: expect.stringContaining(`/api/look/${ev.id}/bg_small-`) });
-    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
     await admin('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]);
     expect((await session()).trial).toBe(false);
   });

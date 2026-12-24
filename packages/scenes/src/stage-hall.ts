@@ -18,6 +18,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const { host, frame } = setup;
   let show = setup.show;
   await document.fonts.load(`900 80px ${FONT}`, '歡迎光臨已報到共位0123456789').catch(() => undefined);
+  if (setup.gone()) throw new Error('gone');
   const el = canvas(host);
   let hall: Hall;
   try {
@@ -64,7 +65,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
     if (chairs !== hall.count || first) {
       hall.layout(chairs, first);
       const had = first ? 0 : Math.min(hall.seated, chairs);
-      hall.arrive(0);
+      hall.arrive(0, !first);
       // 一打開就有人的（中途重開舞台）直接坐好，不從頭演一遍入座
       hall.seat(first && show.view !== 'welcome' ? taken : had);
       while (hall.seated < hall.target) hall.onTo[hall.order[hall.seated++]!] = 1;

@@ -35,6 +35,8 @@ const thrifty = () => !!(navigator as { connection?: { saveData?: boolean } }).c
 
 /** 顯示卡偶爾會把畫面收走（電腦睡醒、換螢幕）：自己重來一次；第二次還是不行就留在平面版 */
 const TRIES = 2;
+/** 重來之後穩定演了這麼久，就當作沒事了：整晚下來隔很久的兩次不算連續 */
+const CALM_MS = 10 * 60_000;
 
 /**
  * 立體場景的畫布。文字與按鈕都在別的地方：場景還沒載好、畫不出來、或電腦跑不動時，原本的平面版就在下面。
@@ -51,26 +53,30 @@ export function StageScene({ kind, show, onLive, onGone }: { kind: SceneKind; sh
   const given = useRef(onGone);
   given.current = onGone;
   const still = useReducedMotion();
-  const [tries, setTries] = useState(0);
-  useEffect(() => { setTries(0); }, [kind]);
-  useEffect(() => { given.current?.(tries >= TRIES || thrifty()); }, [tries]);
+  /** 失敗幾次了；round 只用來叫它重來 */
+  const tries = useRef(0);
+  const [round, setRound] = useState(0);
+  useEffect(() => { tries.current = 0; }, [kind]);
+  useEffect(() => { given.current?.(tries.current >= TRIES || thrifty()); }, [kind, round]);
   useEffect(() => {
     const el = host.current;
-    if (!el || tries >= TRIES || thrifty()) return;
+    if (!el || tries.current >= TRIES || thrifty()) return;
     let gone = false;
     let made: StageShow | null = null;
-    const drop = () => { if (gone) return; gone = true; live.current(false); made?.stop(); made = null; running.current = null; };
-    const fail = (forGood = false) => { if (gone) return; drop(); setTries((n) => (forGood ? TRIES : n + 1)); };
-    void LOAD[kind]().then((m) => m.start({ host: el, paper: paper.current!, frame: el.parentElement!, show: latest.current, still, fail })).then((s) => {
-      if (gone) { s.stop(); return; }
+    let calm: ReturnType<typeof setTimeout> | undefined;
+    const drop = () => { if (gone) return; gone = true; clearTimeout(calm); live.current(false); made?.stop(); made = null; running.current = null; };
+    const fail = (forGood = false) => { if (gone) return; drop(); tries.current = forGood ? TRIES : tries.current + 1; setRound((n) => n + 1); };
+    void LOAD[kind]().then((m) => (gone ? null : m.start({ gone: () => gone, host: el, paper: paper.current!, frame: el.parentElement!, show: latest.current, still, fail }))).then((s) => {
+      if (!s || gone) { s?.stop(); return; }
       made = s; running.current = s;
       s.set(latest.current);
       live.current(true);
+      calm = setTimeout(() => { tries.current = 0; }, CALM_MS);
     }).catch(() => fail());
     const sized = new ResizeObserver(() => made?.size());
     sized.observe(el);
     return () => { sized.disconnect(); drop(); };
-  }, [kind, tries, still]);
+  }, [kind, round, still]);
   // 內容變了才告訴場景（畫框重畫不算）
   const key = JSON.stringify(show);
   useEffect(() => { running.current?.set(latest.current); }, [key]);

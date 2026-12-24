@@ -52,7 +52,8 @@ export function ticker(frame: (dt: number, now: number) => void, setup: Still, s
     if (id || !on || document.hidden || (setup.still && performance.now() > until)) return;
     id = requestAnimationFrame(loop);
   };
-  const seen = () => { last = performance.now(); next(); };
+  // 回到前景一定補畫：減少動態時，在背景收到的變化可能早就過了要畫的時間
+  const seen = () => { last = performance.now(); if (!document.hidden) until = Math.max(until, last + (heavy ? 300 : 1200)); next(); };
   document.addEventListener('visibilitychange', seen);
   return {
     /** 重新看得到時一定補畫：被蓋住的時候可能換過人 */

@@ -27,7 +27,7 @@ export function readRememberedLook(eventId: string, raw: string | null): { name:
     // 存下來的東西不直接信任：顏色與圖片網址重新檢查一次
     const hash = (url: unknown) => (typeof url === 'string' ? /-([0-9a-f]{16})$/.exec(url)?.[1] : undefined);
     const look = publicLook(buildLook(eventId, {
-      theme: v.look.theme, flat: v.look.scene === null, primary: v.look.primary, trial: v.look.trial, rehearsal: v.look.rehearsal, winner: v.look.winner, rules: v.look.rules, claim: v.look.claim,
+      theme: v.look.theme, flat: v.look.scene === null, primary: v.look.custom === false ? null : v.look.primary, trial: v.look.trial, rehearsal: v.look.rehearsal, winner: v.look.winner, rules: v.look.rules, claim: v.look.claim,
       assets: { logo: hash(v.look.logo), bg: hash(v.look.bg), bg_small: hash(v.look.bgSmall), seatmap: hash(v.look.seatmap ?? null) },
     }));
     return { name: v.name.slice(0, 100), look };

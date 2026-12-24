@@ -1,5 +1,5 @@
 import { contrast } from '@fafa/core/color';
-import type { Still } from './kit';
+import { seeded, type Still } from './kit';
 
 // 現場大螢幕的場景：官網那三種會動的模型，接上活動當下的狀態。
 // 名字、獎項、QR 都是網頁上的字（packages/ui 的舞台元件），場景只在後面演；LED 牆的大字例外，直接用燈珠排出來。
@@ -45,6 +45,8 @@ export interface StageSetup extends Still {
   /** 舞台畫框：找得到現在的內容區，也收場景算出來的位置（--led） */
   frame: HTMLElement;
   show: Show;
+  /** 載入到一半就換掉或關掉了：不要再建立場景 */
+  gone(): boolean;
   /** 顯示卡把場景收走了（回 false 可以再試一次），或這台電腦畫不動（forGood）：退回平面版 */
   fail(forGood?: boolean): void;
 }
@@ -52,6 +54,25 @@ export interface StageShow { set(show: Show): void; size(): void; stop(): void }
 
 /** 抽獎轉動時跑過的名字；伺服器沒給就不顯示名字 */
 export const rolling = (sample: readonly string[], i: number): string | null => (sample.length ? sample[((i % sample.length) + sample.length) % sample.length]! : null);
+
+/**
+ * 摸彩券上現在可以印誰的名字：歡迎牆是剛報到的那幾位，轉動時是輪播的名字，其他時候沒有。
+ * 主辦關掉姓名、改成遮名、換畫面、斷線收回待機時，先前印上去的名字都要跟著收掉。
+ */
+export const ticketNames = (show: Show): readonly string[] => (show.view === 'welcome' ? show.recent : show.view === 'draw' && show.draw?.phase === 'spinning' ? show.draw.sample : []);
+
+/** 入座的順序：看起來是隨機的，但多一張椅子時其他人的位子不變 */
+export function seatOrder(count: number, max: number): number[] {
+  const all = Array.from({ length: max }, (_, i) => i), r = seeded(3);
+  for (let i = max - 1; i > 0; i -= 1) { const j = Math.floor(r() * (i + 1)); [all[i], all[j]] = [all[j]!, all[i]!]; }
+  return all.filter((i) => i < count);
+}
+
+/** 歡迎牆上新報到、還沒掉過券的人；第一次看到的那一批（中途重開舞台）是本來就有的，不演 */
+export const newcomers = (recent: readonly string[], seen: readonly string[] | null): string[] => (seen ? [...recent].reverse().filter((n) => !seen.includes(n)) : []);
+
+/** 燈牆這一輪在演什麼：名字也算進去，改成遮名時馬上重畫 */
+export const drawKey = (d: ShowDraw): string => JSON.stringify([d.id, d.phase, d.prize, d.image, d.voided, d.name, d.sample]);
 
 /** 名字有幾個全形字寬（英數算半個多一點） */
 const units = (s: string) => [...s].reduce((n, ch) => n + (/[\u0000-\u00ff]/.test(ch) ? 0.6 : 1), 0);

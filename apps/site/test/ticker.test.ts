@@ -36,6 +36,21 @@ describe('場景的速度保護', () => {
     tick.wake(5000);
     expect(play(100)).toBeLessThanOrEqual(3);
   });
+  it('減少動態：在背景時收到變化，隔很久才回到前景，也會補畫', () => {
+    let now = 0, frames = 0;
+    let back = () => {};
+    const doc = { hidden: true, addEventListener: (_: string, f: () => void) => { back = f; }, removeEventListener: () => undefined };
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('performance', { now: () => now });
+    vi.stubGlobal('requestAnimationFrame', () => { frames += 1; return 1; });
+    const tick = ticker(() => undefined, setup(true), () => false);
+    tick.run(true);
+    tick.wake(3000);
+    now = 60_000;
+    doc.hidden = false;
+    back();
+    expect(frames).toBe(1);
+  });
   it('跑得動的電腦：一直畫；偶爾頓一下不會被停掉', () => {
     const play = screen(16);
     const s = setup(false);

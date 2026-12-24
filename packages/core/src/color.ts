@@ -108,10 +108,10 @@ export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 2560,
 export const STAGE_IMAGE_LIMIT = 10;
 export const STAGE_IMAGE_NAME_MAX = 40;
 
-/** 不必登入就讀得到的主視覺：不含「主辦有沒有自己選主色」「開關設成什麼」這種只有後台用得到的資訊（要演哪個場景看 scene）。 */
-export type PublicLook = Omit<Look, 'custom' | 'flat'>;
+/** 不必登入就讀得到的主視覺：不含「開關設成什麼」這種只有後台用得到的資訊（要演哪個場景看 scene）。 */
+export type PublicLook = Omit<Look, 'flat'>;
 export function publicLook(look: Look): PublicLook {
-  const { custom: _custom, flat: _flat, ...rest } = look;
+  const { flat: _flat, ...rest } = look;
   return rest;
 }
 
@@ -127,7 +127,7 @@ export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把
 
 /** 這台電腦演不動（或關掉）立體場景時的平面版：主辦沒自己選主色的，換回平面版原本的預設主色，字才夠清楚。 */
 export function flatLook(look: PublicLook): PublicLook {
-  if (!look.scene || look.primary !== SCENE_PRIMARY[look.scene]) return look;
+  if (!look.scene || look.custom) return look;
   return { ...look, ...lookColors(null, look.theme) };
 }
 

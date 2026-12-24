@@ -184,3 +184,35 @@ for (const width of [320, 375, 1366] as const) test(`後台外觀（${width} 寬
     await expect.poll(() => sent).toEqual([{ theme: 'ticket', flat: true }]);
   } finally { await admin.server.close(); }
 });
+
+test('顯示卡隔很久又收走一次：不算連續失敗，照樣自己重來', async ({ page }) => {
+  test.setTimeout(120_000);
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // 「穩定演了十分鐘」縮成一秒，其他計時照常
+  await page.addInitScript(() => { const real = window.setTimeout; window.setTimeout = ((f: () => void, ms?: number, ...rest: []) => real(f, ms === 600_000 ? 1_000 : ms, ...rest)) as typeof window.setTimeout; });
+  await open(page, 'broadcast', 'standby');
+  const lose = () => page.locator('.stage-scene > canvas').evaluate((el: HTMLCanvasElement) => { el.dataset.lost = '1'; (el.getContext('webgl2') ?? el.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext(); });
+  for (let i = 0; i < 3; i += 1) {
+    await expect(page.locator('.stage-scene > canvas:not([data-lost])'), `第 ${i + 1} 次`).toHaveCount(1, { timeout: 30_000 });
+    await expect(frame(page)).toHaveAttribute('data-live', 'wall', { timeout: 30_000 });
+    await page.waitForTimeout(1_500);
+    if (i < 2) await lose();
+  }
+});
+
+test('摸彩箱：先開小視窗再放到全螢幕，券照新的大小重新倒一箱', async ({ page }) => {
+  test.setTimeout(120_000);
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 800, height: 450 });
+  const errors = await open(page, 'ticket', 'standby');
+  await expect(frame(page)).toHaveAttribute('data-live', 'box', { timeout: 30_000 });
+  await page.locator('.stage-scene > canvas').evaluate((el: HTMLCanvasElement) => { el.dataset.old = '1'; });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(page.locator('.stage-scene > canvas:not([data-old])')).toHaveCount(1);
+  await expect(page.locator('.stage-scene > canvas')).toHaveCount(1);
+  await page.waitForTimeout(1_500);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/box-resized.png` });
+  expect(errors).toEqual([]);
+});

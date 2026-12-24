@@ -139,12 +139,13 @@ describe('圖片尺寸與標題字級', () => {
     expect(at({ theme: 'broadcast' })).toMatchObject({ primary: '#ffd60a', onPrimary: '#000000', scene: 'wall' });
     expect(at({ theme: 'ticket' }).primary).toBe('#0c5a47');
     expect(at({ theme: 'broadcast', primary: '#123e9c' }).primary).toBe('#123e9c');
+    expect(at({ theme: 'broadcast', primary: '#ff3b30' }).primary, '自己選的剛好和預設一樣').toBe('#ff3b30');
     expect(at({ theme: 'newspaper' }).primary).toBe('#c4301b');
     expect(at({ theme: 'ticket', flat: true }).primary).toBe('#0c5a47');
   });
   it('公開給舞台與手機的主視覺不含後台才需要的欄位', () => {
     const full = buildLook('11111111-1111-4111-8111-111111111111', { primary: '#000080', assets: {}, trial: true });
-    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'claim', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
+    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'theme', 'trial', 'winner']);
     // 彩排的分身活動：只有明確是 true 才標示
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: true })).rehearsal).toBe(true);
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: 'yes' })).rehearsal).toBe(false);

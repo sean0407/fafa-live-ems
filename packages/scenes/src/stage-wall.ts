@@ -1,7 +1,7 @@
 import { contrast } from '@fafa/core/color';
 import { seeded } from './kit';
 import { AMBER, big, font, guest, rays, Wall, WHITE, wallFont, type Draw } from './wall';
-import { bigLines, lit as litColor, rolling, type Show, type StageSetup, type StageShow } from './show';
+import { bigLines, drawKey, lit as litColor, rolling, type Show, type StageSetup, type StageShow } from './show';
 
 // LED 牆：整面都是燈珠。活動名稱、已報到人數、獎項、滾動的名字、得獎的那一位都用燈珠排出來；
 // 小字（部門、幾位得獎、說明）和一次抽很多位的名單用一般的字，才看得清楚。
@@ -24,6 +24,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const { host, frame } = setup;
   let show = setup.show;
   await document.fonts.load(`900 40px ${FONT}`, '抽獎中0123456789').catch(() => undefined);
+  if (setup.gone()) throw new Error('gone');
   wallFont(FONT);
   const wall = new Wall(setup, host, CELLS, () => setup.fail(true));
   const lost = () => setup.fail();
@@ -92,19 +93,19 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const apply = () => {
     const d = show.view === 'draw' ? show.draw : null;
     if (d) {
-      const key = `${d.id}:${d.phase}:${String(d.voided)}`, watched = d.phase === 'revealed' && was === `${d.id}:spinning`;
+      const key = drawKey(d), watched = d.phase === 'revealed' && was === `${d.id}:spinning`;
       was = `${d.id}:${d.phase}`;
       if (d.phase === 'ready') {
         const lines = d.image ? null : fits(d.prize, 3);
         light(lines !== null);
-        wall.play(`ready${key}${d.prize}`, lines ? lit(lines, () => AMBER, '#1d0510') : field(false, null, false));
+        wall.play(key, lines ? lit(lines, () => AMBER, '#1d0510') : field(false, null, false));
       } else if (d.phase === 'spinning') {
         light(d.single);
-        wall.play(`spin${key}`, d.single ? reel(d.sample) : lit([], () => AMBER, tone(show.brand, 0.3)), true);
+        wall.play(key, d.single ? reel(d.sample) : lit([], () => AMBER, tone(show.brand, 0.3)), true);
       } else {
         const lines = d.single && d.name ? fits(d.name, 3) : null;
         light(lines !== null);
-        wall.play(`won${key}`, field(d.live > 0, lines, d.voided), true);
+        wall.play(key, field(d.live > 0, lines, d.voided), true);
         if (watched && d.live > 0) wall.pop();
       }
       return;
