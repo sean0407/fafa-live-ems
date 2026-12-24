@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ASSET_MAX_BYTES, contrast } from '../packages/core/src/color';
 import { noisePng, makePng } from '../apps/api/test/png';
 import { writeFileSync } from 'node:fs';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast, openAdmin } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast, openAdmin, OWN_EVENT } from './helpers';
 
 // T05 主視覺（AC-PLT-09）：主色、logo、背景圖套用到舞台與參加者頁；後台可預覽；文字一定看得清楚；手機用的背景圖 60 KB 以內、晚一點才載入。
 
@@ -300,7 +300,7 @@ test('活動頁載入失敗可以重試或返回；晚回來的名單不會把�
   // 回列表再進來時讀取失敗：看得到原因，可以重試，也可以回列表
   await page.getByRole('button', { name: '← 回活動列表' }).click();
   mode = 'fail';
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByRole('button', { name: '← 回活動列表' })).toBeVisible();
   mode = 'pass';

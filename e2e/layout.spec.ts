@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin, OWN_EVENT } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // AC-UXD-02 的自動版面檢查。新頁面都要加進來。 @layout
@@ -410,7 +410,7 @@ for (const width of [320, 375]) {
     await expectMobileLayoutOk(stagePage);
     // 後台的獎項清單多了一個標示「加碼」的獎項
     await page.goto('/app/');
-    await page.getByRole('button', { name: '管理' }).click();
+    await page.getByRole('button', { name: OWN_EVENT }).click();
     await openAdmin(page, 'prizes');
     await expect(page.getByTestId('prize-bonus')).toBeVisible();
     await page.getByTestId('prize-bonus').scrollIntoViewIfNeeded();

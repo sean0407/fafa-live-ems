@@ -28,6 +28,7 @@ export interface FakeAdminOptions {
   /** 一場活動都沒有 */
   empty?: boolean;
   rehearsing?: boolean;
+  /** 分身的報到資料讀不到 */ brokenClone?: boolean;
   /** 每個獎項已經勾好的身分條件 */
   only?: string[];
   /** 還沒登入 */
@@ -137,6 +138,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: o.staff ? [org, { id: 'o2', name: '第二家公司', role: 'admin' }] : [org], platformAdmin: !!o.staff, invites: o.invited ? [{ id: 'i1', orgName: '另一家公司', expiresAt: '2099-01-01T00:00:00Z' }] : [] }); }
     if (path === '/api/events') return json({ events: o.empty ? [] : [event, ...others].sort((a, b) => b.event_date.localeCompare(a.event_date)) });
     if (path === '/api/events/demo' && route.request().method() === 'POST') return json({ event: { id: FAKE_ADMIN_EVENT } }, 201);
+    if (path === '/api/events/99999999-2222-4333-8444-555555555555/checkin') return o.brokenClone ? json({ error: '連不上。' }, 503) : json({ ...(answers['/checkin']!() as object), code: 'TEST2345', counts: { checkedIn: 12, total: people } });
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
     if (at !== null) asked.push(at + url.search);
     if (at === '/reconcile' && o.slowReconcile) await new Promise((r) => setTimeout(r, o.slowReconcile));
@@ -151,6 +153,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       return json({ preview: { rosterVersion: 1, staged, expected: staged, duplicates: [], codeClashes: [{ rows: [6], kept: 1, removable: 0 }], added: staged, updated: 0, unchanged: 0, removable: 0, removableSample: [], kept: 0,
         ask: [], askTotal: 0, trial: false, limit: 500, totalLimit: 550, currentTotal: people, walkIns: 0 } });
     }
+    if (at === '/rehearsal' && route.request().method() === 'POST') { o.rehearsing = true; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', created: true }, 201); }
     if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;

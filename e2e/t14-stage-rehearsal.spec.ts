@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin, OWN_EVENT } from './helpers';
 
 // T14：舞台配對（AC-LIV-02）與彩排（AC-LIV-03）。
 
@@ -213,8 +213,8 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   await page.setViewportSize({ width: 1280, height: 800 });
   // 活動列表不列分身
   await page.getByRole('button', { name: '← 回活動列表' }).click();
-  await expect(page.getByRole('button', { name: '管理' })).toHaveCount(1);
-  await page.getByRole('button', { name: '管理' }).click();
+  await expect(page.getByRole('button', { name: OWN_EVENT })).toHaveCount(1);
+  await page.getByRole('button', { name: OWN_EVENT }).click();
 
   // 正式活動的舞台沒有彩排標示
   const real = await organizer.newPage();

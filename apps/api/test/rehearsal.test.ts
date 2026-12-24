@@ -310,32 +310,54 @@ describe('後台總覽：準備到哪裡', () => {
   });
 });
 
-describe('放一份示範資料', () => {
-  it('一次建好名單、獎項、題目，彩排也開好、人都算已報到；是試用活動，到期前還沒到活動日', async () => {
-    const res = await api('POST', '/api/events/demo');
-    expect(res.status, res.text).toBe(201);
-    const id = res.json.event.id as string;
-    const ready = (await api('GET', `/api/events/${id}/ready`)).json;
-    expect(ready).toMatchObject({ status: 'draft', roster: 18, prizes: 3, questions: 3, rehearsing: true, checkin: { checkedIn: 0, total: 18 } });
-    const detail = (await api('GET', `/api/events/${id}`)).json;
-    expect(detail.event).toMatchObject({ name: '示範活動', trial: true });
+describe('示範活動（尾牙test）', () => {
+  const fresh = async (name: string) => { const user = await createUser('demo'); const res = await call('POST', '/api/orgs', { user, body: { name } }); expect(res.status, res.text).toBe(201); return { user, org: (res.json.org as { id: string }).id }; };
+  const events = (org: string) => admin<{ id: string; name: string }>('select id, name from events where org_id = $1 and rehearsal_of is null', [org]);
+
+  it('組織一建好就有一場：名單、獎項、題目、自助報到都好了，彩排開著，前兩桌已報到、第三桌還沒', async () => {
+    const { user, org } = await fresh('第一次用的公司');
+    const [ev, ...more] = await events(org);
+    expect([ev?.name, more.length]).toEqual(['尾牙test', 0]);
+    const id = ev!.id;
+    const get = async (path: string) => (await call('GET', path, { user, org })).json;
+    expect(await get(`/api/events/${id}/ready`)).toMatchObject({ status: 'draft', roster: 18, prizes: 3, questions: 3, selfCheckin: 'static', rehearsing: true, checkin: { checkedIn: 0, total: 18 } });
+    const detail = await get(`/api/events/${id}`);
+    expect(detail.event).toMatchObject({ trial: true });
     expect(new Date(detail.event.trial_delete_at as string).getTime()).toBeLessThan(Date.parse(detail.event.event_date as string));
-    expect((await api('GET', `/api/events/${detail.rehearsal}/ready`)).json).toMatchObject({ checkin: { checkedIn: 18, total: 18 }, prizes: 3 });
+    expect(await get(`/api/events/${detail.rehearsal}/ready`)).toMatchObject({ checkin: { checkedIn: 12, total: 18 }, prizes: 3, selfCheckin: 'static' });
+    const away = await admin<{ n: string }>('select a.employee_no as n from attendees a where a.event_id = $1 and not exists (select 1 from checkin_events c where c.attendee_id = a.id) order by a.short_id', [detail.rehearsal]);
+    expect(away.map((r) => r.n)).toEqual(['D013', 'D014', 'D015', 'D016', 'D017', 'D018']);
     // 照名單、照抽的順序
-    expect((await admin<{ n: string }>("select employee_no as n from attendees where event_id = $1 order by short_id limit 2", [id])).map((r) => r.n)).toEqual(['D001', 'D002']);
-    expect(((await api('GET', `/api/events/${id}/prizes`)).json.prizes as { name: string }[]).map((p) => p.name)).toEqual(['三獎 咖啡機', '二獎 平板電腦', '頭獎 雙人機票']);
+    expect((await admin<{ n: string }>('select employee_no as n from attendees where event_id = $1 order by short_id limit 2', [id])).map((r) => r.n)).toEqual(['D001', 'D002']);
+    expect(((await get(`/api/events/${id}/prizes`)).prizes as { name: string }[]).map((p) => p.name)).toEqual(['三獎 咖啡機', '二獎 平板電腦', '頭獎 雙人機票']);
   });
 
-  it('審查回歸：連按兩下、回應斷掉再按一次，打開的是同一場，不會多做一份', async () => {
-    await admin("update events set created_at = created_at - interval '1 hour' where org_id = $1", [orgId]);
-    const count = async () => Number((await admin<{ n: string }>("select count(*) as n from events where org_id = $1 and name = '示範活動'", [orgId]))[0]!.n);
-    const before = await count();
-    const ids = (await Promise.all([api('POST', '/api/events/demo'), api('POST', '/api/events/demo')])).map((r) => r.json.event.id as string);
-    expect((await api('POST', '/api/events/demo')).json.event.id).toBe(ids[0]);
-    expect(ids[1]).toBe(ids[0]);
-    // 正式的和它的彩排各一筆
-    expect(await count() - before).toBeLessThanOrEqual(2);
-    expect((await api('GET', `/api/events/${ids[0]}/ready`)).json).toMatchObject({ roster: 18, prizes: 3, questions: 3 });
+  it('每個組織各有一份，彼此看不到；按「試跑」打開的是自己那一場，不會多做；刪掉了再按會重新放一場', async () => {
+    const [a, b] = await Promise.all([fresh('甲'), fresh('乙')]);
+    const [mine] = await events(a.org), [theirs] = await events(b.org);
+    expect(mine!.id).not.toBe(theirs!.id);
+    expect((await call('GET', `/api/events/${theirs!.id}`, { user: a.user, org: a.org })).status).toBe(404);
+    const press = async () => (await call('POST', '/api/events/demo', { user: a.user, org: a.org })).json.event.id as string;
+    expect(await Promise.all([press(), press()])).toEqual([mine!.id, mine!.id]);
+    expect(await events(a.org)).toHaveLength(1);
+    await admin('delete from events where id = $1', [mine!.id]);
+    const again = await press();
+    expect((await events(a.org)).map((e) => e.id)).toEqual([again]);
+    expect((await call('GET', `/api/events/${again}/ready`, { user: a.user, org: a.org })).json).toMatchObject({ roster: 18, prizes: 3, questions: 3, rehearsing: true });
+  });
+
+  it('重新開始：清掉再開，又是 12 位已報到；彩排還開著時不會再報到一次', async () => {
+    const { user, org } = await fresh('重來的公司');
+    const id = (await events(org))[0]!.id;
+    const now = async () => (await call('GET', `/api/events/${id}`, { user, org })).json.rehearsal as string;
+    const here = async (of: string) => (await call('GET', `/api/events/${of}/ready`, { user, org })).json.checkin.checkedIn as number;
+    const first = await now();
+    expect((await call('POST', `/api/events/${id}/rehearsal`, { user, org, body: { demo: true } })).json).toMatchObject({ rehearsal: first, created: false });
+    expect((await call('DELETE', `/api/events/${id}/rehearsal?expect=${first}`, { user, org })).status).toBe(200);
+    expect((await call('POST', `/api/events/${id}/rehearsal`, { user, org, body: { demo: true } })).status).toBe(201);
+    const second = await now();
+    expect(second).not.toBe(first);
+    expect(await here(second)).toBe(12);
   });
 
   it('要登入而且是組織的人；別家公司看不到', async () => {

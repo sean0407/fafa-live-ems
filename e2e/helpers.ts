@@ -73,6 +73,9 @@ export async function accessToken(page: Page): Promise<string> {
   });
 }
 
+/** 活動列表上「自己建的那一場」的管理按鈕：每個組織一開始就有一場「尾牙test」，不算 */
+export const OWN_EVENT = /^管理：(?!尾牙test$)/;
+
 /** 用 Email 驗證碼登入後台，並建立組織。 */
 export async function loginAndCreateOrg(page: Page, email = uniqueEmail()): Promise<string> {
   await login(page, email);

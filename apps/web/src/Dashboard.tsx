@@ -12,7 +12,7 @@ import { AuditLog } from './AuditLog';
 import { EventDetail, STATUS_LABELS, type EventRow } from './EventDetail';
 import { trialDeleteText } from './DataPanel';
 import { trialDeleteSoon } from './trial';
-import { adminHash, adminPlace, daysUntil, type AdminPlace } from '@fafa/core';
+import { adminHash, adminPlace, daysUntil, type AdminPlace, type AdminTab } from '@fafa/core';
 
 interface Org { id: string; name: string; role: 'owner' | 'member' }
 interface PendingInvite { id: string; orgName: string; expiresAt: string }
@@ -119,7 +119,7 @@ export function Dashboard({ email }: { email: string }) {
   }
 
   /** 活動建立完成要打開它：如果這期間已經換了組織，就不要動現在的畫面。 */
-  const openIn = (gen: number) => (id: string) => { if (gen === generation.current) visit({ id, tab: 'home' }); };
+  const openIn = (gen: number) => (id: string, to: AdminTab = 'home') => { if (gen === generation.current) visit({ id, tab: to }); };
 
   const org = me?.org ?? null;
   // 打開一場活動時：整頁給這場活動用（自己的選單與標題），帳號、組織、成員那些在活動列表
@@ -254,8 +254,8 @@ function Events({ onOpen }: { onOpen: (id: string) => void }) {
           <button className="primary" disabled={busy}>建立活動</button>
         </div>
         <div className="row ev-demo">
-          <button type="button" disabled={busy} data-testid="demo-event" onClick={() => void demo()}>放一份示範資料</button>
-          <Help label="示範資料說明">建一場示範活動：18 位虛構的同仁、3 個獎項、3 題問答，彩排也開好了，馬上可以試抽。不影響你自己的活動。</Help>
+          <button type="button" disabled={busy} data-testid="demo-event" onClick={() => void demo()}>試跑尾牙test</button>
+          <Help label="尾牙test 說明">一場全部是假資料的活動：18 位同仁、3 個獎項、3 題問答，從報到、抽獎到問答都能跑完，也能重來。不影響你自己的活動。</Help>
         </div>
         {error && <p className="error" role="alert">{error}</p>}
       </form>

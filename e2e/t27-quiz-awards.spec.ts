@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin, OWN_EVENT } from './helpers';
 
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png`, fullPage: true }); };
 
@@ -263,7 +263,7 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
 
   // 後台的得獎清冊
   await page.goto('/app/');
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   const winners = page.getByTestId('winners-panel');
   await openAdmin(page, 'results');
   await expect(winners.getByTestId('winner-row').first()).toContainText('競賽');

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, talk, uniqueEmail, takeControl, openAdmin } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, talk, uniqueEmail, takeControl, openAdmin, OWN_EVENT } from './helpers';
 
 // T04：成員邀請與移除（AC-PLT-01）、即時連線的組織隔離（AC-PLT-02）、操作紀錄（AC-PLT-08）。
 
@@ -40,7 +40,7 @@ test('邀請、接受、移除：被移除的人開著的控台與後台馬上�
   await expectMobileLayoutOk(member);
   await member.getByRole('button', { name: '接受' }).click();
   await expect(member.getByRole('status')).toContainText('已加入');
-  await member.getByRole('button', { name: '管理' }).click();
+  await member.getByRole('button', { name: OWN_EVENT }).click();
   const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
@@ -141,14 +141,14 @@ test('移除的通知沒送到房間時，房間自己會在 1 分鐘內切斷�
   const member = await memberCtx.newPage();
   await login(member, memberEmail);
   await member.getByRole('button', { name: '接受' }).click();
-  await member.getByRole('button', { name: '管理' }).click();
+  await member.getByRole('button', { name: OWN_EVENT }).click();
   const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   // 擁有者自己的控台也開著，待會確認沒有被誤切
   const [ownerConsole] = await Promise.all([ownerCtx.waitForEvent('page'), (async () => {
     await owner.getByRole('button', { name: '活動', exact: true }).click();
-    await owner.getByRole('button', { name: '管理' }).click();
+    await owner.getByRole('button', { name: OWN_EVENT }).click();
     await owner.getByRole('link', { name: '開啟控台' }).click();
   })()]);
   await expect(ownerConsole.getByTestId('console-status')).toHaveText('已連線');

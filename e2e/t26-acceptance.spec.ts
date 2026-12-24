@@ -3,7 +3,7 @@ import jsQR from 'jsqr';
 import { DEFAULT_RULES } from '@fafa/core';
 import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
-import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin } from './helpers';
+import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin, OWN_EVENT } from './helpers';
 
 // T26：驗收對照時發現「功能有、測試沒量到」的幾條，補上直接的斷言。
 
@@ -27,7 +27,7 @@ function big5(text: string): Buffer {
 /** 重新整理後回到活動清單：再點進唯一的那一場 */
 async function reopenEvent(page: Page): Promise<void> {
   await page.goto('/app/');
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   await expect(page.getByTestId('event-status')).toBeVisible();
 }
 

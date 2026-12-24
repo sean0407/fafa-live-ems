@@ -93,6 +93,16 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 }
 @media (prefers-reduced-motion: reduce) { .adm-rail button, .hub-seat { transition: none; } }
 
+/* ===== 示範活動的「跑一場」 ===== */
+.run { list-style: none; counter-reset: run; margin: 0; padding: 0; display: grid; gap: 14px; }
+.run > li { counter-increment: run; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 12px; }
+.run > li > b::before { content: counter(run); display: inline-grid; place-items: center; width: 32px; height: 32px; margin-right: 8px; border-radius: 50%; background: var(--primary); color: var(--primary-text); font-variant-numeric: tabular-nums; }
+.run > li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.run-who { display: grid; gap: 6px; flex: 1 1 200px; min-width: 0; }
+.run-who ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.run-who li { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 559px) { .run > li { grid-template-columns: minmax(0, 1fr); } }
+
 /* ===== 活動列表 ===== */
 [data-testid="admin-top"] + .row { margin-top: 12px; }
 .ev-page { display: grid; gap: var(--space); }

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, OWN_EVENT } from './helpers';
 
 // T09：整輪取消、作廢與重抽（AC-DRW-05）、現場加碼（AC-DRW-06）、指定頒獎（AC-DRW-07）。
 
@@ -201,7 +201,7 @@ test('現場加碼：從按下「現場加碼」到舞台公布得獎者不到 3
   expect(await dbAdmin("select rules->'prize'->>'kind' as kind from draws where event_id = $1", [eventId])).toEqual([{ kind: 'bonus' }]);
   await expect(draw.getByTestId('draw-prizes').locator('li').first()).toContainText('加碼');
   await page.goto('/app/');
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   await openAdmin(page, 'prizes');
   await expect(page.getByTestId('prize-row')).toContainText('董事長加碼紅包');
   await expect(page.getByTestId('prize-bonus')).toHaveText('加碼');
@@ -313,7 +313,7 @@ test('加碼的回應沒回來：提醒先看清單，照原內容重送不會�
 
   // 後台替這個加碼獎項補上圖片，控台再選它：公告還是放得下
   await page.goto('/app/');
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   await openAdmin(page, 'prizes');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^上傳圖片：/ }).click()]);
   await chooser.setFiles({ name: 'prize.png', mimeType: 'image/png', buffer: Buffer.from(makePng(600, 600, (x, y) => [x % 256, y % 256, 90])) });

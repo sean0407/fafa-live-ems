@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectMobileLayoutOk, login, uniqueEmail } from './helpers';
+import { expectMobileLayoutOk, login, loginAndCreateOrg, openTab, takeControl, uniqueEmail } from './helpers';
 
 // 改版計畫的任務 A：新帳號登入之後，不讀說明、只用鍵盤，8 次按下之內在大螢幕的畫面上看到第一位得獎者。
 // 控台上的縮圖就是大螢幕現在的畫面；另外開舞台視窗（接投影機）要再多一次，這裡最後也驗。
@@ -33,8 +33,8 @@ test('任務 A：新帳號只用鍵盤，8 次按下之內抽出第一位；過�
   await page.keyboard.type('第一次用的公司');
   pressed.push('建立組織');
   await page.keyboard.press('Enter');
-  await press(page, page.getByTestId('demo-event'), '放一份示範資料');
-  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), press(page, page.getByRole('link', { name: '開啟彩排控台' }), '開啟彩排控台')]);
+  await press(page, page.getByRole('button', { name: '管理：尾牙test' }), '管理尾牙test');
+  const [consolePage] = await Promise.all([ctx.waitForEvent('page'), press(page, page.getByTestId('demo-run').getByRole('link', { name: '開啟彩排控台' }), '開啟彩排控台')]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await press(consolePage, consolePage.getByTestId('control-take'), '開場');
   const next = consolePage.getByTestId('draw-panel').locator('.next');
@@ -52,5 +52,88 @@ test('任務 A：新帳號只用鍵盤，8 次按下之內抽出第一位；過�
   expect(wrong).toEqual([]);
   await consolePage.setViewportSize({ width: 375, height: 740 });
   await expectMobileLayoutOk(consolePage);
+  await ctx.close();
+});
+
+test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題問答、得獎清冊，再重新開始', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  const wrong: string[] = [];
+  const watch = (c: typeof ctx) => { c.on('response', (r) => { if (r.status() >= 500) wrong.push(`${r.status()} ${r.url()}`); }); c.on('weberror', (e) => wrong.push(e.error().message)); };
+  watch(ctx);
+  const page = await ctx.newPage();
+  await loginAndCreateOrg(page);
+  await page.getByRole('button', { name: '管理：尾牙test' }).click();
+  const run = page.getByTestId('demo-run');
+  await expect(run.getByTestId('demo-count')).toHaveText('已報到 12／18 人');
+
+  // 1 開場
+  const [desk] = await Promise.all([ctx.waitForEvent('page'), run.getByRole('link', { name: '開啟彩排控台' }).click()]);
+  await expect(desk.getByTestId('console-status')).toHaveText('已連線');
+  await takeControl(desk);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), desk.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await stage.setViewportSize({ width: 1920, height: 1080 });
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
+
+  // 2 報到：照卡片上的第一位輸入
+  const [no, name] = (await run.getByRole('list', { name: '還沒報到的人' }).getByRole('listitem').first().innerText()).trim().split(/\s+/) as [string, string];
+  const link = (await run.getByTestId('demo-link').getAttribute('href'))!;
+  const phoneCtx = await browser.newContext({ viewport: { width: 375, height: 700 }, isMobile: true });
+  watch(phoneCtx);
+  const phone = await phoneCtx.newPage();
+  await phone.goto(link);
+  await phone.getByLabel('員工編號').fill(no);
+  await phone.getByLabel('姓名').fill(name);
+  await phone.getByTestId('self-form').getByRole('button', { name: '報到', exact: true }).click();
+  await expect(phone.getByTestId('attendee-checkin')).toHaveAttribute('data-checked', 'true', { timeout: 15_000 });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(run.getByTestId('demo-count')).toHaveText('已報到 13／18 人');
+
+  // 3 抽獎：先「準備抽」，之後每一步都是那顆最大的按鈕；三個獎共 6 個名額，抽到沒有獎為止
+  const next = desk.getByTestId('draw-panel').locator('.next');
+  await next.getByTestId('draw-next').click();
+  const rounds = [3, 1, 1, 1];
+  for (const [i, n] of rounds.entries()) {
+    await next.getByRole('button', { name: /開始抽獎|再抽/ }).first().click();
+    await next.getByRole('button', { name: '確定開始' }).click();
+    await next.getByRole('button', { name: '揭曉', exact: true }).click();
+    await expect(stage.getByTestId('draw-winner'), `第 ${i + 1} 輪`).toHaveCount(n, { timeout: 20_000 });
+    if (i < rounds.length - 1) { const big = next.locator('button.primary'); await expect(big).toBeEnabled({ timeout: 15_000 }); if (await big.getAttribute('data-testid') === 'draw-next') await big.click(); }
+  }
+
+  // 4 問答：三題都用手機作答，一路按大按鈕到結束
+  await openTab(desk, 'quiz');
+  const quiz = desk.getByTestId('quiz-console');
+  await quiz.getByTestId('quiz-start').click();
+  const now = quiz.getByTestId('quiz-now');
+  let answered = 0;
+  for (let step = 0; step < 40 && (await quiz.getByTestId('quiz-start').count()) === 0; step += 1) {
+    const phase = await now.getAttribute('data-phase').catch(() => null);
+    if (phase === null) break;
+    if (phase === 'open') {
+      const option = phone.getByTestId('quiz-option').first();
+      await option.click({ timeout: 20_000 });
+      await expect(phone.getByTestId('quiz-chosen')).toHaveAttribute('data-state', 'ok');
+      answered += 1;
+    }
+    // 倒數、收答案中：等它自己走到下一步
+    if (phase !== 'ready' && phase !== 'closing') await quiz.getByTestId('quiz-main').click();
+    await expect.poll(async () => (await quiz.getByTestId('quiz-start').count()) > 0 || `${await now.getAttribute('data-phase')} ${await now.getByTestId('quiz-main').textContent().catch(() => '')}`, { timeout: 45_000 }).not.toBe(`${phase} ${''}`);
+  }
+  expect(answered).toBe(3);
+  await expect(quiz.getByTestId('quiz-start')).toBeVisible();
+
+  // 5 結果：6 位得獎者都在清冊上
+  await run.getByRole('button', { name: '看得獎清冊' }).click();
+  await expect(page.getByTestId('winners-panel').getByTestId('winner-row')).toHaveCount(6);
+
+  // 重新開始：又是 12 位，QR 換成新的；舊的控台停住
+  await page.getByRole('button', { name: '回正式活動' }).click();
+  await run.getByRole('button', { name: '重新開始…' }).click();
+  await run.getByRole('button', { name: '確定重新開始' }).click();
+  await expect(run.getByTestId('demo-link')).not.toHaveAttribute('href', link, { timeout: 20_000 });
+  await expect(run.getByTestId('demo-count')).toHaveText('已報到 12／18 人');
+  expect(wrong).toEqual([]);
+  await phoneCtx.close();
   await ctx.close();
 });

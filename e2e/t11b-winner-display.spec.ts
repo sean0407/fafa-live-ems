@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, OWN_EVENT } from './helpers';
 
 // T11b：後台設定舞台上得獎者的顯示格式（AC-DRW-12）；名單字型檢查。
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
@@ -35,7 +35,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   expect((await dbAdmin("select settings->'winner' as w from events where id = $1", [eventId]))[0]!.w).toEqual({ show: 'name_no', mask: true });
   // 重新整理後還在
   await page.goto('/app/');
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   await openAdmin(page, 'winner');
   await expect(page.getByTestId('winner-show')).toHaveValue('name_no');
   await expect(page.getByTestId('winner-mask')).toBeChecked();

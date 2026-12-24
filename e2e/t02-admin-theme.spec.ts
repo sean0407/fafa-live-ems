@@ -43,7 +43,7 @@ test('後台外觀：四選一存在這台裝置、重新整理還在；活動�
     const worst = await worstTextContrast(page.getByTestId('admin-top'));
     expect(worst.ratio, `${theme} 頂列：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
     // 活動頁：主視覺預覽還是活動自己的主題（圓桌），不被後台外觀蓋掉
-    await page.getByRole('button', { name: '管理' }).first().click();
+    await page.getByRole('button', { name: /^管理：(?!尾牙test$)/ }).first().click();
     const stage = page.getByTestId('preview-stage');
     await openAdmin(page, 'look');
     await expect(stage).toHaveAttribute('data-theme', 'roundtable');

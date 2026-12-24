@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
+import { DEMO_NAME } from '../packages/core/src/demo';
 import { ADDONS } from '../packages/core/src/pricing';
 import { FAKE_ADMIN_EVENT, fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { csvFile, expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
@@ -20,7 +21,7 @@ async function open(page: Page, o: FakeAdminOptions = {}) {
   const fake = await fakeAdmin(page, o);
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '管理' }).click();
-  await expect(page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
+  await expect(o.name === DEMO_NAME ? page.getByTestId('demo-run') : page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
   return fake;
 }
 const FULL: FakeAdminOptions = {
@@ -198,6 +199,43 @@ for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const)
     }
   });
 }
+
+const DEMO: FakeAdminOptions = { name: DEMO_NAME, people: 18, prizes: 3, questions: 3, rehearsing: true };
+for (const width of [320, 375, 768, 1366]) {
+  test(`尾牙test 的「跑一場」（${width} 寬）：第一步不用捲就看得到，QR 掃得到，重新開始要先確認`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 700 ? 740 : 768 });
+    const fake = await open(page, { ...DEMO });
+    const run = page.getByTestId('demo-run');
+    await expect(run.getByRole('link', { name: '開啟彩排控台' })).toBeInViewport({ ratio: 1 });
+    await expect(run.getByTestId('demo-count')).toHaveText('已報到 12／18 人');
+    await expect(run.getByTestId('demo-link')).toHaveAttribute('href', /\/a\/TEST2345\?/);
+    expect((await run.getByTestId('demo-link').locator('svg').boundingBox())!.width).toBeGreaterThanOrEqual(130);
+    await expect(run.getByRole('list', { name: '還沒報到的人' }).getByRole('listitem')).toHaveCount(6);
+    await expectMobileLayoutOk(page);
+    // 總覽的圓桌不和它擠在同一頁
+    await expect(page.getByTestId('overview')).toHaveCount(0);
+    await shot(page, `demo-${width}`, true);
+    await run.getByRole('button', { name: '重新開始…' }).click();
+    await expect(run.getByRole('button', { name: '先不要' })).toBeFocused();
+    await shot(page, `demo-restart-${width}`, true);
+    await run.getByRole('button', { name: '確定重新開始' }).click();
+    await expect(page.getByText('重新開始了')).toBeVisible();
+    expect(fake.asked.some((x) => x.startsWith('/rehearsal?expect='))).toBe(true);
+    if (width === 1366) expect(await axeProblems(page)).toEqual([]);
+  });
+}
+
+test('「跑一場」：彩排結束後剩「開始」；QR 讀不到可以再試；自己的活動沒有這一塊', async ({ browser }) => {
+  const at = async (o: FakeAdminOptions) => { const ctx = await browser.newContext({ viewport: { width: 375, height: 740 } }); const page = await ctx.newPage(); await open(page, o); return page; };
+  const off = await at({ ...DEMO, rehearsing: false });
+  await off.getByTestId('demo-run').getByRole('button', { name: '開始' }).click();
+  await expect(off.getByTestId('demo-count')).toBeVisible();
+  const broken = await at({ ...DEMO, brokenClone: true });
+  await expect(broken.getByTestId('demo-run').getByRole('button', { name: 'QR 讀不到，再試一次' })).toBeVisible();
+  const mine = await at({ people: 18, rehearsing: true });
+  await expect(mine.getByTestId('demo-run')).toHaveCount(0);
+  for (const p of [off, broken, mine]) await p.context().close();
+});
 
 test('沒有活動時：示範資料的按鈕看得到，連不上時說得出原因', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

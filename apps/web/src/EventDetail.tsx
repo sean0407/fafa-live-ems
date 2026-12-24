@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
+import { CATEGORY_LABELS, daysUntil, DEMO_NAME, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
@@ -20,6 +20,7 @@ import { lastMinute, OrderPanel } from './Order';
 import { DataPanel, trialDeleteText } from './DataPanel';
 import { trialDeleteSoon } from './trial';
 import { EventOverview, EventRail, type EventView } from './EventHub';
+import { DemoRun } from './DemoRun';
 
 export interface EventRow {
   id: string; code: string; name: string; event_date: string; starts_at: string | null; status: string; trial: boolean; shard_count: number | null;
@@ -64,7 +65,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   id: string;
   /** 現在在哪一頁（記在網址，由外層管） */
   tab: AdminTab; onTab: (tab: AdminTab, /** 換掉網址這一筆，不多一步「上一頁」 */ replace?: boolean) => void;
-  onBack: () => void; onOpen: (id: string) => void;
+  onBack: () => void; onOpen: (id: string, to?: AdminTab) => void;
 }) {
   const [data, setData] = useState<Detail | null>(null);
   const [notice, setNotice] = useState('');
@@ -233,6 +234,22 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
     setNotice(text);
     await load(query);
   });
+  /** 示範活動重來一次：清掉現在的彩排，再開一個新的（同樣只有前兩桌的人先到） */
+  const restartDemo = () => act(async () => {
+    const clone = data.rehearsal;
+    try {
+      if (clone) {
+        await api(`/events/${id}/rehearsal?expect=${clone}`, { method: 'DELETE' });
+        await forgetLocalEvent(clone);
+      }
+      await api(`/events/${id}/rehearsal`, { method: 'POST', body: JSON.stringify({ demo: true }) });
+    } catch (e) {
+      // 可能清掉了但還沒重開、或別人剛重開過：重讀，畫面照現在的樣子
+      reload();
+      throw e;
+    }
+    return '重新開始了，請按「開啟彩排控台」。';
+  });
   const endConfirm = (
     <div className="warn stack" role="alertdialog" aria-label="確認結束彩排">
       <span>結束彩排會把彩排用的名單副本，以及彩排時的報到、抽獎、問答紀錄<strong>全部清除</strong>，開著的彩排控台與舞台會停止。正式活動不受影響。</span>
@@ -283,7 +300,10 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         {notice && <p className="notice" role="status">{notice}</p>}
 
         <div className="adm-home" hidden={view !== 'home'}>
-          {view === 'home' && <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} rehearsal={data.rehearsal ?? null} onSeat={seat} onWinners={() => go('live', 'winners-panel', 'results')} onReconcile={() => go('live', 'reconcile-panel', 'live')} status={event.status} onStale={reload} />}
+          {/* 示範活動什麼都備好了，不用再看還差什麼：總覽換成照著做就跑完一場的步驟 */}
+          {view === 'home' && (event.name === DEMO_NAME && !rehearsing && event.status === 'draft'
+            ? <DemoRun rehearsal={data.rehearsal ?? null} busy={busy} onRestart={() => void restartDemo()} onResults={() => onOpen(data.rehearsal!, 'results')} />
+            : <EventOverview key={loads} id={id} look={data.look} clone={rehearsing} rehearsal={data.rehearsal ?? null} onSeat={seat} onWinners={() => go('live', 'winners-panel', 'results')} onReconcile={() => go('live', 'reconcile-panel', 'live')} status={event.status} onStale={reload} />)}
         </div>
 
         <div hidden={view !== 'roster'}>{has('roster') && <>

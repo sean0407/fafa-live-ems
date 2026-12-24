@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast, openAdmin } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, paintsColor, takeControl, worstTextContrast, openAdmin, OWN_EVENT } from './helpers';
 
 // T02：四種主題（圓桌 roundtable、號外 newspaper、轉播 broadcast、摸彩券 ticket）。切主題後舞台、參加者手機真的換。
 // 設 SHOTS=資料夾 會把截圖存下來（舞台 1920×1080 與 1280×720、手機 320 與 375），存完要逐張看過。
@@ -135,7 +135,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   }
 
   // 重新整理後台再進這場活動：選的主題還在
-  const reopen = async () => { await page.goto('/app/'); await page.getByRole('button', { name: '管理' }).click(); await openAdmin(page, 'look'); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
+  const reopen = async () => { await page.goto('/app/'); await page.getByRole('button', { name: OWN_EVENT }).click(); await openAdmin(page, 'look'); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
   await reopen();
   await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '圓桌' })).toBeChecked();
   await saveTheme(page, 'newspaper');

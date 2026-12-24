@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
-  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
+  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_HERE, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
   maskName, normalizeHex, publicLook, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
@@ -1731,6 +1731,8 @@ auth.post('/orgs', async (c) => {
     const [row] = await q<{ id: string }>('select app.create_org($1) as id', [name]);
     return { id: row!.id, name, role: 'owner' as const };
   });
+  // 每個組織一開始就有一場可以跑完的「尾牙test」。放不成不影響建立組織：活動列表的按鈕可以再放一次
+  await demoEvent(c.env, { userId: user.id, orgId: org.id }).catch((e: unknown) => console.error(JSON.stringify({ at: 'demo_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })));
   return c.json({ org }, 201);
 });
 
@@ -1812,19 +1814,23 @@ orgScoped.post('/events', async (c) => {
   return c.json({ event }, 201);
 });
 
+/** 示範活動的彩排：前兩桌的人先報到，其他人留給測試的人用手機報到。走參加者自助報到的同一個函式，不另外開後門。 */
+const demoArrivals = (q: Query, code: string) => q(
+  "select app.self_checkin($1, p->>'employeeNo', p->>'name', 'demo-first-arrivals', gen_random_uuid(), true) from jsonb_array_elements($2::jsonb) as p",
+  [code, JSON.stringify(DEMO_ROSTER.slice(0, DEMO_HERE))]);
+
 /**
- * 放一份示範資料：一次建好名單、獎項、題目，並開好彩排（名單上的人都算已報到），馬上可以試抽。
+ * 示範活動（尾牙test）：一次建好名單、獎項、題目，打開自助報到，並開好彩排，從報到到問答可以跑完一場。
+ * 這個組織已經有一場還在準備的就用那一場，不再多做一份（連按兩下、回應斷掉再按也一樣）。
  * 和自己建立的活動一樣是試用活動，資料走同一套檢查與資料庫函式；全部在同一筆交易裡，不會只建一半。
  */
-orgScoped.post('/events/demo', async (c) => {
-  const org = c.get('org');
+async function demoEvent(env: Env, ctx: { userId: string; orgId: string }): Promise<string> {
   const date = new Date(Date.now() + 8 * 3600_000 + DEMO_DAYS_AHEAD * 86_400_000).toISOString().slice(0, 10);
-  const event = await withTx(c.env, dbCtx(c), async (q) => {
-    // 連按兩下、或做好了但回應在路上斷掉再按一次：打開剛剛那一場，不再多做一份
-    await q('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`demo:${org.id}`]);
-    const [just] = await q<{ id: string }>("select id from events where org_id = $1 and name = $2 and event_date = $3 and status = 'draft' and rehearsal_of is null and created_at > clock_timestamp() - interval '2 minutes' order by created_at desc limit 1", [org.id, DEMO_NAME, date]);
-    if (just) return { id: just.id };
-    const [row] = await q<{ id: string }>('insert into events (org_id, code, name, event_date) values ($1, $2, $3, $4) returning id', [org.id, randomEventCode(), DEMO_NAME, date]);
+  return withTx(env, ctx, async (q) => {
+    await q('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`demo:${ctx.orgId}`]);
+    const [have] = await q<{ id: string }>("select id from events where org_id = $1 and name = $2 and status = 'draft' and rehearsal_of is null order by created_at desc limit 1", [ctx.orgId, DEMO_NAME]);
+    if (have) return have.id;
+    const [row] = await q<{ id: string }>('insert into events (org_id, code, name, event_date) values ($1, $2, $3, $4) returning id', [ctx.orgId, randomEventCode(), DEMO_NAME, date]);
     const id = row!.id;
     await q("select app.audit_write('event.create', $1, '{\"demo\": true}')", [id]);
     const people = DEMO_ROSTER.map((p) => ({ employee_no: p.employeeNo, name: p.name, department: p.department, table_label: p.table, category: 'employee', lottery_eligible: true, tags: [] }));
@@ -1832,10 +1838,17 @@ orgScoped.post('/events/demo', async (c) => {
     for (const p of DEMO_PRIZES) await q('select app.prize_save($1, null, $2, $3, $4, null, null, $5, $6::jsonb, null)', [id, p.name, p.quantity, p.perDraw, p.animation, JSON.stringify(p.rules)]);
     const [quiz] = await q<{ id: string }>('select app.quiz_save($1, null, $2, null) as id', [id, DEMO_QUIZ.name]);
     await q('select app.quiz_set_questions($1, $2, $3::jsonb, 1)', [id, quiz!.id, JSON.stringify(DEMO_QUIZ.questions)]);
-    await q('select app.rehearsal_start($1, $2, true)', [id, randomEventCode()]);
-    return { id };
+    await q("select app.set_live_options($1, 'static', 'full')", [id]);
+    const code = randomEventCode();
+    await q('select app.rehearsal_start($1, $2, false)', [id, code]);
+    await demoArrivals(q, code);
+    return id;
   });
-  return c.json({ event }, 201);
+}
+
+orgScoped.post('/events/demo', async (c) => {
+  const id = await demoEvent(c.env, { userId: c.get('user').id, orgId: c.get('org').id });
+  return c.json({ event: { id } }, 201);
 });
 
 /** 修改活動的名稱、日期、開始時間。 */
@@ -1890,14 +1903,18 @@ orgScoped.post('/events/:id/copy', async (c) => {
 
 /**
  * 開始彩排（AC-LIV-03）：把這場活動複製成彩排用的分身（名單、獎項、題庫、主視覺），之後控台與舞台對分身操作。
- * 已經有分身就回傳同一個。allHere：名單上的人都算已報到。
+ * 已經有分身就回傳同一個。allHere：名單上的人都算已報到。demo：示範活動重來一次，只有前兩桌的人先報到。
  */
 orgScoped.post('/events/:id/rehearsal', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
-  const [row] = await withTx(c.env, dbCtx(c), (q) =>
-    q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
+  const code = randomEventCode();
+  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
+    const made = await q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, code, body.allHere === true]);
+    if (body.demo === true && made[0]!.v.created) await demoArrivals(q, code);
+    return made;
+  });
   return c.json({ rehearsal: row!.v.id, created: row!.v.created }, row!.v.created ? 201 : 200);
 });
 

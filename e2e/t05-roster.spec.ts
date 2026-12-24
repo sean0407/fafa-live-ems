@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { ROSTER_TEMPLATE } from '../packages/core/src/roster';
 import { readXlsx, writeXlsx } from '../packages/core/src/xlsx';
-import { createEvent, csvFile, loginAndCreateOrg, paintsColor, openAdmin } from './helpers';
+import { createEvent, csvFile, loginAndCreateOrg, paintsColor, openAdmin, OWN_EVENT } from './helpers';
 
 // T05：名單範本、匯入（欄位對應、逐列檢查、預覽、復原）、身分證字號擋下、試用 20 人上限、修改與複製活動、開放報到。
 const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別'];
@@ -192,7 +192,7 @@ test('試用活動 20 人上限、修改與複製活動、開放報到（AC-PLT-
   await expect(page.getByRole('heading', { name: '改名後的尾牙' })).toBeVisible();
   await expect(page.getByText('2027-02-05 18:30 開始')).toBeVisible();
   await page.goto('/app/');
-  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByRole('button', { name: OWN_EVENT }).click();
   await openAdmin(page, 'settings');
   await expect(page.getByText('2027-02-05 18:30 開始')).toBeVisible();
 
