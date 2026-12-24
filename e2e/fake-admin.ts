@@ -97,14 +97,16 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       tiers: TIERS.map((t) => ({ ...t, open: true })), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
     }) } : {}),
     '/watch': () => {
-      const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+      // 同一個「現在」：分開取的話差幾毫秒，「6 分鐘」就會變成 5 分鐘
+      const t = Date.now();
+      const ago = (min: number) => new Date(t - min * 60_000).toISOString();
       const bad = o.watch === 'bad';
       const down = o.watch === 'down';
       const oops = (n: number) => Array.from({ length: n }, (_, i) => ({ name: i ? 'RangeError' : 'TypeError', place: `index-DkPq81xZ.js:${i + 1}:${10_000 + i}`, count: 3 + i, at: ago(4 + i) }));
       const mail = o.long ? 'alexandria.montgomery-fitzgerald@international-events.example.test' : 'host@example.test';
       const base = { name: null, where: mail, os: 'Windows', holder: false, paired: false, errors: [], seenAt: ago(0) };
       return {
-        now: new Date().toISOString(), status, room: !down, offline: false,
+        now: ago(0), status, room: !down, offline: false,
         devices: !o.watch ? [] : [
           ...(down ? [] : [
             ...(bad ? [{ ...base, id: 'stage:p', kind: 'stage', where: null, paired: true, state: 'dropped', seenAt: ago(3) }] : []),
