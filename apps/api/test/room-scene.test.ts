@@ -387,12 +387,12 @@ describe('房間：舞台回報現在真的在放什麼（控台縮圖用）', (
     const r = makeRoom();
     const stage = await r.join('stage');
     expect(greeted(stage)).toMatchObject({ report: true });
-    await say(r, stage, { s: 'hold', video: true, junk: 'x' });
-    await say(r, stage, { s: 'hold', video: true });
-    expect(told(r.holder)).toEqual([[null], [{ s: 'hold', video: true }]]);
+    await say(r, stage, { s: 'hold', video: 11, junk: 'x' });
+    await say(r, stage, { s: 'hold', video: 11 });
+    expect(told(r.holder)).toEqual([[null], [{ s: 'hold', video: 11 }]]);
     expect(told(r.stage)).toEqual([]);
     expect(told(r.station)).toEqual([]);
-    expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'hold', video: true }] });
+    expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'hold', video: 11 }] });
     await r.room.webSocketClose(stage as never, 1001, '', true);
     expect(told(r.holder).at(-1)).toEqual([]);
   });
@@ -405,8 +405,14 @@ describe('房間：舞台回報現在真的在放什麼（控台縮圖用）', (
     const tk = await signRoomToken(secretFromString(SECRET), { e: EVENT, r: 'stage', u: USER, i: x - 600, x } as never);
     await r.room.webSocketMessage(stage as never, JSON.stringify({ t: 'hello', v: 1, tk }));
     expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'image', i: REF, flat: true }] });
-    stage.serializeAttachment({ ...stage.deserializeAttachment(), openedAt: Date.now() - 120_000 });
+    stage.serializeAttachment({ ...stage.deserializeAttachment(), openedAt: Date.now() - 120_000, saidAt: Date.now() - 120_000 });
     expect(greeted(await r.join('console'))).toMatchObject({ stages: [] });
+    // 審查回歸：剛醒來、心跳還沒到就先回報：它說話了就算連著，控台馬上知道
+    const before = told(r.holder).length;
+    await say(r, stage, { s: 'hold', held: 'd1' });
+    expect(told(r.holder).slice(before)).toEqual([[{ s: 'hold', held: 'd1' }]]);
+    await say(r, stage, { s: 'image', i: REF });
+    stage.serializeAttachment({ ...stage.deserializeAttachment(), saidAt: Date.now() - 120_000 });
     Object.assign(stage, { pinged: Date.now() });
     expect(greeted(await r.join('console'))).toMatchObject({ stages: [{ s: 'image' }] });
   });

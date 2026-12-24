@@ -27,6 +27,8 @@ export interface Attachment {
   os?: string;
   /** 舞台回報的「現在真的在放什麼」 */
   shown?: StageShown;
+  /** 舞台最後一次說話（打招呼、回報）的時間（epoch 毫秒） */
+  saidAt?: number;
   /** 分片房間的編號（只有 RoomShard 的連線有） */
   shard?: number;
   /** 連線憑證到期時間（epoch 秒） */

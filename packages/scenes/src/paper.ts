@@ -11,15 +11,16 @@ export class Paper {
   private bits: number[][] = [];
   private tick;
   /** 自己記有沒有跑不動：彩紙太慢只收掉彩紙，不能讓整個場景跟著停 */
-  private own: Still = { still: false };
+  private own: Still;
   constructor(private host: HTMLElement, private setup: Still) {
     this.el.className = 'scene-paper';
     this.el.setAttribute('aria-hidden', 'true');
     host.append(this.el);
+    this.own = { still: false, light: setup.light, get away() { return setup.away; } };
     this.tick = ticker(() => this.frame(), this.own, () => false);
     this.size();
   }
-  size() { this.el.width = this.host.clientWidth; this.el.height = this.host.clientHeight; }
+  size() { this.el.width = this.host.clientWidth; this.el.height = this.host.clientHeight; this.tick.wake(); }
   pop(seed: number) {
     if (this.setup.still || this.own.still) return;
     const r = seeded(seed * 131 + 7);

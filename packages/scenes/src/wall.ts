@@ -68,6 +68,7 @@ export class Wall {
   dispose() { this.off.abort(); this.tick.stop(); this.gl.getExtension('WEBGL_lose_context')?.loseContext(); this.el.remove(); }
   size() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
+    if (this.setup.light) this.d = Math.min(this.d, sharp(this.setup, w, 2));
     this.el.width = Math.round(w * this.d); this.el.height = Math.round(h * this.d);
     this.gl.viewport(0, 0, this.el.width, this.el.height);
     this.cell = Math.max(2, Math.round((this.cells ? w / this.cells : w < 700 ? 2.5 : Math.max(5, w / 280)) * this.d));

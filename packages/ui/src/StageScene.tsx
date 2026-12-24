@@ -77,7 +77,7 @@ export function StageScene({ kind, show, light = false, onLive, onGone }: { kind
     const sized = new ResizeObserver(() => made?.size());
     sized.observe(el);
     // 縮圖捲出畫面就停，回來再接著演
-    const near = light ? new IntersectionObserver(([e]) => { const away = !e?.isIntersecting; if (setup.away === away) return; setup.away = away; if (!away) made?.set(latest.current); }) : null;
+    const near = light ? new IntersectionObserver(([e]) => { const away = !e?.isIntersecting; if (setup.away === away) return; setup.away = away; if (!away) { made?.set(latest.current); made?.size(); } }) : null;
     near?.observe(el);
     return () => { sized.disconnect(); near?.disconnect(); drop(); };
   }, [kind, round, still, light]);

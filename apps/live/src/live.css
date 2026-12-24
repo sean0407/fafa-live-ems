@@ -150,6 +150,9 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
   .work-backup { margin-top: 16px; }
   .work > .stage-mini { position: absolute; top: 0; left: 0; width: max(360px, var(--stage-w)); }
   .stage-mini-note { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  /* 只有一行：名稱太長時縮名稱，紅字的提醒一定看得到 */
+  .stage-mini-note > :is(strong, span):not(.muted, .stage-mini-odd) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stage-mini-note > .stage-mini-odd { flex: 0 0 auto; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
   .work-tabs { margin-left: calc(max(360px, var(--stage-w)) + 24px); }
   .panel { grid-template-columns: max(360px, var(--stage-w)) minmax(0, 1fr); gap: 24px; align-items: start; }
   .panel > .next { grid-column: 1; margin-top: calc(max(360px, var(--stage-w)) * 9 / 16 + 30px - 46px + 12px); }

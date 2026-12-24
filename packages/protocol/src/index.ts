@@ -23,8 +23,9 @@ export const stageImageUrl = (eventId: string, ref: string): string => `/api/loo
 export interface StageImage { id: string; name: string; ref: string; image: string }
 
 /** 客戶端送給伺服器 */
-/** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張；flat：這台是平面版；video：正在播救場影片 */
-export interface StageShown { s: Scene; i?: string; flat?: true; video?: true }
+/** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
+ * held：有人在這台按了救場時，正在轉動的那一輪（抽獎編號） */
+export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string }
 
 export type ClientMessage =
   /**
@@ -237,7 +238,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (o.t === 'shown' && o.on && typeof o.on === 'object') {
     const v = o.on as Record<string, unknown>;
     if (!isScene(v.s) || (v.i !== undefined && !isStageImageRef(v.i))) return null;
-    return { t: 'shown', on: { s: v.s, ...(isStageImageRef(v.i) ? { i: v.i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(v.video === true ? { video: true } : {}) } };
+    return { t: 'shown', on: { s: v.s, ...(isStageImageRef(v.i) ? { i: v.i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}) } };
   }
   if (
     o.t === 'answer' &&

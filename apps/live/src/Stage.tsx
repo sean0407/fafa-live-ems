@@ -296,7 +296,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
-  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered ? { video: true } : {}) });
+  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';

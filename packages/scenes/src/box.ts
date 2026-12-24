@@ -169,8 +169,8 @@ export class Pile {
   private grown() { return this.phone ? (this.w * 0.86) / this.tw : Math.min((this.w * 0.5) / this.tw, (this.h * 0.38) / this.th); }
   private frame(dt: number, now: number) {
     const { g, tw, th, d } = this;
-    // 一步最多 16 毫秒，慢的電腦分兩步走，券才不會穿過牆
-    const steps = dt > 0.017 ? 2 : 1;
+    // 一步最多 16 毫秒，慢的電腦分兩步走，券才不會穿過牆；縮圖畫得少，要多走幾步才和大螢幕一樣快
+    const steps = this.setup.light ? Math.max(1, Math.ceil(dt * 61)) : dt > 0.017 ? 2 : 1;
     for (let i = 0; i < steps; i += 1) Engine.update(this.engine, Math.min(1000 / 61, Math.max(6, (dt * 1000) / steps)));
     g.setTransform(d, 0, 0, d, 0, 0);
     g.clearRect(0, 0, this.w, this.h);

@@ -101,7 +101,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   go(); tick.wake();
   return {
     set(next) { show = next; if (show.view !== 'rest') apply(false); else paper.clear(); go(); tick.wake(6000); },
-    size() { hall.resize(); paper.size(); tick.wake(); },
+    size() { if (setup.light) hall.r.setPixelRatio(Math.min(hall.r.getPixelRatio(), sharp(setup, host.clientWidth, 1.5))); hall.resize(); paper.size(); tick.wake(); },
     stop() { el.removeEventListener('webglcontextlost', lost); tick.stop(); paper.dispose(); hall.dispose(); el.remove(); frame.style.removeProperty('--led'); },
   };
 }

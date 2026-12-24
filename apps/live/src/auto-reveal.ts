@@ -35,7 +35,7 @@ export interface AutoRevealInput {
   unsynced: boolean; online: boolean;
   /** 大螢幕正在放救場畫面 */
   held: boolean;
-  /** 救場持續多久才把這一輪改成手動（毫秒）；舞台回報的會慢一點到，等久一點才算 */
+  /** 救場持續多久才把這一輪改成手動（毫秒） */
   settle: number;
   /** 現在可以送請求（沒有別的請求在跑、面板讀好了） */
   idle: boolean;

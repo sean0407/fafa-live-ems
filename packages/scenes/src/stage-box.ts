@@ -44,7 +44,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       if (d?.phase === 'spinning') {
         if (!setup.still) {
           pile.toss((turn += 1), 0.66);
-          tossing = setInterval(() => { if (!document.hidden) pile.toss((turn += 1), 0.66); }, TOSS_MS);
+          tossing = setInterval(() => { if (!document.hidden && !setup.away) pile.toss((turn += 1), 0.66); }, TOSS_MS);
         }
       }
       if (watched && d.live > 0) paper.pop(d.id.length + d.live * 17);

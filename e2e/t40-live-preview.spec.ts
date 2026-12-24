@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, fakeRef, serveConsole, type FakeOptions } from './fake-console';
@@ -70,10 +70,14 @@ test('舞台回報什麼，縮圖就是什麼：自己按的救場、救場影�
   await expect(odd).toHaveText('舞台現在放的是「救場」');
   // 控台指定的還是待機，按鈕不跟著跳
   await expect(page.getByTestId('console-scene')).toHaveText('待機');
-  // 舞台在播影片：這台也有同一支就一起播（沒有聲音），不然顯示內建的畫面
-  fake.say({ t: 'stages', v: [{ s: 'hold', video: true }] });
+  // 舞台在播影片：這台也有同一支就一起播（沒有聲音），沒有或不是同一支就顯示內建的畫面
+  const size = statSync('e2e/fixtures/rescue.mp4').size;
+  fake.say({ t: 'stages', v: [{ s: 'hold', video: size + 1 }] });
   await expect(mini.getByTestId('stage-live-clip')).toHaveCount(0);
   await page.getByTestId('rescue-file').setInputFiles('e2e/fixtures/rescue.mp4');
+  await expect(page.getByTestId('rescue-card')).toHaveAttribute('data-has', 'yes');
+  await expect(mini.getByTestId('stage-live-clip')).toHaveCount(0);
+  fake.say({ t: 'stages', v: [{ s: 'hold', video: size }] });
   await expect(mini.getByTestId('stage-live-clip')).toBeVisible();
   expect(await mini.getByTestId('stage-live-clip').evaluate((v: HTMLVideoElement) => v.muted)).toBe(true);
   fake.say({ t: 'stages', v: [{ s: 'standby', flat: true }] });
@@ -118,16 +122,100 @@ test('舞台換了畫面就回報；房間沒說要就不送（舊版房間會�
   expect(old.fake.shown).toEqual([]);
 });
 
-test('另一台電腦的舞台自己按了救場：這一輪不會自動揭曉', async ({ context }) => {
+test('另一台電腦的舞台自己按了救場：按一下就收起來，這一輪也不會自動揭曉', async ({ context }) => {
   test.setTimeout(120_000);
-  const { page, fake } = await openConsole(context, { autoReveal: 8, stages: [{ s: 'standby' }] });
+  const { page, fake } = await openConsole(context, { autoReveal: 5, stages: [{ s: 'standby' }] });
   const reveals: string[] = [];
   page.on('request', (r) => { if (r.url().endsWith('/draw/reveal')) reveals.push(r.url()); });
   await spin(page);
+  fake.say({ t: 'stages', v: [{ s: 'hold', held: 'd1' }] });
+  await page.waitForTimeout(300);
   fake.say({ t: 'stages', v: [{ s: 'draw' }] });
-  await page.waitForTimeout(1000);
-  fake.say({ t: 'stages', v: [{ s: 'hold' }] });
-  await page.waitForTimeout(12_000);
+  await page.waitForTimeout(9000);
   expect(reveals).toEqual([]);
   await expect(page.getByTestId('draw-spinning')).toBeVisible();
+});
+
+test('審查回歸：舞台的網路慢，控台手上還是上一輪的救場回報：新的一輪照樣自動揭曉', async ({ context }) => {
+  test.setTimeout(120_000);
+  const b = await openConsole(context, { autoReveal: 5, stages: [{ s: 'hold', held: 'd0' }] });
+  await spin(b.page);
+  await expect(b.page.getByTestId('draw-spinning')).toHaveCount(0, { timeout: 20_000 });
+});
+
+test('舞台按救場時回報是哪一輪；還沒開始轉的不算', async ({ context }) => {
+  const page = await context.newPage();
+  const fake = await fakeConsole(page, { report: true });
+  await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
+  await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
+  const press = async () => { await page.mouse.move(600, 300); await page.mouse.move(640, 340); await page.getByTestId('stage-rescue-toggle').click(); };
+  const prize = { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
+  fake.say({ t: 'scene', s: 'draw' });
+  fake.say({ t: 'draw', d: { phase: 'ready', prize, count: 1, eligible: 9 } });
+  await press();
+  await expect.poll(() => fake.shown.at(-1)).toEqual({ s: 'hold' });
+  fake.say({ t: 'draw', d: { phase: 'spinning', prize, count: 1, id: 'd1', seq: 1, round: 1, sample: ['王小明'] } });
+  await expect.poll(() => fake.shown.at(-1)).toEqual({ s: 'draw' });
+  await press();
+  await expect.poll(() => fake.shown.at(-1)).toEqual({ s: 'hold', held: 'd1' });
+});
+
+test('審查回歸：名稱很長時紅字提醒還是看得到；舞台還停在上一張圖片也會說', async ({ context }) => {
+  for (const width of [1366, 375, 320]) {
+    const { page, fake, odd } = await openConsole(context, { theme: 'newspaper', images: 2, stages: [] }, width);
+    fake.say({ t: 'quiz', v: { game: 'g1', name: '公司創立二十週年暨歲末感恩晚會全體同仁一起來挑戰的超級無敵小學堂決賽', total: 5, step: 1, phase: 'lobby', idx: -1, round: 1 } });
+    fake.say({ t: 'scene', s: 'quiz' });
+    await expect(odd).toHaveText('沒有舞台連線，這是預覽');
+    const whole = () => odd.evaluate((el) => { const a = el.getBoundingClientRect(), b = el.closest('.stage-mini')!.getBoundingClientRect(); return a.right <= b.right + 1 && a.left >= b.left - 1 && el.scrollWidth <= el.clientWidth + 1 && a.width > 100; });
+    expect(await whole(), `${width}`).toBe(true);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/note-${width}.png` });
+    if (width < 700) await expectMobileLayoutOk(page);
+    fake.say({ t: 'scene', s: 'image', i: fakeRef(1) });
+    fake.say({ t: 'stages', v: [{ s: 'image', i: fakeRef(0) }] });
+    await expect(odd).toHaveText('舞台現在放的是「贊助商感謝頁 1」');
+    expect(await whole(), `${width} 圖片`).toBe(true);
+    await page.close();
+  }
+});
+
+test('審查回歸：縮圖捲出畫面後，場景、彩紙、拋券都停', async ({ context }) => {
+  const page = await context.newPage();
+  await drawAnyway(page);
+  await page.setViewportSize({ width: 375, height: 700 });
+  const fake = await fakeConsole(page, { solid: true, theme: 'ticket', stages: [{ s: 'draw' }] });
+  await page.goto(`${base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('stage-live').getByTestId('stage-scene')).toHaveAttribute('data-live', 'box', { timeout: 60_000 });
+  await spin(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { drawn: number };
+    w.drawn = 0;
+    const real = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.closest('.stage-live')) w.drawn += 1; real.apply(this, a); };
+  });
+  const drawn = async () => { await page.evaluate(() => { (window as unknown as { drawn: number }).drawn = 0; }); await page.waitForTimeout(1500); return page.evaluate(() => (window as unknown as { drawn: number }).drawn); };
+  await page.getByTestId('stage-live').scrollIntoViewIfNeeded();
+  expect(await drawn()).toBeGreaterThan(0);
+  await page.addStyleTag({ content: 'body { padding-bottom: 3000px; }' });
+  // 揭曉、撒彩紙的同時捲走
+  await page.evaluate(() => { const w = window as unknown as { paper: number }; w.paper = 0; const real = CanvasRenderingContext2D.prototype.clearRect; CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.className === 'scene-paper') w.paper += 1; real.apply(this, a); }; });
+  const paper = () => page.evaluate(() => (window as unknown as { paper: number }).paper);
+  fake.say({ t: 'draw', d: { phase: 'revealed', prize: { id: 'p0', name: '三獎', animation: 'slot', image: null, quantity: 1, left: 0, kind: 'normal', provider: null }, count: 1, id: 'd1', seq: 1, round: 1, winners: [{ id: 'w1', n: '王小明', d: '業務部' }] } });
+  await expect.poll(paper, { intervals: [50] }).toBeGreaterThan(3);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(400);
+  expect(await drawn()).toBe(0);
+  await page.getByTestId('stage-live').scrollIntoViewIfNeeded();
+  expect(await drawn()).toBeGreaterThan(0);
+});
+
+for (const theme of ['roundtable', 'broadcast', 'ticket']) test(`審查回歸：控台視窗拉大後，縮圖的畫布也不會變太大（${theme}）`, async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ deviceScaleFactor: 2 });
+  const { page, mini, frame } = await openConsole(context, { theme, stages: [{ s: 'standby' }] }, 1000);
+  await expect(frame).toHaveAttribute('data-live', /./, { timeout: 60_000 });
+  const before = await mini.evaluate((el) => el.clientWidth);
+  await page.setViewportSize({ width: 2400, height: 1500 });
+  await expect.poll(() => mini.evaluate((el) => el.clientWidth)).toBeGreaterThan(before * 1.4);
+  await expect.poll(() => mini.locator('canvas.scene').evaluate((c: HTMLCanvasElement) => c.width), { timeout: 20_000 }).toBeLessThanOrEqual(1000);
+  await context.close();
 });

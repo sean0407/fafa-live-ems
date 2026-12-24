@@ -262,6 +262,7 @@ export class EventRoom extends DurableObject<Env> {
       // 換憑證時再打一次招呼：這台回報過的畫面還是它的（上面等資料庫時可能又回報過，拿最新的）
       const was = (ws.deserializeAttachment() as Attachment).shown;
       if (was && next.role === 'stage') next.shown = was;
+      if (next.role === 'stage') next.saidAt = Date.now();
       ws.serializeAttachment(next);
       const { s: scene, ...which } = sceneOf(state, next.role);
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
@@ -292,7 +293,7 @@ export class EventRoom extends DurableObject<Env> {
     if (msg.t === 'shown') {
       if (att.role !== 'stage') { this.fail(ws, 'forbidden'); return; }
       // 上面等過儲存空間：身分可能剛換過新的，只改這一欄
-      ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), shown: msg.on });
+      ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), shown: msg.on, saidAt: Date.now() });
       this.tellStages();
       return;
     }
@@ -1232,7 +1233,7 @@ export class EventRoom extends DurableObject<Env> {
       if (ws === gone || ws.readyState !== WebSocket.OPEN) continue;
       const att = ws.deserializeAttachment() as Attachment | null;
       if (att?.role !== 'stage' || !canReceive(att, Math.floor(now / 1000))) continue;
-      if (now - Math.max(att.openedAt, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0) > HOST_QUIET_MS) continue;
+      if (now - Math.max(att.openedAt, att.saidAt ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0) > HOST_QUIET_MS) continue;
       out.push(att.shown ?? null);
     }
     return out;

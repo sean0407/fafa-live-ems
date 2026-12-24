@@ -579,20 +579,21 @@ export function Console({ eventId }: { eventId: string }) {
   // 縮圖照舞台自己回報的畫；離線進行、還沒回報、或幾台舞台放的不一樣時，照控台指定的畫
   const seen = status === 'online' && !offlineHere ? stages : null;
   const real = seen?.[0] && seen.every((s) => JSON.stringify(s) === JSON.stringify(seen[0])) ? seen[0] : null;
-  const stageHeld = !!seen?.some((s) => s?.s === 'hold');
+  // 認輪次：上一輪留下來的回報不會讓這一輪停掉，按一下就收起來的也算
+  const stageHeld = draw?.phase === 'spinning' && !!seen?.some((s) => s?.held === draw.id);
   const mirror = real ? { scene: real.s, image: real.i ?? null } : stageNowShown;
-  const odd = seen?.find((s) => s && s.s !== scene);
+  const odd = seen?.find((s) => s && (s.s !== scene || (s.i ?? null) !== image));
   const [cannot, setCannot] = useState(false);
   const flatStage = real ? real.flat === true : !solid.on;
   // 剛換畫面時舞台會慢一點點：真的不一樣一陣子才說
   const stageNote = useSteady(seen === null ? '' : seen.length === 0 ? '沒有舞台連線，這是預覽'
-    : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${odd.s === 'image' ? '圖片' : SCENE_LABELS[odd.s]}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
+    : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${odd.s === 'image' ? images.find((i) => i.ref === odd.i)?.name ?? '圖片' : SCENE_LABELS[odd.s]}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
   const stageBox = (
     /* 舞台現在的畫面：縮圖給眼睛看，下面一行字說明現在是什麼 */
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
       {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.image ? stageImageUrl(eventId, mirror.image) : null} offline={offlineHere} online={status === 'online'}
-        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={real?.video ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
+        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={real?.video && real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         <span className="muted">{stale ? '斷線前的舞台' : '目前舞台'}</span>
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
