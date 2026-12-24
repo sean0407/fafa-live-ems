@@ -613,11 +613,21 @@ for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷�
   };
   await page.waitForTimeout(500);
   await drawn('hero');
+  // 不做動畫時，揭曉前場景上不能停在任何一個人的名字。在網頁裡把開始抽之後出現過的字都記下來，電腦多慢都不會漏看
+  await page.evaluate(() => {
+    const plate = document.querySelector('[data-testid="hero-draw"]')!, scene = document.querySelector('canvas.scene')!;
+    const w = window as unknown as { said: string[] };
+    w.said = [];
+    let spun = false;
+    const watch = new MutationObserver((all) => { for (const m of all) { if (m.target === plate) spun ||= plate.getAttribute('data-phase') === 'spin'; else if (spun) w.said.push(scene.getAttribute('data-says') ?? ''); } });
+    watch.observe(plate, { attributes: true, attributeFilter: ['data-phase'] });
+    watch.observe(scene, { attributes: true, attributeFilter: ['data-says'] });
+  });
   await plate.click();
-  // 不做動畫時，揭曉前場景上不能停在任何一個人的名字
-  await expect.poll(async () => names.includes((await says.getAttribute('data-says')) ?? '') && (await plate.getAttribute('data-phase')) === 'spin', { timeout: 200, intervals: [20] }).toBe(false);
   await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 10_000 });
   await expect(says, '場景上的人和紀錄是同一位').toHaveAttribute('data-says', await revealed(), { timeout: 10_000 });
+  const winner = await revealed();
+  expect((await page.evaluate(() => (window as unknown as { said: string[] }).said)).filter((x) => x !== winner && names.includes(x)), '揭曉前出現的名字').toEqual([]);
   await page.waitForTimeout(500);
   await drawn('won');
   // 首屏看不到的時候在紀錄那一段重抽
