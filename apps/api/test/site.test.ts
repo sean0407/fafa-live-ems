@@ -218,6 +218,13 @@ describe('官網（T20）', () => {
 });
 
 describe('尾牙指南', () => {
+  it('官網的每一頁都登記在組織隔離測試的公開清單（那個測試要資料庫，只在雲端跑）', () => {
+    const list = read('apps/api/test/api-isolation.test.ts');
+    const site = app.routes.filter((r) => r.method === 'GET' && !r.path.startsWith('/api/') && !r.path.includes('*'));
+    expect(site.map((r) => r.path)).toEqual(expect.arrayContaining(ARTICLES.map((a) => a.path)));
+    for (const r of site) expect(list, r.path).toContain(`  'GET ${r.path}': '`);
+  });
+
   const read1 = async (path: string) => text((await articles())[path]!).replace(/\s+/g, ' ');
 
   it('四頁都連得到：首頁、每一頁的頁尾、彼此之間；結尾有試用；第一段就是答案', async () => {
