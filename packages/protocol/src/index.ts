@@ -279,3 +279,4 @@ export function nextDraw(current: DrawView | null, incoming: DrawView | null, la
   }
   return incoming.seq > seen ? incoming : 'keep';
 }
+export { ERROR_NAMES } from './errors.js';

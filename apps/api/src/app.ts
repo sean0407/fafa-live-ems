@@ -495,20 +495,33 @@ async function stageReader(c: Context<{ Bindings: Env; Variables: Vars }>): Prom
   return { user: pairing ? null : token.u ?? null, pairing, role: token.r, device: typeof token.d === 'string' && DEVICE.test(token.d) ? token.d : null };
 }
 
+/** 同一台每分鐘最多收 10 次錯誤回報（正常是一分鐘一次；多開分頁、一直重新整理時擋在資料庫前面）。 */
+async function reportLimited(c: Context<{ Bindings: Env; Variables: Vars }>, who: string): Promise<boolean> {
+  if (!c.env.PAIR_LIMITER) return false;
+  const key = `report:${(await sha256Hex(who)).slice(0, 32)}`;
+  return c.env.PAIR_LIMITER.limit({ key }).then((r) => !r.success, () => false);
+}
+
 /**
+ * 寫不進去時回 503、不記進平台的錯誤：現場電腦的狀況不該觸發系統通知，它一分鐘後會再送。
  * 控台與舞台的瀏覽器錯誤（顧場畫面看）。只收錯誤種類與自己程式的位置，原始訊息不收（cleanReport）。
  * 回 204：現場的電腦不必知道結果；憑證無效回 401，它就不再送。
  */
 app.post('/api/live/:eventId/report', async (c) => {
   const who = await stageReader(c);
   if (who instanceof Response) return who;
+  if (await reportLimited(c, who.pairing ?? who.device ?? who.user ?? '')) return c.body(null, 429);
   const errors = cleanReport(await jsonBody(c, 8192));
   if (errors.length === 0) return c.body(null, 204);
   // 舊的憑證沒帶裝置編號：用登入的人代替，同一個人的兩台會合在一起
   const device = who.pairing ? null : (await sha256Hex(who.device ?? `user:${who.user}`)).slice(0, 8);
-  const [row] = await queryOnce<{ v: boolean }>(c.env, 'select app.live_report($1, $2, $3, $4, $5, $6::jsonb) as v',
-    [c.req.param('eventId'), who.user, who.pairing, who.role, device, JSON.stringify(errors)]);
-  return row?.v ? c.body(null, 204) : err('請重新登入。', 401);
+  try {
+    const [row] = await queryOnce<{ v: boolean }>(c.env, 'select app.live_report($1, $2, $3, $4, $5, $6::jsonb) as v',
+      [c.req.param('eventId'), who.user, who.pairing, who.role, device, JSON.stringify(errors)]);
+    return row?.v ? c.body(null, 204) : err('請重新登入。', 401);
+  } catch {
+    return c.body(null, 503);
+  }
 });
 
 /**
@@ -1317,6 +1330,10 @@ app.post('/api/station/:eventCode/login', async (c) => {
   );
   switch (r?.status) {
     case 'ok':
+      // 記下是哪一個瀏覽器（顧場畫面用：重新登入的不算另一台）。記不成不影響登入
+      if (typeof body.device === 'string' && DEVICE.test(body.device)) {
+        await queryOnce(c.env, 'select app.station_device($1, $2)', [r.token, (await sha256Hex(body.device)).slice(0, 16)]).catch(() => undefined);
+      }
       return c.json({ token: r.token });
     case 'bad_pin':
       return Response.json({ error: `PIN 不正確，還可以再試 ${r.attempts_left} 次。忘記的話請問主辦。`, code: 'bad_pin', attemptsLeft: r.attempts_left }, { status: 401 });
@@ -1343,13 +1360,27 @@ app.get('/api/station/state', async (c) => {
   return res;
 });
 
+/** 登出這台裝置：憑證馬上失效。已經失效的也回 204。 */
+app.post('/api/station/logout', async (c) => {
+  const token = stationToken(c);
+  if (!token) return noStation();
+  await queryOnce(c.env, 'select app.station_logout($1)', [token]);
+  return c.body(null, 204);
+});
+
 /** 報到站的瀏覽器錯誤：和控台、舞台一樣只收種類與位置。 */
 app.post('/api/station/report', async (c) => {
-  if (!stationToken(c)) return noStation();
+  const token = stationToken(c);
+  if (!token) return noStation();
+  if (await reportLimited(c, token)) return c.body(null, 429);
   const errors = cleanReport(await jsonBody(c, 8192));
   if (errors.length === 0) return c.body(null, 204);
-  const v = await stationCall(c, 'station_report', [JSON.stringify(errors)], ['::jsonb']);
-  return v instanceof Response ? v : c.body(null, 204);
+  try {
+    const [row] = await queryOnce<{ v: boolean }>(c.env, 'select app.station_report($1, $2::jsonb) as v', [token, JSON.stringify(errors)]);
+    return row?.v ? c.body(null, 204) : noStation();
+  } catch {
+    return c.body(null, 503);
+  }
 });
 
 /** 報到：掃到的個人 QR（code），或搜尋結果裡的那個人（attendee）。id 由裝置產生，重送不會變兩筆。 */

@@ -8,8 +8,8 @@
 --
 -- 回滾（先回滾前端與 API）：
 --   drop function app.event_watch(uuid), app.live_report(uuid, uuid, uuid, text, text, jsonb), app.station_report(text, jsonb),
---     app.device_errors_add(uuid, text, text, jsonb), app.device_errors_prune(timestamptz);
---   retention_run_now 換回 20261223000021 的版本；drop table public.device_errors;
+--     app.station_device(text, text), app.station_logout(text), app.device_errors_add(uuid, text, text, jsonb), app.device_errors_prune(timestamptz);
+--   retention_run_now 換回 20261223000021 的版本；drop table public.device_errors; alter table public.stations drop column device_key;
 --   delete from public.data_registry where table_name = 'device_errors';
 
 create table public.device_errors (
@@ -46,6 +46,8 @@ declare
 begin
   select e.org_id into v_org from public.events e where e.id = p_event;
   if v_org is null or jsonb_typeof(p_errors) is distinct from 'array' then return 0; end if;
+  -- 同一場排隊寫：兩台同時寫時，各自清舊資料會漏算對方的，上限就守不住
+  perform pg_advisory_xact_lock(hashtextextended('device_errors:' || p_event::text, 0));
   for x in select t.v from jsonb_array_elements(p_errors) with ordinality t(v, i) order by t.i limit 20 loop
     v_name := x->>'name';
     v_place := coalesce(x->>'place', '');
@@ -80,14 +82,31 @@ begin
   return true;
 end $$;
 
--- 報到站回報：憑證與連結都要還有效
+-- 報到站回報：憑證與連結都要還有效。不用 station_auth：它會更新「最後一次回應」，畫面壞掉、只剩錯誤送得出來的那台就會一直像是連著。
 create function app.station_report(p_token text, p_errors jsonb) returns boolean
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare s public.stations := app.station_auth(p_token);
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare s public.stations;
 begin
+  if p_token is null or length(p_token) > 64 then return false; end if;
+  select st.* into s from public.stations st join public.staff_links l on l.id = st.link_id
+    where st.token_hash = digest(p_token, 'sha256') and l.revoked_at is null and st.expires_at > now();
+  if not found then return false; end if;
   perform app.device_errors_add(s.event_id, 'station', s.id::text, p_errors);
   return true;
 end $$;
+
+-- 報到站是哪一個瀏覽器（裝置編號雜湊的前 16 碼）：重新登入會多一筆 stations，靠它認出是同一台。舊的紀錄是空的，當成不同台。
+alter table public.stations add column device_key text check (device_key ~ '^[0-9a-f]{16}$');
+create function app.station_device(p_token text, p_key text) returns void
+language sql security definer set search_path = public, extensions, pg_temp as $$
+  update public.stations set device_key = p_key where token_hash = digest(p_token, 'sha256') and p_key ~ '^[0-9a-f]{16}$'
+$$;
+
+-- 報到站登出：憑證馬上失效（借來的手機），顧場畫面也不會把它當成故障。
+create function app.station_logout(p_token text) returns void
+language sql security definer set search_path = public, extensions, pg_temp as $$
+  update public.stations set expires_at = now() where token_hash = digest(p_token, 'sha256') and expires_at > now()
+$$;
 
 create function app.device_errors_prune(p_now timestamptz) returns integer
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -126,7 +145,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
     'holder', left(e.control_device_hash, 8),
     'members', coalesce((select jsonb_agg(jsonb_build_object('id', m.user_id, 'email', m.email)) from app.org_member_list() m), '[]'::jsonb),
     'stations', coalesce((
-      select jsonb_agg(jsonb_build_object('id', s.id, 'link', l.id, 'label', l.label, 'name', s.name, 'createdAt', s.created_at, 'seenAt', s.last_seen_at) order by l.created_at, s.created_at)
+      select jsonb_agg(jsonb_build_object('id', s.id, 'device', s.device_key, 'label', l.label, 'name', s.name, 'createdAt', s.created_at, 'seenAt', s.last_seen_at) order by l.created_at, s.created_at)
       from public.stations s join public.staff_links l on l.id = s.link_id
       where s.event_id = e.id and l.revoked_at is null and s.expires_at > now()), '[]'::jsonb),
     'stages', coalesce((
@@ -142,5 +161,5 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 
 revoke all on function app.device_errors_add(uuid, text, text, jsonb), app.live_report(uuid, uuid, uuid, text, text, jsonb),
-  app.station_report(text, jsonb), app.device_errors_prune(timestamptz), app.event_watch(uuid) from public, anon, authenticated;
-grant execute on function app.live_report(uuid, uuid, uuid, text, text, jsonb), app.station_report(text, jsonb), app.event_watch(uuid) to fafa_app;
+  app.station_report(text, jsonb), app.station_device(text, text), app.station_logout(text), app.device_errors_prune(timestamptz), app.event_watch(uuid) from public, anon, authenticated;
+grant execute on function app.live_report(uuid, uuid, uuid, text, text, jsonb), app.station_report(text, jsonb), app.station_device(text, text), app.station_logout(text), app.event_watch(uuid) to fafa_app;

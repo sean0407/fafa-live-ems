@@ -881,7 +881,7 @@ for (const width of [320, 375, 1366]) {
     await check('down');
     delete o.watch;
     await page.getByTestId('watch-panel').getByRole('button', { name: '重新整理' }).click();
-    await expect(page.getByTestId('watch-missing')).toHaveText('沒有控台和舞台連著。');
+    await expect(page.getByTestId('watch-missing')).toHaveText('沒有控台和舞台連著，請現場開啟。');
     await expect(rows).toHaveCount(0);
   });
 }

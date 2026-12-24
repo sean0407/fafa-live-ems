@@ -13,7 +13,7 @@ test('顧場：控台、舞台、報到站開著就看得到，錯誤只留種�
   await page.getByRole('button', { name: '確定開放報到' }).click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
   await openAdmin(page, 'watch');
-  await expect(page.getByTestId('watch-missing')).toHaveText('沒有控台和舞台連著。');
+  await expect(page.getByTestId('watch-missing')).toHaveText('沒有控台和舞台連著，請現場開啟。');
 
   const [con] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(con.getByTestId('console-status')).toHaveText('已連線');
@@ -54,6 +54,6 @@ test('顧場：控台、舞台、報到站開著就看得到，錯誤只留種�
 
   await stage.close();
   await expect(async () => { await again(); await expect(row('stage')).toHaveAttribute('data-state', 'closed', { timeout: 1_000 }); }).toPass({ timeout: 20_000 });
-  await expect(page.getByTestId('watch-missing')).toHaveText('沒有舞台連著。');
+  await expect(page.getByTestId('watch-missing')).toHaveText('沒有舞台連著，請現場開啟。');
   await other.close();
 });

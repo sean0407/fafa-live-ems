@@ -124,6 +124,46 @@ describe('現場電腦回報錯誤', () => {
     expect(all.at(-1)!.place).toBe('a.js:10:19');
   }, 30_000);
 
+  it('兩台同時寫：上限守得住；錯誤回報不更新報到站的最後回應，也不會讓活動自動開放報到', async () => {
+    const ev = await makeEvent();
+    const batch = (f: string) => JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ name: 'Error', place: `${f}.js:${i}:1` })));
+    for (let i = 0; i < 10; i += 1) await admin('select app.device_errors_add($1, $2, $3, $4::jsonb)', [ev.id, 'console', DEV, batch(`a${i}`)]);
+    await Promise.all(['x', 'y', 'z', 'w'].map((f) => admin('select app.device_errors_add($1, $2, $3, $4::jsonb)', [ev.id, 'console', DEV, batch(f)])));
+    expect(await rows(ev.id)).toHaveLength(200);
+
+    const ev2 = await makeEvent();
+    const st = await station(ev2);
+    await admin("update stations set last_seen_at = now() - interval '10 minutes' where event_id = $1", [ev2.id]);
+    await admin("update events set checkin_opens_at = now() - interval '1 minute' where id = $1", [ev2.id]);
+    expect((await call('POST', '/api/station/report', { body: boom, headers: { authorization: `Station ${st.token}` } })).status).toBe(204);
+    expect((await watch(ev2.id)).json.devices).toMatchObject([{ state: 'quiet', errors: [{ count: 2 }] }]);
+    expect((await admin<{ status: string }>('select status from events where id = $1', [ev2.id]))[0]!.status).toBe('draft');
+  }, 30_000);
+
+  it('報到站登出：憑證馬上失效、不再列；登出別人的不行', async () => {
+    const ev = await makeEvent();
+    const a = await station(ev, '甲'); const b = await station(ev, '乙');
+    const as = (token: string, method: string, path: string) => call(method, path, { headers: { authorization: `Station ${token}` } });
+    expect((await as(a.token, 'POST', '/api/station/logout')).status).toBe(204);
+    expect((await as(a.token, 'POST', '/api/station/logout')).status).toBe(204);
+    expect((await call('POST', '/api/station/logout', {})).status).toBe(401);
+    expect((await as(a.token, 'GET', '/api/station/state')).status).toBe(401);
+    expect((await as(b.token, 'GET', '/api/station/state')).status).toBe(200);
+    expect((await watch(ev.id)).json.devices).toMatchObject([{ name: '乙' }]);
+  });
+
+  it('同一個瀏覽器重新登入只列一台；另一個瀏覽器用同名登入是另一台', async () => {
+    const ev = await makeEvent();
+    const link = (await call('POST', `/api/events/${ev.id}/staff-links`, { user: owner, org: orgId, body: { label: '入口' } })).json.link as { url: string; pin: string };
+    for (const device of ['browser-one-000001', 'browser-one-000001', 'browser-two-000002', '格式不對']) {
+      expect((await call('POST', `/api/station/${ev.code}/login`, { body: { key: link.url.split('#k=')[1], pin: link.pin, name: '門口', device } })).status).toBe(200);
+    }
+    expect(await admin('select count(*)::int as n from stations where event_id = $1', [ev.id])).toEqual([{ n: 4 }]);
+    const res = await watch(ev.id);
+    expect(res.json.devices).toHaveLength(3);
+    expect(res.text).not.toContain('browser-one');
+  });
+
   it('應用程式角色讀不到表、不能繞過憑證寫；30 天後清掉；活動刪掉時一起刪；不會算進平台的錯誤', async () => {
     const ev = await makeEvent();
     await report(ev.id, hostToken(ev.id));

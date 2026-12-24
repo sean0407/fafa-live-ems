@@ -1,5 +1,6 @@
 // 顧場畫面：把資料庫（報到站、配對、錯誤）與房間物件（控台、舞台的連線）合成一份「每一台現在怎麼樣」。純計算，不碰網路。
 
+import { ERROR_NAMES } from '@fafa/protocol';
 import type { Attachment } from './room-rules.js';
 
 const MIN = 60_000;
@@ -12,8 +13,6 @@ export const LEFT_KEEP_MS = 3 * 60 * MIN;
 const LEFT_MAX = 30;
 /** 沒回應超過這麼久：多半是收工關掉了（報到結束），不再算「要處理」 */
 export const GONE_MS = 30 * MIN;
-/** 報到站登出後馬上重新登入：前後在這段時間內的同名裝置是同一台 */
-const RELOGIN_MS = 10 * MIN;
 
 export interface RoomDevice {
   role: 'console' | 'stage';
@@ -45,6 +44,8 @@ export function roomDevice(att: Attachment | null, lastPing: number | undefined)
 
 /** 離開的名單加一台：同一台只留最後一次，太久的、太多的丟掉。 */
 export function keepLeft(left: RoomDevice[], add: RoomDevice, now: number): RoomDevice[] {
+  // 換網路後留下來的舊連線比較晚才被清掉：已經有較新的紀錄（例如正常關閉）就留著
+  if (left.some((d) => d.key === add.key && d.seen > add.seen)) return left;
   return [add, ...left.filter((d) => d.key !== add.key && now - d.seen < LEFT_KEEP_MS)].slice(0, LEFT_MAX);
 }
 
@@ -52,6 +53,8 @@ export function keepLeft(left: RoomDevice[], add: RoomDevice, now: number): Room
 export function mergeDevices(live: RoomDevice[], left: RoomDevice[], now: number): RoomDevice[] {
   const byKey = new Map<string, RoomDevice>();
   for (const d of live) if (!byKey.has(d.key) || byKey.get(d.key)!.seen < d.seen) byKey.set(d.key, d);
+  // 剩下的連線早就沒回應、之後又有離開的紀錄：那條是換網路後留下的舊連線
+  for (const d of left) { const l = byKey.get(d.key); if (l && d.seen > l.seen && now - l.seen > HOST_QUIET_MS) byKey.delete(d.key); }
   return [...byKey.values(), ...left.filter((d) => !byKey.has(d.key) && now - d.seen < LEFT_KEEP_MS)];
 }
 
@@ -64,7 +67,7 @@ export interface WatchRow {
   offline: { since: string; source: string } | null;
   holder: string | null;
   members: { id: string; email: string | null }[];
-  stations: { id: string; link: string; label: string; name: string; createdAt: string; seenAt: string }[];
+  stations: { id: string; device: string | null; label: string; name: string; createdAt: string; seenAt: string }[];
   stages: { id: string; pairedAt: string; seenAt: string | null }[];
   errors: { kind: 'console' | 'stage' | 'station'; device: string; name: string; place: string; count: number; at: string }[];
   server: { path: string; name: string; code: string | null; message: string; count: number; at: string }[];
@@ -134,11 +137,8 @@ export function buildWatch(db: WatchRow, room: RoomDevice[] | null, now: number)
   for (const s of db.stations) {
     const seen = Date.parse(s.seenAt);
     const quiet = now - seen > STATION_QUIET_MS;
-    // 登出後馬上用同一個入口、同一個名稱登入：舊的那筆不是另一台。只憑名稱相同不能算——兩台都沒改名時，壞掉的那台會被藏起來
-    if (quiet && db.stations.some((x) => {
-      const after = Date.parse(x.createdAt) - seen;
-      return x !== s && x.link === s.link && x.name === s.name && after > -MIN && after < RELOGIN_MS;
-    })) continue;
+    // 同一個瀏覽器重新登入過：舊的那筆不是另一台。名稱相同不能當成同一台——兩台都沒改名時，壞掉的那台會被藏起來
+    if (s.device && db.stations.some((x) => x !== s && x.device === s.device && Date.parse(x.createdAt) > Date.parse(s.createdAt))) continue;
     devices.push({
       id: `station:${s.id}`, kind: 'station', name: s.name, where: s.label, os: null, holder: false, paired: false,
       state: settle(quiet ? 'quiet' : 'online', seen, now), seenAt: s.seenAt, errors: errorsOf('station', [s.id]),
@@ -157,7 +157,7 @@ export function cleanReport(body: Record<string, unknown>): { name: string; plac
   if (!Array.isArray(body.errors)) return [];
   return body.errors.slice(0, 20).flatMap((x: unknown) => {
     const e = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
-    if (typeof e.name !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(e.name)) return [];
+    if (typeof e.name !== 'string' || !ERROR_NAMES.has(e.name)) return [];
     const place = typeof e.place === 'string' && /^[A-Za-z0-9_.-]{1,60}\.js:\d{1,7}:\d{1,7}$/.test(e.place) ? e.place : '';
     const n = typeof e.n === 'number' && Number.isInteger(e.n) && e.n >= 1 ? Math.min(e.n, 9999) : 1;
     return [{ name: e.name, place, n }];

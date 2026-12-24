@@ -138,7 +138,8 @@ export function connectRoom(opts: {
     if (old) {
       old.onopen = old.onmessage = old.onclose = null;
       try {
-        old.close();
+        // 是「等不到回應所以放棄」，不是使用者關掉：伺服器靠這個代碼分辨斷線和關閉
+        old.close(4000);
       } catch {
         // 已經關閉
       }

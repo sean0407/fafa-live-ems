@@ -181,6 +181,7 @@ const PUBLIC: Record<string, string> = {
   'POST /api/a/:eventCode/self-checkin': '自助報到：員工編號＋姓名或個人碼，輸錯會暫停（self-checkin.test.ts）',
   'POST /api/live/:eventId/self-qr': '舞台的連線憑證（別場活動、參加者的憑證都擋下，self-checkin.test.ts）',
   'POST /api/live/:eventId/report': '控台或舞台的連線憑證：只能寫入錯誤種類與位置，讀不到東西（onsite-watch.test.ts）',
+  'POST /api/station/logout': '報到站憑證：只能讓自己這張憑證失效（onsite-watch.test.ts）',
   'POST /api/station/report': '報到站憑證：同上（onsite-watch.test.ts）',
   'POST /api/live/:eventId/stage/board': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（draw.test.ts、stage-pair.test.ts）',
   'POST /api/live/:eventId/stage/images': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（stage-images.test.ts）',

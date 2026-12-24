@@ -15,7 +15,9 @@ class FakeWS {
   send(d: string) {
     this.sent.push(d);
   }
-  close() {
+  closeCode: number | undefined;
+  close(code?: number) {
+    this.closeCode ??= code;
     if (this.readyState === 3) return;
     this.readyState = 3;
     this.onclose?.({});
@@ -116,6 +118,8 @@ describe('房間連線（客戶端）', () => {
     await vi.advanceTimersByTimeAsync(70_000);
     expect(ws.sent).toContain('ping');
     expect(FakeWS.instances.length).toBeGreaterThan(1);
+    // 伺服器靠代碼分辨「等不到回應」和「使用者關掉」（顧場畫面）
+    expect(ws.closeCode).toBe(4000);
   });
 
   it('有回 pong 就不重連', async () => {

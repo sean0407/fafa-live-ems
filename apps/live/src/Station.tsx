@@ -5,7 +5,7 @@ import type { PublicLook } from '@fafa/core/color';
 import { Qr } from './Qr';
 import { Scanner } from './Scanner';
 import { applyStationLook } from './station-theme';
-import { StationError, saved, stationCall, stationLogin, takeKeyFromUrl } from './station-api';
+import { StationError, saved, stationCall, stationLogin, stationLogout, takeKeyFromUrl } from './station-api';
 import { forgetPin, isUnlocked, lockedFor, markUnlocked, rememberPin, unlock } from './station-lock';
 import { StationOfflineCard, offlineAttention, fromOtherTab, openNow, stationChannel, tellTabs, useStationOffline, type StationOffline } from './station-offline';
 import { clearStation, hasStationPack, readStation, sweepStations } from './station-store';
@@ -127,12 +127,13 @@ export function Station({ eventCode }: { eventCode: string }) {
     setEnded(`${message}（這台裝置上的名單已經清除。）`);
   }, [eventCode, wipe]);
   const forget = useCallback(() => {
+    if (token) stationLogout(token);
     saved.forget(eventCode);
     void wipe();
     setToken(null);
     setKey(null);
     setEnded('已登出這台裝置，名單也清除了。要再使用，請重新開啟主辦提供的報到站連結。');
-  }, [eventCode, wipe]);
+  }, [eventCode, wipe, token]);
 
   // 報到站開著的時候才下載名單：這次開啟不用再輸入一次 PIN（下次重新開啟瀏覽器才要）
   const onStored = useCallback((has: boolean) => {

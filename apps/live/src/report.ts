@@ -2,10 +2,32 @@
 // 只送錯誤種類（例如 TypeError）、自己程式的檔名與行欄、次數；錯誤訊息常把畫面上的姓名帶進去，不送。
 // 沒有網路時先留在記憶體，連上再送；畫面整個壞掉時照樣送得出去（這裡不靠 React）。
 
+import { ERROR_NAMES } from '@fafa/protocol';
+
 export interface Problem { name: string; place: string; n: number }
 
-/** 自己的程式檔（/live/ 底下的 .js）：瀏覽器外掛的錯誤不算 */
-const FRAME = /\/live\/(?:[\w-]+\/)*([\w.-]{1,60}\.js)(?:\?[^\s:)]*)?:(\d{1,7}):(\d{1,7})/;
+/** 自己的程式檔（這個網站 /live/ 底下的 .js）：瀏覽器外掛的錯誤不算 */
+const OWN = /^(https?:\/\/[^/\s]+)\/live\/(?:[\w-]+\/)*([\w.-]{1,60}\.js)(?:\?[^\s:)]*)?:(\d{1,7}):(\d{1,7})$/;
+/** 堆疊裡真正的一行：Chrome 是「    at 函式 (網址)」，Safari、Firefox 是「函式@網址」。 */
+const LINE = /^(?:\s+at (?:.*\()?|[^@:]*@)(https?:\/\/[^\s()]+)\)?$/;
+
+function own(url: string): string | null {
+  const m = OWN.exec(url);
+  return m && m[1] === location.origin ? `${m[2]}:${m[3]}:${m[4]}` : null;
+}
+/** Chrome 的堆疊開頭是原始訊息（裡面什麼字都可能有）：先整段拿掉，再一行一行找自己的程式。Safari、Firefox 的沒有訊息。 */
+function placeIn(stack: string, message: string): string | null {
+  const bare = /^[^@:\n]*@/.test(stack) && !(message && stack.startsWith(message));
+  const at = bare || !message ? 0 : stack.indexOf(message);
+  // 訊息後來被改過，對不上：分不出哪裡是訊息，寧可不送
+  if (at < 0) return null;
+  for (const line of stack.slice(bare ? 0 : at + message.length).split('\n')) {
+    const place = own(LINE.exec(line)?.[1] ?? '');
+    if (place) return place;
+  }
+  return null;
+}
+
 /** 沒有網路、連線被取消、瀏覽器自己的雜訊：不是程式壞掉 */
 const NOISE = /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?|ResizeObserver loop .*|The network connection was lost\.?)$/i;
 
@@ -17,12 +39,12 @@ export function describe(error: unknown, filename = '', line = 0, col = 0): Omit
     // 程式自己丟的、畫面上已經有說明的（沒連上、伺服器擋下、要重新登入）
     if (e.name === 'AbortError' || e.code === 'network' || typeof e.status === 'number' || e.fatal === true) return null;
   }
-  const at = FRAME.exec(filename ? `${filename}:${line}:${col}` : '') ?? FRAME.exec(typeof e?.stack === 'string' ? e.stack : '');
-  if (!at) return null;
-  const name = typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(e.name) ? e.name : 'Error';
-  return { name, place: `${at[1]}:${at[2]}:${at[3]}` };
+  const place = own(`${filename}:${line}:${col}`) ?? (typeof e?.stack === 'string' ? placeIn(e.stack, typeof e.message === 'string' ? e.message : '') : null);
+  if (!place) return null;
+  return { name: typeof e?.name === 'string' && ERROR_NAMES.has(e.name) ? e.name : 'Error', place };
 }
 
+const keyOf = (p: Omit<Problem, 'n'>) => `${p.name}|${p.place}`;
 const MAX_KINDS = 20;
 const SOON_MS = 2_000;
 const AGAIN_MS = 60_000;
@@ -42,11 +64,14 @@ export class Reporter {
 
   add(p: Omit<Problem, 'n'> | null): void {
     if (!p) return;
-    const key = `${p.name}|${p.place}`;
-    const have = this.pending.get(key);
-    if (have) have.n += 1;
-    else if (this.pending.size < MAX_KINDS) this.pending.set(key, { ...p, n: 1 });
+    this.put({ ...p, n: 1 });
     this.plan();
+  }
+
+  private put(p: Problem): void {
+    const have = this.pending.get(keyOf(p));
+    if (have) have.n += p.n;
+    else if (this.pending.size < MAX_KINDS) this.pending.set(keyOf(p), { ...p });
   }
 
   /** 第一個錯誤兩秒後就送；之後最快一分鐘一次：一直重複的錯誤不會把現場的網路和伺服器拖慢。 */
@@ -61,12 +86,13 @@ export class Reporter {
     this.lastSent = Date.now();
     try {
       await this.send!(batch);
-    } catch {
-      for (const p of batch) {
-        const key = `${p.name}|${p.place}`;
-        const newer = this.pending.get(key);
-        this.pending.set(key, { ...p, n: p.n + (newer?.n ?? 0) });
-      }
+    } catch (e) {
+      // 沒登入、被移出組織：再試也不會過，丟掉
+      if ((e as { fatal?: unknown } | null)?.fatal === true) { this.timer = null; return; }
+      // 放回去，次數加起來；種類一樣有上限（斷網很久也不會越積越多），先發生的優先
+      const newer = [...this.pending.values()];
+      this.pending = new Map(batch.map((p) => [keyOf(p), p]));
+      for (const p of newer) this.put(p);
     }
     this.timer = null;
     this.plan();

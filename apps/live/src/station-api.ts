@@ -1,4 +1,5 @@
 /** 報到站打 API 用的小工具。憑證、連結金鑰、個人碼、姓名都放在請求內容或標頭，不放網址。 */
+import { deviceId } from './device';
 import { whilePressed } from '@fafa/ui/pending';
 
 export class StationError extends Error {
@@ -48,7 +49,12 @@ export async function stationCall(token: string, path: string, body?: unknown): 
 }
 
 export function stationLogin(eventCode: string, key: string, pin: string, name: string): Promise<Record<string, unknown>> {
-  return send(`/${eventCode}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, pin, name }) });
+  return send(`/${eventCode}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, pin, name, device: deviceId() }) });
+}
+
+/** 登出：讓伺服器上的憑證也失效。不等結果，沒網路就算了（憑證 24 小時後自己過期）。 */
+export function stationLogout(token: string): void {
+  void fetch('/api/station/logout', { method: 'POST', headers: { authorization: `Station ${token}` }, keepalive: true }).catch(() => undefined);
 }
 
 // 這台裝置記住的東西：連結金鑰（過期後重新輸入 PIN 用）、登入後的憑證、裝置名稱。

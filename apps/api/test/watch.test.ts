@@ -10,7 +10,7 @@ const db = (o: Partial<WatchRow> = {}): WatchRow => ({
   status: 'live', offline: null, holder: 'aaaaaaaa', members: [{ id: 'u1', email: 'host@example.test' }], stations: [], stages: [], errors: [], server: [], ...o,
 });
 const con = (o: Partial<RoomDevice> = {}): RoomDevice => ({ role: 'console', key: 'console:aaaaaaaa', dev: 'aaaaaaaa', user: 'u1', os: 'Mac', seen: NOW, ...o });
-const station = (id: string, seenAgo: number, o: Partial<WatchRow['stations'][number]> = {}) => ({ id, link: 'l1', label: '入口', name: '報到站', createdAt: iso(5 * 60 * MIN), seenAt: iso(seenAgo), ...o });
+const station = (id: string, seenAgo: number, o: Partial<WatchRow['stations'][number]> = {}) => ({ id, device: null, label: '入口', name: '報到站', createdAt: iso(5 * 60 * MIN), seenAt: iso(seenAgo), ...o });
 
 describe('房間那一半：哪一台、多久沒回應', () => {
   it('只算通過驗證的控台與舞台；最後回應取連上與最近一次 ping 較晚的', () => {
@@ -22,13 +22,22 @@ describe('房間那一半：哪一台、多久沒回應', () => {
   });
 
   it('同一台開兩個分頁算一台；連回來的不列在離開的；離開太久、太多的丟掉', () => {
-    const live = [con({ seen: 1 }), con({ seen: 5 })];
+    const live = [con({ seen: NOW - 9 }), con({ seen: NOW - 5 })];
     const left = [con({ left: 'dropped' }), con({ key: 'console:b', seen: NOW - LEFT_KEEP_MS }), con({ key: 'console:c', left: 'closed' })];
-    expect(mergeDevices(live, left, NOW).map((d) => [d.key, d.seen])).toEqual([['console:aaaaaaaa', 5], ['console:c', NOW]]);
+    expect(mergeDevices(live, left, NOW).map((d) => [d.key, d.seen])).toEqual([['console:aaaaaaaa', NOW - 5], ['console:c', NOW]]);
     let list: RoomDevice[] = [];
     for (let i = 0; i < 50; i += 1) list = keepLeft(list, con({ key: `k${i % 40}` }), NOW);
     expect(list).toHaveLength(30);
     expect(new Set(list.map((d) => d.key)).size).toBe(30);
+  });
+
+  it('換網路後留下的舊連線：不會蓋掉後來的正常關閉，也不會讓收工的那台像是沒回應；還開著的另一個分頁照樣算連著', () => {
+    const closed = con({ left: 'closed', seen: NOW - MIN });
+    const stale = con({ seen: NOW - 10 * MIN });
+    expect(keepLeft([closed], { ...stale, left: 'dropped' }, NOW)).toEqual([closed]);
+    expect(mergeDevices([stale], [closed], NOW)).toEqual([closed]);
+    const tab = con({ seen: NOW - 70_000 });
+    expect(mergeDevices([tab], [closed], NOW)).toEqual([tab]);
   });
 
   it('瀏覽器的自我介紹只留大類', () => {
@@ -68,11 +77,14 @@ describe('合成一份：狀態與順序', () => {
     expect(buildWatch(row, null, NOW).room).toBe(false);
   });
 
-  it('報到站：重新登入的舊紀錄不列；兩台都叫「報到站」時，壞掉的那台還是看得到', () => {
-    // 舊的 5 分鐘前登出，接著同一台重新登入
-    expect(states(db({ stations: [station('old', 5 * MIN), station('new', 0, { createdAt: iso(4.5 * MIN) })] }), [])).toEqual(['station:new online']);
-    // 兩台一開始就同時在用
-    expect(states(db({ stations: [station('dead', 5 * MIN), station('ok', 0)] }), [])).toEqual(['station:dead quiet', 'station:ok online']);
+  it('報到站：同一個瀏覽器重新登入，舊紀錄不列；不同台就算同名、接連登入，壞掉的那台還是看得到', () => {
+    const [d1, d2] = ['1'.repeat(16), '2'.repeat(16)];
+    const relogin = [station('old', 5 * MIN, { device: d1 }), station('new', 0, { device: d1, createdAt: iso(4.5 * MIN) })];
+    expect(states(db({ stations: relogin }), [])).toEqual(['station:new online']);
+    // A 登入後馬上斷網，一分鐘後 B 用同一個入口、同一個名稱登入
+    expect(states(db({ stations: [station('dead', 5 * MIN, { device: d1 }), station('ok', 0, { device: d2, createdAt: iso(4.5 * MIN) })] }), [])).toEqual(['station:dead quiet', 'station:ok online']);
+    // 不知道是哪一台（舊的紀錄）：兩筆都留
+    expect(states(db({ stations: [station('dead', 5 * MIN), station('ok', 0, { createdAt: iso(4.5 * MIN) })] }), [])).toEqual(['station:dead quiet', 'station:ok online']);
     expect(states(db({ stations: [station('edge', STATION_QUIET_MS)] }), [])).toEqual(['station:edge online']);
   });
 
@@ -89,7 +101,7 @@ describe('現場電腦送來的錯誤只留形狀對的', () => {
   it('訊息、姓名、網址都進不來；種類怪的丟掉、位置怪的清空、次數有上限', () => {
     expect(cleanReport({ errors: [
       { name: 'TypeError', place: 'index-AbC_1.js:1:2345', n: 3, message: '王小明' },
-      { name: '王小明', place: 'a.js:1:1' }, { name: 'Error', place: 'https://x/王小明' }, { name: 'Error', place: 'a.js:1:1', n: 1e9 }, null, 5,
+      { name: '王小明', place: 'a.js:1:1' }, { name: 'AliceChen', place: 'a.js:1:1' }, { name: 'Error', place: 'https://x/王小明' }, { name: 'Error', place: 'a.js:1:1', n: 1e9 }, null, 5,
     ] })).toEqual([{ name: 'TypeError', place: 'index-AbC_1.js:1:2345', n: 3 }, { name: 'Error', place: '', n: 1 }, { name: 'Error', place: 'a.js:1:1', n: 9999 }]);
     expect(cleanReport({})).toEqual([]);
     expect(cleanReport({ errors: Array.from({ length: 50 }, () => ({ name: 'Error' })) })).toHaveLength(20);
