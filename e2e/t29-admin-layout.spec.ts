@@ -274,6 +274,63 @@ test('沒存就離開會先問：關分頁、重新整理、回活動列表、�
   await expect(page.getByRole('heading', { name: '我的活動' })).toBeVisible();
 });
 
+test('審查回歸：太長還不能存的字、改過欄位對應、接受邀請、改別的獎項，也都會先問；勾掉再勾回來不算改過', async ({ page }) => {
+  await open(page, { ...FULL, status: 'draft', open: 0, invited: true, only: ['employee', 'family'] });
+  const asked: string[] = [];
+  page.on('dialog', (d) => { asked.push(d.message()); void d.dismiss(); });
+  const back = page.getByRole('button', { name: '← 回活動列表' });
+
+  // 獎項：勾掉再勾回來和原本一樣，換去改別的獎項不問；真的改過才問
+  await openAdmin(page, 'prizes');
+  const panel = page.getByTestId('prizes-panel');
+  const edits = panel.getByRole('button', { name: /^修改/ });
+  await edits.nth(0).click();
+  const name = panel.getByLabel('獎項名稱');
+  const first = await name.inputValue();
+  const kind = panel.getByLabel('員工', { exact: true });
+  await kind.click();
+  await kind.click();
+  await edits.nth(1).click();
+  await expect(name).not.toHaveValue(first);
+  expect(asked).toEqual([]);
+  await name.fill('改到一半的獎');
+  await edits.nth(0).click();
+  await panel.getByRole('button', { name: /^刪除/ }).nth(2).click();
+  expect(asked).toEqual(Array(2).fill('「獎項」還沒儲存，改到一半的會不見。確定要放棄嗎？'));
+  await expect(name).toHaveValue('改到一半的獎');
+  // 接受邀請會換到別的組織，活動跟著關掉
+  await page.getByTestId('pending-invite').getByRole('button', { name: '接受' }).click();
+  expect(asked[2]).toMatch(/「獎項」還沒儲存，離開後就不見了/);
+  await expect(name).toHaveValue('改到一半的獎');
+  await panel.getByRole('button', { name: '取消' }).click();
+
+  // 領獎說明貼太長，還不能存
+  await openAdmin(page, 'look');
+  await page.getByRole('button', { name: '規則與領獎' }).click();
+  await page.getByTestId('claim-editor').getByRole('textbox').fill('很長的領獎說明'.repeat(60));
+  asked.length = 0;
+  await back.click();
+  expect(asked).toEqual([expect.stringMatching(/「領獎說明」還沒儲存/)]);
+  await page.getByTestId('claim-editor').getByRole('textbox').fill('');
+
+  // 名單只改了「這一欄是什麼」
+  await openAdmin(page, 'roster');
+  await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [['姓名', '員工編號'], ['林小美', 'E1'], ['王小明', 'E2']]));
+  await page.getByLabel('B 欄是什麼').selectOption({ label: '不匯入' });
+  asked.length = 0;
+  await back.click();
+  expect(asked).toEqual([expect.stringMatching(/「匯入名單」還沒儲存/)]);
+
+  // 修改活動填到一半，再按一次「修改活動」或「複製活動」
+  await openAdmin(page, 'settings');
+  await page.getByRole('button', { name: '修改活動' }).click();
+  await page.getByLabel('修改活動的名稱').fill('改到一半的名稱');
+  asked.length = 0;
+  await page.getByRole('button', { name: '複製活動' }).click();
+  expect(asked).toEqual(['「修改活動」還沒儲存，改到一半的會不見。確定要放棄嗎？']);
+  await expect(page.getByLabel('修改活動的名稱')).toHaveValue('改到一半的名稱');
+});
+
 test('審查回歸：修改活動填到一半，換頁再回來還在', async ({ page }) => {
   await open(page);
   await openAdmin(page, 'settings');

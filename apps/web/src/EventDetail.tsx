@@ -440,8 +440,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
               <h2 style={{ margin: 0 }}>活動設定</h2>
               <p className="muted" style={{ margin: 0 }}>{event.event_date.slice(0, 10)}{event.starts_at ? ` ${taipeiTime(event.starts_at)} 開始` : ''}・活動代碼 {event.code}</p>
               <div className="row">
-                {!closed && <button onClick={() => setForm(form === 'edit' ? 'none' : 'edit')}>修改活動</button>}
-                <button onClick={() => setForm(form === 'copy' ? 'none' : 'copy')}>複製活動</button>
+                {!closed && <button onClick={() => { if (okToLeave('修改活動')) setForm(form === 'edit' ? 'none' : 'edit'); }}>修改活動</button>}
+                <button onClick={() => { if (okToLeave('修改活動')) setForm(form === 'copy' ? 'none' : 'copy'); }}>複製活動</button>
               </div>
               {form === 'edit' && (
                 <EventForm

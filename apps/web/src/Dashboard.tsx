@@ -93,6 +93,8 @@ export function Dashboard({ email }: { email: string }) {
   }
 
   function answer(invite: PendingInvite, accept: boolean) {
+    // 接受會換到新的組織，開著的活動跟著關掉
+    if (accept && !okToLeave()) return;
     void run(async () => {
       try {
         const r = await api<{ orgId?: string }>(`/invites/${invite.id}/${accept ? 'accept' : 'decline'}`, { method: 'POST' });

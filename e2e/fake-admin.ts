@@ -27,6 +27,10 @@ export interface FakeAdminOptions {
   /** 一場活動都沒有 */
   empty?: boolean;
   rehearsing?: boolean;
+  /** 每個獎項已經勾好的身分條件 */
+  only?: string[];
+  /** 有一個還沒回覆的邀請 */
+  invited?: boolean;
   /** 塞滿長文字 */
   long?: boolean;
   /** 個資已經刪除 */
@@ -52,7 +56,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   const stations = Array.from({ length: o.stations ?? 0 }, (_, i) => ({ id: `s${i}`, label: o.long ? `${LONG}一樓東側 ${i + 1}` : `入口 ${i + 1}`, createdAt: new Date().toISOString(), revokedAt: null, locked: false, stations: [] }));
   const prizes = Array.from({ length: o.prizes ?? 0 }, (_, i) => ({
     id: `p${i}`, name: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅），另加贈全家福攝影禮券一張` : `第 ${i + 1} 獎`, quantity: 3, perDraw: 1, provider: o.long ? LONG : null, value: 12000, type: null, basis: null,
-    animation: 'slot', rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, image: null, drawn: 0, rounds: 0, eligible: people, version: 1, kind: 'normal', autoReveal: null,
+    animation: 'slot', rules: { requireEligible: true, categories: o.only ?? [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, image: null, drawn: 0, rounds: 0, eligible: people, version: 1, kind: 'normal', autoReveal: null,
   }));
   const quizzes = o.questions ? [{ id: 'z1', name: o.long ? `${LONG}小學堂` : '公司小學堂', version: 1, questions: Array.from({ length: o.questions }, (_, i) => ({ id: `q${i}`, kind: 'single', text: `第 ${i + 1} 題：公司成立至今幾年？`, options: ['十年', '十五年'], answer: 0, limit: 20, points: 'standard', image: null })) }] : [];
   const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: o.seatmap ?? null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
@@ -92,7 +96,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     const path = url.pathname;
     const json = (v: unknown, code = 200) => route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
-    if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: [org], invites: [] }); }
+    if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: [org], invites: o.invited ? [{ id: 'i1', orgName: '另一家公司', expiresAt: '2099-01-01T00:00:00Z' }] : [] }); }
     if (path === '/api/events') return json({ events: o.empty ? [] : [event, ...others].sort((a, b) => b.event_date.localeCompare(a.event_date)) });
     if (path === '/api/events/demo' && route.request().method() === 'POST') return json({ event: { id: FAKE_ADMIN_EVENT } }, 201);
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;

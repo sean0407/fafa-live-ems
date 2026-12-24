@@ -95,7 +95,7 @@ export function ClaimNoteEditor({ eventId, look, readOnly, onChanged, onDraft }:
   const cleaned = normalizeClaimNote(text);
   const chars = [...text.trim().replace(/\s+/g, ' ')].length;
   const dirty = (cleaned ?? null) !== look.claim;
-  useUnsaved('領獎說明', dirty && !readOnly);
+  useUnsaved('領獎說明', (dirty || cleaned === undefined) && !readOnly); // 太長還不能存的也算
   // 太長的還不能用：預覽留著上一個能用的
   useEffect(() => { if (cleaned !== undefined) onDraft(cleaned); }, [cleaned]);
 
@@ -146,7 +146,7 @@ export function DrawRulesEditor({ eventId, look, claim, active, readOnly, onChan
   const chars = [...text.replace(/\s/g, '')].length;
   const bad = own && (cleaned === undefined || cleaned === null);
   const dirty = own ? (cleaned ?? null) !== look.rules : look.rules !== null;
-  useUnsaved('抽獎規則', dirty && !readOnly);
+  useUnsaved('抽獎規則', (dirty || (own && cleaned === undefined)) && !readOnly);
 
   // 預覽跟著打的字走；太長或太多行時留著上一個能用的
   const shownLines = own ? (typeof cleaned === 'string' ? cleaned.split('\n') : undefined) : auto ?? undefined;

@@ -127,7 +127,7 @@ export interface QuizTook {
   collect: number;
   slowest: number;
   tries: number;
-  /** 成績寫進資料庫、算出排名 */
+  /** 成績寫進資料庫（失敗重試也算在內）、算出排名 */
   record: number;
   standings: number;
   total: number;

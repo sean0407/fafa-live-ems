@@ -119,7 +119,7 @@ export class EventRoom extends DurableObject<Env> {
   private quizChain: Promise<unknown> = Promise.resolve();
   private countTimer: ReturnType<typeof setTimeout> | null = null;
   /** 這一題已經收到的分片：重試時只向還沒回的分片要 */
-  private collected: { round: number; rows: Map<number, AnswerRow[]>; tries: number; since: number; slowest: number } | null = null;
+  private collected: { round: number; rows: Map<number, AnswerRow[]>; tries: number; since: number; slowest: number; all?: number } | null = null;
   /** 截止時算好的累計（公布答案時直接用，不必再讀一次資料庫） */
   private lastStandings: { game: string; idx: number; st: Standings } | null = null;
   /** 排行榜每重算一次（計分、作廢）加一：比它早開始讀的資料庫結果不能蓋掉新的 */
@@ -987,7 +987,6 @@ export class EventRoom extends DurableObject<Env> {
     const c = this.collected;
     const got = c.rows;
     const asked = Date.now();
-    c.slowest = 0;
     const ask = (state.shards ?? []).filter((i) => !got.has(i));
     const results = await Promise.allSettled(ask.map((i) => {
       const stub = this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${state.eventId}:${i}`), { locationHint: 'apac' });
@@ -995,13 +994,14 @@ export class EventRoom extends DurableObject<Env> {
     }));
     results.forEach((r, k) => { if (r.status === 'fulfilled') got.set(ask[k]!, r.value); });
     const missing = (state.shards ?? []).filter((i) => !got.has(i)).length;
-    c.tries += 1;
+    if (ask.length > 0) c.tries += 1;
     if (missing > 0 && c.tries < COLLECT_TRIES) {
       await this.ctx.storage.setAlarm(Date.now() + QUIZ_RETRY_MS);
       return;
     }
     if (missing > 0) this.logQuiz('collect_partial', new Error(`${missing} 片沒有回應`));
-    const collectedAt = Date.now();
+    // 寫資料庫失敗會整段再來一次：收齊的時間記第一次的，重試算在寫資料庫那一段
+    const collectedAt = c.all ??= Date.now();
     let recordedAt = collectedAt;
     try {
       const scored = scoreAnswers([...got.values()].flat(), q, f.at!, f.end!);

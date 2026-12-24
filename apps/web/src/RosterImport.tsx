@@ -25,7 +25,8 @@ interface Summary { added: number; updated: number; removed: number; total: numb
 /** touched：改過的列（檔案裡的列號），修好了也留在畫面上，不會打到一半就消失 */
 type MapStep = { at: 'map'; fileName: string; table: Table; mapping: Mapping; touched: number[];
   /** 選過「驗證碼」的欄：改成不匯入之後內容也不顯示 */ masked: number[];
-  /** 上傳後伺服器說分不出是誰的列（檔案本身沒有錯，畫面要自己列出來） */ flagged: number[] };
+  /** 上傳後伺服器說分不出是誰的列（檔案本身沒有錯，畫面要自己列出來） */ flagged: number[];
+  /** 選檔案之後在這裡改過（格子、不要的列、每一欄是什麼）：離開就要重做 */ edited: boolean };
 type Step =
   | { at: 'pick' }
   | { at: 'blocked'; fileName: string; columns: string[] }
@@ -72,7 +73,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   // 在表格裡改過的、已經上傳但還沒按「確認匯入」的：都還沒進名單
-  useUnsaved('匯入名單', step.at === 'uploading' || step.at === 'preview' || (step.at === 'map' && step.touched.length > 0));
+  useUnsaved('匯入名單', step.at === 'uploading' || step.at === 'preview' || (step.at === 'map' && step.edited));
 
   function reset() {
     setStep({ at: 'pick' });
@@ -94,7 +95,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
       if (table.length < 2) { setFileError('這個檔案裡沒有名單。第一列要是標題，第二列開始才是人。'); return; }
       const idColumns = findIdNumberColumns(table);
       if (idColumns.length > 0) { setStep({ at: 'blocked', fileName: file.name, columns: idColumns.map((c) => c.label) }); return; }
-      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), touched: [], masked: [], flagged: [] });
+      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), touched: [], masked: [], flagged: [], edited: false });
     });
   }
 
@@ -233,7 +234,7 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
   const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && s.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
 
   const write = (line: number, cells: (row: string[]) => string[], keep: boolean) => onChange({
-    ...s, table: s.table.map((r, i) => (i === line - 1 ? cells(Array.from({ length: width }, (_, c) => r[c] ?? '')) : r)),
+    ...s, edited: true, table: s.table.map((r, i) => (i === line - 1 ? cells(Array.from({ length: width }, (_, c) => r[c] ?? '')) : r)),
     touched: keep ? [...new Set([...s.touched, line])] : s.touched.filter((l) => l !== line),
     flagged: keep ? s.flagged : s.flagged.filter((l) => l !== line),
   });
@@ -255,7 +256,7 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
               {columns.map(({ c, field }) => (
                 <th key={c} scope="col" data-off={field ? undefined : true}>
                   <span>{header[c]?.slice(0, 20) || `${columnName(c)} 欄`}</span>
-                  <select aria-label={`${columnName(c)} 欄是什麼`} value={field ?? ''} onChange={(e) => { const f = (e.target.value || null) as RosterField | null; onChange({ ...s, mapping: setColumn(s.mapping, c, f), masked: f === 'verifyCode' ? [...s.masked, c] : s.masked }); }}>
+                  <select aria-label={`${columnName(c)} 欄是什麼`} value={field ?? ''} onChange={(e) => { const f = (e.target.value || null) as RosterField | null; onChange({ ...s, edited: true, mapping: setColumn(s.mapping, c, f), masked: f === 'verifyCode' ? [...s.masked, c] : s.masked }); }}>
                     <option value="">不匯入</option>
                     {ROSTER_FIELDS.map((f) => <option key={f} value={f}>{ROSTER_FIELD_LABELS[f]}</option>)}
                   </select>

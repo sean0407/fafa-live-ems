@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type Look, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
-import { useUnsaved } from './unsaved';
+import { okToLeave, useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from './image';
 import { Help } from './Help';
 import { PrizePreview, useEligible, useReorder } from './Previews';
@@ -26,6 +26,8 @@ export const ANIMATION_LABELS: Record<string, string> = { slot: '拉霸', cards:
 const EMPTY: Draft = { id: null, version: null, name: '', quantity: '1', perDraw: '1', provider: '', value: '', type: '', basis: '', animation: 'slot', rules: DEFAULT_RULES, kind: 'normal', autoReveal: null };
 /** 自動揭曉可以選的秒數 */
 const AUTO_SECONDS = Array.from({ length: AUTO_REVEAL_MAX - AUTO_REVEAL_MIN + 1 }, (_, i) => AUTO_REVEAL_MIN + i);
+/** 比有沒有改過用：勾掉再勾回來，順序不同不算改過 */
+const sameText = (d: Draft | null): string => JSON.stringify(d, (_, v: unknown) => (Array.isArray(v) ? [...v].sort() : v));
 const toggle = <T,>(list: T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
 /** 資格設定用一句白話說出來（清單上顯示）。 */
@@ -52,7 +54,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
   /** 表單剛打開時的內容：和現在的比，才知道有沒有改過 */
   const [opened, setOpened] = useState<Draft | null>(null);
   const begin = (d: Draft) => { setOpened(d); setDraft(d); };
-  useUnsaved('獎項', draft !== null && JSON.stringify(draft) !== JSON.stringify(opened));
+  useUnsaved('獎項', draft !== null && sameText(draft) !== sameText(opened));
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const { error, busy, run } = useAsync();
@@ -71,7 +73,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
   }, [refresh, eventId]);
   useEffect(() => { if (draft) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [draft?.id, draft === null]);
 
-  const edit = (p: Prize) => { setNotice(''); setRemoving(null); begin({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
+  const edit = (p: Prize) => { if (!okToLeave('獎項')) return; setNotice(''); setRemoving(null); begin({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
 
   function save(e: FormEvent) {
@@ -173,7 +175,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
                   {p.image && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除圖片：${p.name}`}>移除圖片</button>}
                   <button disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`${p.name} 往前移`}>↑</button>
                   <button disabled={busy || i === prizes.length - 1} onClick={() => move(i, 1)} aria-label={`${p.name} 往後移`}>↓</button>
-                  {p.rounds === 0 && <button disabled={busy} onClick={() => { setNotice(''); setDraft(null); setRemoving(p.id); }} aria-label={`刪除 ${p.name}`}>刪除</button>}
+                  {p.rounds === 0 && <button disabled={busy} onClick={() => { if (!okToLeave('獎項')) return; setNotice(''); setDraft(null); setRemoving(p.id); }} aria-label={`刪除 ${p.name}`}>刪除</button>}
                 </div>
               ))}
             </li>

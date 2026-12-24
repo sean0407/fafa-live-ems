@@ -21,8 +21,9 @@ export function useUnsaved(name: string, dirty: boolean): void {
   }, [name, dirty]);
 }
 
-/** 要離開這場活動了：有還沒存的就先問。true 是可以離開。 */
-export function okToLeave(): boolean {
-  if (open.size === 0) return true;
-  return confirm(`${[...new Set(open.values())].map((n) => `「${n}」`).join('')}還沒儲存，離開後就不見了。確定要離開嗎？`);
+/** 要離開這場活動了：有還沒存的就先問。true 是可以離開。只丟掉其中一塊時帶它的名稱，只問那一塊。 */
+export function okToLeave(only?: string): boolean {
+  const names = [...new Set(open.values())].filter((n) => only === undefined || n === only);
+  if (names.length === 0) return true;
+  return confirm(`${names.map((n) => `「${n}」`).join('')}還沒儲存，${only === undefined ? '離開後就不見了。確定要離開嗎？' : '改到一半的會不見。確定要放棄嗎？'}`);
 }
