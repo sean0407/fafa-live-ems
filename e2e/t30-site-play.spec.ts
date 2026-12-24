@@ -402,6 +402,8 @@ test('指南：各種寬度不橫向捲動、字不擠成直排、欄位夠大�
       }));
       expect(m, where).toEqual({ wide: 0, squeezed: [], small: [] });
       if (width < 500) await expectMobileLayoutOk(page);
+      const lefts = await page.locator('.calc .people input').evaluateAll((els) => els.map((x) => Math.round(x.getBoundingClientRect().left)));
+      expect(new Set(lefts).size, `${where} 試算的欄位左邊對齊`).toBeLessThanOrEqual(1);
       const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
       expect(axe.violations.map((v) => `${v.id}：${v.nodes[0]!.target.join(' ')}`), where).toEqual([]);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/guide-${a.path.split('/')[2]}-${width}${plain ? '-plain' : ''}.png`, fullPage: true });

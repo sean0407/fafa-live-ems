@@ -7,7 +7,7 @@ import { scorePoints } from '@fafa/core/quiz';
 const NUMBERS = [
   { key: 'people', label: '最擠時段人數', unit: '人', max: 9999 },
   { key: 'minutes', label: '這段時間多長', unit: '分鐘', max: 240 },
-  { key: 'seconds', label: '每人在報到站花', unit: '秒', max: 300 },
+  { key: 'seconds', label: '每人報到時間', unit: '秒', max: 300 },
 ] as const;
 
 /** 報到站試算：清空欄位時留著上一個算得出來的數字。 */
