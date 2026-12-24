@@ -110,6 +110,15 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .prices th,.prices td{text-align:left;padding:14px 10px 14px 0;border-bottom:1px solid var(--border);vertical-align:baseline}
 .prices thead th{border-bottom:2px solid var(--text);font-size:16px;padding-block:8px;white-space:nowrap}
 .prices td{white-space:nowrap}
+.scope{width:100%;max-width:760px;border-collapse:collapse;margin-bottom:16px;table-layout:fixed}
+.scope caption{text-align:left;padding-block:12px;color:var(--muted)}
+.scope :is(th,td){padding:12px 4px;border-bottom:1px solid var(--border);text-align:center}
+.scope :is(th,td):first-child{width:37%;padding-left:0;text-align:left}
+.scope tbody th{font-weight:400}
+.scope thead :is(th,td){word-break:keep-all;border-bottom:2px solid var(--text);vertical-align:bottom}
+.scope .no{color:var(--muted)}
+.scope .fee :is(th,td){font-weight:700}
+.scope .fee td{font-family:var(--digits);font-variant-numeric:tabular-nums}
 .prices td:nth-child(2){font-weight:700;font-family:var(--digits)}
 
 .when{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-weight:700}
@@ -196,7 +205,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .pitch{padding-bottom:60px}
 .round{margin-bottom:-12%}
 }
-@media (max-width:480px){.disc{--spill:-36px;margin-block:36px calc(36px - 9%)}.disc>div{width:calc(66% + 47px)}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}.doc td[data-l]::before{content:attr(data-l) "：";color:var(--muted)}}
+@media (max-width:480px){.scope{font-size:15px}.disc{--spill:-36px;margin-block:36px calc(36px - 9%)}.disc>div{width:calc(66% + 47px)}.plug{gap:10px;padding-right:18px}.prices{font-size:15px}.prices :is(th,td){padding-right:6px}.prices :is(th,td):last-child{padding-right:0}.prices [data-tier] th{white-space:nowrap}.log li{grid-template-columns:78px minmax(0,1fr);padding-inline:14px}.doc table,.doc tbody,.doc tr,.doc td,.doc th{display:block}.doc thead{display:none}.doc td{border-bottom:0;padding:0 0 4px}.doc tr{padding:12px 0;border-bottom:1px solid var(--border)}.doc tbody th{border:0;padding:0 0 4px}.doc td[data-l]::before{content:attr(data-l) "：";color:var(--muted)}}
 @media (prefers-reduced-motion:no-preference){.round svg[data-phase=spin]{animation:turn 1.7s cubic-bezier(.3,.1,.1,1)}.plate[data-phase=done] b{animation:pop .3s cubic-bezier(.2,.8,.3,1)}.log li{animation:in .25s ease-out}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.play *,.net{transition:none!important}}
 @keyframes turn{to{transform:rotate(360deg)}}

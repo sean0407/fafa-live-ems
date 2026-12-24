@@ -332,6 +332,14 @@ for (const width of [320, 375, 768, 1280, 1920]) {
     await page.getByTestId('price-people').fill('99999');
     for (const s of await page.locator('main summary').all()) await s.click();
     await check('都打開');
+    // 加購對照表：三種服務一樣寬，每一格的短字與金額都在同一行
+    const scope = page.getByTestId('addon-scope');
+    expect(await scope.evaluate((t) => {
+      const cells = [...t.querySelectorAll<HTMLElement>('tbody td')];
+      return { widths: Math.max(...cells.map((c) => c.offsetWidth)) - Math.min(...cells.map((c) => c.offsetWidth)) <= 1,
+        broken: cells.filter((c) => { const r = document.createRange(); r.selectNodeContents(c); return new Set([...r.getClientRects()].filter((b) => b.width > 1).map((b) => Math.round(b.top))).size > 1; }).map((c) => c.textContent) };
+    }), '加購對照表').toEqual({ widths: true, broken: [] });
+    if (SHOTS) await scope.locator('xpath=..').screenshot({ path: `${SHOTS}/scope-${width}.png` });
     const axe = await new AxeBuilder({ page }).exclude('.stage-frame').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(axe.violations.map((v) => `${v.id}：${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('、')}`)).toEqual([]);
     if (SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${SHOTS}/full-${width}.png`, fullPage: true }); }

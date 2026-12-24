@@ -20,6 +20,7 @@ test('官網：關閉 JavaScript 讀得到介紹與價格，開放的級距和�
   // 價格表收在「看全部價格」裡：不用程式也打得開
   await page.getByText('看全部價格').click();
   await expect(page.getByTestId('price-table')).toBeVisible();
+  await expect(page.getByTestId('addon-scope')).toBeVisible();
   await page.getByText('賓客要裝 App 或加好友嗎？').click();
   await expect(page.getByText('都不用。掃個人 QR')).toBeVisible();
   for (const [name, path] of [['服務條款', '/terms'], ['隱私權政策', '/privacy'], ['個資委託處理說明', '/data-processing']] as const) {

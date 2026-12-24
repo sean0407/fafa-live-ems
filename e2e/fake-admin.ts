@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
+import { TIERS } from '../packages/core/src/pricing';
 
 // 假的伺服器：讓後台活動頁不用後端就能操作（量版面、數點擊、拍截圖用）。
 // 資料的真正行為由 t04～t18 對著真的伺服器測，這裡只求每一頁都走得到、數字跟著變。
@@ -46,6 +47,8 @@ export interface FakeAdminOptions {
   seatmap?: string;
   /** 頁首讀到的狀態比伺服器舊（定時開放剛發生）：第一次讀到的 */
   staleStatus?: string;
+  /** 下單區讀得到（每個級距都開放） */
+  order?: boolean;
 }
 
 export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{ asked: string[] }> {
@@ -87,6 +90,10 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       return { id: `w${i}`, prize: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）` : `第 ${i + 1} 獎`, round: 1, method: '抽獎', name: o.long ? `Alexandria Montgomery-Featherstonehaugh ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', state, status: { void: '已作廢', claimed: '已領取', won: '未領取' }[state], claimedAt: state === 'claimed' ? new Date().toISOString() : null, station: null };
     }) }),
     '/reconcile': () => ({ items: Array.from({ length: o.open ?? 0 }, (_, i) => issue(i)) }),
+    ...(o.order ? { '/order': () => ({
+      trial: true, status, rehearsal: false, limit: null, usableUntil: null, roster: people, orgDiscount: 'none', orders: [],
+      tiers: TIERS.map((t) => ({ ...t, open: true })), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
+    }) } : {}),
     '/roster/chars': () => ({ chars: '林小明' }),
   };
   if (!o.signedOut) await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {

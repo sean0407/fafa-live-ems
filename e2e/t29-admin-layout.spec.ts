@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
+import { ADDONS } from '../packages/core/src/pricing';
 import { FAKE_ADMIN_EVENT, fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { csvFile, expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
 
@@ -1070,3 +1071,30 @@ test('Google 登入：登入服務沒開就沒有按鈕，Email 照常；App 內
   await shot(line, 'login-google-line-320');
   await line.close();
 });
+
+for (const width of [320, 375, 1280]) {
+  test(`下單（${width} 寬）：每種加購旁邊的「?」說明做什麼、不做什麼；點「?」不會勾到加購`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, { ...FULL, people: 30, order: true });
+    await openAdmin(page, 'settings');
+    const panel = page.getByTestId('order-panel');
+    for (const a of ADDONS) {
+      const help = panel.getByRole('button', { name: `${a.short}做什麼` });
+      await help.scrollIntoViewIfNeeded();
+      await help.click();
+      const tip = page.getByRole('tooltip');
+      await expect(tip).toHaveText(a.note);
+      const box = (await tip.boundingBox())!;
+      expect(box.x, a.short).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, a.short).toBeLessThanOrEqual(width);
+      // 「?」和加購的第一行對齊，不掉到下一行
+      const [q, c] = [(await help.boundingBox())!, (await panel.getByRole('checkbox', { name: new RegExp(a.label.slice(0, 4)) }).boundingBox())!];
+      expect(Math.abs(q.y + q.height / 2 - c.y - c.height / 2), a.short).toBeLessThan(12);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/addon-${a.key}-${width}.png` });
+      await page.keyboard.press('Escape');
+      await expect(tip).toHaveCount(0);
+      await expect(panel.getByRole('checkbox', { name: new RegExp(a.label.slice(0, 4)) })).not.toBeChecked();
+    }
+    if (width < 500) await expectMobileLayoutOk(page);
+  });
+}

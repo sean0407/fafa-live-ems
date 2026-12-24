@@ -1,5 +1,5 @@
 import { html } from 'hono/html';
-import { ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
+import { ADDON_SCOPE, ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
 import { STAGE_IMAGE_LIMIT } from '@fafa/core/color';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { drawLog } from './demo-log.js';
@@ -28,6 +28,10 @@ const faq: [string, string][] = [
 const seat = (i: number) => { const a = (i * Math.PI) / 6; return html`<circle cx="${(200 + 178 * Math.cos(a)).toFixed(1)}" cy="${(200 + 178 * Math.sin(a)).toFixed(1)}" r="21" class="seat"/>`; };
 /** 首屏的圓桌。和 apps/site/src/hero.tsx 畫的一樣，換上能按的那一份時畫面不會跳。 */
 const table = html`<svg viewBox="0 0 400 400" aria-hidden="true" focusable="false">${Array.from({ length: 12 }, (_, i) => seat(i))}<circle cx="200" cy="200" r="146" class="cloth"/></svg>`;
+
+/** 對照表的一格：有、沒有，或怎麼做 */
+const cell = (v: boolean | string) => v === true ? html`<td><span aria-hidden="true">✓</span><span class="sr">有</span></td>`
+  : v === false ? html`<td class="no"><span aria-hidden="true">－</span><span class="sr">沒有</span></td>` : html`<td>${v}</td>`;
 
 export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?: Site }): Html {
   const early = input.now < EARLY_BIRD_END;
@@ -89,17 +93,21 @@ ${drawLog}
 </div>
 <div class="terms">
 ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EARLY_BIRD_RATE * 10)} 折。</strong>加購不打折。</p>` : ''}
-<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人或一年辦多場，請洽詢。${anyOpen ? '' : '目前還沒有開放線上下單的級距。'}</p>
+<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人或一年辦多場，請洽詢。${anyOpen ? '' : '目前還沒有開放線上下單。'}</p>
 </div>
-<details class="fold"><summary>看全部價格</summary>
+<details class="fold"><summary>看全部價格與加購</summary>
 <table class="prices" data-testid="price-table">
 <caption>每場活動的費用，依名單人數，含稅</caption>
 <thead><tr><th scope="col">名單人數</th><th scope="col">每場</th><th scope="col">購買</th></tr></thead>
 <tbody>${TIERS.map((t) => html`<tr data-tier="${t.key}" data-open="${String(input.open.has(t.key))}"><th scope="row">${t.label}</th><td>${ntd(t.price)}</td><td>${input.open.has(t.key) ? '線上下單' : '請洽詢'}</td></tr>`)}</tbody>
 </table>
-<table class="prices"><caption>需要人手時可以加購</caption>
-<thead><tr><th scope="col">服務</th><th scope="col">每場</th></tr></thead>
-<tbody>${ADDONS.map((a) => html`<tr><th scope="row">${a.label}</th><td>${ntd(a.price)}</td></tr>`)}</tbody></table>
+<table class="scope" data-testid="addon-scope">
+<caption>加購：我們的人員幫你做什麼，含稅</caption>
+<thead><tr><td></td>${ADDONS.map((a) => html`<th scope="col">${a.short.slice(0, 2)}<wbr>${a.short.slice(2)}</th>`)}</tr></thead>
+<tbody>${ADDON_SCOPE.map((r) => html`<tr><th scope="row">${r.task}</th>${ADDONS.map((a) => cell(r.by[a.key]))}</tr>`)}
+<tr class="fee"><th scope="row">每場（NT$）</th>${ADDONS.map((a) => html`<td>${a.price.toLocaleString('en-US')}</td>`)}</tr></tbody>
+</table>
+<p>不包含場地的網路、投影與設備，也不包含主持。到場的交通費另計。下單前請先確認檔期。</p>
 </details>
 </div></section>
 

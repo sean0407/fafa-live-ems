@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ADDONS, EARLY_BIRD_END, GROUP_MIN, ntd, scorePoints, TIERS, type TierKey } from '@fafa/core';
+import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, GROUP_MIN, ntd, scorePoints, TIERS, type TierKey } from '@fafa/core';
 import { RUN_SHEET, runTime, stationsFor } from '@fafa/core/planner';
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
@@ -78,10 +78,14 @@ describe('官網（T20）', () => {
       expect(row[2]).toContain(open ? '線上下單' : '請洽詢');
       expect(row[2]).not.toContain(open ? '請洽詢' : '線上下單');
     }
-    for (const a of ADDONS) {
-      expect(page).toContain(a.label);
-      expect(page).toContain(ntd(a.price));
-    }
+    // 加購對照表：每一格都和 core 一致，價格也是
+    const scope = /<table class="scope"[\s\S]*?<\/table>/.exec(page)![0];
+    const rows = [...scope.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1]!.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1]!.replace(/<span aria-hidden="true">.*?<\/span>/g, '').replace(/<[^>]+>/g, '')));
+    expect(rows).toEqual([
+      ['', ...ADDONS.map((a) => a.short)],
+      ...ADDON_SCOPE.map((r) => [r.task, ...ADDONS.map((a) => { const v = r.by[a.key]; return v === true ? '有' : v === false ? '沒有' : v; })]),
+      ['每場（NT$）', ...ADDONS.map((a) => a.price.toLocaleString('en-US'))],
+    ]);
     expect(page).not.toContain('目前還沒有開放線上下單');
     expect(await home([])).toContain('目前還沒有開放線上下單');
   });
@@ -130,6 +134,9 @@ describe('官網（T20）', () => {
     // 退款與改期（2026-12-22 定案）
     const terms = text(pages['/terms']);
     for (const say of ['已經匯款的全額退還', '不退款，但可以免費改期一次', '還沒開放報到時改', '原本活動日的一年後']) expect(terms).toContain(say);
+    // 加購的人力服務（2026-12-24）：條款逐項寫出做什麼、不做什麼
+    for (const a of ADDONS) expect(terms).toContain(a.short === '到場控台' ? '到場控台人員' : a.short);
+    for (const say of ['我們的人員不到現場', '以活動進行 3 小時估算', '下單前先確認檔期', '得獎爭議的決定', '只能以電話協助']) expect(terms).toContain(say);
     // 快速上手也要寫 PIN 不是加密（AC-OFF-03）
     expect(text(pages['/guide'])).toContain('PIN 只擋住畫面，不是加密');
   });

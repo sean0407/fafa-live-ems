@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ADDONS, DISCOUNT_LABELS, ntd, ORG_DISCOUNTS, quote, SELF_ORDER_MAX, type AddonKey, type DiscountKind, type OrgDiscount, type TierKey } from '@fafa/core';
+import { Help } from './Help';
 import { api } from './supabase';
 import { useAsync } from './hooks';
 
@@ -204,13 +205,16 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
             <span className="muted">超過 {SELF_ORDER_MAX.toLocaleString('en-US')} 人，或想要還沒開放的級距，請與我們聯絡。</span>
           </fieldset>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend><strong>加購</strong>（由我們的人員提供服務）</legend>
+            <legend><strong>加購</strong>（由我們的人員提供服務，下單前請先確認檔期）</legend>
             {ADDONS.map((a) => (
-              <label key={a.key} style={CHOICE} data-testid="addon-choice">
+              <div key={a.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <label style={{ ...CHOICE, minWidth: 0 }} data-testid="addon-choice">
                 <input type="checkbox" checked={addons.includes(a.key)} style={{ flex: 'none', margin: '0.2em 0 0' }}
                   onChange={(e) => setAddons((s) => (e.target.checked ? [...s, a.key] : s.filter((k) => k !== a.key)))} />
                 <span style={{ minWidth: 0 }}>{a.label}｜{ntd(a.price)}</span>
               </label>
+              <Help label={`${a.short}做什麼`}>{a.note}</Help>
+              </div>
             ))}
           </fieldset>
           {info.orgDiscount !== 'none' && <p className="muted" style={{ margin: 0 }}>你的組織適用：{ORG_DISCOUNTS[info.orgDiscount].label}。</p>}
