@@ -109,6 +109,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       return json({ preview: { rosterVersion: 1, staged, expected: staged, duplicates: [], codeClashes: [{ rows: [6], kept: 1, removable: 0 }], added: staged, updated: 0, unchanged: 0, removable: 0, removableSample: [], kept: 0,
         ask: [], askTotal: 0, trial: false, limit: 500, totalLimit: 550, currentTotal: people, walkIns: 0 } });
     }
+    if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);

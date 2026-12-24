@@ -244,6 +244,19 @@ for (const theme of THEMES) {
     }
   });
 
+  test(`舞台樣張・${theme}：待機畫面的 logo 底板跟著 logo 的形狀，正方形的不會被拉成長條`, async ({ page }) => {
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      for (const [logo, ratio] of [['square', 1], ['1', 320 / 120]] as const) {
+        await open(page, { theme, state: 'standby', logo });
+        const m = await page.getByTestId('stage-logo').evaluate((el) => { const c = getComputedStyle(el); const w = parseFloat(c.width) - 2 * parseFloat(c.paddingLeft); const h = parseFloat(c.height) - 2 * parseFloat(c.paddingTop); return { w, h }; });
+        expect(m.h, `${logo} ${size.width}`).toBeGreaterThan(20);
+        expect(m.w / m.h / ratio, `${logo} ${size.width}：${m.w}×${m.h}`).toBeLessThan(1.03); // 太長的會被欄寬擋住而變窄，只抓被撐寬的
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/logo-${theme}-${logo}-${size.width}.png` });
+      }
+    }
+  });
+
   test(`舞台樣張・${theme}：每個畫面在 1920×1080 與 1280×720 都放得進畫框，字沒被切到、沒被擠成直排`, async ({ page }) => {
     test.setTimeout(240_000);
     const report: (Measure & { state: string; width: number })[] = [];

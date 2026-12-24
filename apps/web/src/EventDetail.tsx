@@ -3,6 +3,7 @@ import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, 
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
+import { okToLeave, useUnsaved } from './unsaved';
 import { RosterImport } from './RosterImport';
 import { StageDefs } from '@fafa/ui/stage-defs';
 import { Help } from './Help';
@@ -61,7 +62,7 @@ const taipeiDateTime = (iso: string) => new Date(iso).toLocaleString('zh-TW', { 
 export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   id: string;
   /** 現在在哪一頁（記在網址，由外層管） */
-  tab: AdminTab; onTab: (tab: AdminTab) => void;
+  tab: AdminTab; onTab: (tab: AdminTab, /** 換掉網址這一筆，不多一步「上一頁」 */ replace?: boolean) => void;
   onBack: () => void; onOpen: (id: string) => void;
 }) {
   const [data, setData] = useState<Detail | null>(null);
@@ -86,6 +87,9 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   // 正在彩排的分身不能再彩排；已結束的活動不能再開彩排，但還留著的分身要能結束並清除
   const canRehearse = !!data && !data.event.rehearsal_of && (!(data.event.status === 'ended' || data.event.status === 'readonly') || !!data.rehearsal);
   const livePart: LivePart = lastLive.current === 'rehearsal' && data && !canRehearse ? 'live' : lastLive.current;
+  // 沒有彩排可看了（已結束的活動把彩排也結束了）：畫面回到報到，網址也跟著改
+  const stale = tab === 'rehearsal' && !!data && !canRehearse;
+  useEffect(() => { if (stale) onTab('live', true); }, [stale]);
   /** 外觀頁正在看哪一個畫面 */
   const [lookPart, setLookPart] = useState<LookPart>('main');
   // 去過的頁才載入，載入後一直留著（只是藏起來）：換頁再回來，填到一半的東西還在
@@ -248,7 +252,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
       <div className="adm-body" data-view={view} ref={page}>
         <header className="adm-head" data-view={view}>
           <div className="row adm-tools">
-            <button className="quiet" onClick={onBack}>← 回活動列表</button>
+            <button className="quiet" onClick={() => { if (okToLeave()) onBack(); }}>← 回活動列表</button>
             {!rehearsing && <button aria-pressed={view === 'settings'} data-testid="nav-settings" onClick={() => go('settings')}>活動設定</button>}
           </div>
           <div className="adm-title">
@@ -266,7 +270,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           <section className="card stack rehearsal-banner" data-testid="rehearsal-banner">
             <p style={{ margin: 0 }}><strong>這是彩排用的分身。</strong>名單、獎項、題庫、主視覺、舞台圖片是從正式活動複製來的；在這裡的報到、抽獎、問答都不會進正式紀錄。個人連結與活動 QR 也是彩排專用的，彩排結束就失效。活動代碼 {event.code}。</p>
             <div className="row">
-              <button onClick={() => onOpen(event.rehearsal_of!)}>回正式活動</button>
+              <button onClick={() => { if (okToLeave()) onOpen(event.rehearsal_of!); }}>回正式活動</button>
               {panel !== 'rehearse-end' && <button onClick={() => setPanel('rehearse-end')}>結束彩排並清除…</button>}
             </div>
             {panel === 'rehearse-end' && endConfirm}
@@ -401,7 +405,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                     <p style={{ margin: 0 }} data-testid="rehearsal-on">彩排進行中，不會動到正式紀錄。</p>
                     <div className="row">
                       <a className="btn primary" href={`/live/console/${data.rehearsal}`} target="_blank" rel="noopener">開啟彩排控台</a>
-                      <button onClick={() => onOpen(data.rehearsal!)}>彩排的報到與名單</button>
+                      <button onClick={() => { if (okToLeave()) onOpen(data.rehearsal!); }}>彩排的報到與名單</button>
                       {panel !== 'rehearse-end' && <button onClick={() => setPanel('rehearse-end')}>結束彩排並清除…</button>}
                     </div>
                     {panel === 'rehearse-end' && endConfirm}
@@ -464,6 +468,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                   initial={{ name: `${event.name}（複製）`.slice(0, 100), date: event.event_date.slice(0, 10), time: '' }}
                   onCancel={() => setForm('none')}
                   onSubmit={(v) => run(async () => {
+                    // 複製好會直接打開新的活動
+                    if (!okToLeave()) return;
                     const r = await api<{ event: { id: string } }>(`/events/${id}/copy`, { method: 'POST', body: JSON.stringify({ name: v.name, date: v.date }) });
                     if (alive.current) onOpen(r.event.id);
                   })}
@@ -490,6 +496,8 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
 }) {
   const [v, setV] = useState(initial);
   const [ask, setAsk] = useState<string | null>(null);
+  // 「複製」按下去就會打開新的活動，不用守
+  useUnsaved(title, !!withTime && JSON.stringify(v) !== JSON.stringify(initial));
   // 問過之後又改了內容：要重新問一次
   const edit = (next: EventValues) => { setAsk(null); setV(next); };
   return (
@@ -527,6 +535,7 @@ function AddAttendee({ eventId, onAdded }: { eventId: string; onAdded: () => voi
   const empty = { name: '', employeeNo: '', department: '', table: '', category: 'employee' as Category, verifyCode: '' };
   const [v, setV] = useState(empty);
   const { error, busy, run } = useAsync();
+  useUnsaved('新增一位參加者', JSON.stringify(v) !== JSON.stringify(empty));
   function add(e: FormEvent) {
     e.preventDefault();
     void run(async () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type 
 import { claimWebFont, lookColors, normalizeHex, showVars, THEME_LABELS, THEME_PRIMARY, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
+import { useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makeBackground, makeLogo } from './image';
 import { Help } from './Help';
 import { StageHall } from '@fafa/ui/stage-hall';
@@ -50,6 +51,8 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const text = typed ?? saved;
   const dirty = shown.primary !== saved;
   const themeDirty = theme !== look.theme;
+  useUnsaved('主題', themeDirty);
+  useUnsaved('主色', dirty);
   /** 畫一個舞台畫框要的顏色與標示（縮圖一律用系統字型，不為了縮圖多抓字型檔）。 */
   const frame = (t: Theme, fonts: 'web' | 'system') => {
     const primary = t === theme ? shown.primary : look.custom ? look.primary : null;

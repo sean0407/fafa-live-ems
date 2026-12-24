@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type Look, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
+import { useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from './image';
 import { Help } from './Help';
 import { PrizePreview, useEligible, useReorder } from './Previews';
@@ -48,6 +49,10 @@ function rulesText(r: PrizeRules): string {
 export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eventId: string; eventName: string; look: Look; closed: boolean; refresh?: number }) {
   const [data, setData] = useState<PrizeList | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** 表單剛打開時的內容：和現在的比，才知道有沒有改過 */
+  const [opened, setOpened] = useState<Draft | null>(null);
+  const begin = (d: Draft) => { setOpened(d); setDraft(d); };
+  useUnsaved('獎項', draft !== null && JSON.stringify(draft) !== JSON.stringify(opened));
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const { error, busy, run } = useAsync();
@@ -66,7 +71,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
   }, [refresh, eventId]);
   useEffect(() => { if (draft) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [draft?.id, draft === null]);
 
-  const edit = (p: Prize) => { setNotice(''); setRemoving(null); setDraft({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
+  const edit = (p: Prize) => { setNotice(''); setRemoving(null); begin({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
 
   function save(e: FormEvent) {
@@ -175,7 +180,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
           ))}
         </ul>
       )}
-      {!closed && !draft && <div className="row"><button className="primary" disabled={busy || prizes.length >= 100} onClick={() => { setNotice(''); setRemoving(null); setDraft(EMPTY); }}>新增獎項</button></div>}
+      {!closed && !draft && <div className="row"><button className="primary" disabled={busy || prizes.length >= 100} onClick={() => { setNotice(''); setRemoving(null); begin(EMPTY); }}>新增獎項</button></div>}
       {!closed && draft && (
         <form ref={formRef} className="stack prize-form" onSubmit={save} data-testid="prize-form">
           <h3 style={{ margin: 0 }}>{draft.id ? '修改獎項' : '新增獎項'}</h3>

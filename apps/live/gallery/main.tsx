@@ -1,7 +1,7 @@
 // 舞台樣張（只給測試用，不會打包進正式的檔案）：不用後端，直接把舞台每一種畫面用假資料畫出來。
 // e2e/t02-stage-gallery.spec.ts 會開這一頁，量每個畫面有沒有超出畫框、字有沒有被切到，並存截圖。
 // 網址參數：theme（roundtable、newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
-// bg=1（有背景圖）、logo=1、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）。
+// bg=1（有背景圖）、logo=1（square 是正方形的）、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）。
 import '@fafa/ui/base.css';
 import '@fafa/ui/fonts.css';
 import '@fafa/ui/stage.css';
@@ -32,6 +32,8 @@ const X_PROVIDER = '亞太區企業客戶暨策略夥伴發展事業群總經理
 const xPeople = (n: number): DrawWinner[] => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, n: `歐陽菲菲菲菲・Alexandria Montgomery-Wellington ${i + 1}`, d: X_DEPT }));
 const svg = (body: string, w = 320, h = 120) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}`;
 const LOGO = svg('<rect width="320" height="120" fill="#fff"/><circle cx="60" cy="60" r="36" fill="#1c2f7a"/><rect x="116" y="38" width="170" height="18" fill="#1c2f7a"/><rect x="116" y="66" width="110" height="14" fill="#c4381f"/>');
+/** 正方形的 logo：白底板要跟著是正方形 */
+const SQUARE = svg('<rect width="200" height="200" fill="#fff"/><circle cx="100" cy="100" r="80" fill="#1c2f7a"/>', 200, 200);
 const PHOTO = svg('<rect width="400" height="300" fill="#dfe6ee"/><circle cx="200" cy="150" r="90" fill="#f4c534"/><rect x="60" y="230" width="280" height="30" fill="#35b98a"/>', 400, 300);
 const BG = svg('<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3b6b"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#2bd4c5"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><g fill="#fff" opacity=".5"><circle cx="300" cy="260" r="180"/><circle cx="1500" cy="800" r="260"/></g>', 1920, 1080);
 
@@ -186,7 +188,7 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   if (!shot) return <p>沒有這個畫面：{state}</p>;
   const marks = params.get('marks') === '1';
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
-  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : null, bg: params.get('bg') === '1' ? BG : null };
+  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : null };
   return (
     <StageView look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
       {shot.node(look)}

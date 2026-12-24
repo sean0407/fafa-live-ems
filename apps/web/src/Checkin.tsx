@@ -3,6 +3,7 @@ import { api, download, upload } from './supabase';
 import { IMAGE_ACCEPT, makeSeatmap } from './image';
 import type { Look } from '@fafa/core';
 import { useAsync } from './hooks';
+import { useUnsaved } from './unsaved';
 import { Help } from './Help';
 import { CheckinPreview, type SelfMode, type WelcomeNames } from './Previews';
 import { Qr } from './Qr';
@@ -51,6 +52,7 @@ export function CheckinPanel({ eventId, eventName, status, total, closed, look, 
     }
     if (next.status !== shown.current) onStatusChanged();
   }), [eventId, run, onStatusChanged]);
+  useUnsaved('報到設定', !closed && data !== null && (walkIn !== data.walkInLottery || (data.status === 'draft' && opensAt !== toTaipeiInput(data.opensAt))));
   // 活動頁的狀態變了（主辦按了開放報到）、名單人數變了（新增、匯入）也重讀
   useEffect(() => { void load(); }, [load, status, total]);
 
@@ -138,6 +140,7 @@ function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, c
   const seatmap = look.seatmap;
   const link = `${location.origin}/a/${code}?openExternalBrowser=1`;
   const changed = mode !== self || names !== welcome;
+  useUnsaved('自助報到與歡迎牆', changed && !closed);
 
   function save(e: FormEvent) {
     e.preventDefault();

@@ -3,6 +3,7 @@ import { autoDrawRules, CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LIN
 import { checkChars, type FontCheck } from './font-check';
 import { api } from './supabase';
 import { useAsync } from './hooks';
+import { useUnsaved } from './unsaved';
 import { Help } from './Help';
 
 /** 顯示不出來的字畫面上是空白或方框，附上字碼才知道是哪個字（可以拿去查、或請對方確認）。 */
@@ -17,6 +18,7 @@ export function WinnerDisplayEditor({ eventId, look, readOnly, onChanged, onDraf
   const { error, busy, run } = useAsync();
   useEffect(() => { setShow(look.winner.show); setMask(look.winner.mask); }, [look.winner.show, look.winner.mask]);
   const dirty = show !== look.winner.show || mask !== look.winner.mask;
+  useUnsaved('舞台上的得獎者', dirty && !readOnly);
   useEffect(() => { onDraft({ show, mask }); }, [show, mask]);
 
   const save = () => run(async () => {
@@ -93,6 +95,7 @@ export function ClaimNoteEditor({ eventId, look, readOnly, onChanged, onDraft }:
   const cleaned = normalizeClaimNote(text);
   const chars = [...text.trim().replace(/\s+/g, ' ')].length;
   const dirty = (cleaned ?? null) !== look.claim;
+  useUnsaved('領獎說明', dirty && !readOnly);
   // 太長的還不能用：預覽留著上一個能用的
   useEffect(() => { if (cleaned !== undefined) onDraft(cleaned); }, [cleaned]);
 
@@ -143,6 +146,7 @@ export function DrawRulesEditor({ eventId, look, claim, active, readOnly, onChan
   const chars = [...text.replace(/\s/g, '')].length;
   const bad = own && (cleaned === undefined || cleaned === null);
   const dirty = own ? (cleaned ?? null) !== look.rules : look.rules !== null;
+  useUnsaved('抽獎規則', dirty && !readOnly);
 
   // 預覽跟著打的字走；太長或太多行時留著上一個能用的
   const shownLines = own ? (typeof cleaned === 'string' ? cleaned.split('\n') : undefined) : auto ?? undefined;

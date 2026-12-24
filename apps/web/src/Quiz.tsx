@@ -6,6 +6,7 @@ import {
 } from '@fafa/core';
 import { ApiError, api, download, upload } from './supabase';
 import { useAsync } from './hooks';
+import { useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from './image';
 import { readTable } from './RosterImport';
 import { Help } from './Help';
@@ -210,6 +211,7 @@ function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, o
   const [notice, setNotice] = useState('');
   const { error, busy, run } = useAsync();
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useUnsaved('問答題庫', dirty);
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const imageFor = useRef<string | null>(null);

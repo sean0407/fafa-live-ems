@@ -215,6 +215,65 @@ test('雲端回歸：捲到那一塊之後，使用者拖捲軸（沒有滾輪�
   for (let i = 0; i < 8; i++) { await page.waitForTimeout(100); expect(await page.evaluate(() => scrollY)).toBe(0); }
 });
 
+test('沒存就離開會先問：關分頁、重新整理、回活動列表、按上一頁；存好或沒改過就不問', async ({ page }) => {
+  await open(page, { ...FULL, questions: 3, status: 'draft', open: 0 });
+  /** 每一次詢問：種類與說的話。answer 是要按確定還是取消 */
+  const asked: string[] = [];
+  let answer = false;
+  page.on('dialog', (d) => { asked.push(d.type() === 'beforeunload' ? 'unload' : d.message()); void (answer ? d.accept() : d.dismiss()); });
+  const back = page.getByRole('button', { name: '← 回活動列表' });
+
+  // 打開表單但什麼都沒改：不問
+  await openAdmin(page, 'prizes');
+  await page.getByRole('button', { name: '新增獎項', exact: true }).click();
+  await back.click();
+  await expect(page.getByRole('heading', { name: '我的活動' })).toBeVisible();
+  expect(asked).toEqual([]);
+
+  // 題目改了沒存
+  await page.getByRole('button', { name: '管理' }).click();
+  await openAdmin(page, 'quiz');
+  await page.getByRole('button', { name: /^編輯題目/ }).click();
+  const text = page.getByLabel('第 2 題的題目');
+  await text.fill('改到一半的題目');
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(['unload']);
+  await expect(text).toHaveValue('改到一半的題目');
+  // 在活動裡換頁不用問，回來還在；獎項也改到一半，問的時候兩個都說
+  await openAdmin(page, 'prizes');
+  await page.getByRole('button', { name: '新增獎項', exact: true }).click();
+  await page.getByLabel('獎項名稱').fill('沒存的獎');
+  expect(asked).toHaveLength(1);
+  await back.click();
+  expect(asked[1]).toMatch(/「問答題庫」「獎項」還沒儲存/);
+  await expect(page.getByLabel('獎項名稱')).toHaveValue('沒存的獎');
+  // 一路按上一頁：到要離開活動的那一次才問；不離開的話網址也放回來
+  for (let i = 0; i < 8 && asked.length < 3; i += 1) { await page.evaluate(() => history.back()); await page.waitForTimeout(150); }
+  expect(asked[2]).toMatch(/還沒儲存/);
+  await expect(page.getByTestId('nav-home')).toBeVisible();
+  expect(new URL(page.url()).hash).not.toBe('');
+  // 取消獎項、放棄題目之後就不問了
+  await openAdmin(page, 'prizes');
+  await page.getByTestId('prizes-panel').getByRole('button', { name: '取消' }).click();
+  await openAdmin(page, 'quiz');
+  await expect(text).toHaveValue('改到一半的題目');
+  await page.getByRole('button', { name: '放棄修改' }).click();
+  await expect(page.getByRole('button', { name: '放棄修改' })).toBeHidden(); // 重讀完才算放棄
+  asked.length = 0;
+  await page.reload();
+  await expect(page.getByTestId('nav-home')).toBeVisible();
+  expect(asked).toEqual([]);
+
+  // 名單在表格裡改過、還沒匯入
+  await openAdmin(page, 'roster');
+  await page.getByLabel('選擇名單檔案').setInputFiles(csvFile('名單.csv', [['姓名', '員工編號'], ['', 'E1'], ['王小明', 'E2']]));
+  await page.getByLabel('第 2 列姓名').fill('林小美');
+  answer = true;
+  await back.click();
+  expect(asked).toEqual([expect.stringMatching(/「匯入名單」還沒儲存/)]);
+  await expect(page.getByRole('heading', { name: '我的活動' })).toBeVisible();
+});
+
 test('審查回歸：修改活動填到一半，換頁再回來還在', async ({ page }) => {
   await open(page);
   await openAdmin(page, 'settings');
@@ -719,6 +778,21 @@ for (const width of [320, 375, 1366] as const) {
     await expect(page.getByTestId('self-off')).toBeChecked();
   });
 }
+
+test('已結束的活動把彩排也結束後：畫面回到報到，網址跟著改，按上一頁也不會停在彩排', async ({ page }) => {
+  await open(page, { people: 30, status: 'ended', rehearsing: true });
+  await openAdmin(page, 'live');
+  await page.getByTestId('seg-rehearsal').click();
+  await expect(page).toHaveURL(/:rehearsal$/);
+  const panel = page.getByTestId('rehearsal-panel');
+  await panel.getByRole('button', { name: /結束.*彩排|結束並清除/ }).first().click();
+  await page.getByRole('button', { name: '確定結束彩排並清除' }).click();
+  await expect(page.getByText('彩排結束了')).toBeVisible();
+  await expect(page.getByTestId('seg-rehearsal')).toHaveCount(0);
+  await expect(page).toHaveURL(/:live$/);
+  await page.reload();
+  await expect(page.getByTestId('checkin-panel')).toBeVisible();
+});
 
 test('現場：正在彩排的分身沒有「彩排」；網址指到那裡也會到報到', async ({ page }) => {
   await open(page, { people: 30, clone: true });

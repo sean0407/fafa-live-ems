@@ -56,6 +56,8 @@
 :where(.stage-frame)[data-theme="broadcast"] .stage-panel[data-foot] { bottom: 0; }
 .stage-card { position: relative; min-width: 0; min-height: 0; display: flex; }
 .card-stub { flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 1cqw; }
+/* 白底板跟著 logo 的形狀，不要被撐成整欄寬 */
+.card-stub > .logo-chip { align-self: flex-start; }
 .card-body { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.2cqw; }
 .stage-sub { font-size: 2.4cqw; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
 .stage-sub strong, .stub-num strong, .welcome-count strong { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
@@ -125,7 +127,7 @@
 /* ---- 待機 ---- */
 .stage-panel.standby .card-stub .stage-sub { font-size: 2.8cqw; font-weight: 800; letter-spacing: .06em; }
 :where(.stage-frame)[data-theme="broadcast"] .stage-panel.standby .card-stub .stage-sub { font-size: 3.4cqw; }
-:where(.stage-frame)[data-theme="newspaper"] .stage-panel.standby .card-stub .logo-chip { height: 5cqw; padding: .3cqw; }
+:where(.stage-frame)[data-theme="newspaper"] .stage-panel.standby .card-stub .logo-chip { align-self: center; height: 5cqw; padding: .3cqw; }
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.standby .card-stub > * + * { border-left: 0; padding-left: 0; }
 
 /* ---- 歡迎牆：票根的位置放活動 QR（白底，遠處也掃得到），右邊是人數與剛報到的人 ---- */

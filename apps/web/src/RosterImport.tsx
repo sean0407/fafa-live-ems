@@ -6,6 +6,7 @@ import {
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
 import { useAsync } from './hooks';
+import { useUnsaved } from './unsaved';
 import { Help } from './Help';
 
 
@@ -70,6 +71,8 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
   const [fileError, setFileError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  // 在表格裡改過的、已經上傳但還沒按「確認匯入」的：都還沒進名單
+  useUnsaved('匯入名單', step.at === 'uploading' || step.at === 'preview' || (step.at === 'map' && step.touched.length > 0));
 
   function reset() {
     setStep({ at: 'pick' });

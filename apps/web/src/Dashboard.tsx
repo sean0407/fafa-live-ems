@@ -4,6 +4,7 @@ import { normalizeTheme } from '@fafa/core/color';
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, MEMBERSHIP_EVENT, setCurrentOrg, supabase } from './supabase';
 import { useAsync } from './hooks';
+import { okToLeave } from './unsaved';
 import { forgetPlace, rememberedPlace } from './after-login';
 import './admin.css';
 import { Members } from './Members';
@@ -37,8 +38,17 @@ export function Dashboard({ email }: { email: string }) {
   useEffect(() => { forgetPlace(); if (place) visit(place, true); }, []);
   /** 第一次讀身分時帶著要打開的活動：它在另一個組織就直接切過去 */
   const wanted = useRef(selected);
+  const here = useRef(place);
+  here.current = place;
   useEffect(() => {
-    const onPop = () => { const to = adminPlace(location.hash); setPlace(to); if (to) setTab('events'); };
+    const onPop = () => {
+      const to = adminPlace(location.hash);
+      const from = here.current;
+      // 按「上一頁」要離開這場活動，但有還沒存的：不離開的話把網址放回來
+      if (from && to?.id !== from.id && !okToLeave()) { history.pushState(null, '', adminHash(from)); return; }
+      setPlace(to);
+      if (to) setTab('events');
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -158,7 +168,7 @@ export function Dashboard({ email }: { email: string }) {
           </div>}
           {/* key：換組織時整個重來，不會留著上一個組織的畫面 */}
           <div key={org.id}>
-            {tab === 'events' && (selected ? <EventDetail key={selected} id={selected} tab={place!.tab} onTab={(t) => visit({ id: selected, tab: t })} onBack={() => visit(null)} onOpen={openIn(generation.current)} /> : <Events onOpen={openIn(generation.current)} />)}
+            {tab === 'events' && (selected ? <EventDetail key={selected} id={selected} tab={place!.tab} onTab={(t, replace) => visit({ id: selected, tab: t }, replace)} onBack={() => visit(null)} onOpen={openIn(generation.current)} /> : <Events onOpen={openIn(generation.current)} />)}
             {tab === 'members' && <Members onLeft={() => { setCurrentOrg(null); setTab('events'); setNotice(`已離開「${org.name}」。`); void load(); }} />}
             {tab === 'audit' && org.role === 'owner' && <AuditLog />}
           </div>
