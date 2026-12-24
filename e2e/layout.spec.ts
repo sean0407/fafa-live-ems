@@ -38,7 +38,8 @@ for (const width of [320, 375]) {
     await expectMobileLayoutOk(page);
     await page.getByRole('button', { name: '移除' }).or(page.getByRole('button', { name: '撤回' })).first().scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: '操作紀錄' }).click();
-    await expect(page.getByTestId('audit-row')).toHaveCount(9);
+    await expect(page.getByTestId('audit-row').filter({ hasText: '邀請成員' })).toHaveCount(8);
+    await expect(page.getByTestId('audit-row').filter({ hasText: '建立組織' })).toHaveCount(1);
     await expectMobileLayoutOk(page);
     await page.getByRole('button', { name: '活動', exact: true }).click();
     // 每一輪用自己的活動名稱：之後用名稱查資料庫時不會拿到另一個寬度那一輪的活動

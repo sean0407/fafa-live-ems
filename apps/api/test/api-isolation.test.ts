@@ -26,6 +26,9 @@ async function makeOrg(name: string) {
   return { owner, orgId: (res.json.org as { id: string }).id };
 }
 
+/** 這個組織的每一場活動，彩排也算 */
+const eventsOf = (orgId: string) => asAdmin(async (c) => (await c.query('select id from events where org_id = $1', [orgId])).rows.map((r) => r.id as string).sort());
+
 async function join(org: { owner: TestUser; orgId: string }, user: TestUser) {
   const inv = await call('POST', '/api/invites', { user: org.owner, org: org.orgId, body: { email: user.email } });
   expect(inv.status).toBe(201);
@@ -423,7 +426,10 @@ describe('成員', () => {
 
     revoked.length = 0;
     expect((await call('DELETE', `/api/members/${m.id}`, { user: org.owner, org: org.orgId })).status).toBe(200);
-    expect(revoked).toEqual([{ eventId, userId: m.id }]);
+    // 每一場都通知到（組織一開始就有的「尾牙test」和它的彩排也算）
+    expect(revoked.map((r) => r.eventId).sort()).toEqual(await eventsOf(org.orgId));
+    expect(revoked.map((r) => r.eventId)).toContain(eventId);
+    expect(revoked.every((r) => r.userId === m.id)).toBe(true);
 
     expect((await call('GET', '/api/events', { user: m, org: org.orgId })).status).toBe(403);
     expect((await call('GET', `/api/events/${eventId}`, { user: m })).status).toBe(403);
@@ -439,7 +445,9 @@ describe('成員', () => {
     const ev = await call('POST', '/api/events', { user: org.owner, org: org.orgId, body: { name: '活動', date: '2027-01-22' } });
     revoked.length = 0;
     expect((await call('POST', '/api/members/leave', { user: m, org: org.orgId })).status).toBe(200);
-    expect(revoked).toEqual([{ eventId: (ev.json.event as { id: string }).id, userId: m.id }]);
+    expect(revoked.map((r) => r.eventId).sort()).toEqual(await eventsOf(org.orgId));
+    expect(revoked.map((r) => r.eventId)).toContain((ev.json.event as { id: string }).id);
+    expect(revoked.every((r) => r.userId === m.id)).toBe(true);
     expect((await call('GET', '/api/events', { user: m, org: org.orgId })).status).toBe(403);
   });
 
@@ -460,10 +468,10 @@ describe('成員', () => {
     await call('POST', '/api/events', { user: other.owner, org: other.orgId, body: { name: '第二家的活動', date: '2027-03-01' } });
     const inA = await call('GET', '/api/events', { user: a.member, org: a.orgId });
     const inOther = await call('GET', '/api/events', { user: a.member, org: other.orgId });
-    expect((inA.json.events as { name: string }[]).map((e) => e.name)).toEqual([`${MARK}尾牙`]);
-    expect((inOther.json.events as { name: string }[]).map((e) => e.name)).toEqual(['第二家的活動']);
+    expect((inA.json.events as { name: string }[]).map((e) => e.name).sort()).toEqual(['尾牙test', `${MARK}尾牙`].sort());
+    expect((inOther.json.events as { name: string }[]).map((e) => e.name).sort()).toEqual(['尾牙test', '第二家的活動'].sort());
     // 控台只帶活動編號、不帶組織：兩個組織的活動都換得到憑證
-    const evOther = (inOther.json.events as { id: string }[])[0]!.id;
+    const evOther = (inOther.json.events as { id: string; name: string }[]).find((e) => e.name === '第二家的活動')!.id;
     for (const id of [a.eventId, evOther]) {
       expect((await call('POST', `/api/events/${id}/room-token`, { user: a.member, body: { role: 'console' } })).status, id).toBe(200);
     }
@@ -569,7 +577,7 @@ describe('審查補的規則', () => {
     expect(res.json).toMatchObject({ ok: true, notClosed: 0 });
     // 通知到的正是日期離今天最近的 30 場
     const nearest = await asAdmin(async (c) => (await c.query(
-      "select id from events where org_id = $1 and event_date <= date '2031-06-01' + 30", [org.orgId])).rows.map((r) => r.id as string));
+      "select id from events where org_id = $1 order by event_date limit 30", [org.orgId])).rows.map((r) => r.id as string));
     expect(revoked.map((r) => r.eventId).sort()).toEqual(nearest.sort());
     expect(revoked.every((r) => r.userId === m.id)).toBe(true);
   });

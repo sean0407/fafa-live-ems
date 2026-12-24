@@ -91,26 +91,31 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
 
   // 3 抽獎：先「準備抽」，之後每一步都是那顆最大的按鈕；三個獎共 6 個名額，抽到沒有獎為止
   const next = desk.getByTestId('draw-panel').locator('.next');
-  await next.getByTestId('draw-next').click();
   const rounds = [3, 1, 1, 1];
   for (const [i, n] of rounds.entries()) {
-    await next.getByRole('button', { name: /開始抽獎|再抽/ }).first().click();
-    await next.getByRole('button', { name: '確定開始' }).click();
-    await next.getByRole('button', { name: '揭曉', exact: true }).click();
+    // 「準備抽」「這個獎項再抽一輪」「下一個獎」：都是當時最大的那一顆
+    const big = next.locator('button.primary');
+    await expect(big).toHaveCount(1);
+    await big.click({ timeout: 15_000 });
+    await next.getByRole('button', { name: '開始抽獎' }).click({ timeout: 15_000 });
+    await next.getByRole('button', { name: '確定開始' }).click({ timeout: 15_000 });
+    await next.getByRole('button', { name: '揭曉', exact: true }).click({ timeout: 15_000 });
     await expect(stage.getByTestId('draw-winner'), `第 ${i + 1} 輪`).toHaveCount(n, { timeout: 20_000 });
-    if (i < rounds.length - 1) { const big = next.locator('button.primary'); await expect(big).toBeEnabled({ timeout: 15_000 }); if (await big.getAttribute('data-testid') === 'draw-next') await big.click(); }
   }
+
+  // 三個獎都抽完了，沒有下一個
+  await expect(next.getByTestId('draw-next')).toHaveCount(0);
 
   // 4 問答：三題都用手機作答，一路按大按鈕到結束
   await openTab(desk, 'quiz');
   const quiz = desk.getByTestId('quiz-console');
   await quiz.getByTestId('quiz-start').click();
   /** 現在走到哪一步：按鈕的字一起算（頒獎時同一個階段會按好幾次） */
-  const step = async () => {
-    if (await quiz.getByTestId('quiz-start').count()) return 'done';
-    const idx = await quiz.locator('.next-head strong').first().textContent();
-    return `${idx} ${await quiz.getByTestId('quiz-now').getAttribute('data-phase')} ${await quiz.locator('.next-btn').first().textContent()}`;
-  };
+  const step = () => quiz.evaluate((el) => {
+    if (el.querySelector('[data-testid="quiz-start"]')) return 'done';
+    const text = (at: string) => el.querySelector(at)?.textContent ?? '';
+    return `${text('.next-head strong')} ${el.querySelector('[data-testid="quiz-now"]')?.getAttribute('data-phase')} ${text('.next-btn')}`;
+  });
   let answered = 0;
   const until = Date.now() + 180_000;
   await expect(quiz.getByTestId('quiz-now')).toBeVisible();
