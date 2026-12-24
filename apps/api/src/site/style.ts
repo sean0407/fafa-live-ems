@@ -163,6 +163,7 @@ a:focus-visible,summary:focus-visible,.play :is(button,input):focus-visible,.pla
 .calc .total small{font:700 24px/1 var(--hei)}
 .calc-in{display:grid;gap:14px;align-content:center}
 .calc .people{justify-content:space-between}
+[data-play="run"] td:last-child{white-space:nowrap}
 .calc .unit{display:inline-block;min-width:2.1em}
 .doc .try{display:grid;gap:14px;justify-items:start;margin-top:56px;padding:clamp(24px,4vw,36px);border-radius:32px;background:var(--bg)}
 .doc .try p{margin:0}
