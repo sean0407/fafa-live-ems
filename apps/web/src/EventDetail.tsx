@@ -369,8 +369,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         </>}</div>
 
         <div hidden={view !== 'live'}>
-          {/* 要主辦決定的放最上面，看哪一塊都看得到 */}
-          {(has('live') || has('rehearsal') || has('watch') || has('results')) && <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} />}
+          {/* 要主辦決定的放最上面，看哪一塊都看得到；顧場除外：救援時先看到哪一台有問題 */}
+          {(has('live') || has('rehearsal') || has('watch') || has('results')) && <div hidden={livePart === 'watch'}><ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} /></div>}
           <div className="seg" role="group" aria-label="現場">
             {LIVE_PARTS.filter(([k]) => k !== 'rehearsal' || canRehearse).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={livePart === k} onClick={() => go('live', null, k)}>{t}</button>

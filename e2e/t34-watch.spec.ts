@@ -39,7 +39,7 @@ test('顧場：控台、舞台、報到站開著就看得到，錯誤只留種�
     .toEqual([{ name: 'TypeError', place: 'index-e2e.js:3:14' }]);
 
   await page.bringToFront();
-  const again = () => page.getByRole('button', { name: '重新整理' }).click();
+  const again = () => page.getByTestId('watch-panel').getByRole('button', { name: '重新整理' }).click();
   await again();
   const row = (kind: string) => page.locator(`[data-testid="watch-device"][data-kind="${kind}"]`);
   await expect(row('console')).toContainText('主控的控台');

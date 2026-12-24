@@ -844,6 +844,8 @@ for (const width of [320, 375, 1366]) {
     const fake = await open(page, o);
     expect(fake.asked).not.toContain('/watch');
     await openAdmin(page, 'watch');
+    // 要處理的時候先看到這一塊：對帳在別塊才顯示
+    await expect(page.getByTestId('reconcile-panel')).toBeHidden();
     const rows = page.getByTestId('watch-device');
     await expect(rows).toHaveCount(10);
     await expect(rows.nth(0)).toHaveAttribute('data-state', 'dropped');
@@ -854,7 +856,7 @@ for (const width of [320, 375, 1366]) {
     await expect(page.getByTestId('watch-missing')).toHaveCount(0);
     const check = async (name: string) => {
       await expectMobileLayoutOk(page);
-      await shot(page, `watch-${name}-${width}`);
+      if (SHOTS) await page.getByTestId('watch-panel').screenshot({ path: `${SHOTS}/watch-${name}-${width}.png` });
       expect(await axeProblems(page), name).toEqual([]);
       // 狀態不能被擠成直排
       for (const el of await page.getByTestId('watch-state').all()) { const b = (await el.boundingBox())!; expect(b.height, name).toBeLessThan(40); }
@@ -873,12 +875,12 @@ for (const width of [320, 375, 1366]) {
     expect(fake.asked.filter((x) => x === '/watch').length).toBe(before + 1);
     await check('ok');
     o.watch = 'down';
-    await page.getByRole('button', { name: '重新整理' }).click();
+    await page.getByTestId('watch-panel').getByRole('button', { name: '重新整理' }).click();
     await expect(page.getByTestId('watch-room')).toBeVisible();
     await expect(page.getByTestId('watch-missing')).toHaveCount(0);
     await check('down');
     delete o.watch;
-    await page.getByRole('button', { name: '重新整理' }).click();
+    await page.getByTestId('watch-panel').getByRole('button', { name: '重新整理' }).click();
     await expect(page.getByTestId('watch-missing')).toHaveText('沒有控台和舞台連著。');
     await expect(rows).toHaveCount(0);
   });

@@ -78,7 +78,7 @@ export function WatchPanel({ eventId, active }: { eventId: string; active: boole
       {!data && !error && <p className="muted" role="status" style={{ margin: 0 }}>載入中…</p>}
       {data && <>
         <p className="watch-sum" data-testid="watch-sum" role="status">
-          <strong>{on.length}</strong> 台連著{bad.length > 0 && <span className="watch-bad"><strong>{bad.length}</strong> 台要處理</span>}
+          <span><strong>{on.length}</strong> 台連著</span>{bad.length > 0 && <span className="watch-bad"><strong>{bad.length}</strong> 台要處理</span>}
         </p>
         {!data.room && <p className="warn" style={{ margin: 0 }} data-testid="watch-room">現在問不到控台與舞台的狀態，會自動再試。</p>}
         {data.offline && <p className="warn" style={{ margin: 0 }}>現場是離線進行，控台與舞台可能連不到這裡。</p>}
