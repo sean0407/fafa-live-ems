@@ -50,10 +50,14 @@ export function startPwa(): void {
   }).catch(() => undefined);
 }
 
-/** 換成等著的那一版。舊的那份手上還有沒回來的請求時，瀏覽器不會換，所以先請它放手。 */
+/**
+ * 換成等著的那一版。舊的那份手上還有沒回來的請求時，瀏覽器不會換：
+ * 先等 2 秒（同一台電腦的舞台可能正在下載圖片或字型，讓它下載完），還沒換掉才請舊的那份放手。
+ */
 function swap(reg: ServiceWorkerRegistration) {
-  reg.active?.postMessage('let-go');
+  const old = reg.active;
   reg.waiting?.postMessage('apply-update');
+  setTimeout(() => old?.postMessage('let-go'), 2_000);
 }
 
 function apply() {

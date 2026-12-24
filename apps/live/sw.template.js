@@ -27,24 +27,33 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'apply-update') void self.skipWaiting();
-  if (event.data === 'let-go') { waiting.abort(); waiting = new AbortController(); }
+  if (event.data === 'let-go') for (const c of pending) c.abort();
   if (event.data === 'version') event.source?.postMessage({ t: 'version', version: VERSION });
 });
 
 // 還沒回來的請求。瀏覽器要等這一份手上的請求都結束才肯換新版：會場網路卡住時，按「更新」會一直沒反應。
-// 所以換版前頁面會先說「放手」，把還在等的都取消（設定檔改用存好的那份）。
-let waiting = new AbortController();
-// 舊瀏覽器沒有 AbortSignal.any：照一般方式拿，頁面等不到換版會自己重新載入
-const net = (request) => fetch(request, AbortSignal.any ? { signal: AbortSignal.any([waiting.signal, request.signal]) } : undefined);
+// 所以等不到換版時，頁面會說「放手」，把還在等的都取消（設定檔改用存好的那份）。
+// （連內容都下載完才算回來：下載到一半卡住也一樣會擋住換版）
+const pending = new Set();
+function answer(event, work) {
+  const c = new AbortController();
+  const stop = () => c.abort();
+  pending.add(c);
+  event.request.signal.addEventListener('abort', stop);
+  event.respondWith(work((request) => fetch(request, { signal: c.signal })).finally(() => {
+    pending.delete(c);
+    event.request.signal.removeEventListener('abort', stop);
+  }));
+}
 
-async function fromShell(path, request) {
+async function fromShell(path, request, net) {
   const hit = await (await caches.open(SHELL)).match(path);
   return hit ?? net(request);
 }
 
 const FONT = /^\/fonts\/[a-z0-9-]+\.woff2$/;
 
-async function keep(request, name) {
+async function keep(request, name, net) {
   const cache = await caches.open(name);
   const hit = await cache.match(request.url);
   if (hit) return hit;
@@ -54,7 +63,7 @@ async function keep(request, name) {
 }
 
 // 設定（登入用的網址與公開金鑰）：有網路拿新的，沒有就用上次的
-async function config(request) {
+async function config(request, net) {
   const cache = await caches.open(SHELL);
   try {
     const res = await net(request);
@@ -73,11 +82,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    if (url.pathname.startsWith(PAGE)) event.respondWith(fromShell(PAGE, request));
+    if (url.pathname.startsWith(PAGE)) answer(event, (net) => fromShell(PAGE, request, net));
     return;
   }
-  if (FILES.includes(url.pathname)) event.respondWith(fromShell(url.pathname, request));
-  else if (IMAGE.test(url.pathname)) event.respondWith(keep(request, MEDIA));
-  else if (FONT.test(url.pathname)) event.respondWith(keep(request, FONTS));
-  else if (url.pathname === '/api/config') event.respondWith(config(request));
+  if (FILES.includes(url.pathname)) answer(event, (net) => fromShell(url.pathname, request, net));
+  else if (IMAGE.test(url.pathname)) answer(event, (net) => keep(request, MEDIA, net));
+  else if (FONT.test(url.pathname)) answer(event, (net) => keep(request, FONTS, net));
+  else if (url.pathname === '/api/config') answer(event, (net) => config(request, net));
 });

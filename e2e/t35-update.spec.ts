@@ -18,6 +18,7 @@ test.beforeAll(async () => {
   server = createServer((req, res) => {
     const path = req.url!.split('?')[0]!;
     if (path.startsWith('/api/')) return; // 一直不回
+    if (path === '/fonts/stuck.woff2') { res.writeHead(200, { 'content-type': 'font/woff2', 'content-length': '100000' }); res.write('x'.repeat(1000)); return; } // 下載到一半卡住
     if (path === '/live/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-cache' }); res.end(sw); return; }
     const file = path === '/live/' || path === '/live/x' ? join(PUBLIC, 'live/index.html') : join(PUBLIC, path);
     if (!existsSync(file)) { res.writeHead(404); res.end(); return; }
@@ -29,7 +30,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { server.closeAllConnections(); server.close(); });
 
-test('@layout 還有請求卡著沒回來時，按「更新」照樣換成新版', async ({ page }) => {
+test('@layout 還有請求卡著沒回來時，按「更新」照樣換成新版；換版後沒有網路也打得開', async ({ page, context }) => {
   await page.goto(`${base}/live/x`);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const old = /VERSION = '([^']+)'/.exec(sw)![1]!;
@@ -38,7 +39,7 @@ test('@layout 還有請求卡著沒回來時，按「更新」照樣換成新版
   const bar = page.getByTestId('update-bar');
   await expect(bar).toBeVisible();
   const stuck = page.waitForRequest('**/api/config');
-  await page.evaluate(() => { fetch('/api/config').catch(() => undefined); });
+  await page.evaluate(() => { fetch('/api/config').catch(() => undefined); fetch('/fonts/stuck.woff2').then((r) => r.text()).catch(() => undefined); });
   await stuck;
   await page.waitForTimeout(300);
 
@@ -52,4 +53,8 @@ test('@layout 還有請求卡著沒回來時，按「更新」照樣換成新版
     navigator.serviceWorker.addEventListener('message', (e) => resolve((e.data as { version: string }).version), { once: true });
     navigator.serviceWorker.controller!.postMessage('version');
   }))).toBe('feedfacefeedface');
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText('網址不正確，請從後台開啟控台。')).toBeVisible();
 });
