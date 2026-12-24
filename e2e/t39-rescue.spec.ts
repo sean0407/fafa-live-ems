@@ -262,6 +262,19 @@ test('審查回歸：舞台按的救場，斷線時控台換過畫面、或控�
   s.fake.room.set('rules');
   await reconnect();
   await expect(s.scene).toHaveAttribute('data-scene', 'rules');
+  // 斷線時場景一直是抽獎，但控台已經揭曉到下一步
+  const prize = { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
+  s.fake.say({ t: 'draw', d: { phase: 'ready', prize, count: 1, eligible: 9 } });
+  s.fake.say({ t: 'scene', s: 'draw' });
+  await expect(s.scene).toHaveAttribute('data-scene', 'draw');
+  await hold();
+  s.fake.drop();
+  await expect(s.scene).toHaveAttribute('data-online', 'false');
+  s.fake.say({ t: 'draw', d: { phase: 'spinning', prize, count: 1, id: 'd1', seq: 1, round: 1, sample: ['王小明', '林志強'] } });
+  await reconnect();
+  await expect(s.scene).toHaveAttribute('data-scene', 'draw');
+  s.fake.say({ t: 'scene', s: 'rules' });
+  await expect(s.scene).toHaveAttribute('data-scene', 'rules');
   await hold();
   s.fake.say({ t: 'draw', d: { phase: 'ready', prize: { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null }, count: 1, eligible: 9 } });
   await expect(s.scene).toHaveAttribute('data-scene', 'rules');
@@ -322,4 +335,71 @@ test('審查回歸：用滑鼠按完救場，控制列會自己收起；連按�
   await s.page.reload();
   const kept = () => s.page.evaluate(() => new Promise<unknown>((ok) => { const r = indexedDB.open('fafa-rescue', 1); r.onsuccess = () => { const q = r.result.transaction('videos').objectStore('videos').getAllKeys(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; }));
   await expect.poll(kept).toEqual([FAKE_EVENT, 'new']);
+});
+
+test('交叉審查回歸：倒數完、還在等憑證時按救場，不會把揭曉送出去', async ({ context }) => {
+  test.setTimeout(120_000);
+  await context.clock.install();
+  const { page, fake, button } = await openConsole(context, { autoReveal: 14 });
+  // 憑證 8 分鐘換一次：讓倒數結束時剛好要換，而且換得很慢
+  await context.clock.runFor(470_000);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  fake.welcome();
+  await spin(page);
+  let release = () => {};
+  const gate = new Promise<void>((ok) => { release = ok; });
+  await page.route('**/room-token', async (r) => { await gate; await r.fallback(); });
+  const reveals: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/draw/reveal')) reveals.push(r.url()); });
+  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }).includes('sent:')), { timeout: 30_000, intervals: [50] }).toBe(true);
+  await button.click();
+  release();
+  await page.waitForTimeout(3000);
+  expect(reveals).toEqual([]);
+  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+  await expect(page.getByTestId('console-scene')).toHaveText('救場');
+});
+
+test('交叉審查回歸：斷線時按的救場，主控換過手就不補送；離線時換過畫面再救場，連回來收起還是那個畫面', async ({ context }) => {
+  const a = await openConsole(context);
+  a.fake.drop();
+  await expect(a.page.getByTestId('console-status')).not.toHaveText('已連線');
+  await a.button.click();
+  await expect(a.button).toHaveText('收起救場');
+  a.fake.room.retake();
+  a.fake.room.set('rules');
+  a.fake.back();
+  await expect(a.page.getByTestId('console-status')).toHaveText('已連線', { timeout: 40_000 });
+  await expect(a.page.getByTestId('console-scene')).toHaveText('抽獎規則');
+  await a.page.waitForTimeout(1500);
+  expect(a.fake.heard).toEqual([]);
+  await expect(a.page.getByTestId('console-scene')).toHaveText('抽獎規則');
+
+  await openTab(a.page, 'gear');
+  const card = a.page.getByTestId('offline-card');
+  await expect(card.getByTestId('offline-saved')).toBeVisible();
+  a.fake.drop();
+  await expect(a.page.getByTestId('console-status')).not.toHaveText('已連線');
+  await card.getByTestId('offline-enter').click();
+  await card.getByText(/全部名單都算已到/).click();
+  await card.getByTestId('offline-confirm').click();
+  await expect(a.page.getByTestId('console-offline')).toBeVisible();
+  await a.page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' }).click();
+  await a.button.click();
+  await expect(a.button).toHaveText('收起救場');
+  a.fake.back();
+  await expect.poll(() => a.fake.heard, { timeout: 40_000 }).toEqual(['hold']);
+  await a.button.click();
+  await expect(a.page.getByTestId('console-scene')).toHaveText('歡迎牆');
+});
+
+test('交叉審查回歸：觸控螢幕在舞台空白處點一下，也叫得出救場', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 375, height: 700 } });
+  const s = await openStage(context);
+  await s.page.setViewportSize({ width: 375, height: 700 });
+  await s.page.touchscreen.tap(180, 120);
+  await expect(s.page.getByTestId('stage-sound-panel')).toHaveAttribute('data-shown', 'true');
+  await s.page.getByTestId('stage-rescue-toggle').tap();
+  await expect(s.scene).toHaveAttribute('data-scene', 'hold');
+  await context.close();
 });

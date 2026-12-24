@@ -91,10 +91,12 @@ export function useAutoReveal(input: AutoRevealInput): { step: AutoRevealStep; u
 
   // 轉動到一半按了救場：這一輪改成手動揭曉，免得名字在救場時跑出來、把救場畫面換掉（AC-RES-08）
   const { held } = input;
+  // 隔一下才記：在救場時按「開始」，房間會先說「轉動了」再說「換到抽獎」，那一輪不算在救場裡。這段時間 due 與 still 一樣不會送
   useEffect(() => {
-    const now = latest.current.spin?.id;
-    if (held && now && !holds(marks.current ?? [], now)) stop(now);
-  }, [held, stop]);
+    if (!held || id === null) return;
+    const t = setTimeout(() => { if (!(marks.current ?? []).includes(`stop:${id}`)) stop(id); }, 300);
+    return () => clearTimeout(t);
+  }, [held, id, stop]);
 
   const counting = step.do === 'wait' || step.do === 'reveal';
   useEffect(() => {
@@ -103,17 +105,17 @@ export function useAutoReveal(input: AutoRevealInput): { step: AutoRevealStep; u
     return () => clearInterval(t);
   }, [counting, id, redraw]);
 
-  const due = step.do === 'reveal' && input.online && input.idle ? id : null;
+  const due = step.do === 'reveal' && input.online && input.idle && !held ? id : null;
   useEffect(() => {
     if (due === null) return;
     // 另一個分頁剛停、通知還沒到：直接看存下來的記號
     marks.current = [...new Set([...(marks.current ?? []), ...readMarks(eventId)])];
     const p = latest.current;
-    if (p.spin?.id !== due || !p.online || !p.idle || judge(holds(marks.current, due)).do !== 'reveal') { redraw(); return; }
+    if (p.spin?.id !== due || !p.online || !p.idle || p.held || judge(holds(marks.current, due)).do !== 'reveal') { redraw(); return; }
     sending(due);
     p.reveal(due, () => {
       const now = latest.current;
-      return now.spin?.id === due && now.online && ![...(marks.current ?? []), ...readMarks(eventId)].includes(`stop:${due}`) && judge(false).do === 'reveal';
+      return now.spin?.id === due && now.online && !now.held && ![...(marks.current ?? []), ...readMarks(eventId)].includes(`stop:${due}`) && judge(false).do === 'reveal';
     });
   }, [due]);
 

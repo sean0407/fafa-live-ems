@@ -45,8 +45,10 @@ export function StageSound({ draw, quiz, team, skew, solid, children }: { /** �
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
     const on = () => { setShown(true); clearTimeout(t); t = setTimeout(() => setShown(false), 3000); };
-    window.addEventListener('pointermove', on);
-    return () => { window.removeEventListener('pointermove', on); clearTimeout(t); };
+    // 觸控螢幕點一下不會有「移動」
+    const kinds = ['pointermove', 'pointerdown'] as const;
+    for (const k of kinds) window.addEventListener(k, on);
+    return () => { for (const k of kinds) window.removeEventListener(k, on); clearTimeout(t); };
   }, []);
 
   return (

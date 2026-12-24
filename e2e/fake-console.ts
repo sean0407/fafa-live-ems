@@ -27,7 +27,7 @@ interface FakePrize { id: string; name: string; kind: string; animation: string;
 export interface FakeOptions { /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void } }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -66,7 +66,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   /** 房間收到過的換場景 */
   const heard: string[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
-  const room = { deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; } };
+  const room = { deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }

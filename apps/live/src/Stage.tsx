@@ -91,10 +91,11 @@ const HOLDING: Picked = { scene: 'hold', image: null };
 const sceneKey = (scene: string, image: string | null) => `${scene}:${image ?? ''}`;
 const drawKey = (d: DrawView | null) => (d === null ? '' : d.phase === 'ready' ? `ready:${d.prize.id}` : `${d.phase}:${d.id}`);
 const pressedKey = (eventId: string) => `fafa.rescue:${eventId}`;
-function readPressed(eventId: string): { on: boolean; over: string | null } | null {
+interface Pressed { on: boolean; over: string | null; draw: string | null }
+function readPressed(eventId: string): Pressed | null {
   try {
-    const v = JSON.parse(sessionStorage.getItem(pressedKey(eventId)) ?? 'null') as { on?: unknown; over?: unknown } | null;
-    return v?.on === true ? { on: true, over: typeof v.over === 'string' ? v.over : null } : null;
+    const v = JSON.parse(sessionStorage.getItem(pressedKey(eventId)) ?? 'null') as { on?: unknown; over?: unknown; draw?: unknown } | null;
+    return v?.on === true ? { on: true, over: typeof v.over === 'string' ? v.over : null, draw: typeof v.draw === 'string' ? v.draw : null } : null;
   } catch { return null; }
 }
 
@@ -130,14 +131,14 @@ export function Stage({ eventId }: { eventId: string }) {
   /** 用配對顯示的舞台連不上伺服器太久了：收起內容（這段時間控台可能已經解除配對，這台收不到通知） */
   const [cut, setCut] = useState(false);
   // 救場（AC-RES-05）：在這台按的優先，直到控台換畫面。null 是沒有按過（照控台的；配對的舞台斷線太久就自動救場）。
-  // over 是按的時候控台指定的畫面（還沒聽過房間說話時是 null）
-  const [byHand, setByHand] = useState<{ on: boolean; over: string | null } | null>(() => readPressed(eventId));
+  // over 是按的時候控台指定的畫面、draw 是抽到哪一步（還沒聽過房間說話時是 null）
+  const [byHand, setByHand] = useState<Pressed | null>(() => readPressed(eventId));
   useEffect(() => { try { if (byHand?.on) sessionStorage.setItem(pressedKey(eventId), JSON.stringify(byHand)); else sessionStorage.removeItem(pressedKey(eventId)); } catch { /* 記不住：重新整理後照控台的 */ } }, [byHand, eventId]);
   const known = useRef(false);
   const lastDraw = useRef('');
   const channel = useRef<BroadcastChannel | null>(null);
   const press = (on: boolean) => {
-    setByHand({ on, over: known.current ? sceneKey(scene, image) : null });
+    setByHand({ on, over: known.current ? sceneKey(scene, image) : null, draw: known.current ? drawKey(draw) : null });
     // 同一台電腦的控台是主控時會跟著換：抽獎停在這裡，其他舞台也一起
     channel.current?.postMessage({ t: 'rescue', on } satisfies LocalMessage);
   };
@@ -193,11 +194,12 @@ export function Stage({ eventId }: { eventId: string }) {
           lastDraw.current = drawKey(m.draw ?? null);
           // 斷線的時候控台換過畫面了：在這台按的救場收起來；沒換過就留著
           const now = sceneKey(m.scene, isStageImageRef(m.i) ? m.i : null);
-          setByHand((v) => (v === null || v.over === null ? v && { ...v, over: now } : v.over === now ? v : null));
+          const at = drawKey(m.draw ?? null);
+          setByHand((v) => (v === null || v.over === null ? v && { ...v, over: now, draw: at } : v.over === now && (at === '' || at === v.draw) ? v : null));
           known.current = true;
         }
         // 控台繼續抽獎（換獎項、開始、揭曉）：場景本來就是抽獎，不會另外通知換場景
-        if (m.t === 'draw') { if (drawKey(m.d) !== lastDraw.current) setByHand(null); lastDraw.current = drawKey(m.d); setDraw(m.d); }
+        if (m.t === 'draw') { if (m.d !== null && drawKey(m.d) !== lastDraw.current) setByHand(null); lastDraw.current = drawKey(m.d); setDraw(m.d); }
         if (m.t === 'scene') { setByHand(null); setScene(m.s); setImage(isStageImageRef(m.i) ? m.i : null); }
         if (m.t === 'images') setListChanges((n) => n + 1);
         if (m.t === 'quiz') setQuiz(m.v);

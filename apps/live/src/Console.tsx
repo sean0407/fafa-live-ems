@@ -82,19 +82,30 @@ export function Console({ eventId }: { eventId: string }) {
   const [backupDue, setBackupDue] = useState(false);
   const [tick, setTick] = useState(0);
   /** 沒有網路時在這台換的場景，連上後等確認這台還是主控就送給房間 */
-  const [resend, setResend] = useState<{ scene: Scene; image: string | null; after: number } | null>(null);
-  const unsent = useRef<{ scene: Scene; image: string | null; /** 斷線時按的救場（或收起救場）：沒切離線也要送 */ rescue?: true } | null>(null);
+  const [resend, setResend] = useState<{ scene: Scene; image: string | null; epoch?: number; after: number } | null>(null);
+  const unsent = useRef<{ scene: Scene; image: string | null; /** 斷線時按的救場（或收起救場）：沒切離線也要送 */ rescue?: true; /** 按的時候的主控世代 */ epoch?: number } | null>(null);
   /** 救場之前的畫面，收起時回到這裡 */
   const beforeHold = useRef<{ scene: Scene; image: string | null } | null>(null);
   beforeHold.current ??= readBefore(eventId);
   const rescue = useRescue(eventId);
-  const forgetUnsent = useRef(() => {
-    // 救場是先換畫面、後送房間：送到了才把它記成這台的場景（其他場景由下面的 effect 記）
-    const sent = unsent.current?.rescue ? { scene: unsent.current.scene, image: unsent.current.image } : {};
+  /** 現在的畫面，給下面隔一下才做的事用 */
+  const sceneNow = useRef({ scene, image });
+  sceneNow.current = { scene, image };
+  const remember = useRef(() => {
+    const { scene: s, image: i } = sceneNow.current;
+    // 還沒送到的救場：連上時房間先給的是它自己的舊畫面，不是救場之前這台放的
+    if (!s || s === 'hold' || (unsent.current?.rescue && unsent.current.scene === 'hold')) return;
+    beforeHold.current = { scene: s, image: i };
+    try { sessionStorage.setItem(beforeKey(eventId), JSON.stringify(beforeHold.current)); } catch { /* 記不住：重新整理後收起就回到待機 */ }
+  });
+  /** delivered：房間真的換成這台要的了；不是的話（主控換手、房間不收）以房間的為準 */
+  const forgetUnsent = useRef((delivered: boolean) => {
+    const pick = unsent.current;
     unsent.current = null;
-    void off.current.patch({ ...sent, sceneDirty: false });
-    // 等這一次的畫面更新完，再告訴同一台的舞台「已經送到」：之後它就聽房間的
-    if (sent.scene) setTimeout(() => channel.current?.postMessage(stateNow.current()), 0);
+    // 救場是先換畫面、後送房間：送到了才把它記成這台的場景（其他場景由下面的 effect 記）
+    void off.current.patch({ ...(delivered && pick?.rescue ? { scene: pick.scene, image: pick.image } : {}), sceneDirty: false });
+    // 等這一次的畫面更新完，再告訴同一台的舞台「不用再等」：之後它就聽房間的
+    if (pick?.rescue) setTimeout(() => { remember.current(); channel.current?.postMessage(stateNow.current()); }, 0);
   });
   /** 問到主控狀態的次數（用來分辨「連上之後問到的」和連上之前的舊答案） */
   const asked = useRef(0);
@@ -240,7 +251,7 @@ export function Console({ eventId }: { eventId: string }) {
           const again = pick && (mineNow.offline || pick.rescue) && mineNow.holder && (pick.scene !== m.scene || pick.image !== (m.i ?? null)) ? { ...pick, after: asked.current } : null;
           setResend(again);
           // 房間已經是這個場景（上次其實有送到）、或不必送了：不再記著
-          if (pick && !again) forgetUnsent.current();
+          if (pick && !again) forgetUnsent.current(pick.scene === m.scene);
           setScene(m.scene);
           setHeard(true);
           setImage(isStageImageRef(m.i) ? m.i : null);
@@ -257,7 +268,7 @@ export function Console({ eventId }: { eventId: string }) {
           const pick = unsent.current;
           // 收起救場時原本那張圖片已經被刪掉：退回待機，不要卡在救場
           if (m.no && pick?.rescue && pick.scene === 'image') client.current?.send({ t: 'scene', s: 'standby' });
-          if (pick && (m.no || (pick.scene === m.s && pick.image === (m.i ?? null)))) forgetUnsent.current();
+          if (pick && (m.no || (pick.scene === m.s && pick.image === (m.i ?? null)))) forgetUnsent.current(!m.no);
         }
         // 後台改了舞台圖片：重讀清單；主控的這台也馬上更新離線資料，新的圖才會存到這台電腦
         if (m.t === 'images') { setListChanges((n) => n + 1); if (live.current.holder) void off.current.refresh(); }
@@ -433,8 +444,9 @@ export function Console({ eventId }: { eventId: string }) {
   useEffect(() => {
     if (status !== 'online') { setResend(null); return; }
     if (!resend || !control || askedNow <= resend.after || staleLocal) return;
-    if (control.holder === 'me') client.current?.send({ t: 'scene', s: resend.scene, ...(resend.image ? { i: resend.image } : {}) });
-    else forgetUnsent.current();
+    // 按救場之後主控換過手（就算又換回這台）：別人已經接著換畫面了，舊的救場不送
+    if (control.holder === 'me' && (resend.epoch === undefined || resend.epoch === control.epoch)) client.current?.send({ t: 'scene', s: resend.scene, ...(resend.image ? { i: resend.image } : {}) });
+    else forgetUnsent.current(false);
     setResend(null);
   }, [resend, status, control, askedNow, staleLocal]);
 
@@ -509,11 +521,7 @@ export function Console({ eventId }: { eventId: string }) {
   }
 
   // 一直記著最後一個不是救場的畫面（重新整理也記得）：別台按的救場，這台收起時也回得去
-  useEffect(() => {
-    if (!scene || scene === 'hold') return;
-    beforeHold.current = { scene, image };
-    try { sessionStorage.setItem(beforeKey(eventId), JSON.stringify(beforeHold.current)); } catch { /* 記不住：重新整理後收起就回到待機 */ }
-  }, [scene, image, eventId]);
+  useEffect(() => remember.current(), [scene, image]);
   /**
    * 救場（AC-RES-01、04）。先換這台與同一台電腦的舞台，再送給房間：網路其實斷了、控台還沒發現時，按下去也有用。
    * 房間回了才算送到（見 onMessage）；沒送到的，連上後再送一次。
@@ -524,7 +532,7 @@ export function Console({ eventId }: { eventId: string }) {
     const to = on ? { scene: 'hold' as const, image: null } : beforeHold.current ?? { scene: 'standby' as const, image: null };
     setResend(null);
     setScene(to.scene); setImage(to.image);
-    unsent.current = { ...to, rescue: true };
+    unsent.current = { ...to, rescue: true, ...(view ? { epoch: view.epoch } : {}) };
     if (offline) void data.patch({ scene: to.scene, image: to.image, sceneDirty: true });
     if (status === 'online') client.current?.send({ t: 'scene', s: to.scene, ...(to.image ? { i: to.image } : {}) });
   };
