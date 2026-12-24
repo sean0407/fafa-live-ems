@@ -32,7 +32,7 @@ class Wall {
   private src: { c: HTMLCanvasElement; g: CanvasRenderingContext2D }[];
   private cur = 0; private mix = 1; private zoom: number; private flash = 0;
   private cols = 160; private rows = 90; private cell = 9; private d = 1;
-  private show: Draw = () => undefined; private key = ''; private from = 0;
+  private says = ''; private show: Draw = () => undefined; private key = ''; private from = 0;
   private mouse = { x: -9999, y: -9999 };
   tick;
   constructor(private setup: Setup) {
@@ -73,9 +73,9 @@ class Wall {
     for (const s of this.src) { s.c.width = Math.ceil(this.cols); s.c.height = Math.ceil(this.rows); }
   }
   /** 換節目：舊的那一張停在最後的樣子，新的一顆一顆亮起來 */
-  play(key: string, show: Draw, quick = false) {
+  play(key: string, show: Draw, quick = false, says = '') {
     if (key === this.key) return;
-    this.key = key; this.show = show; this.from = performance.now();
+    this.key = key; this.says = says; this.show = show; this.from = performance.now();
     this.cur = 1 - this.cur; this.mix = this.setup.still || quick ? 1 : 0;
     this.tick.wake();
   }
@@ -95,6 +95,7 @@ class Wall {
     gl.uniform2f(u.grid!, Math.ceil(this.cols), this.rows); gl.uniform1f(u.cell!, this.cell); gl.uniform1f(u.t!, now / 1000);
     gl.uniform1f(u.zoom!, this.zoom); gl.uniform1f(u.flash!, this.flash); gl.uniform1f(u.mixv!, this.cur === 1 ? this.mix : 1 - this.mix);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.el.dataset.says = this.says;
   }
 }
 
@@ -132,7 +133,9 @@ const hero = (lines: string[][]): Draw => (g, w, h, t) => {
 };
 const names = DEMO_ROSTER.map((p) => p.name);
 /** 名字直的滾過去，越來越慢 */
-const reel = (spot: Spot, ms: number): Draw => (g, w, h, t) => {
+const reel = (spot: Spot, ms: number, setup: Setup): Draw => (g, w, h, t) => {
+  // 不做動畫時名字會停在畫面上，看起來像已經抽中那個人：只寫「抽獎中」
+  if (setup.still) { const a = area(w, h, spot); big(g, [W.drawing], w * 0.94, a.mid, a.tall * 0.7, () => AMBER); return; }
   const { mid, tall } = area(w, h, spot), k = Math.min(1, (t * 1000) / ms), pos = 26 * (1 - (1 - k) ** 2.4), size = Math.min((w * 0.95) / 3, tall * 0.94), row = size * 1.12;
   g.save(); g.beginPath(); g.rect(0, mid - tall / 2, w, tall); g.clip(); font(g, size);
   for (let i = -3; i <= 3; i += 1) { const at = Math.floor(pos) + i, y = mid + (at - pos) * row; g.fillStyle = i === 0 ? AMBER : RED; g.fillText(names[((at % names.length) + names.length) % names.length]!, w / 2, y + size * 0.04); }
@@ -192,7 +195,7 @@ export async function start(setup: Setup): Promise<Scene> {
   const pick = (quick = false) => {
     if (spinning) return;
     const s = spot;
-    if ((s === 'hero' || s === 'draw') && won) wall.play(`won${won.seq}${s}`, winner(s, won.name), quick);
+    if ((s === 'hero' || s === 'draw') && won) wall.play(`won${won.seq}${s}`, winner(s, won.name), quick, won.name);
     else if (s === 'hero') wall.play('hero', head);
     else if (s === 'draw') wall.play('ready', ready);
     else if (s === 'offline') wall.play(`link${String(cut)}`, link(cut), cut);
@@ -205,7 +208,7 @@ export async function start(setup: Setup): Promise<Scene> {
   return {
     at(s) { spot = s; pick(); },
     run(v) { wall.tick.run(v); },
-    spin(ms) { won = null; const s = spot === 'draw' ? 'draw' : 'hero'; spinning += 1; const mine = spinning; wall.play(`spin${performance.now()}`, reel(s, ms), true); setTimeout(() => { if (spinning === mine) spinning = 0; }, ms + 400); },
+    spin(ms) { won = null; const s = spot === 'draw' ? 'draw' : 'hero'; spinning += 1; const mine = spinning; wall.play(`spin${performance.now()}`, reel(s, ms, setup), true, setup.still ? W.drawing : ''); setTimeout(() => { if (spinning === mine) spinning = 0; }, ms + 400); },
     won(name, _department, seq) { spinning = 0; if (won?.seq === seq) return; won = { name, seq }; pick(true); if (spot === 'hero' || spot === 'draw') wall.pop(); },
     people(n) { count.to = n; wall.tick.wake(); },
     cut(v) { cut = v; pick(); },

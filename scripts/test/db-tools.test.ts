@@ -23,7 +23,7 @@ import { parseDeletions } from '../ops/deletions.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { expandPath, plainError, redact, writeNew } from '../ops/io.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { checkOutcome, matchTables, restore } from '../ops/restore.mjs';
+import { checkOutcome, clearSeeded, matchTables, restore, SEEDED } from '../ops/restore.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { assertUsable, claimDeploy, finishRestore } from '../ops/restore-state.mjs';
 import { fakeIo, restored, type RestoreState, restoreWrites, SECRETS, type World, world } from './ops-fakes';
@@ -243,6 +243,24 @@ const TABLES = [
 ];
 const header = { format: FORMAT, environment: 'production', source: SOURCE, createdAt: '2027-01-19T04:00:00.000000Z', migrations: ['00000000000001', '00000000000002'], tables: TABLES, sequences: [], structure: {} };
 const E = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+describe('migration 自己寫內容的表', () => {
+  it('還原前清掉備份裡有的；比較舊的備份還沒有後來才加的表，不會去清不存在的表', async () => {
+    const seen: string[] = [];
+    await clearSeeded(async (sql: string) => { seen.push(sql); return []; }, [{ name: 'public.data_registry' }, { name: 'public.price_tiers' }, { name: 'public.events' }]);
+    expect(seen).toEqual(['delete from "public"."data_registry"', 'delete from "public"."price_tiers"']);
+  });
+
+  it('會自己寫內容的表都登記過：migration 在函式外面直接寫資料的只有這幾張', () => {
+    const dir = new URL('../../supabase/migrations/', import.meta.url);
+    const tables = new Set<string>();
+    for (const f of readdirSync(dir)) {
+      const sql = readFileSync(new URL(f, dir), 'utf8').replace(/--.*$/gm, '').replace(/(\$\w*\$)[\s\S]*?\1/g, '');
+      for (const m of sql.matchAll(/insert into\s+(public\.\w+)/gi)) tables.add(m[1]!);
+    }
+    expect([...tables].sort()).toEqual([...SEEDED].sort());
+  });
+});
 
 describe('還原的關卡', () => {
   const from = (environment: string) => async () => ({ header: { ...header, environment }, digests: { 'public.events': { rows: 2, sha256: 'x' } } });

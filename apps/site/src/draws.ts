@@ -15,6 +15,7 @@ let state: Draws = { phase: 'ready', winner: null, log: [], seq: 0 };
 /** 已經抽中過的（含作廢的）：和產品一樣不再抽到 */
 let used = new Set<string>();
 const subs = new Set<() => void>();
+export const drawsNow = () => state;
 export const watchDraws = (f: (s: Draws) => void) => { subs.add(() => f(state)); };
 const set = (next: Partial<Draws>) => { state = { ...state, ...next }; subs.forEach((f) => f()); };
 

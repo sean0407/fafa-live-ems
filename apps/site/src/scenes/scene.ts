@@ -54,7 +54,8 @@ export function ticker(frame: (dt: number, now: number) => void, setup: Setup, s
   };
   document.addEventListener('visibilitychange', () => { last = performance.now(); next(); });
   return {
-    run(v: boolean) { if (v && !on) last = performance.now(); on = v; next(); },
+    /** 重新看得到時一定補畫：被蓋住的時候可能換過人 */
+    run(v: boolean) { if (v && !on) { last = performance.now(); until = Math.max(until, last + (heavy ? 300 : 1200)); } on = v; next(); },
     /** 有變化：減少動態時也要畫到新的樣子 */
     wake(ms = 1200) { until = performance.now() + (heavy ? 300 : ms); if (!id) last = performance.now(); next(); },
   };

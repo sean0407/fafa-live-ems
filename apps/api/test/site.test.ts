@@ -12,7 +12,7 @@ import { homePage } from '../src/site/home.js';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { DEFAULT_SITE_STYLE, SHOUTS, SITE_STYLES, sceneText } from '@fafa/core/site-style';
 import { siteCache, type SiteState } from '../src/site/cache.js';
-import { articleData, GUIDE_LINKS, homeData, robotsTxt, siteAt, SITE_PATHS, sitemapXml, TRAINING_BOTS } from '../src/site/seo.js';
+import { articleData, GUIDE_LINKS, homeData, indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, TRAINING_BOTS } from '../src/site/seo.js';
 import { SHARE, SHOTS } from '../src/site/shots.js';
 import { notFoundPage } from '../src/site/layout.js';
 import { BACKUP_DAYS, dataProcessingPage, privacyPage, termsPage } from '../src/site/legal.js';
@@ -117,6 +117,21 @@ describe('官網（T20）', () => {
     expect(await seen(ok)).toEqual(['t100', 'wall']);
     expect(asked).toBe(4);
     expect(await waiting).toEqual(['t100', 'wall']);
+  });
+
+  it('主機剛啟動、還沒問到過：只有前幾個請求同時去問，再多的先用預設，不會全部擠去連資料庫', async () => {
+    let asked = 0;
+    let answer = (_: SiteState) => {};
+    const reply = new Promise<SiteState>((r) => { answer = r; });
+    const cache = siteCache({ keepMs: 100, timeoutMs: 1_000, now: () => 0 });
+    const all = Array.from({ length: 20 }, () => cache(() => { asked += 1; return reply; }));
+    expect(asked).toBe(3);
+    answer({ open: new Set<TierKey>(), style: 'wall' });
+    expect((await Promise.all(all)).filter((s) => s.style === 'wall')).toHaveLength(3);
+  });
+
+  it('用網址預覽風格的頁面，正式開放收錄之後也不給收錄', () => {
+    expect([indexable({ index: true }, undefined), indexable({ index: true }, 'wall'), indexable({ index: true }, ''), indexable({ index: false }, undefined)]).toEqual([true, false, false, false]);
   });
 
   it('三種風格：看得到的字、連結和順序都一樣，只有外觀不同；沒指定就用預設的', async () => {

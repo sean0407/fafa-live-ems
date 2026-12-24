@@ -65,3 +65,6 @@ export function articleData(site: Site, a: { path: string; h1: string; descripti
     image: `${site.origin}/site/${SHARE.file}`, dateModified: a.updated, inLanguage: 'zh-Hant-TW', author: who, publisher: who,
   });
 }
+
+/** 這一次的回應能不能給搜尋引擎收錄：用 ?style= 預覽的外觀不收 */
+export const indexable = (site: { index: boolean }, asked: string | undefined) => site.index && asked === undefined;

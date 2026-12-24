@@ -23,7 +23,7 @@ import { plainError } from './io.mjs';
 import { assertUsable, beginRestore, failRestore, finishRestore, restoreState } from './restore-state.mjs';
 
 /** migration 自己會寫進內容的表：空的資料庫也有，還原時換成備份裡的 */
-export const SEEDED = ['public.data_registry', 'public.price_tiers'];
+export const SEEDED = ['public.data_registry', 'public.price_tiers', 'public.site_settings'];
 export const HOLD_DAYS = 30;
 
 /** 有資料的表（不含 migration 自己寫的）；空的才能還原 */
@@ -67,6 +67,11 @@ export function matchTables(header, target) {
     // 型別與主鍵用目標資料庫自己回報的，不用檔案裡的文字組成指令
     return { name: mine.name, key: mine.key, columns: t.columns.map((c) => ({ name: c.name, type: type(c) })), blank: mine.blank ?? [] };
   });
+}
+
+/** 清掉 migration 自己寫的內容，換成備份裡的。比較舊的備份還沒有後來才加的表，目標（建到備份當時的版本）也沒有。 */
+export async function clearSeeded(query, tables) {
+  for (const name of SEEDED) if (tables.some((t) => t.name === name)) await query(`delete from ${qualified(name)}`);
 }
 
 /** 寫入一批資料列。t.blank 的欄位（密碼與各種登入憑證）一律給空字串。 */
@@ -216,7 +221,7 @@ export async function restore({ io, conn, query, file, keyFile, header, digests,
     const filled = await tablesWithData(query);
     if (filled.length) throw new Error('確認之後，目標資料庫被寫進了資料，停止。');
     const tables = matchTables(header, await describeTables(query));
-    for (const name of SEEDED) await query(`delete from ${qualified(name)}`);
+    await clearSeeded(query, tables);
     const again = await readBackup(file, keyFile, ({ name }, lines) => insertRows(query, tables.find((x) => x.name === name), lines), async (h) => {
       if (JSON.stringify(h) !== JSON.stringify(header)) throw new Error('備份檔和剛才核對的那一份不同，停止。');
     });

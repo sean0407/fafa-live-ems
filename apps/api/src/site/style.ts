@@ -89,9 +89,9 @@ h1{font-size:clamp(24px,2.3vw,34px);line-height:1.3}
 .addon{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer}
 .addon input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--brand)}
 .addon b{margin-left:auto;white-space:nowrap;font-family:var(--digits)}
-.price-out{display:grid;gap:10px;align-content:center;padding:clamp(26px,4vw,44px);border-radius:calc(var(--r)*2);background:var(--brand);color:var(--on-brand)}
-.total{font:900 clamp(44px,8vw,80px)/1.05 var(--digits);font-variant-numeric:tabular-nums}
-.total.ask{font:900 28px/1.3 var(--hei)}
+.price-out{container-type:inline-size;display:grid;gap:10px;align-content:center;padding:clamp(26px,4vw,44px);border-radius:calc(var(--r)*2);background:var(--brand);color:var(--on-brand)}
+.total{font:900 40px/1.05 var(--digits);font-size:clamp(32px,15.5cqi,80px);white-space:nowrap;font-variant-numeric:tabular-nums}
+.total.ask{font:900 28px/1.3 var(--hei);white-space:normal}
 .total.ask span{display:inline-block}
 .price-out dl{margin:0;display:grid}
 .price-out dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;padding:8px 0;border-top:1px solid color-mix(in srgb,currentColor 40%,transparent)}
@@ -218,7 +218,7 @@ const HALL = `
 html{transition:--g .8s,--i .8s}
 html[data-at=draw],html:not([data-at]) [data-scene=draw]{--g:#22060d;--i:#fff1ee}
 html[data-at=offline],html:not([data-at]) [data-scene=offline]{--g:#6d1424;--i:#fff1ee}
-html[data-at=offline][data-cut],html[data-drawn][data-at=hero]{--g:#22060d;--i:#fff1ee}
+html[data-at=offline][data-cut],html[data-stage=""][data-drawn][data-at=hero]{--g:#22060d;--i:#fff1ee}
 html[data-at=price],html:not([data-at]) [data-scene=price]{--g:#ffd9d2;--i:#430e18}
 html:not([data-at]) [data-scene]{background:var(--g)}
 h2{font-size:clamp(42px,6vw,96px);line-height:1.04;letter-spacing:-.035em}
@@ -228,7 +228,8 @@ h2{font-size:clamp(42px,6vw,96px);line-height:1.04;letter-spacing:-.035em}
 .hero .wrap{min-height:112svh;padding-top:76px;display:flex;flex-direction:column}
 .pitch{flex:1;grid-template-rows:auto auto 1fr;margin-top:16px;padding-bottom:calc(12svh + 24px)}
 .go{align-self:end}
-html[data-drawn][data-at=hero] .shout{opacity:0;translate:0 -6vh}
+/* 得獎時把字讓給場景：場景真的在才讓，不然只剩一片空白 */
+html[data-stage=""][data-drawn][data-at=hero] .shout{opacity:0;translate:0 -6vh}
 .btn{position:relative;isolation:isolate;overflow:clip;border:0;min-height:56px}
 .btn::before{content:"";position:absolute;z-index:-1;left:50%;top:100%;width:120%;aspect-ratio:1;translate:-50% 0;border-radius:50%;background:#430e18;transition:translate .45s cubic-bezier(.2,.8,.2,1)}
 .btn.alt,.btn.ghost{background:#fff;color:#430e18}
@@ -246,7 +247,7 @@ html[data-drawn][data-at=hero] .shout{opacity:0;translate:0 -6vh}
 .end{min-height:100svh;padding-block:96px 0;display:grid}
 .end .wrap{align-content:start}
 @media (max-width:899px){
-html[data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
+html[data-stage=""][data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
 .band[data-scene]{padding-bottom:0}
 .band[data-scene] .wrap{width:100%;padding:28px 16px 64px;background:color-mix(in srgb,var(--g) 97%,transparent);border-radius:28px 28px 0 0}
 }
@@ -268,6 +269,7 @@ html[data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
 :is(html:not([data-at]),html[data-stage=off]) :is(.band[data-scene],.end){padding-block:72px}
 :is(html:not([data-at]),html[data-stage=off]) .band[data-scene] .wrap{min-height:0}
 :is(html:not([data-at]),html[data-stage=off]) .pitch{padding-bottom:64px}
+@media (min-width:900px){:is(html:not([data-at]),html[data-stage=off]) .band[data-scene] .wrap>*{width:min(100%,760px);margin-left:0}}
 `;
 
 // B 摸彩箱：紅底黃字、滿地的摸彩券；每一段是一張不同顏色的券，中間用齒孔撕開。
@@ -280,7 +282,9 @@ h2{font-size:clamp(min(44px,13vw),7.4vw,118px);line-height:1.04;letter-spacing:-
 .pitch{position:relative;z-index:3;justify-items:center;text-align:center;gap:8px;background:#fff8ea;color:#2b1400;padding:22px clamp(26px,3vw,44px) 26px;box-shadow:0 14px 30px #5a0a0059;--hole:radial-gradient(circle at 0 50%,#0000 5.5px,#000 6px) 0 0/51% 18px repeat-y,radial-gradient(circle at 100% 50%,#0000 5.5px,#000 6px) 100% 0/51% 18px repeat-y;-webkit-mask:var(--hole);mask:var(--hole)}
 .go{justify-content:center}.try{justify-items:center}
 .scene{position:absolute;inset:0;height:100%;z-index:2}
-.won{position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%)}
+/* 得獎的人畫在券上：場景真的畫得出來才收起文字 */
+.won{min-height:0;justify-content:center}
+.won:empty,html[data-stage=""] .won{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .btn{min-height:56px;border:0;box-shadow:0 5px 0 #7c1007;transition:translate .15s,box-shadow .15s}
 .btn.alt{background:#ffc928;color:#2b1400;box-shadow:0 5px 0 #a87a00}
 .btn.ghost{box-shadow:0 5px 0 #c9b48b}
@@ -299,6 +303,7 @@ h2{font-size:clamp(min(44px,13vw),7.4vw,118px);line-height:1.04;letter-spacing:-
 .prep{--sheet:#ffc928;--above:#2344a8}
 .asks{--sheet:#fff3dc;--above:#ffc928}
 .end{--i:#fff;background:var(--g);--above:#fff3dc;min-height:100svh}
+:is(html:not([data-at]),html[data-stage=off]) .end{min-height:0}
 .end h2{color:#ffc928}.end .btn,.end .btn:not([aria-disabled=true]):hover{background:#ffc928;color:#2b1400;box-shadow:0 5px 0 #7c1007}.end .wrap{position:relative;z-index:3}
 .log li,.steps li{position:relative;border-radius:3px}
 .log li{border-left:0;padding-left:26px;background:#fff8ea;-webkit-mask:radial-gradient(circle at 0 50%,#0000 7px,#000 7.5px);mask:radial-gradient(circle at 0 50%,#0000 7px,#000 7.5px)}

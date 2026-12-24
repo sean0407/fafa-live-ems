@@ -297,6 +297,8 @@ for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
         const all = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => el.getClientRects().length > 0);
         const pic = '.stage-frame, svg';
         return {
+          // 總價斷成兩行會看成另一個數字
+          total: Array.from(document.querySelectorAll<HTMLElement>('.total:not(.ask)')).some((el) => { const r = document.createRange(); r.selectNodeContents(el); return el.scrollWidth > el.clientWidth + 1 || r.getBoundingClientRect().height > parseFloat(getComputedStyle(el).fontSize) * 1.6; }),
           wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           squeezed: all.filter((el) => {
             if (el.closest(pic)) return false;
@@ -310,7 +312,7 @@ for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
           small: all.filter((el) => el.matches('main :is(button, .btn, summary, input:not([type=file]), .themes label, .colors label)') && !el.matches('.addon input, .colors input')).filter((el) => { const b = el.getBoundingClientRect(); return b.height < 43.5 || b.width < 43.5; }).map((el) => `${el.tagName} ${(el.textContent ?? '').slice(0, 10)}`),
         };
       });
-      expect(m, state).toEqual({ wide: 0, squeezed: [], cut: [], rows: [], small: [] });
+      expect(m, state).toEqual({ total: false, wide: 0, squeezed: [], cut: [], rows: [], small: [] });
     };
     await check('一打開');
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
@@ -342,6 +344,9 @@ for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
     await page.getByTestId('log-redo').click();
     await expect(page.getByTestId('log-redo')).toBeEnabled({ timeout: 5000 });
     await page.getByTestId('offline-switch').click();
+    await page.getByTestId('price-people').fill('3000');
+    for (const box of await page.locator('.addon input').all()) await box.check();
+    await check('最貴的總價');
     await page.getByTestId('price-people').fill('99999');
     for (const s of await page.locator('main summary').all()) await s.click();
     await check('都打開');
@@ -511,9 +516,22 @@ for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷�
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return real.call(this, kind as '2d', { ...o, failIfMajorPerformanceCaveat: false } as object); } as typeof real;
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // 抽獎的時候場景還沒載好：等一下載好要接上結果
+  let release = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route(`**/play/assets/${style}-*.js`, async (r) => { await gate; await r.continue(); });
   const { errors } = await open(page, 1280, 720, style);
   const root = page.locator('html');
+  const plate = page.getByTestId('hero-draw');
+  /** 場景現在畫出來的字，和紀錄裡最後揭曉的人 */
+  const says = page.locator('canvas.scene').first();
+  const revealed = async () => (await page.getByTestId('log').locator('li').last().innerText()).match(/揭曉：(\S+)/)![1]!;
+  await plate.click();
+  await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 10_000 });
+  await seenWithoutScene(page, style);
+  release();
   await expect(root).toHaveAttribute('data-stage', '', { timeout: 30_000 });
+  await expect(says, '載好後接上已經揭曉的人').toHaveAttribute('data-says', await revealed(), { timeout: 10_000 });
   /** 畫面上有幾種成片的顏色：沒畫出場景時只有底色、字和按鈕那幾種 */
   const drawn = async (where: string) => {
     const png = (await page.screenshot()).toString('base64');
@@ -531,10 +549,18 @@ for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷�
   };
   await page.waitForTimeout(500);
   await drawn('hero');
-  await page.getByTestId('hero-draw').click();
-  await expect(page.getByTestId('hero-draw')).toHaveAttribute('data-phase', 'done', { timeout: 10_000 });
+  await plate.click();
+  // 不做動畫時，揭曉前場景上不能停在任何一個人的名字
+  await expect.poll(async () => names.includes((await says.getAttribute('data-says')) ?? '') && (await plate.getAttribute('data-phase')) === 'spin', { timeout: 200, intervals: [20] }).toBe(false);
+  await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 10_000 });
+  await expect(says, '場景上的人和紀錄是同一位').toHaveAttribute('data-says', await revealed(), { timeout: 10_000 });
   await page.waitForTimeout(500);
   await drawn('won');
+  // 首屏看不到的時候在紀錄那一段重抽
+  await page.getByTestId('log-redo').scrollIntoViewIfNeeded();
+  await page.getByTestId('log-redo').click();
+  await expect(plate).toHaveAttribute('data-phase', 'done', { timeout: 10_000 });
+  await page.waitForTimeout(2000);
   await page.getByTestId('offline-switch').click();
   await expect(root).toHaveAttribute('data-cut', '');
   await page.getByTestId('price-people').fill('3000');
@@ -545,16 +571,37 @@ for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷�
   await drawn('end');
   // 每一顆按鈕的中心點，點下去是它自己（沒有被畫布蓋住）
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(says, '看過別段再回首屏，還是最後揭曉的那一位').toHaveAttribute('data-says', await revealed(), { timeout: 10_000 });
+  await page.waitForTimeout(300);
+  await drawn('back');
+  // 只改視窗高度：畫布的比例要跟著變，不能把畫拉長
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await expect.poll(() => says.evaluate((el: HTMLCanvasElement) => Math.abs(el.width / el.height - el.clientWidth / el.clientHeight) < 0.02)).toBe(true);
   expect(await page.locator('.go a, .go button').evaluateAll((els) => els.filter((el) => { const b = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }).length)).toBe(0);
+  // 顯示卡把場景收走：退回文字，不留一片空白
+  if (style !== 'box') {
+    await says.evaluate((el: HTMLCanvasElement) => (el.getContext('webgl2') ?? el.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext());
+    await expect(root).toHaveAttribute('data-stage', 'off');
+    await expect(page.locator('canvas.scene')).toHaveCount(0);
+    await seenWithoutScene(page, style);
+  }
   expect(errors).toEqual([]);
 });
+
+/** 沒有場景的首屏：抽完之後大字、標題和得獎的人都要真的看得到 */
+async function seenWithoutScene(page: Page, where: string) {
+  await expect.poll(() => page.locator('.shout, .pitch h1, .lead').evaluateAll((els) => els.map((el) => { const s = getComputedStyle(el), b = el.getBoundingClientRect(); return Number(s.opacity) === 1 && s.visibility === 'visible' && b.width > 60 && b.height > 12; })), { message: `${where} 的字` }).toEqual([true, true, true]);
+  expect(await page.getByTestId('hero-won').locator('b').evaluate((el) => { const b = el.getBoundingClientRect(), p = el.parentElement!.getBoundingClientRect(); return p.width > 60 && p.height > 20 && b.width > 40; }), `${where} 得獎的人`).toBe(true);
+}
 
 test('場景畫不出來時（顯示卡不能用、省流量）：留給場景的空位收起來，抽獎照樣能用 @layout', async ({ page }) => {
   await page.addInitScript(() => {
     const real = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, o?: object) { return /webgl/.test(kind) ? null : real.call(this, kind as '2d', o); } as typeof real;
   });
-  for (const style of ['hall', 'wall'] as const) for (const width of [375, 1280]) {
+  for (const style of STYLES) for (const width of [320, 375, 1280]) {
+    // 摸彩箱不用顯示卡，用省流量模式
+    if (style === 'box') await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }));
     await open(page, width, 800, style);
     await expect(page.locator('html')).toHaveAttribute('data-stage', 'off', { timeout: 10_000 });
     await expect(page.locator('canvas.scene')).toHaveCount(0);
@@ -564,6 +611,10 @@ test('場景畫不出來時（顯示卡不能用、省流量）：留給場景�
     for (const px of empty) expect(px, `${style} ${width}`).toBeLessThan(160);
     await page.getByTestId('hero-draw').click();
     await expect(page.getByTestId('hero-won').locator('b')).not.toHaveText('', { timeout: 10_000 });
+    await seenWithoutScene(page, `${style} ${width}`);
+    await expectMobileLayoutOk(page);
+    // 結尾沒有場景可以看，就不留一整個螢幕
+    expect(await page.locator('.end').evaluate((el) => el.getBoundingClientRect().height), `${style} ${width} 結尾`).toBeLessThan(560);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/off-${style}-${width}.png`, fullPage: true });
   }
 });

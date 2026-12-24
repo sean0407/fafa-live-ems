@@ -30,6 +30,7 @@ describe('官網風格', () => {
     expect((await call('POST', '/api/platform/site-style', { body: { style: 'wall' } })).status).toBe(401);
     // 直接叫資料庫的函式、直接改表也一樣擋
     await expect(admin("select app.platform_site_style_set('wall')")).rejects.toThrow(/fafa:/);
+    await expect(asApp({ userId: owner.id }, (c) => c.query("select app.platform_site_style_set('wall')"))).rejects.toThrow(/fafa:not_platform_admin/);
     await expect(asApp({ userId: owner.id }, (c) => c.query("update site_settings set style = 'wall'"))).rejects.toThrow(/permission denied/);
     expect(await saved()).toBe(DEFAULT_SITE_STYLE);
   });

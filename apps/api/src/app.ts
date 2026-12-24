@@ -26,7 +26,7 @@ import { ARTICLES, articlePage } from './site/articles.js';
 import { guidePage } from './site/guide.js';
 import { homePage } from './site/home.js';
 import { notFoundPage, type Html } from './site/layout.js';
-import { robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from './site/seo.js';
+import { indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from './site/seo.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
@@ -3687,7 +3687,7 @@ const sitePage = async (c: Ctx, make: (site: Site, open: ReadonlySet<TierKey>) =
   const asked = c.req.query('style');
   const state = await siteState(c.env);
   const site = { ...siteOf(c), style: isSiteStyle(asked) ? asked : state.style };
-  return c.html(await make(site, state.open), 200, { ...SITE_CACHE, ...(site.index && asked === undefined ? {} : NO_INDEX) });
+  return c.html(await make(site, state.open), 200, { ...SITE_CACHE, ...(indexable(site, asked) ? {} : NO_INDEX) });
 };
 app.get('/', (c) => sitePage(c, (site, open) => homePage({ open, now: Date.now(), site })));
 app.get('/guide', (c) => sitePage(c, guidePage));

@@ -1,6 +1,6 @@
 import { isSiteStyle, type SiteStyle } from '@fafa/core/site-style';
 import { onCue } from './cues';
-import { setSpin, watchDraws } from './draws';
+import { drawsNow, setSpin, watchDraws } from './draws';
 import type { Scene, Setup, Spot } from './scenes/scene';
 
 // 官網的場景：看到哪一段，整頁的底色和場景就換到那一段。文字先出來，場景等網頁都載好才載。
@@ -48,15 +48,31 @@ export function startStage() {
   });
   onCue((c) => { root.toggleAttribute('data-cut', c.cut); scene?.people(c.people, c.total); scene?.cut(c.cut); });
 
+  // 顯示卡把場景收走了（手機在背景放很久、顯示卡重置）：和畫不出來一樣，退回文字
+  let lost = false;
+  document.addEventListener('webglcontextlost', (e) => {
+    const el = e.target as HTMLElement;
+    if (!el.classList.contains('scene')) return;
+    lost = true; scene?.run(false); scene = null;
+    el.remove();
+    root.dataset.stage = 'off';
+  }, true);
+
   // 省流量模式不載；載不到或畫不出來就維持純色底
   if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) { root.dataset.stage = 'off'; return; }
   const load = async () => {
     try {
       const m = await LOAD[style]();
-      scene = await m.start({ still, phone: innerWidth < 760, spots, ready: () => { root.dataset.stage = ''; } });
+      const made = await m.start({ still, phone: innerWidth < 760, spots, ready: () => { if (!lost) root.dataset.stage = ''; } });
+      if (lost) return;
+      scene = made;
       onCue((c) => { scene?.people(c.people, c.total); scene?.cut(c.cut); });
       scene.at(spot);
       scene.run(shown);
+      // 場景還在載的時候就按了抽獎：接上現在的進度
+      const s = drawsNow();
+      if (s.phase === 'spin') scene.spin(still ? 300 : SPIN[style]);
+      if (s.phase === 'done' && s.winner) scene.won(s.winner.name, s.winner.department, s.seq);
     } catch {
       // 載不到，或電腦沒有顯示卡可以畫：文字與按鈕都還在，把留給場景的空位收起來
       root.dataset.stage = 'off';

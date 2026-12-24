@@ -452,12 +452,19 @@ class Hall {
   }
   /** 聚光燈停在一位賓客身上。是誰由外面決定，這裡只挑坐在哪裡 */
   won(name: string, dept: string, seat: number) {
-    this.clear();
     this.spinAt = -1;
-    this.winner = seat % this.count;
-    this.hopTo[this.winner] = 1;
-    this.text(name, `${W.prize}　${dept}`);
+    this.hold(name, dept, seat);
     this.confAt = this.t;
+  }
+  /** 得獎的人站著、名字在大螢幕上。捲去別段再回來時，座位和螢幕可能都換過了，要放回去 */
+  hold(name: string, dept: string, seat: number) {
+    const i = seat % this.count;
+    if (this.winner !== i) {
+      this.clear();
+      this.winner = i;
+      this.hopTo[i] = 1;
+    }
+    this.text(name, `${W.prize}　${dept}`);
   }
   clear() {
     if (this.winner >= 0) this.hopTo[this.winner] = 0;
@@ -467,6 +474,7 @@ class Hall {
     const key = big + small + k;
     if (key === this.ledKey) return;
     this.ledKey = key;
+    this.r.domElement.dataset.says = big;
     const g = this.led.getContext('2d')!,
       w = 1536,
       h = 640;
@@ -569,7 +577,8 @@ class Hall {
       (b.material as THREE.ShaderMaterial).uniforms.k!.value = N * (i ? 0.5 : 0.75);
       b.visible = N > 0.02;
     }
-    if (sp >= 0) this.text(NAMES[Math.floor(t * 14) % NAMES.length]!, W.drawing);
+    // 不做動畫時名字會停在畫面上，看起來像已經抽中那個人：只寫「抽獎中」
+    if (sp >= 0) this.text(snap ? W.drawing : NAMES[Math.floor(t * 14) % NAMES.length]!, snap ? '' : W.drawing);
     // 彩紙
     const ca = t - this.confAt;
     this.conf.visible = ca < 5 && this.winner >= 0;
@@ -631,7 +640,8 @@ export async function start(setup: Setup): Promise<Scene> {
   let spot: Spot = 'hero',
     cut = false,
     people = 300,
-    drawn = false;
+    drawn = false,
+    last: { name: string; department: string; seat: number } | null = null;
   const tick = ticker(
     (dt) => {
       if (spot === 'hero' && hall.seated >= hall.target && hall.target < hall.count) hall.target += 1;
@@ -652,8 +662,9 @@ export async function start(setup: Setup): Promise<Scene> {
   );
   /** 鏡頭與燈：看到哪一段、有沒有人中獎 */
   const look = () => {
-    const w = hall.winner,
-      close = drawn && (spot === 'hero' || spot === 'draw');
+    const close = drawn && (spot === 'hero' || spot === 'draw');
+    if (close && last && hall.spinAt <= 0) hall.hold(last.name, last.department, last.seat);
+    const w = hall.winner;
     const seat: [number, number, number] = w >= 0 ? [hall.pos[w * 3]!, 1, hall.pos[w * 3 + 2]! + 1] : [0, 1.5, 0];
     const side = innerWidth >= 900;
     hall.moodTo = close || spot === 'draw' || (spot === 'offline' && cut) ? 1 : spot === 'offline' ? 0.45 : 0;
@@ -708,11 +719,16 @@ export async function start(setup: Setup): Promise<Scene> {
     },
     spin(ms) {
       drawn = true;
+      last = null;
       hall.spin(ms / 1000);
+      if (setup.still) hall.text(W.drawing, '');
       tick.wake(ms);
     },
     won(name, department, seq) {
-      hall.won(name, department, (seq * 89 + 40) % hall.count);
+      // 場景還沒載好就抽完了：不會先叫 spin
+      drawn = true;
+      last = { name, department, seat: seq * 89 + 40 };
+      hall.won(name, department, last.seat);
       tick.wake(5000);
     },
     people(n) {

@@ -42,7 +42,7 @@ class Pile {
   private w = 0; private h = 0; private d = 1;
   private tw: number; private th: number;
   tickets: Ticket[] = [];
-  private held: { t: Ticket; x: number; y: number; a: number; s: number; at: number; big: HTMLCanvasElement } | null = null;
+  private held: { name: string; t: Ticket; x: number; y: number; a: number; s: number; at: number; big: HTMLCanvasElement } | null = null;
   tick;
   constructor(private host: HTMLElement, count: number, private setup: Setup, private desk: HTMLElement | null) {
     this.el = canvas(host); this.g = this.el.getContext('2d')!;
@@ -59,9 +59,8 @@ class Pile {
     Composite.add(this.engine.world, this.tickets.map((t) => t.body));
     this.tick = ticker((dt, now) => this.frame(dt, now), setup, (level) => { if (level > 1) return false; this.d = 1; this.fit(); return true; });
     if (setup.still) for (let i = 0; i < 700; i += 1) Engine.update(this.engine, 1000 / 61);
-    // 視窗大小變了（手機網址列收起來不算）：牆跟著移，券重新鬆開
-    let last = innerWidth;
-    addEventListener('resize', () => { if (innerWidth === last) return; last = innerWidth; this.size(); this.loosen(); this.tick.wake(); });
+    // 這一段的大小變了（手機網址列收起來不會變）：牆跟著移，券重新鬆開
+    addEventListener('resize', () => { if (host.clientWidth === this.w && host.clientHeight === this.h) return; this.size(); this.loosen(); this.tick.wake(); });
     host.addEventListener('pointermove', (e) => this.brush(e), { passive: true });
   }
   private fit() { this.el.width = Math.round(this.w * this.d); this.el.height = Math.round(this.h * this.d); }
@@ -119,7 +118,7 @@ class Pile {
     const t = { ...mine, name };
     const s = this.grown(), b = mine.body;
     Composite.remove(this.engine.world, b);
-    this.held = { t: mine, x: b.position.x, y: Math.max(-100, b.position.y), a: b.angle, s: 1, at: performance.now(), big: face(t.name, mine.no, mine.k, this.tw * s, this.th * s, this.d) };
+    this.held = { name, t: mine, x: b.position.x, y: Math.max(-100, b.position.y), a: b.angle, s: 1, at: performance.now(), big: face(t.name, mine.no, mine.k, this.tw * s, this.th * s, this.d) };
     this.tick.wake(2500);
   }
   private grown() { return this.setup.phone ? (this.w * 0.86) / this.tw : Math.min((this.w * 0.5) / this.tw, (this.h * 0.38) / this.th); }
@@ -141,6 +140,7 @@ class Pile {
       g.restore();
     }
     const h = this.held;
+    this.el.dataset.says = h?.name ?? '';
     if (!h) return;
     const speed = this.setup.still ? 1e6 : 6;
     h.x = damp(h.x, this.w / 2, speed, dt); h.y = damp(h.y, this.h * (this.setup.phone ? 0.36 : 0.36), speed, dt);
