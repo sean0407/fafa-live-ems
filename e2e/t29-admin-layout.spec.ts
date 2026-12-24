@@ -837,6 +837,53 @@ for (const width of [320, 375, 1366] as const) {
   });
 }
 
+for (const width of [320, 375, 1366]) {
+  test(`顧場：每一台有沒有連著、要處理的排前面，錯誤展開才看得到位置（${width}）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const o: FakeAdminOptions = { ...FULL, watch: 'bad' };
+    const fake = await open(page, o);
+    expect(fake.asked).not.toContain('/watch');
+    await openAdmin(page, 'watch');
+    const rows = page.getByTestId('watch-device');
+    await expect(rows).toHaveCount(10);
+    await expect(rows.nth(0)).toHaveAttribute('data-state', 'dropped');
+    await expect(rows.nth(0).getByTestId('watch-state')).toHaveText('斷線 3 分鐘');
+    await expect(rows.nth(1).getByTestId('watch-state')).toHaveText('沒回應 6 分鐘');
+    await expect(rows.last()).toHaveAttribute('data-state', 'closed');
+    await expect(page.getByTestId('watch-sum')).toHaveText('7 台連著2 台要處理');
+    await expect(page.getByTestId('watch-missing')).toHaveCount(0);
+    const check = async (name: string) => {
+      await expectMobileLayoutOk(page);
+      await shot(page, `watch-${name}-${width}`);
+      expect(await axeProblems(page), name).toEqual([]);
+      // 狀態不能被擠成直排
+      for (const el of await page.getByTestId('watch-state').all()) { const b = (await el.boundingBox())!; expect(b.height, name).toBeLessThan(40); }
+    };
+    await check('bad');
+    await expect(page.getByText('TypeError').first()).toBeHidden();
+    for (const s of await page.getByTestId('watch-panel').locator('summary').all()) await s.click();
+    await expect(page.getByText('TypeError').first()).toBeVisible();
+    await check('open');
+    // 切到別塊就不再問；回來馬上問一次
+    const before = fake.asked.filter((x) => x === '/watch').length;
+    await openAdmin(page, 'live');
+    o.watch = 'ok';
+    await openAdmin(page, 'watch');
+    await expect(page.getByTestId('watch-sum')).toHaveText('8 台連著');
+    expect(fake.asked.filter((x) => x === '/watch').length).toBe(before + 1);
+    await check('ok');
+    o.watch = 'down';
+    await page.getByRole('button', { name: '重新整理' }).click();
+    await expect(page.getByTestId('watch-room')).toBeVisible();
+    await expect(page.getByTestId('watch-missing')).toHaveCount(0);
+    await check('down');
+    delete o.watch;
+    await page.getByRole('button', { name: '重新整理' }).click();
+    await expect(page.getByTestId('watch-missing')).toHaveText('沒有控台和舞台連著。');
+    await expect(rows).toHaveCount(0);
+  });
+}
+
 test('已結束的活動把彩排也結束後：畫面回到報到，網址跟著改，按上一頁也不會停在彩排', async ({ page }) => {
   await open(page, { people: 30, status: 'ended', rehearsing: true });
   await openAdmin(page, 'live');

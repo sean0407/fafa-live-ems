@@ -47,6 +47,8 @@ export interface FakeAdminOptions {
   seatmap?: string;
   /** 頁首讀到的狀態比伺服器舊（定時開放剛發生）：第一次讀到的 */
   staleStatus?: string;
+  /** 顧場：幾台（ok 都連著；bad 有斷線、沒回應、錯誤；down 問不到房間） */
+  watch?: 'ok' | 'bad' | 'down';
   /** 下單區讀得到（每個級距都開放） */
   order?: boolean;
 }
@@ -94,6 +96,29 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       trial: true, status, rehearsal: false, limit: null, usableUntil: null, roster: people, orgDiscount: 'none', orders: [],
       tiers: TIERS.map((t) => ({ ...t, open: true })), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
     }) } : {}),
+    '/watch': () => {
+      const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+      const bad = o.watch === 'bad';
+      const down = o.watch === 'down';
+      const oops = (n: number) => Array.from({ length: n }, (_, i) => ({ name: i ? 'RangeError' : 'TypeError', place: `index-DkPq81xZ.js:${i + 1}:${10_000 + i}`, count: 3 + i, at: ago(4 + i) }));
+      const mail = o.long ? 'alexandria.montgomery-fitzgerald@international-events.example.test' : 'host@example.test';
+      const base = { name: null, where: mail, os: 'Windows', holder: false, paired: false, errors: [], seenAt: ago(0) };
+      return {
+        now: new Date().toISOString(), status, room: !down, offline: false,
+        devices: !o.watch ? [] : [
+          ...(down ? [] : [
+            ...(bad ? [{ ...base, id: 'stage:p', kind: 'stage', where: null, paired: true, state: 'dropped', seenAt: ago(3) }] : []),
+            ...(bad ? [{ ...base, id: 'station:x', kind: 'station', name: o.long ? '一樓東側大門入口左邊第二張桌子的平板電腦' : '門口 A', where: o.long ? `${LONG}一樓東側` : '入口 1', os: null, state: 'quiet', seenAt: ago(6), errors: oops(2) }] : []),
+            { ...base, id: 'console:a', kind: 'console', holder: true, state: 'online', errors: bad ? oops(1) : [] },
+            ...(bad ? [] : [{ ...base, id: 'stage:a', kind: 'stage', state: 'online' }]),
+          ]),
+          ...Array.from({ length: o.stations ?? 2 }, (_, i) => ({ ...base, id: `station:${i}`, kind: 'station', name: `報到站 ${i + 1}`, where: `入口 ${i + 1}`, os: null, state: 'online' })),
+          ...(bad ? [{ ...base, id: 'console:b', kind: 'console', os: 'Mac', state: 'closed', seenAt: ago(70) }] : []),
+        ],
+        others: bad ? [{ ...oops(1)[0]!, kind: 'stage' }] : [],
+        server: bad ? [{ path: '/api/live/:eventId/draw/start', name: 'DatabaseError', code: '57014', message: '查詢逾時', count: 2, at: ago(9) }] : [],
+      };
+    },
     '/roster/chars': () => ({ chars: '林小明' }),
   };
   if (!o.signedOut) await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {

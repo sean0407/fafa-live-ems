@@ -21,6 +21,10 @@ export interface Attachment {
   pairing?: string;
   /** 配對的舞台：最後一次向資料庫確認「配對還有效」的時間（毫秒）。太久沒確認到就切斷。 */
   pairOkAt?: number;
+  /** 現場這台電腦的代號：裝置編號雜湊的前 8 碼（顧場畫面分辨是哪一台用；和主控權無關） */
+  dev?: string;
+  /** 這台是什麼機器（從瀏覽器的自我介紹看出來的，只有大類） */
+  os?: string;
   /** 分片房間的編號（只有 RoomShard 的連線有） */
   shard?: number;
   /** 連線憑證到期時間（epoch 秒） */

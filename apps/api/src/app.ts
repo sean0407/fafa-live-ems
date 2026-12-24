@@ -31,6 +31,7 @@ import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { openTierCache } from './site/tiers.js';
 import { alertsView, sendTest } from './alerts.js';
 import { recordError } from './errors.js';
+import { buildWatch, cleanReport, type RoomDevice, type WatchRow } from './watch.js';
 import { NO_EVENT, RULE_ERRORS } from './messages.js';
 import { routePath } from 'hono/route';
 import { ROOM_TOKEN_SECONDS } from './room-rules.js';
@@ -482,7 +483,7 @@ app.post('/api/live/:eventId/self-qr', async (c) => {
 });
 
 /** 讀舞台內容的憑證：控台或登入的舞台帶使用者，用配對碼接上的舞台帶配對編號。現在還有沒有效由資料庫確認。 */
-async function stageReader(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<{ user: string | null; pairing: string | null } | Response> {
+async function stageReader(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<{ user: string | null; pairing: string | null; role: 'console' | 'stage'; device: string | null } | Response> {
   const eventId = c.req.param('eventId') ?? '';
   const raw = /^Room (\S{20,600})$/.exec(c.req.header('authorization') ?? '')?.[1];
   const token = raw ? await verifyRoomToken(secretFromString(c.env.ROOM_SECRET), raw, Math.floor(Date.now() / 1000)) : null;
@@ -491,8 +492,24 @@ async function stageReader(c: Context<{ Bindings: Env; Variables: Vars }>): Prom
   if (token.u && token.p) return err('請重新登入。', 401);
   const pairing = token.r === 'stage' && typeof token.p === 'string' && UUID.test(token.p) ? token.p : null;
   if (!pairing && (!token.u || !UUID.test(token.u))) return err('請重新登入。', 401);
-  return { user: pairing ? null : token.u ?? null, pairing };
+  return { user: pairing ? null : token.u ?? null, pairing, role: token.r, device: typeof token.d === 'string' && DEVICE.test(token.d) ? token.d : null };
 }
+
+/**
+ * 控台與舞台的瀏覽器錯誤（顧場畫面看）。只收錯誤種類與自己程式的位置，原始訊息不收（cleanReport）。
+ * 回 204：現場的電腦不必知道結果；憑證無效回 401，它就不再送。
+ */
+app.post('/api/live/:eventId/report', async (c) => {
+  const who = await stageReader(c);
+  if (who instanceof Response) return who;
+  const errors = cleanReport(await jsonBody(c, 8192));
+  if (errors.length === 0) return c.body(null, 204);
+  // 舊的憑證沒帶裝置編號：用登入的人代替，同一個人的兩台會合在一起
+  const device = who.pairing ? null : (await sha256Hex(who.device ?? `user:${who.user}`)).slice(0, 8);
+  const [row] = await queryOnce<{ v: boolean }>(c.env, 'select app.live_report($1, $2, $3, $4, $5, $6::jsonb) as v',
+    [c.req.param('eventId'), who.user, who.pairing, who.role, device, JSON.stringify(errors)]);
+  return row?.v ? c.body(null, 204) : err('請重新登入。', 401);
+});
 
 /**
  * 舞台的「抽獎規則」與「得獎者總覽」畫面（AC-DRW-13）。用連線憑證確認身分（和活動 QR 一樣：控台的成員、或配對的舞台）。
@@ -1326,6 +1343,15 @@ app.get('/api/station/state', async (c) => {
   return res;
 });
 
+/** 報到站的瀏覽器錯誤：和控台、舞台一樣只收種類與位置。 */
+app.post('/api/station/report', async (c) => {
+  if (!stationToken(c)) return noStation();
+  const errors = cleanReport(await jsonBody(c, 8192));
+  if (errors.length === 0) return c.body(null, 204);
+  const v = await stationCall(c, 'station_report', [JSON.stringify(errors)], ['::jsonb']);
+  return v instanceof Response ? v : c.body(null, 204);
+});
+
 /** 報到：掃到的個人 QR（code），或搜尋結果裡的那個人（attendee）。id 由裝置產生，重送不會變兩筆。 */
 app.post('/api/station/checkin', async (c) => {
   if (!stationToken(c)) return noStation();
@@ -1873,6 +1899,16 @@ orgScoped.get('/events/:id/ready', async (c) => {
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.event_ready($1) as v', [id]));
   if (!row?.v) return err(NO_EVENT, 404);
   return c.json(row.v);
+});
+
+/** 顧場畫面：每一台控台、舞台、報到站現在怎麼樣，最近的錯誤。房間問不到時照樣回報到站與錯誤（room: false）。 */
+orgScoped.get('/events/:id/watch', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: WatchRow | null }>('select app.event_watch($1) as v', [id]));
+  if (!row?.v) return err(NO_EVENT, 404);
+  const room = await roomCall(c, id, (r) => r.devices() as Promise<RoomDevice[]>).catch(() => null);
+  return noStore(c.json(buildWatch(row.v, room, Date.now())));
 });
 
 // 名單有姓名與個人連結：打開「名單」那一頁才要（roster=0 就不給）
@@ -2918,8 +2954,8 @@ orgScoped.post('/events/:id/room-token', async (c) => {
   const body = (await jsonBody(c)) as { role?: unknown; device?: unknown };
   const role = body.role === 'stage' ? 'stage' : body.role === 'console' ? 'console' : null;
   if (!role) return err(RULE_ERRORS.bad_role![0], 400);
-  // 控台帶上這台裝置的編號（主控權綁定裝置）；格式不對就當作沒帶（只能看）
-  const device = role === 'console' && typeof body.device === 'string' && DEVICE.test(body.device) ? body.device : undefined;
+  // 帶上這台裝置的編號：控台的主控權綁定裝置，格式不對就當作沒帶（只能看）；舞台只用來在顧場畫面分辨是哪一台
+  const device = typeof body.device === 'string' && DEVICE.test(body.device) ? body.device : undefined;
   const exists = await withTx(c.env, dbCtx(c), (q) => q('select 1 from events where id = $1', [id]));
   if (exists.length === 0) return err(NO_EVENT, 404);
   // 憑證帶使用者編號與簽發時間：成員被移除時，房間可以切斷他的連線、擋下他移除前拿到的憑證。

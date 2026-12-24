@@ -1,3 +1,4 @@
+import { reportAsStation } from './report';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { CATEGORY_LABELS, type Category } from '@fafa/core';
 import type { PublicLook } from '@fafa/core/color';
@@ -102,6 +103,7 @@ export function Station({ eventCode }: { eventCode: string }) {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [eventCode]);
+  useEffect(() => { if (token) reportAsStation(token); }, [token]);
   useEffect(() => {
     window.addEventListener('pointerdown', unlockAudio);
     return () => window.removeEventListener('pointerdown', unlockAudio);

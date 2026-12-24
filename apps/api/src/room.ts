@@ -7,6 +7,7 @@ import {
   DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, nextSweepAt, pruneRevoked, sceneOf, stampDraw, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
   type Attachment, type RevokedUsers, type RoomControl,
 } from './room-rules.js';
+import { deviceOs, keepLeft, mergeDevices, roomDevice, type RoomDevice } from './watch.js';
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
@@ -162,7 +163,8 @@ export class EventRoom extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ role: null, eventId, openedAt: Date.now() } satisfies Attachment);
+    const os = deviceOs(request.headers.get('user-agent'));
+    server.serializeAttachment({ role: null, eventId, openedAt: Date.now(), ...(os ? { os } : {}) } satisfies Attachment);
     // 沒驗證的連線不寫儲存空間（包括 alarm）；逾時用計時器處理。
     setTimeout(() => {
       const att = server.deserializeAttachment() as Attachment | null;
@@ -240,6 +242,8 @@ export class EventRoom extends DurableObject<Env> {
         ...(token.u ? { userId: token.u } : {}),
         ...(paired ? { pairing: paired, pairOkAt: Date.now() } : {}),
         ...(token.r === 'console' && token.d ? { holderKey: await sha256Hex(token.d) } : {}),
+        ...(token.d ? { dev: (await sha256Hex(token.d)).slice(0, 8) } : {}),
+        ...(att.os ? { os: att.os } : {}),
       };
       // 舞台連上時正顯示抽獎：遮名的設定可能在抽完之後改過（通知沒送到），重新問一次；問不到就當作要遮
       const maskTurn = this.maskTurn;
@@ -462,7 +466,11 @@ export class EventRoom extends DurableObject<Env> {
    * 之後拿還沒過期的憑證來連、或晚到的揭曉通知，都不會把房間重新建起來。
    * 回傳是不是全部清好了；有分片沒清到會記下來，每 15 秒再試一次（最多試 20 次）。
    */
+  private wiping = false;
   async wipe(eventId: string, shards: number): Promise<boolean> {
+    // 下面關連線會引來「離開了」的紀錄：清除期間不寫，等正在寫的寫完再清
+    this.wiping = true;
+    await this.leaving;
     for (const ws of this.ctx.getWebSockets()) this.fail(ws, 'expired');
     if (this.countTimer) { clearTimeout(this.countTimer); this.countTimer = null; }
     await this.ctx.storage.deleteAlarm();
@@ -1190,12 +1198,48 @@ export class EventRoom extends DurableObject<Env> {
     return counts.reduce((sum, c) => (c.status === 'fulfilled' ? { ...sum, attendees: sum.attendees + c.value } : { ...sum, missing: sum.missing + 1 }), { attendees: 0, missing: 0 });
   }
 
-  override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+  /**
+   * 顧場畫面用：現在連著的控台與舞台，加上剛離開的。只有哪一種、哪一台、多久沒回應，沒有任何活動內容。
+   * 連著的人多久沒回應，看平台自動回 ping 的時間（不必喚醒誰）。
+   */
+  async devices(): Promise<RoomDevice[]> {
+    const live: RoomDevice[] = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      const d = roomDevice(ws.deserializeAttachment() as Attachment | null, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime());
+      if (d) live.push(d);
+    }
+    return mergeDevices(live, (await this.ctx.storage.get<RoomDevice[]>('left')) ?? [], Date.now());
+  }
+
+  /** 記下剛離開的控台或舞台。clean：對方自己關的（關分頁）；不是就算斷線。 */
+  private leaving: Promise<unknown> = Promise.resolve();
+  private noteLeft(ws: WebSocket, clean: boolean): Promise<unknown> {
+    const now = Date.now();
+    const seen = clean ? now : this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime();
+    const d = roomDevice(ws.deserializeAttachment() as Attachment | null, seen);
+    if (!d) return Promise.resolve();
+    // 排隊：同時關掉好幾條時，後寫的不會蓋掉先寫的
+    this.leaving = this.leaving.then(async () => {
+      if (this.wiping || await this.isWiped()) return;
+      const left = (await this.ctx.storage.get<RoomDevice[]>('left')) ?? [];
+      await this.ctx.storage.put('left', keepLeft(left, { ...d, left: clean ? 'closed' : 'dropped' }, now));
+    }).catch(() => undefined);
+    return this.leaving;
+  }
+
+  override async webSocketClose(ws: WebSocket, code: number, _reason?: string, wasClean?: boolean): Promise<void> {
+    // 1008 是這裡關的（憑證到期、版本太舊）：對那台來說是斷線
+    await this.noteLeft(ws, wasClean !== false && (code === 1000 || code === 1001 || code === 1005));
     try {
       ws.close(code === 1005 ? 1000 : code, 'bye');
     } catch {
       // 已經關閉
     }
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.noteLeft(ws, false);
   }
 
   /** 定期清掉沒送 hello 的連線與憑證已到期的連線（到期的客戶端會自己換新憑證重連）。 */
@@ -1215,7 +1259,8 @@ export class EventRoom extends DurableObject<Env> {
     // 問答的計時（出題、截止、收答案）先開始，不等下面確認成員的資料庫查詢
     const quizRun = this.state?.quiz || (await this.load())?.quiz ? this.advanceQuiz().catch((e) => this.logQuiz('advance_failed', e)) : null;
     const first = sweepFirstPass([...byAtt.keys()], nowMs);
-    for (const c of first.close) this.fail(byAtt.get(c.conn)!, c.code);
+    // 憑證到期還沒換新的：對方早就沒回應了，不一定會有關閉的通知，先記下來
+    for (const c of first.close) { void this.noteLeft(byAtt.get(c.conn)!, false); this.fail(byAtt.get(c.conn)!, c.code); }
 
     // 定期確認連線中的主辦還是不是成員：移除的通知沒送到時，靠這個在 1 分鐘內切斷（AC-PLT-01）。
     const hosts = first.alive.filter((a) => a.role !== null && a.role !== 'attendee');

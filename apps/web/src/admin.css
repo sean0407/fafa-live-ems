@@ -223,3 +223,21 @@ button.google { display: flex; align-items: center; justify-content: center; gap
 button.google svg { flex: none; }
 .or { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); }
 .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+
+/* ===== 顧場：一台一列，圓圈是哪一種、有沒有連著 ===== */
+.watch-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin: 0; font-weight: 600; }
+.watch-sum strong { font-family: var(--f-head); font-size: 40px; line-height: 1; font-variant-numeric: tabular-nums; }
+.watch-bad { color: var(--danger-text); }
+.watch-dot { width: 64px; height: 64px; display: grid; place-content: center; border-radius: 50%; background: var(--side); color: var(--on-side); font-weight: 800; }
+[data-theme]:not([data-theme="roundtable"]) .watch-dot { border-radius: var(--radius); }
+[data-mode][data-theme="newspaper"] .watch-dot { background: #d5cfbf; color: var(--text); }
+.watch-list > li:is([data-state="quiet"], [data-state="dropped"]) .watch-dot { background: var(--bg); color: var(--danger-text); box-shadow: inset 0 0 0 4px var(--danger-text); }
+.watch-list > li[data-state="closed"] .watch-dot { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 2px var(--border); }
+.watch-state { grid-column: 2; font-weight: 700; }
+.watch-list > li:is([data-state="quiet"], [data-state="dropped"]) .watch-state { color: var(--danger-text); }
+.watch-list > li[data-state="closed"] .watch-state { color: var(--muted); font-weight: 500; }
+.watch-list .watch-errors { grid-column: 1 / -1; }
+.watch-errors summary { min-height: 44px; display: list-item; align-content: center; font-weight: 600; cursor: pointer; }
+.watch-errors ul { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
+.watch-errors li { overflow-wrap: anywhere; font-size: 15px; }
+@media (min-width: 560px) { .watch-state { grid-column: auto; text-align: right; } }

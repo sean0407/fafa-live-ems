@@ -8,6 +8,7 @@ import { Console } from './Console';
 import { Stage } from './Stage';
 import { Station } from './Station';
 import { startPwa, UpdateBar } from './pwa';
+import { startReports } from './report';
 import { sweepLocal } from './offline-store';
 import { sweepStations } from './station-store';
 
@@ -21,6 +22,7 @@ function App() {
   return m[1] === 'console' ? <Console eventId={m[2]!} /> : <Stage eventId={m[2]!} />;
 }
 
+startReports();
 startPwa();
 // 每個現場頁面開啟時都清一次過期的離線名單（不是只有控台）：活動過後有人只開舞台或報到站，名單也不會一直留在這台電腦
 void sweepLocal().catch(() => undefined);

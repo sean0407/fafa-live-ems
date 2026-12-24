@@ -12,6 +12,7 @@ import { LookEditor, type LookPart } from './Look';
 import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
 import { PrizesPanel } from './Prizes';
+import { WatchPanel } from './Watch';
 import { WinnersPanel } from './Winners';
 import { ControlImport, ReconcilePanel } from './Reconcile';
 import { QuizPanel } from './Quiz';
@@ -43,10 +44,10 @@ const SOURCE_LABELS = { import: '', manual: '個別新增', walk_in: '現場新�
 const TAIPEI = { timeZone: 'Asia/Taipei' } as const;
 /** 按總覽的座位要到哪一頁、哪一塊 */
 type ShowPart = 'prizes' | 'quiz';
-/** 「現場」的三塊：報到、彩排、結果 */
-type LivePart = 'live' | 'rehearsal' | 'results';
-const LIVE_PARTS: [LivePart, string][] = [['live', '報到'], ['rehearsal', '彩排'], ['results', '結果']];
-const isLive = (tab: AdminTab): tab is LivePart => tab === 'live' || tab === 'rehearsal' || tab === 'results';
+/** 「現場」的四塊：報到、彩排、顧場、結果 */
+type LivePart = 'live' | 'rehearsal' | 'watch' | 'results';
+const LIVE_PARTS: [LivePart, string][] = [['live', '報到'], ['rehearsal', '彩排'], ['watch', '顧場'], ['results', '結果']];
+const isLive = (tab: AdminTab): tab is LivePart => tab === 'live' || tab === 'rehearsal' || tab === 'watch' || tab === 'results';
 const SEAT_AT: Record<ReadyKey, { view: EventView; part?: ShowPart | LivePart; at: string }> = {
   roster: { view: 'roster', at: 'roster-import' }, prizes: { view: 'show', part: 'prizes', at: 'prizes-panel' }, quiz: { view: 'show', part: 'quiz', at: 'quiz-panel' },
   look: { view: 'look', at: 'look-editor' }, checkin: { view: 'live', part: 'live', at: 'self-options' }, rehearsal: { view: 'live', part: 'rehearsal', at: 'rehearsal-panel' },
@@ -369,7 +370,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
 
         <div hidden={view !== 'live'}>
           {/* 要主辦決定的放最上面，看哪一塊都看得到 */}
-          {(has('live') || has('rehearsal') || has('results')) && <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} />}
+          {(has('live') || has('rehearsal') || has('watch') || has('results')) && <ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} />}
           <div className="seg" role="group" aria-label="現場">
             {LIVE_PARTS.filter(([k]) => k !== 'rehearsal' || canRehearse).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={livePart === k} onClick={() => go('live', null, k)}>{t}</button>
@@ -428,6 +429,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
               </section>
             )}
           </div>
+          <div hidden={livePart !== 'watch'}>{has('watch') && <WatchPanel eventId={id} active={view === 'live' && livePart === 'watch'} />}</div>
           <div hidden={livePart !== 'results'}>{has('results') && <>
             <WinnersPanel key={`winners-${purges}`} eventId={id} />
             <ControlImport eventId={id} closed={event.status === 'readonly'} onDone={() => setImported((n) => n + 1)} />

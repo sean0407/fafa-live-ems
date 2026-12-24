@@ -37,8 +37,8 @@ export async function fetchRoomToken(eventId: string, role: 'console' | 'stage')
   const res = await netFetch(`/api/events/${eventId}/room-token`, {
     method: 'POST',
     headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },
-    // 控台帶上這台裝置的編號：主控權綁定裝置
-    body: JSON.stringify(role === 'console' ? { role, device: deviceId() } : { role }),
+    // 帶上這台裝置的編號：控台的主控權綁定裝置；舞台讓顧場畫面分得出是哪一台
+    body: JSON.stringify({ role, device: deviceId() }),
   });
   const body = (await res.json()) as { token?: string; error?: string };
   if (res.status === 401) throw new FatalConnectError(body.error ?? '請先在後台登入，再從後台開啟控台。');

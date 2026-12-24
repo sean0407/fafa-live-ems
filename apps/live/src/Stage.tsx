@@ -4,6 +4,7 @@ import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { connectRoom, OldVersionError, roomUrl } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
 import { MustUpdate } from './pwa';
+import { reportAsHost } from './report';
 import { fetchRoomToken } from './token';
 import { loadPair, NeedPairingError, pairedToken, StagePairing } from './pairing';
 import { titleSize, type PublicLook } from '@fafa/core/color';
@@ -126,6 +127,7 @@ export function Stage({ eventId }: { eventId: string }) {
     return t;
   });
 
+  useEffect(() => { if (!pairing) reportAsHost(eventId, token.current); }, [eventId, pairing, session]);
   useEffect(() => {
     if (pairing) return;
     const initial = new URLSearchParams(location.hash.slice(1)).get('tk');

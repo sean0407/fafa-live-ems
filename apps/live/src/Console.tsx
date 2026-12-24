@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { drawSeq, isStageImageRef, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type OfflineSource, type QuizView, type Scene, type StageBoard, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
+import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
 import { localChannel, OfflineCard, useOfflineData, type LocalMessage } from './offline';
 import { MustUpdate, usePwa } from './pwa';
@@ -142,6 +143,8 @@ export function Console({ eventId }: { eventId: string }) {
     held.current = { token, until: Date.now() + 8 * 60_000 };
     return token;
   });
+
+  useEffect(() => reportAsHost(eventId, getToken.current), [eventId]);
 
   // 主控權：連上、收到「主控換人了」的通知時都重新問一次；問的過程中又有通知就再問一次
   const controlRun = useRef<{ busy: boolean; again: boolean }>({ busy: false, again: false });

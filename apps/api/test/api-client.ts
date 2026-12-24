@@ -4,6 +4,7 @@ import { queryOnce } from '../src/db.js';
 import { AlertDesk } from '../src/alert-desk.js';
 import type { AlertState } from '../src/alert-rules.js';
 import { decideStart, type DbGame, type StartRequest } from '../src/quiz-room.js';
+import type { RoomDevice } from '../src/watch.js';
 import { local, type TestUser, asAdmin } from './local-db';
 
 // 測試用：直接載入 Worker 的 API 程式，接本機的 Supabase Auth 與資料庫；房間物件與次數限制器用假的。
@@ -44,6 +45,8 @@ export const holdControl = (eventId: string, device = TEST_DEVICE) =>
 export const controls: { eventId: string; epoch: number; key: string }[] = [];
 /** wipeOk：房間清除時是不是每個分片都清到了 */
 export const room = { down: false, wipeOk: true, hang: false };
+/** 房間說現在連著哪些控台與舞台（活動編號 → 清單） */
+export const roomDevices = new Map<string, RoomDevice[]>();
 /** 房間收到的「整場清掉」通知（結束彩排） */
 export const wiped: { eventId: string; shards: number }[] = [];
 /** 房間收到的「切換離線／回到線上」通知 */
@@ -87,6 +90,10 @@ export function env(): Env {
         offlineSet: async (eventId: string, offline: unknown) => {
           if (room.down) throw new Error('房間沒有回應');
           offlineSets.push({ eventId, offline });
+        },
+        devices: async () => {
+          if (room.down) throw new Error('房間沒有回應');
+          return roomDevices.get(id) ?? [];
         },
         phones: async () => {
           if (room.down) throw new Error('房間沒有回應');
