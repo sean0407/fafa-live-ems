@@ -75,6 +75,6 @@ function App() {
 
 // 後台的外觀（這台裝置選的）：畫第一個畫面之前就套上，不會先閃一下預設的樣子。座位卡要列印，不套
 if (!cards) applyAdminTheme();
-// 正在換登入憑證時不能被重新載入打斷
-startShell(!!(back.code || back.tokens));
+// 正在換登入憑證、或要說明登入為什麼沒成功時，不能被重新載入打斷
+startShell(!!(back.code || back.tokens || back.problem));
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

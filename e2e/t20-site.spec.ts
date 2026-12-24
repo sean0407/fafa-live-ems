@@ -54,6 +54,13 @@ test('官網：示範載得到、能操作，沒有被安全標頭擋下，也�
   expect((await request.get('/play/site.js')).headers()['cache-control'] ?? '').not.toContain('604800');
   const chunk = /assets\/demos-[\w-]+\.js/.exec(await (await request.get('/play/site.js')).text())![0];
   expect((await request.get(`/play/${chunk}`)).headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  // 審查回歸：剛換版時可能問到還沒換好的主機，「找不到」不准留在瀏覽器裡
+  for (const p of ['/app/assets/none-123.js', '/live/assets/none-123.js', '/a/assets/none-123.js', '/play/assets/none-123.js', '/fonts/none.woff2', '/site/none.webp']) {
+    const none = await request.get(p);
+    expect(none.status(), p).toBe(404);
+    expect(none.headers()['cache-control'], p).toBe('no-store');
+  }
+  for (const p of ['/app/', '/app/platform', '/live/', '/live/console/x', '/a/', '/a/abc']) expect((await request.get(p)).headers()['content-security-policy'], p).toContain("default-src 'self'");
 });
 
 // T28：產品畫面都載得到、不變形，各種寬度不能橫向捲動；整頁只連自己的網站。設 SHOTS=資料夾 會存整頁截圖，存完要打開看過。

@@ -3783,12 +3783,14 @@ app.get('/sitemap.xml', (c, next) => {
 });
 
 // ---------------------------------------------------------------- 靜態檔
-// 檔名帶內容指紋的程式檔、字型、官網圖片不會走到這裡：直接由離使用者最近的主機給，留在瀏覽器裡（wrangler.jsonc 的 run_worker_first、public/_headers）
+// 檔名帶內容指紋的程式檔、字型、官網圖片，檔案在的話不會走到這裡：直接由離使用者最近的主機給，留在瀏覽器裡（wrangler.jsonc、public/_headers）
 const SPA_ROOTS = ['/app', '/live', '/a'];
 const unlisted = (res: Response) => { const out = new Response(res.body, res); out.headers.set('x-robots-tag', 'noindex'); return out; };
 
 app.all('*', async (c) => {
-  const res = await c.env.ASSETS.fetch(c.req.raw);
+  let res = await c.env.ASSETS.fetch(c.req.raw);
+  // 「找不到」不准留著：剛換版的幾秒內問到還沒換好的主機，留著的話之後一直都是找不到
+  if (res.status === 404) { res = new Response(res.body, res); res.headers.set('cache-control', 'no-store'); }
   const path = new URL(c.req.url).pathname;
   const root = SPA_ROOTS.find((r) => path === r || path.startsWith(`${r}/`));
   // 後台、控台、賓客的頁面都不給搜尋引擎收錄

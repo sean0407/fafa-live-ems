@@ -9,9 +9,16 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    // 程式檔（檔名帶內容指紋）、字型、官網圖片不經過程式，直接由離使用者最近的主機給；標頭在 public/_headers。
-    // 網頁本身一定要經過：安全標頭（CSP）與不收錄是在程式裡加的
-    "run_worker_first": ["/*", "!/app/assets/*", "!/live/assets/*", "!/a/assets/*", "!/play/assets/*", "!/fonts/*", "!/site/*"]
+    // 程式檔（檔名帶內容指紋）、字型、官網圖片：檔案在就直接由離使用者最近的主機給，標頭在 public/_headers；不在才進程式。
+    // 不要改用「!/app/assets/*」這種排除的寫法：找不到檔案時不會進程式，404 也會帶上 _headers 的「留一年」，換版那幾秒拿到的人會一直是空白頁。
+    // 下面列的是檔案在、但一定要經過程式的：網頁（安全標頭與不收錄在程式裡加）與離線外殼
+    "run_worker_first": [
+      "/api/*",
+      "/app", "/app/", "/app/index", "/app/index.html", "/app/sw.js",
+      "/live", "/live/", "/live/index", "/live/index.html", "/live/sw.js",
+      "/a", "/a/", "/a/index", "/a/index.html",
+      "/play/site.js", "/play/early.js"
+    ]
   },
   // 程式放在資料庫（東京）旁邊跑：一個請求要和資料庫來回好幾趟，跨海的話每一趟都要多等 0.1 秒以上
   "placement": { "region": "aws:ap-northeast-1" },

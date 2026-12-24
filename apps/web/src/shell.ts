@@ -15,6 +15,16 @@ export function startShell(hold: boolean): void {
     controlled = true;
   });
   // 等這一頁讀完再裝，不和畫面要用的檔案搶網路
-  const start = () => { sw.register('/app/sw.js', { scope: '/app/' }).catch(() => undefined); };
-  if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
+  const start = async () => {
+    // 伺服器退回沒有這個檔案的舊版：這台存的也要丟掉，不然會一直停在被退掉的那一版。連不上時不動
+    const res = await fetch('/app/sw.js', { cache: 'no-store' }).catch(() => null);
+    if (!res || res.status >= 500) return;
+    if (res.ok && res.headers.get('content-type')?.includes('javascript')) { await sw.register('/app/sw.js', { scope: '/app/' }).catch(() => undefined); return; }
+    const reg = await sw.getRegistration('/app/');
+    if (!reg) return;
+    await reg.unregister();
+    for (const k of await caches.keys()) if (k.startsWith('fafa-app-shell-')) await caches.delete(k);
+    if (!hold && !touched) location.reload();
+  };
+  if (document.readyState === 'complete') void start(); else window.addEventListener('load', () => void start(), { once: true });
 }

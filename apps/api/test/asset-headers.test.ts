@@ -7,19 +7,19 @@ import { sessionKey } from '@fafa/ui/auth-client';
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const config = read('../wrangler.jsonc');
 const rules = JSON.parse(/"run_worker_first": (\[[^\]]*\])/.exec(config)![1]!) as string[];
-const direct = rules.filter((r) => r.startsWith('!')).map((r) => r.slice(1));
 const headers = new Map(read('../public/_headers').split(/\n(?=\/)/).slice(1).map((b) => {
   const [path, ...lines] = b.split('\n').filter((l) => l && !l.startsWith('#'));
   return [path!, lines.map((l) => l.trim())];
 }));
 
 describe('靜態檔', () => {
-  it('網頁本身都要經過程式（安全標頭在那裡加）：只有程式檔、字型、圖片的資料夾可以直接給', () => {
-    expect(rules).toContain('/*');
-    for (const p of direct) expect(p).toMatch(/^\/(?:(?:app|live|a|play)\/assets|fonts|site)\/\*$/);
+  it('網頁與離線外殼一定經過程式（安全標頭在那裡加）；沒有用排除的寫法（404 會被留一年）', () => {
+    for (const app of ['app', 'live', 'a']) for (const p of ['', '/', '/index', '/index.html']) expect(rules).toContain(`/${app}${p}`);
+    for (const p of ['/api/*', '/app/sw.js', '/live/sw.js']) expect(rules).toContain(p);
+    expect(rules.filter((r) => r.startsWith('!'))).toEqual([]);
   });
-  it('直接給的資料夾都有自己的標頭，沒有多也沒有少', () => {
-    expect([...headers.keys()].sort()).toEqual([...direct].sort());
+  it('留在瀏覽器的只有程式檔、字型、圖片的資料夾', () => {
+    expect([...headers.keys()].sort()).toEqual(['/a/assets/*', '/app/assets/*', '/fonts/*', '/live/assets/*', '/play/assets/*', '/site/*']);
     for (const [path, lines] of headers) {
       expect(lines, path).toContain('X-Content-Type-Options: nosniff');
       expect(lines, path).toContain(path.includes('/assets/') ? 'Cache-Control: public, max-age=31536000, immutable' : 'Cache-Control: public, max-age=604800');

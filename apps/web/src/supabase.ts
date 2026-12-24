@@ -135,7 +135,10 @@ export async function warm(path: string): Promise<void> {
   const res = fetch(`/api${path}`, { headers: { authorization: `Bearer ${token}`, 'x-org-id': org } });
   res.catch(() => undefined);
   early.clear();
-  early.set(`${token} ${org} ${path}`, { at: Date.now(), res });
+  const mine = { at: Date.now(), res };
+  early.set(`${token} ${org} ${path}`, mine);
+  // 沒有人來拿就丟掉：裡面有登入憑證與活動資料，不留在記憶體
+  setTimeout(() => { for (const [k, v] of early) if (v === mine) early.delete(k); }, EARLY_MS);
 }
 
 /** 有先要好的就用；沒有、太久、失敗的都回 null（照平常的方式再問，錯誤訊息也由那一次說） */
@@ -143,7 +146,9 @@ async function warmed(key: string): Promise<Response | null> {
   const hit = early.get(key);
   early.delete(key);
   if (!hit || Date.now() - hit.at > EARLY_MS) return null;
-  const res = await hit.res.catch(() => null);
+  // 等它回來也算在時間裡：網路慢到超過 5 秒，內容可能已經被改過，重新問
+  const late = new Promise<null>((ok) => { setTimeout(() => ok(null), hit.at + EARLY_MS - Date.now()); });
+  const res = await Promise.race([hit.res.catch(() => null), late]);
   return res?.ok ? res : null;
 }
 
