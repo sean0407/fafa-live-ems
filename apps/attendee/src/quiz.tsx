@@ -151,7 +151,7 @@ export function QuizCard({ who, view, result, ack, restored, offset, online, sen
             const look = optionLook(i, theme);
             return (
               <button key={i} type="button" class="qopt quiz-button" data-long={isLongOption(o) ? '' : undefined} style={{ '--opt-bg': look.bg, '--opt-fg': look.fg }}
-                onClick={() => choose(i)} aria-label={`選 ${look.letter}：${o}`} data-testid="quiz-option">
+                onClick={() => choose(i)} aria-label={`${look.letter} ${o}`} data-testid="quiz-option">
                 <span class="qopt-letter">{look.letter}</span>
                 <span class="qshape" data-shape={look.shape} aria-hidden="true" />
                 <span class="qopt-text">{o}</span>

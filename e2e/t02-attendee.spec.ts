@@ -143,6 +143,11 @@ for (const width of [320, 375]) {
       phone = await openPhone(page, { theme, scene: 'quiz', quiz: openQuestion(OPTS) });
       await expect(page.getByTestId('quiz-option')).toHaveCount(4);
       await expect(page.getByTestId('attendee-page')).toHaveAttribute('data-view', 'answer');
+      // 朗讀的名稱要照著包含畫面上看得到的字（用語音說出畫面上的字也按得到）
+      for (const b of await page.getByTestId('quiz-option').all()) {
+        const [letter, text] = [await b.locator('.qopt-letter').innerText(), await b.locator('.qopt-text').innerText()];
+        expect(await b.getAttribute('aria-label')).toBe(`${letter} ${text}`);
+      }
       await expect(page.getByTestId('attendee-pass')).toHaveCount(0);
       await expect(page.getByTestId('look-band')).toHaveCount(0);
       await expect(page.getByTestId('quiz-left')).toContainText('第 3／10 題');
