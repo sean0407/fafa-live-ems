@@ -3,12 +3,14 @@ import { api } from './supabase';
 import { useAsync } from './hooks';
 import { Help } from './Help';
 
-type Kind = 'removed_winner' | 'double_win' | 'over_quota' | 'stale_epoch' | 'chain_gap' | 'walkin_dup';
+type Kind = 'removed_winner' | 'double_win' | 'over_quota' | 'stale_epoch' | 'chain_gap' | 'walkin_dup' | 'offline_check';
 interface Item {
-  id: string; kind: Kind; status: 'open' | 'kept' | 'voided'; at: string; decidedAt: string | null; seq: number | null;
-  detail: { quantity?: number; valid?: number; reason?: 'gap' | 'hash' | 'apply' | 'different' | 'stale' | 'epoch' | 'team'; kind?: string; epoch?: number; now?: number };
+  id: string; kind: Kind; status: 'open' | 'kept' | 'voided' | 'cleared'; at: string; decidedAt: string | null; seq: number | null;
+  detail: { quantity?: number; valid?: number; reason?: 'gap' | 'hash' | 'apply' | 'different' | 'stale' | 'epoch' | 'team'; kind?: string; epoch?: number; now?: number; reasons?: string[] };
   /** 作廢時會作廢幾位、其中幾位已經領獎 */
   affected: number; claimed: number;
+  /** 其中還沒揭曉的有幾輪（作廢時整輪取消） */
+  pending: number;
   /** 哪一台控台（裝置代號） */
   device: string | null;
   /** 可能重複的現場新增：作廢時會取消報到的那一位 */
@@ -25,6 +27,7 @@ const TITLES: Record<Kind, string> = {
   stale_epoch: '主控被別台接手之後才上傳的離線抽獎',
   chain_gap: '離線紀錄不連續',
   walkin_dup: '可能重複的現場新增',
+  offline_check: '離線抽獎和名單或設定對不起來',
 };
 const GAP: Record<string, string> = {
   gap: '前面少了一筆（沒有傳上來或被拿掉）',
@@ -34,6 +37,13 @@ const GAP: Record<string, string> = {
   stale: '這一筆要改的得獎者不是那一台離線時抽出的，而且前面的紀錄不完整，沒有入帳',
   epoch: '這一台在那個主控世代沒有當過主控，沒有入帳',
   team: '離線問答有幾步接不上，分數只算到接得上的地方',
+};
+const CHECKS: Record<string, string> = {
+  ineligible: '照名單上的資格，這位不能抽這個獎',
+  rules: '離線抽的時候用的抽獎規則，和獎項現在的設定不一樣',
+  name: '得獎者的姓名或員工編號，和名單上的不一樣',
+  prize_deleted: '這個獎項在離線期間被刪除，已經照當時的內容補回來',
+  no_offline: '那段時間沒有切換離線的紀錄',
 };
 const RECORD_KINDS: Record<string, string> = {
   draw: '抽獎', reveal: '揭曉', cancel: '整輪取消', void: '作廢', bonus: '加碼獎項', claim: '領取', unclaim: '取消領取', team_start: '問答開始', team: '問答計分',
@@ -47,6 +57,10 @@ const person = (w: NonNullable<Item['winner']>) => [w.name ?? '（姓名已清�
 function describe(i: Item): string {
   if (i.kind === 'walkin_dup') return i.people.map((p) => `${p.name}${p.table ? `（${p.table}）` : ''}${p.here ? '' : '（已取消報到）'}${p.id === i.cancels ? '［比較晚新增］' : ''}`).join(' 與 ');
   if (i.kind === 'stale_epoch') return i.draw ? `${i.draw.prize ?? '獎項'} 第 ${i.draw.round} 輪，${i.draw.count} 位（還有效 ${i.draw.valid} 位）` : '這一輪抽獎';
+  if (i.kind === 'offline_check') {
+    const what = i.winner ? `${person(i.winner)}｜${i.winner.prize ?? '獎項'}` : i.draw ? `${i.draw.prize ?? '獎項'} 第 ${i.draw.round} 輪，${i.draw.count} 位（還有效 ${i.draw.valid} 位）` : '這一輪抽獎';
+    return `${what}：${(i.detail.reasons ?? []).map((r) => CHECKS[r] ?? r).join('；')}`;
+  }
   if (i.kind === 'chain_gap') {
     return `${deviceName(i.device)}第 ${i.seq ?? '?'} 筆${i.detail.kind ? `（${RECORD_KINDS[i.detail.kind] ?? i.detail.kind}）` : ''}：${GAP[i.detail.reason ?? 'gap'] ?? GAP.gap}`;
   }
@@ -60,14 +74,15 @@ function voidEffect(i: Item): string {
     return `「${late?.name ?? '比較晚新增的那一位'}」${late?.table ? `（${late.table}）` : ''}取消報到（名單上的資料留著，可以在名單再處理）。`;
   }
   const n = i.affected;
+  if (i.pending > 0) return `還沒揭曉的 ${i.pending} 輪會整輪取消${n > 0 ? `，已揭曉、還有效的 ${n} 位得獎者會作廢` : ''}：名額空出來，可以到控台再抽。`;
   if (n === 0) return '沒有還有效的得獎者要作廢，只記下這個決定。';
   if (i.kind === 'chain_gap') return `作廢${deviceName(i.device)}從第 ${i.seq ?? '?'} 筆起（含這一筆）離線抽出、還有效的 ${n} 位得獎者：名額空出來，可以到控台重抽。`;
-  if (i.kind === 'stale_epoch') return `作廢這一輪還有效的 ${n} 位得獎者：名額空出來，可以到控台重抽。`;
+  if (i.kind === 'stale_epoch' || (i.kind === 'offline_check' && !i.winner)) return `作廢這一輪還有效的 ${n} 位得獎者：名額空出來，可以到控台重抽。`;
   return '作廢這位得獎者：名額空出來，可以到控台重抽。';
 }
 
 /**
- * 對帳（AC-OFF-06）：離線紀錄回線入帳時，這六種情況系統不自動處理，由主辦逐筆決定保留或作廢。
+ * 對帳（AC-OFF-06）：離線紀錄回線入帳時，這七種情況系統不自動處理，由主辦逐筆決定保留或作廢。
  * 保留什麼都不會動，只記下決定；作廢之前先說明會發生什麼並再確認一次。
  */
 export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: boolean }) {
@@ -157,7 +172,7 @@ export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: b
                 <div className="list-main">
                   <strong>{TITLES[i.kind]}</strong>
                   <span style={{ overflowWrap: 'anywhere' }}>{describe(i)}</span>
-                  <span className="muted">{i.status === 'kept' ? '保留' : '作廢'}{i.decidedAt ? `・${time(i.decidedAt)}` : ''}</span>
+                  <span className="muted">{i.status === 'kept' ? '保留' : i.status === 'cleared' ? '自動結案（狀況已經排除）' : '作廢'}{i.decidedAt ? `・${time(i.decidedAt)}` : ''}</span>
                 </div>
               </li>
             ))}

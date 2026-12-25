@@ -307,6 +307,32 @@ function later(c: Context, work: Promise<unknown>): void {
   }
 }
 
+/** 重掃一次對帳。資料庫剛好忙（上鎖衝突、連線失敗）時隔一下再試；三次都不行才放棄並記錯誤：漏掉的話，重複中獎、名額超出不會列出來。 */
+function rescan(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string): void {
+  later(c, (async () => {
+    for (let n = 1; ; n++) {
+      try {
+        await queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]);
+        return;
+      } catch (e) {
+        if (n >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 150 * n));
+      }
+    }
+  })());
+}
+
+/** 對帳或補傳取消、作廢了這幾輪：舞台正停在其中一輪時跟著換（取消的收掉轉動畫面，作廢的更新名單）；停在別的畫面就不動。 */
+async function refreshStageDraws(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, draws: string[]): Promise<void> {
+  if (draws.length === 0) return;
+  const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
+  const showing = await stub.drawShowing(eventId) as string | null;
+  if (!showing || !draws.includes(showing)) return;
+  const [row] = await queryOnce<{ v: { seq: string | number; cancelled: boolean; view: RevealedRow | null } | null }>(c.env, 'select app.draw_view($1, $2) as v', [eventId, showing]);
+  if (row?.v?.cancelled) await stageDraw(c, eventId, null, Number(row.v.seq), showing);
+  else if (row?.v?.view) await stageDraw(c, eventId, revealedView(eventId, row.v.view), undefined, undefined, undefined, showing);
+}
+
 /** 通知這場活動的房間：報到人數變了；who 是當事人（他的手機會收到「你已報到」）。 */
 function checkinChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, who?: string): void {
   const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
@@ -597,13 +623,13 @@ const gate = (dev: number, ep: number) => `app.live_gate($1, $2, $${dev}, $${ep}
  * 把舞台上的抽獎換成這一份。舞台沒收到（或房間說沒換上）時回 false：資料庫已經寫好，控台可以重送。
  * base 只有「選獎項」「收起來」會帶：資料庫處理時這場活動最新一次抽獎的序號。
  */
-async function stageDraw(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, view: DrawView | null, base?: number, onlyIfSpinning?: string, epoch?: number): Promise<boolean> {
+async function stageDraw(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, view: DrawView | null, base?: number, onlyIfSpinning?: string, epoch?: number, onlyIfShowing?: string): Promise<boolean> {
   try {
     // 有名字的畫面（轉動、揭曉）帶上這場活動選了遮名沒有：房間送給舞台前遮好（drawFor）。問不到就當成要遮，寧可多遮
     if (view && view.phase !== 'ready') view = { ...view, mask: await winnerMask(c.env, eventId) };
     const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
     const applied = await Promise.race([
-      stub.drawSet(eventId, view, base, onlyIfSpinning, epoch),
+      stub.drawSet(eventId, view, base, onlyIfSpinning, epoch, onlyIfShowing),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('房間沒有回應')), 4000)),
     ]);
     return applied === true;
@@ -921,7 +947,7 @@ app.post('/api/live/:eventId/draw/reveal', async (c) => {
   if (v instanceof Response) return v;
   drawChanged(c, eventId, v.draw);
   // 這場有離線抽獎時，線上揭曉也可能造成名額超出、重複中獎：重掃一次對帳（沒有離線抽獎時很快就回來）
-  later(c, queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]).catch(() => undefined));
+  rescan(c, eventId);
   const view = revealedView(eventId, v);
   return noStore(c.json({ view, stage: await stageDraw(c, eventId, view) }));
 });
@@ -961,7 +987,7 @@ app.post('/api/live/:eventId/draw/void', async (c) => {
   const v = await liveCall<RevealedRow>(c, `select app.winner_void($1, $2, $3, ${gate(7, 4)}, $5, $6) as v`, [eventId, user, body.winner, body.epoch, body.reason, body.returnToPool, held.device]);
   if (v instanceof Response) return v;
   drawChanged(c, eventId, v.draw);
-  later(c, queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]).catch(() => undefined));
+  rescan(c, eventId);
   const view = revealedView(eventId, v);
   return noStore(c.json({ view, vacant: v.prize.vacant, stage: await stageDraw(c, eventId, view) }));
 });
@@ -1510,7 +1536,7 @@ const SYNC_AT_MAX = Date.UTC(2100, 0, 1);
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 type SyncState = { seq: number; hash: string | null; open: number };
-type IngestResult = SyncState & { added: number; games: string[]; who: string[] };
+type IngestResult = SyncState & { added: number; games: string[]; who: string[]; draws: string[] };
 /** 一次上傳最多幾筆（控台會分批） */
 const CONTROL_BATCH = 500;
 
@@ -1537,6 +1563,8 @@ async function ingestControl(c: Context<{ Bindings: Env; Variables: Vars }>, eve
   }
   // 回線後補通知：離線期間中獎、作廢、領取的人，手機重讀一次
   prizeChanged(c, eventId, v.who);
+  // 補傳的取消、作廢如果是舞台正在顯示的那一輪，舞台跟著換
+  later(c, refreshStageDraws(c, eventId, v.draws));
   return v;
 }
 
@@ -1640,7 +1668,7 @@ app.post('/api/station/sync', async (c) => {
     // 同一輪通知：每一位當事人的手機，加上整場人數
     later(c, stub.checkinChangedMany(eventId, [...new Set(changed)]));
     // 補傳進來的現場新增可能和別站的重複：重掃一次對帳
-    later(c, queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]));
+    rescan(c, eventId);
   }
   return noStore(c.json(rest));
 });
@@ -2666,7 +2694,7 @@ orgScoped.get('/events/:id/quiz-games', async (c) => {
   return noStore(c.json({ games: list }));
 });
 
-/** 對帳清單（AC-OFF-06）：回線後有六種情況不自動處理，列在這裡由主辦逐筆決定。 */
+/** 對帳清單（AC-OFF-06）：回線後有七種情況不自動處理，列在這裡由主辦逐筆決定。 */
 orgScoped.get('/events/:id/reconcile', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
@@ -2693,12 +2721,15 @@ orgScoped.post('/events/:id/reconcile/:item', async (c) => {
   const body = await jsonBody(c, 1024);
   if (typeof body.keep !== 'boolean') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const v = await withTx(c.env, dbCtx(c), async (q) =>
-    (await q<{ v: { status: string; who: string[]; checkin: boolean } }>('select app.reconcile_decide($1, $2, $3) as v', [id, item, body.keep]))[0]!.v);
+    (await q<{ v: { status: string; who: string[]; draws?: string[]; checkin: boolean } }>('select app.reconcile_decide($1, $2, $3) as v', [id, item, body.keep]))[0]!.v);
   const who = [...new Set(v.who)];
   if (who.length > 0) {
     const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' });
     later(c, v.checkin ? stub.checkinChangedMany(id, who) : stub.prizeChanged(id, who));
   }
+  // 名額、重複中獎會跟著變：其他筆對帳重算一次；舞台正在顯示這一輪時更新
+  if (!body.keep) rescan(c, id);
+  later(c, refreshStageDraws(c, id, v.draws ?? []));
   return noStore(c.json({ status: v.status }));
 });
 

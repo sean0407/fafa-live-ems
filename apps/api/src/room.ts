@@ -4,7 +4,7 @@ import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type D
 import type { Env } from './env.js';
 import {
   canReceive, helloOverdue, HELLO_TIMEOUT_MS, HOST_RECHECK_MS, hostsToClose, hostTokenComplete, isExpired, isRevokedToken, revokeKey,
-  DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, nextSweepAt, pruneRevoked, sceneOf, stampDraw, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
+  DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, drawOnStage, nextSweepAt, pruneRevoked, sceneOf, stampDraw, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
   type Attachment, type RevokedUsers, type RoomControl,
 } from './room-rules.js';
 import { deviceOs, HOST_QUIET_MS, keepLeft, mergeDevices, roomDevice, type RoomDevice } from './watch.js';
@@ -685,7 +685,7 @@ export class EventRoom extends DurableObject<Env> {
    * 只送給控台與舞台，不送到參加者的分片。選好獎項或開始時，舞台自動切到抽獎畫面。
    * 回傳有沒有換上去（晚到的舊通知不會蓋掉新的）。
    */
-  async drawSet(eventId: string, view: DrawView | null, base?: number, onlyIfSpinning?: string, epoch?: number): Promise<boolean> {
+  async drawSet(eventId: string, view: DrawView | null, base?: number, onlyIfSpinning?: string, epoch?: number, onlyIfShowing?: string): Promise<boolean> {
     const state = await this.ensureState(eventId);
     if (state.eventId !== eventId) return false;
     // 選獎項、收起來（還沒有寫進資料庫的結果）會帶世代編號：這段時間主控已經換人就不換畫面，晚到的舊請求蓋不掉新主控的畫面
@@ -695,6 +695,8 @@ export class EventRoom extends DurableObject<Env> {
     }
     // 重送的取消：舞台已經不在那一輪的轉動畫面，就什麼都不動（算送到了）
     if (onlyIfSpinning !== undefined && !stuckSpinning(state.draw, onlyIfSpinning)) return true;
+    // 對帳作廢後的更新：舞台已經不在那一輪，就什麼都不動
+    if (onlyIfShowing !== undefined && drawOnStage(state.draw) !== onlyIfShowing) return true;
     const next = nextDraw(state.draw ?? null, view, state.drawLast ?? 0, base);
     // 手上的已經一樣新或更新：算送到了（舞台顯示的不會比這一份舊）
     if (next === 'keep') return true;
@@ -714,6 +716,12 @@ export class EventRoom extends DurableObject<Env> {
     for (const role of DRAW_ROLES) this.broadcastLocal({ t: 'draw', d: drawFor(role, state.draw), last: state.drawLast }, [role]);
     if (toDraw) await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene });
     return true;
+  }
+
+  /** 舞台現在停在哪一輪抽獎（轉動中或已揭曉）；選好還沒抽、沒有抽獎時是 null。 */
+  async drawShowing(eventId: string): Promise<string | null> {
+    const state = await this.ensureState(eventId);
+    return state.eventId === eventId ? drawOnStage(state.draw) : null;
   }
 
   /** 遮名的設定改過幾次：查資料庫的期間又改了，就不用查到的舊答案 */

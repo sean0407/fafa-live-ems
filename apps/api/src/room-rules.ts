@@ -173,6 +173,10 @@ export const stampDraw = (view: DrawView | null, nowMs: number): DrawView | null
 export const stuckSpinning = (current: DrawView | null | undefined, drawId: string): boolean =>
   current?.phase === 'spinning' && current.id === drawId;
 
+/** 舞台停在哪一輪抽獎：轉動中或已揭曉的那一輪；選好還沒抽、沒有抽獎時沒有。 */
+export const drawOnStage = (current: DrawView | null | undefined): string | null =>
+  current && current.phase !== 'ready' ? current.id : null;
+
 /** 抽獎的內容（動畫用的名字、得獎者）只給控台與舞台；報到站、參加者的連線不送。 */
 export const DRAW_ROLES: RoomRole[] = ['console', 'stage'];
 export const seesDraw = (role: RoomRole | null): boolean => role !== null && DRAW_ROLES.includes(role);

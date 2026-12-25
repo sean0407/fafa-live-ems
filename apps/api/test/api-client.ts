@@ -18,10 +18,11 @@ export const revoked: { eventId: string; userId: string }[] = [];
 /** 房間物件的假替身收到的「報到人數變了」通知。 */
 export const notified: { eventId: string; who?: string }[] = [];
 /** 房間物件的假替身收到的「舞台上的抽獎換成這一份」；fails 設成 true 可以模擬房間沒有回應。 */
-export const staged: { eventId: string; view: unknown; base?: number; only?: string }[] = [];
+export const staged: { eventId: string; view: unknown; base?: number; only?: string; showing?: string }[] = [];
 /** 房間物件的假替身收到的「這幾位的得獎狀態變了」。 */
 export const prized: { eventId: string; who: string[] }[] = [];
-export const stage = { fails: false, refuses: false };
+/** showing：每場活動的舞台停在哪一輪抽獎（沒設就是沒有停在抽獎） */
+export const stage = { fails: false, refuses: false, showing: {} as Record<string, string> };
 /** 房間物件的假替身收到的問答：開始的場次、控台的指令。quizRoom 可以設定房間的回應。 */
 export const quizzes: {
   started: { eventId: string; request: string; game: { id: string; name: string; questions: unknown[]; mode: string; teams: string[] | null; top: number } }[];
@@ -148,10 +149,11 @@ export function env(): Env {
           quizzes.teamCommands.push({ eventId, game, command: structuredClone(command), step });
           return quizRoom.reply;
         },
-        drawSet: async (eventId: string, view: unknown, base?: number, only?: string) => {
+        drawShowing: async (eventId: string) => stage.showing[eventId] ?? null,
+        drawSet: async (eventId: string, view: unknown, base?: number, only?: string, _epoch?: number, showing?: string) => {
           if (stage.fails) throw new Error('房間沒有回應');
           if (stage.refuses) return false;
-          staged.push({ eventId, view: structuredClone(view), base, ...(only === undefined ? {} : { only }) });
+          staged.push({ eventId, view: structuredClone(view), base, ...(only === undefined ? {} : { only }), ...(showing === undefined ? {} : { showing }) });
           return true;
         },
       }),
