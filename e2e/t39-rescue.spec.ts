@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
-import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
+import { FAKE_EVENT, fakeConsole, fakeIntro, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab } from './helpers';
 
 // 救場畫面（T39）：控台與舞台都不用後端，房間由 fake-console.ts 假裝（控台、舞台各有各的假房間）。
@@ -406,7 +406,7 @@ test('交叉審查回歸：觸控螢幕在舞台空白處點一下，也叫得�
 
 test('審查回歸：離線問答出題、公布、計分都不會收掉救場與全黑，還沒送到的救場照樣送到；停在別的畫面才換回問答', async ({ context }) => {
   const question = { kind: 'truefalse', text: '尾牙在晚上', options: ['對', '錯'], answer: 0, limit: 10, points: 'standard', image: null };
-  const { page, fake, button } = await openConsole(context, { quizzes: [{ id: 'z1', name: '暖身', version: 1, questions: ['q1', 'q2', 'q3'].map((id) => ({ ...question, id })) }] });
+  const { page, fake, button } = await openConsole(context, { quizzes: [{ id: fakeIntro(700), name: '暖身', version: 1, questions: [701, 702, 703].map((i) => ({ ...question, id: fakeIntro(i) })) }] });
   const scene = page.getByTestId('console-scene');
   await openTab(page, 'gear');
   const card = page.getByTestId('offline-card');

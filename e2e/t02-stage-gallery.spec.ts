@@ -36,7 +36,8 @@ let base = '';
 test.beforeAll(async () => {
   server = await createServer({
     configFile: false, root: resolve('apps/live'), publicDir: resolve('apps/api/public'), plugins: [react()], logLevel: 'error',
-    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    // 不用即時更新：換頁一兩百次時，那條連線偶爾連不上，整頁就空白
+    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, ws: false },
   });
   await server.listen();
   const address = server.httpServer!.address();
