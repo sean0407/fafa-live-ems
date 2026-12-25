@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answeredShare } from '../src/quiz-look.js';
+import { answeredShare, quizTakesStage } from '../src/quiz-look.js';
 
 describe('舞台的作答進度', () => {
   it('已作答的人佔連著的手機幾成；最多就是滿格', () => {
@@ -13,5 +13,17 @@ describe('舞台的作答進度', () => {
     expect(answeredShare(10, 0)).toBeNull();
     expect(answeredShare(10, NaN)).toBeNull();
     expect(answeredShare(undefined, 40)).toBeNull();
+  });
+});
+
+describe('問答要不要換上大螢幕', () => {
+  it('救場與轉動中的抽獎一律不動；全黑只有開始、換排行才掀開；已經在問答不用再換', () => {
+    for (const show of [true, false]) {
+      expect(quizTakesStage('hold', false, show)).toBe(false);
+      expect(quizTakesStage('draw', true, show)).toBe(false);
+      expect(quizTakesStage('quiz', false, show)).toBe(false);
+      expect(quizTakesStage('draw', false, show)).toBe(true);
+      expect(quizTakesStage('blackout', false, show)).toBe(show);
+    }
   });
 });

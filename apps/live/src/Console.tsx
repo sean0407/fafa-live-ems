@@ -22,6 +22,7 @@ import { useEventLook } from './look';
 import { sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
 import { applyTheme } from '@fafa/core/theme-apply';
 import type { ClockAnchor } from '@fafa/core';
+import { quizTakesStage } from '@fafa/core/quiz-look';
 import { anchorAt } from './auto-reveal';
 import { DrawPanel } from './Draw';
 import { ControlSync, OfflinePanels } from './offline-panels';
@@ -615,13 +616,12 @@ export function Console({ eventId }: { eventId: string }) {
   toScene.current = (s) => { if (scene !== s) pickScene(s, null, false); };
   /**
    * 離線問答換到大螢幕（和線上的房間同一套規則）。救場（含還沒送到房間的）要操作的人自己收起，不能被改寫成問答；
-   * 往下走（next）時全黑與轉動中的抽獎也不動。
+   * 轉動中的抽獎也不蓋掉；往下走（next）時全黑不掀開，開始一場會。
    */
   const quizScene = useRef((next: boolean): void => { void next; });
   quizScene.current = (next) => {
-    if (scene === 'hold' || (unsent.current?.rescue && unsent.current.scene === 'hold')) return;
-    if (next && (scene === 'blackout' || drawNow.current?.phase === 'spinning')) return;
-    toScene.current('quiz');
+    if (unsent.current?.rescue && unsent.current.scene === 'hold') return;
+    if (quizTakesStage(scene, drawNow.current?.phase === 'spinning', !next)) toScene.current('quiz');
   };
   const offlineDraw = useRef((view: DrawView | null, base?: number) => {
     const was = drawNow.current;

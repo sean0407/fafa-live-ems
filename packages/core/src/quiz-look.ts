@@ -49,3 +49,11 @@ const MIN_BLOCK_CONTRAST = 1.5;
 export function blendsIn(block: string, ground: string | null | undefined): boolean {
   return !ground || contrast(block, ground) < MIN_BLOCK_CONTRAST;
 }
+
+/**
+ * 按了問答的指令，大螢幕要不要換到問答（線上的房間和離線的控台同一套規則）。
+ * 救場要操作的人自己收起；轉動中的抽獎不蓋掉；全黑只有「給人看」的指令（開始一場、換排行）才掀開。
+ */
+export function quizTakesStage(scene: string, spinning: boolean, show: boolean): boolean {
+  return scene !== 'quiz' && scene !== 'hold' && !spinning && (show || scene !== 'blackout');
+}

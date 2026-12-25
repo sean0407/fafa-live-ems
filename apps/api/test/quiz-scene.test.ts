@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyCommand, applyTeamCommand, closeFlow, newFlow, newTeamFlow, tickFlow, type QuizFlow, type TeamCommand, type TeamFlow } from '@fafa/core';
 import { queryOnce } from '../src/db.js';
-import type { RoomQuiz, RoomTeam } from '../src/quiz-room.js';
+import type { DbGame, RoomQuiz, RoomTeam, StartRequest } from '../src/quiz-room.js';
 import { EventRoom } from '../src/room.js';
 import type { Env } from '../src/env.js';
 
@@ -107,6 +107,22 @@ describe('個人問答：舞台停在別的畫面', () => {
       const r = makeRoom({ ...quiz(board), scene });
       expect(await r.room.quizShow(EVENT, 'g1', 'person', 1)).toMatchObject({ ok: true });
       expect(r.scene(), scene).toBe(after);
+    }
+  });
+});
+
+describe('開始一場問答', () => {
+  it('救場、有抽獎正在轉動：場次照樣開，大螢幕不動；停在別的畫面或全黑：切到問答', async () => {
+    for (const mode of ['solo', 'stage'] as const) {
+      const game: DbGame = { game: 'g2', name: '暖身', questions, repeat: false, status: 'running', mode, teams: mode === 'stage' ? ['甲隊', '乙隊'] : null, top: 0 };
+      vi.mocked(queryOnce).mockImplementation((async () => [{ v: game }]) as never);
+      for (const [over, after] of [[{ scene: 'hold' }, 'hold'], [{ scene: 'draw', draw: { phase: 'spinning' } }, 'draw'], [{ scene: 'blackout' }, 'quiz'], [{ scene: 'standby' }, 'quiz']] as [object, string][]) {
+        const r = makeRoom(over);
+        const req = { user: 'u1', quiz: 'z1', epoch: 1, request: `r-${mode}-${after}`, mode, teams: game.teams, top: 0 } as StartRequest;
+        expect(await r.room.quizStart(EVENT, req)).toMatchObject({ ok: true, game: 'g2' });
+        expect(r.scene(), `${mode} ${JSON.stringify(over)}`).toBe(after);
+        expect(r.sent.some((m) => m.t === 'scene' && m.s === 'quiz'), `${mode} ${JSON.stringify(over)}`).toBe(after === 'quiz');
+      }
     }
   });
 });

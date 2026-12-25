@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { quizTakesStage } from '@fafa/core/quiz-look';
 import { MUSIC_START, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
@@ -819,10 +820,13 @@ export class EventRoom extends DurableObject<Env> {
       this.collected = null;
       this.lastStandings = null;
       this.standingsVer += 1;
-      state.scene = 'quiz';
-      state.seq += 1;
-      await this.ctx.storage.put('state', state);
-      await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene });
+      // 開場就是要給人看，會掀開全黑；救場要操作的人自己收起，轉動中的抽獎也不蓋掉（和 quizOnStage 同一套規則）
+      if (state.scene === 'quiz' || quizTakesStage(state.scene, state.draw?.phase === 'spinning', true)) {
+        state.scene = 'quiz';
+        state.seq += 1;
+        await this.ctx.storage.put('state', state);
+        await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene });
+      }
       // 分片只收序號比手上新的廣播：問答的內容要用下一個序號，不然會被當成同一則丟掉
       state.seq += 1;
       await this.ctx.storage.put('state', state);
@@ -932,9 +936,7 @@ export class EventRoom extends DurableObject<Env> {
    * 救場是操作的人蓋上的，要他自己收起；全黑只有換排行（show）才掀開，出題、公布、計分不會。
    */
   private async quizOnStage(state: RoomState, show: boolean): Promise<void> {
-    if (state.scene === 'quiz' || state.scene === 'hold' || state.draw?.phase === 'spinning') return;
-    if (state.scene === 'blackout' && !show) return;
-    await this.toScene(state, 'quiz');
+    if (quizTakesStage(state.scene, state.draw?.phase === 'spinning', show)) await this.toScene(state, 'quiz');
   }
 
   /**
