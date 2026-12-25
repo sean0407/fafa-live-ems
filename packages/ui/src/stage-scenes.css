@@ -129,6 +129,8 @@
 .stage-frame[data-live="box"] .stage-panel.draw[data-phase="spinning"][data-single] { --hero-max: 13cqw; --hero-w: 40cqw; }
 .stage-frame[data-live="box"] .stage-panel.draw:not([data-wide]) .stage-foot { justify-self: center; height: 3.4cqw; padding: 0 2cqw; border-radius: 99cqw; background: var(--card); color: var(--on-card); }
 .stage-frame[data-live="box"] .stage-panel:is(.rules, .board-winners, [data-wide]) { bottom: 5.4cqw; }
+/* 卡片比平面版矮：四欄的長名字小一點，五列才放得下 */
+.stage-frame[data-live="box"] .draw-grid[data-cols="4"] { --k2: .66; --k3: .44; --kmin: .44; }
 .stage-frame[data-live="box"] .stage-panel.draw[data-wide]:has(.draw-grid[data-cols="5"]) { top: 8cqw; bottom: 3.6cqw; }
 
 /* ======== LED 牆：大字用燈珠排，小字在底下那一條 ======== */

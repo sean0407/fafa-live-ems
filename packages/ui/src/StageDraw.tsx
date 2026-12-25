@@ -4,7 +4,7 @@ import { titleSize } from '@fafa/core/color';
 import { DEFAULT_WINNER_DISPLAY, maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import { useReducedMotion } from './motion';
 import { rollingName } from './reel';
-import { columns, HERO_TWO_LINES_OVER, nameUnits, PROVIDER_LONG_OVER, WIDE_OVER } from './stage-fit';
+import { columns, DEPT_UNDER, HERO_TWO_LINES_OVER, nameLines, nameUnits, nameWraps, PROVIDER_LONG_OVER, tightWrap, WIDE_OVER } from './stage-fit';
 
 /** 一頁最多顯示幾位得獎者；超過就自動分頁輪播（AC-DRW-04）。 */
 export const WINNERS_PER_PAGE = 50;
@@ -106,7 +106,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
   // 只抽一位：名字是主角（放到最大）；一頁超過 10 位：票根收成上面一行
   const single = draw.phase === 'spinning' ? reels === 1 && anim === 'slot' : draw.phase === 'revealed' && winners.length === 1;
   const wide = draw.phase === 'revealed' && (shown.length > WIDE_OVER || pages > 1);
-  const prize = <p className="draw-prize" data-testid="draw-prize" data-size={titleSize(draw.prize.name)}>{draw.prize.name}</p>;
+  const prize = <p className="draw-prize" data-testid="draw-prize" data-size={titleSize(draw.prize.name)} style={prizeUnits(draw.prize.name)}>{draw.prize.name}</p>;
   const tag = label && <span className="draw-label" data-testid="draw-label">{label}</span>;
   const image = draw.prize.image && <img className="draw-image" src={draw.prize.image} alt="" />;
   const foot = draw.phase === 'ready' ? <p className="stage-sub" data-testid="draw-ready-text">{redraw ? '重抽補上' : '這一輪抽出'} <strong>{draw.count}</strong> 位・符合資格 <strong>{pool ?? draw.eligible}</strong> 人</p>
@@ -120,7 +120,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
         </p>
       );
   const few = draw.phase === 'revealed' && shown.length <= 3;
-  const heroStyle = (name: string) => (single || few ? ({ '--u': nameUnits(name) } as React.CSSProperties) : undefined);
+  const heroStyle = (name: string) => (single || few ? ({ '--u': nameUnits(name) } as React.CSSProperties) : reelName(name, shown.length));
   return (
     <div className="stage-panel draw" data-testid="stage-draw" data-phase={draw.phase} data-kind={contest ? 'contest' : assigned ? 'assigned' : redraw ? 'redraw' : bonus ? 'bonus' : 'draw'} data-image={draw.prize.image ? 'true' : undefined}
       data-settled={draw.phase === 'revealed' && !settling} data-anim={anim} data-dense={shown.length > 20} data-single={single ? '' : undefined} data-wide={wide ? '' : undefined} data-foot={wide ? undefined : ''}>
@@ -161,7 +161,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
               )}
               {draw.phase === 'spinning' && anim === 'none' && <p className="stage-title" data-size="m">抽獎中⋯</p>}
               {draw.phase === 'revealed' && (
-                <ul className="draw-grid" data-cols={columns(shown.length)} data-few={shown.length <= 3 ? '' : undefined} data-testid="draw-winners" data-enter={entering && !entered ? anim : undefined}>
+                <ul className="draw-grid" data-cols={columns(shown.length)} data-few={shown.length <= 3 ? '' : undefined} style={gridRows(shown.length)} data-testid="draw-winners" data-enter={entering && !entered ? anim : undefined}>
                   {shown.map((w, i) => {
                     if (i >= done) return <li key={`${page}-${i}`} className="reel spinning" aria-hidden="true"><span>{rolling(i)}</span></li>;
                     const line = winnerLine(w, display);
@@ -170,7 +170,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
                         <span style={heroStyle(line.name)} data-long={single && nameUnits(line.name) > HERO_TWO_LINES_OVER ? '' : undefined}>{line.name}</span>
                         {w.v ? <small>已作廢</small>
                           : single ? line.sub && <small>{line.sub}</small>
-                          : <ReelSub line={line} showDept={shown.length <= 20} />}
+                          : <ReelSub line={line} count={shown.length} />}
                       </li>
                     );
                   })}
@@ -187,13 +187,37 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
   );
 }
 
+/** 名單格子（4 位以上）：名字排成一、二、三行各要多寬；字級由樣式算（stage.css 的「名字」）。 */
+export function reelName(name: string, count = 0): React.CSSProperties {
+  const [one, two, three] = nameWraps(name);
+  // 兩欄、五欄八列以上的格子只有兩行：英文長名字照字換行放不下時，排滿一行就換
+  const cols = columns(count);
+  const tight = count > 0 && nameLines(cols, Math.ceil(count / cols)) === 2 ? tightWrap(name, cols === 5 ? 11 : 13) : null;
+  if (tight !== null) return { '--u1': one, '--u2': tight, '--u3': tight, wordBreak: 'break-all' } as React.CSSProperties;
+  return { '--u1': one, '--u2': two, '--u3': three } as React.CSSProperties;
+}
+/** 名單有幾列、一格最多幾行 */
+export function gridRows(n: number): React.CSSProperties {
+  const cols = columns(n);
+  const rows = Math.max(1, Math.ceil(n / cols));
+  return { '--rows': rows, '--lines': nameLines(cols, rows) } as React.CSSProperties;
+}
+/** 獎項名稱的寬度：票根收成一行時，長的縮小、排兩行 */
+export const prizeUnits = (name: string): React.CSSProperties => ({ '--pu': nameWraps(name)[0] } as React.CSSProperties);
+
 /**
- * 一格得獎者名字後面的部門與末三碼（一頁多位時；只抽一位另外排）。showDept：一頁 20 位以內才放部門。
- * 有末三碼時部門整個放得下才顯示（放不下就讓位給名字，不會只剩半個字）。
+ * 一格得獎者名字後面的部門與末三碼（一頁多位時；只抽一位另外排）。count：這一頁幾位；超過 20 位不放部門。
+ * 部門放不下幾個字時整個不顯示，不會只剩一個字。四欄（11 到 20 位）而且沒有末三碼時，名字旁邊放不下就放到名字下面。
  */
-export function ReelSub({ line, showDept }: { line: ReturnType<typeof winnerLine>; showDept: boolean }) {
+export function ReelSub({ line, count }: { line: ReturnType<typeof winnerLine>; count: number }) {
+  const dept = count <= 20 ? line.dept : '';
   if (line.no) {
-    return <>{showDept && line.dept && <div className="reel-dept">{'\u200b'}<small>{line.dept}</small></div>}<small className="reel-no" data-testid="winner-no">{line.no}</small></>;
+    return <>{dept && <div className="reel-dept">{'\u200b'}<small>{dept}</small></div>}<small className="reel-no" data-testid="winner-no">{line.no}</small></>;
   }
-  return showDept && line.dept ? <small>{line.dept}</small> : null;
+  if (!dept) return null;
+  if (count <= 3) return <small>{dept}</small>;
+  const [width] = nameWraps(dept);
+  const style = { '--d': Math.min(6, width) } as React.CSSProperties;
+  if (columns(count) === 4) return nameWraps(line.name)[0] > DEPT_UNDER ? null : <small className="reel-under" style={style}>{dept}</small>;
+  return <div className="reel-dept" data-cut="" style={style}>{'\u200b'}<small>{dept}</small></div>;
 }

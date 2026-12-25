@@ -2,7 +2,7 @@ import { rankTotals } from '@fafa/core';
 import { optionLook } from '@fafa/core/quiz-look';
 import type { Theme } from '@fafa/core/color';
 import type { TeamView } from '@fafa/protocol';
-import { QuizQuestion, QuizTitle } from '@fafa/ui/stage-quiz';
+import { QuizName, QuizQuestion, QuizTitle } from '@fafa/ui/stage-quiz';
 import { optionLong } from '@fafa/ui/stage-fit';
 
 const POINT_TEXT = { standard: '', double: '雙倍分數', none: '不計分' } as const;
@@ -34,7 +34,7 @@ export function StageTeam({ view, theme }: { view: TeamView; theme: Theme }) {
             return (
               <li key={t.i} data-rank={t.r}>
                 <span className="quiz-rank">{view.phase === 'final' ? `第 ${t.r} 名` : t.r}</span>
-                <span className="quiz-name">{t.name}</span>
+                <QuizName name={t.name} />
                 <span className="quiz-score">{t.s}{gained > 0 ? <small className="team-gain">+{gained}</small> : null}</span>
               </li>
             );

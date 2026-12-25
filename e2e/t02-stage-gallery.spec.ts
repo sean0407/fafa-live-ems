@@ -23,6 +23,8 @@ const STATES = [
   'team-lobby', 'team-question', 'team-answer', 'team-scores', 'team-final', 'image-wide', 'image-portrait', 'image-banner', 'blackout', 'rules-claim',
   'intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare',
 ];
+/** 又長又像的名字：顏色和上面的一樣，只量版面（換主色的那一條不用再跑一次） */
+const LONG_STATES = ['long-10', 'long-20', 'long-20-no', 'long-25', 'long-50', 'winners-long', 'quiz-podium-mask', 'quiz-podium-long', 'quiz-podium-long-tie', 'quiz-podium-long-5', 'quiz-podium-long-12', 'quiz-board-long'];
 /** 這些畫面的字數是一般情況：名字、獎項、題目、選項一個字都不能被截掉（其他是故意塞到上限的，可以用刪節號） */
 const NO_ELLIPSIS = ['intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare', 'x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'quiz-ended-person', 'draw-contest-3', 'team-question', 'team-answer', 'team-final', 'quiz-progress', 'quiz-progress-full', 'rules-claim'];
 /** 存原尺寸截圖的重點畫面 */
@@ -188,11 +190,11 @@ for (const theme of THEMES) {
   });
 
   test(`舞台樣張・${theme}：每個畫面在 1920×1080 與 1280×720 都放得進畫框，字沒被切到、沒被擠成直排`, async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(300_000);
     const report: (Measure & { state: string; width: number })[] = [];
     for (const size of SIZES) {
       await page.setViewportSize(size);
-      for (const state of STATES) {
+      for (const state of [...STATES, ...LONG_STATES]) {
         const where = `${theme} ${state} ${size.width}`;
         await open(page, { theme, state, logo: state.includes('long') || state === 'standby' ? '1' : '0', marks: state === 'draw-one' || state === 'blackout' || state.startsWith('image-') || state.includes('long') ? '1' : '0' });
         const m = await measure(page);
@@ -206,8 +208,9 @@ for (const theme of THEMES) {
         if (NO_ELLIPSIS.includes(state)) expect.soft(m.ellipsis, `${where}：字被截掉`).toEqual([]);
         // 得獎者的名字在任何人數下都不能被截掉（旁邊的部門可以）
         if (!state.startsWith('x-')) expect.soft(m.cutNames, `${where}：名字被截掉`).toEqual([]);
+        // 特別長的名字為了看得出是誰，可以縮到 2.2%（1080 的畫面 24px）、排成兩三行；一般的名字照 4%
         // 名字的字高至少是畫面高度的 4%；只抽一位（三、四個字的姓名）至少 20%（盤點 #6）
-        if (m.nameSize !== null) expect.soft(m.nameSize, `${where}：名字太小`).toBeGreaterThanOrEqual(state === 'draw-one' || state === 'draw-one-four' || state === 'draw-one-void' ? 0.2 : 0.04);
+        if (m.nameSize !== null) expect.soft(m.nameSize, `${where}：名字太小`).toBeGreaterThanOrEqual(state === 'draw-one' || state === 'draw-one-four' || state === 'draw-one-void' ? 0.2 : /^x-(5|10|20|50)$|long-(10|20|25|50)|^winners-long/.test(state) ? 0.022 : 0.04);
         if (state === 'blackout') {
           await expect(page.locator('.stage-sheet')).toHaveCount(0);
           await expect(page.getByTestId('trial-mark')).toBeVisible();

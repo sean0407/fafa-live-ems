@@ -4,8 +4,10 @@ import { titleSize } from '@fafa/core/color';
 import { winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import { columns, nameUnits } from '@fafa/ui/stage-fit';
 export { StageRules } from '@fafa/ui/stage-rules';
-import { ReelSub, WINNERS_PER_PAGE } from '@fafa/ui/stage-draw';
+import { gridRows, prizeUnits, reelName, ReelSub } from '@fafa/ui/stage-draw';
 
+/** 得獎者總覽一頁幾位：比揭曉畫面少，放得下完整的名字與部門（反正會輪播）。 */
+export const BOARD_PER_PAGE = 20;
 /** 得獎者總覽一頁停幾秒。 */
 const PAGE_MS = 8_000;
 /** 得獎者總覽開著時多久重新讀一次（控台作廢了誰、或剛揭曉新的一輪）。 */
@@ -49,12 +51,12 @@ export function useStageBoard(eventId: string, active: boolean, token: () => Pro
 
 interface WinnersPage { prize: string; total: number; list: StageBoard['winners'][number]['list']; part: number; parts: number }
 
-/** 每個獎項的得獎者切成一頁一頁（一頁最多 WINNERS_PER_PAGE 位，和揭曉畫面一樣）。 */
+/** 每個獎項的得獎者切成一頁一頁（一頁最多 BOARD_PER_PAGE 位）。 */
 export function winnersPages(board: StageBoard): WinnersPage[] {
   return board.winners.flatMap((g) => {
-    const parts = Math.max(1, Math.ceil(g.list.length / WINNERS_PER_PAGE));
+    const parts = Math.max(1, Math.ceil(g.list.length / BOARD_PER_PAGE));
     return Array.from({ length: parts }, (_, i) => ({
-      prize: g.prize, total: g.list.length, list: g.list.slice(i * WINNERS_PER_PAGE, (i + 1) * WINNERS_PER_PAGE), part: i + 1, parts,
+      prize: g.prize, total: g.list.length, list: g.list.slice(i * BOARD_PER_PAGE, (i + 1) * BOARD_PER_PAGE), part: i + 1, parts,
     }));
   });
 }
@@ -77,20 +79,20 @@ export function StageWinners({ board, display }: { board: StageBoard | null; dis
         {page ? (
           <>
             <div className="card-stub" data-backdrop="--stub-bg">
-              <p className="draw-prize" data-testid="winners-prize" data-size={titleSize(page.prize)}>{page.prize}</p>
+              <p className="draw-prize" data-testid="winners-prize" data-size={titleSize(page.prize)} style={prizeUnits(page.prize)}>{page.prize}</p>
               <p className="stage-sub">
                 得獎者 <strong>{page.total}</strong> 位{page.parts > 1 && `（${page.part}／${page.parts}）`}
                 {pages.length > 1 && <span data-testid="winners-page">・第 {(tick % pages.length) + 1}／{pages.length} 頁</span>}
               </p>
             </div>
             <div className="card-body">
-              <ul key={tick} className="draw-grid" data-cols={columns(n)} data-few={n <= 3 ? '' : undefined} data-testid="winners-list">
+              <ul key={tick} className="draw-grid" data-cols={columns(n)} data-few={n <= 3 ? '' : undefined} style={gridRows(n)} data-testid="winners-list">
                 {page.list.map((w, i) => {
                   const line = winnerLine(w, display);
                   return (
                     <li key={i} className="reel" data-testid="board-winner">
-                      <span style={n <= 3 ? ({ '--u': nameUnits(line.name) } as React.CSSProperties) : undefined}>{line.name}</span>
-                      <ReelSub line={line} showDept={n <= 20} />
+                      <span style={n <= 3 ? ({ '--u': nameUnits(line.name) } as React.CSSProperties) : reelName(line.name)}>{line.name}</span>
+                      <ReelSub line={line} count={n} />
                     </li>
                   );
                 })}

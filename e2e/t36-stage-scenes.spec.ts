@@ -16,7 +16,7 @@ const SHOTS = process.env.SHOTS;
 const KINDS = [['roundtable', 'hall'], ['ticket', 'box'], ['broadcast', 'wall']] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
 const INTROS = ['intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare'];
-const STATES = [...INTROS, 'standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'rules-claim'];
+const STATES = [...INTROS, 'standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'long-20', 'long-50', 'winners-long', 'rules-claim'];
 /** 字數是一般情況的：名字與獎項一個字都不能少 */
 const WHOLE = [...INTROS, 'standby', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
 

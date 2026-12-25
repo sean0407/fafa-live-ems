@@ -33,6 +33,8 @@ const cutMark = (s: string, max: number): string => (s.length === max || [...s].
 /** 只給畫面上看：認人、比對一律用原本的字。 */
 export const cutName = (n: string): string => cutMark(n, NAME_CUT);
 export const cutDept = (d: string): string => cutMark(d, DEPT_CUT);
+/** 問答排行的姓名：資料庫給前 20 個字。 */
+export const cutQuizName = (n: string): string => cutMark(n, 20);
 
 /**
  * 一位得獎者在舞台上的字：大字（姓名）與小字（部門、末三碼；sub 是兩個合在一起）。

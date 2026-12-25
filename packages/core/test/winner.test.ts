@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutDept, cutName, winnerLine, type WinnerDisplay } from '../src/winner.js';
+import { cutDept, cutName, cutQuizName, winnerLine, type WinnerDisplay } from '../src/winner.js';
 
 // 揭曉的資料在伺服器切到姓名 40 字、部門 30 字（資料庫 app.draw_revealed_rows、離線的 offline-control 同一種切法）。
 // 切法不改，畫面上剛好到上限的補「…」，看得出後面還有。
@@ -18,6 +18,10 @@ describe('得獎者的姓名、部門被切掉時看得出來', () => {
     expect(cutName(`${'a'.repeat(39)} `)).toBe(`${'a'.repeat(39)}…`);
     expect(cutName('𠮷'.repeat(40))).toBe(`${'𠮷'.repeat(40)}…`);
     expect(cutName('𠮷'.repeat(20))).toBe(`${'𠮷'.repeat(20)}…`);
+  });
+  it('問答排行的姓名切在 20 個字（資料庫 left(name, 20)）；遮過的名字不受影響', () => {
+    expect(cutQuizName('Alexandria Wellingto')).toBe('Alexandria Wellingto…');
+    expect(cutQuizName('A○○○y')).toBe('A○○○y');
   });
   it('舞台的一行字照這個規則；遮名的不補（本來就看不到全名）', () => {
     const w = { n: '字'.repeat(40), d: '部'.repeat(30) };

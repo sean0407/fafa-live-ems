@@ -9,7 +9,8 @@ export const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
   const frame = frameEl.getBoundingClientRect();
   const label = (el: Element) => `${el.className || el.tagName}「${(el.textContent ?? '').trim().slice(0, 12)}」`;
   // 「剛報到的人」放不下的整排收起來，看不到：不量
-  const hiddenName = (el: Element) => { const box = el.closest('.welcome-recent'); return !!box && el !== box && el.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1; };
+  // 部門放不下時整個換到被切掉的第二行，也看不到
+  const hiddenName = (el: Element) => { const box = el.closest('.welcome-recent, .reel-dept'); return !!box && el !== box && el.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1; };
   const all = Array.from(frameEl.querySelectorAll('.stage-sheet *, .stage-marks *')).filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && !el.closest('svg') && !hiddenName(el); });
   const out = all.filter((el) => { const b = el.getBoundingClientRect(); return b.left < frame.left - 1 || b.right > frame.right + 1 || b.top < frame.top - 1 || b.bottom > frame.bottom + 1; });
   const clipped: Element[] = [];
@@ -35,7 +36,7 @@ export const measure = (page: Page): Promise<Measure> => page.evaluate(() => {
       if (natural > before + 2) clipped.push(el);
     } else {
       // 上下會裁切的框，內容比框高：下緣被切到（「剛報到的人」整排收起來是故意的）
-      if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !el.classList.contains('welcome-recent') && el.scrollHeight > el.clientHeight + 1) clipped.push(el);
+      if ((s.overflowY === 'hidden' || s.overflowY === 'clip') && !el.matches('.welcome-recent, .reel-dept') && el.scrollHeight > el.clientHeight + 1) clipped.push(el);
       // 名字旁邊的部門是次要資訊，位置不夠時可以截掉；名字本身不行
       if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1 && !el.matches('.reel small')) ellipsis.push(el);
     }

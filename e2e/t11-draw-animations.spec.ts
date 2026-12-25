@@ -193,23 +193,23 @@ test('抽獎規則、得獎者總覽：四種主題、兩種尺寸都在畫框�
       }
     }
   }
-  // 200 位：頭獎 1 頁、普獎 120 位 3 頁、三獎 79 位 2 頁，共 6 頁輪播
+  // 200 位：頭獎 1 頁、普獎 120 位 6 頁、三獎 79 位 4 頁，共 11 頁輪播（一頁 20 位，名字與部門才放得完整）
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.clock.install();
   await open(page, { theme: 'ticket', state: 'winners-200' });
-  await expect(page.getByTestId('stage-winners')).toHaveAttribute('data-pages', '6');
+  await expect(page.getByTestId('stage-winners')).toHaveAttribute('data-pages', '11');
   await expect(page.getByTestId('winners-prize')).toHaveText('頭獎 雙人來回機票');
   await expect(page.getByTestId('board-winner')).toHaveCount(1);
-  await expect(page.getByTestId('winners-page')).toContainText('第 1／6 頁');
+  await expect(page.getByTestId('winners-page')).toContainText('第 1／11 頁');
   await page.clock.runFor(8_000);
-  await expect(page.getByTestId('winners-page')).toContainText('第 2／6 頁');
-  await expect(page.getByTestId('board-winner')).toHaveCount(50);
-  await expect(page.getByTestId('stage-winners')).toContainText('（1／3）');
-  for (let i = 0; i < 4; i++) await page.clock.runFor(8_000);
-  await expect(page.getByTestId('winners-page')).toContainText('第 6／6 頁');
-  await expect(page.getByTestId('board-winner')).toHaveCount(29);
+  await expect(page.getByTestId('winners-page')).toContainText('第 2／11 頁');
+  await expect(page.getByTestId('board-winner')).toHaveCount(20);
+  await expect(page.getByTestId('stage-winners')).toContainText('（1／6）');
+  for (let i = 0; i < 9; i++) await page.clock.runFor(8_000);
+  await expect(page.getByTestId('winners-page')).toContainText('第 11／11 頁');
+  await expect(page.getByTestId('board-winner')).toHaveCount(19);
   await page.clock.runFor(8_000);
-  await expect(page.getByTestId('winners-page')).toContainText('第 1／6 頁');
+  await expect(page.getByTestId('winners-page')).toContainText('第 1／11 頁');
   // 遮名照活動設定
   await open(page, { theme: 'ticket', state: 'winners-3' });
   await expect(page.getByTestId('board-winner').first().locator('span')).toHaveText('王○明');

@@ -2,8 +2,15 @@ import { useEffect, useState } from 'react';
 import { GROUP_MIN } from '@fafa/core';
 import { titleSize, type Theme } from '@fafa/core/color';
 import { answeredShare, optionLook } from '@fafa/core/quiz-look';
+import { cutQuizName } from '@fafa/core/winner';
 import type { QuizView } from '@fafa/protocol';
-import { optionLong } from './stage-fit';
+import { nameWraps, optionLong } from './stage-fit';
+
+/** 排行、頒獎台的名字：放不下就縮字、排兩三行（stage.css 的 .quiz-name），看得出是誰。 */
+export function QuizName({ name }: { name: string }) {
+  const [one, two, three] = nameWraps(name);
+  return <span className="quiz-name"><span style={{ '--u1': one, '--u2': two, '--u3': three } as React.CSSProperties}>{name}</span></span>;
+}
 
 function useNow(active: boolean): number {
   const [now, setNow] = useState(Date.now());
@@ -87,7 +94,7 @@ function GroupRanks({ view }: { view: QuizView }) {
       {rows.length > 0 && (
         <ol className="quiz-rows" data-testid="stage-quiz-groups" data-cols={cols} data-groups="" style={{ '--rows': Math.ceil(rows.length / cols) } as React.CSSProperties}>
           {rows.map((r) => (
-            <li key={r.n}><span className="quiz-rank">{r.r}</span><span className="quiz-name">{r.n}</span><span className="quiz-people">{r.c} 人</span><span className="quiz-score">{r.s.toFixed(1)}</span></li>
+            <li key={r.n}><span className="quiz-rank">{r.r}</span><QuizName name={r.n} /><span className="quiz-people">{r.c} 人</span><span className="quiz-score">{r.s.toFixed(1)}</span></li>
           ))}
         </ol>
       )}
@@ -134,7 +141,7 @@ export function StageQuiz({ view, skew, theme, still = false }: { view: QuizView
           // 前三名並列的人很多時分兩欄、字縮小，一個都不截掉
           <ol className="quiz-podium" data-testid="stage-quiz-podium" data-cols={podium.length > 6 ? 2 : 1} style={{ '--rows': Math.ceil(podium.length / (podium.length > 6 ? 2 : 1)) } as React.CSSProperties}>
             {podium.map((r, i) => (
-              <li key={i} data-rank={r.r}><span className="quiz-rank">第 {r.r} 名</span><span className="quiz-name">{r.n}</span><span className="quiz-score">{r.s} 分</span></li>
+              <li key={i} data-rank={r.r}><span className="quiz-rank">第 {r.r} 名</span><QuizName name={cutQuizName(r.n)} /><span className="quiz-score">{r.s} 分</span></li>
             ))}
           </ol>
         )}
@@ -144,7 +151,7 @@ export function StageQuiz({ view, skew, theme, still = false }: { view: QuizView
         {view.phase !== 'podium' && rows.length > 0 && (
           // 超過 6 位分兩欄（最多 15 位：前 10 名加並列）
           <ol className="quiz-rows" data-testid="stage-quiz-board" data-cols={rows.length > 6 ? 2 : 1} style={{ '--rows': Math.ceil(rows.length / (rows.length > 6 ? 2 : 1)) } as React.CSSProperties}>
-            {rows.map((r, i) => <li key={i}><span className="quiz-rank">{r.r}</span><span className="quiz-name">{r.n}</span><span className="quiz-score">{r.s}</span></li>)}
+            {rows.map((r, i) => <li key={i}><span className="quiz-rank">{r.r}</span><QuizName name={cutQuizName(r.n)} /><span className="quiz-score">{r.s}</span></li>)}
           </ol>
         )}
       </div>

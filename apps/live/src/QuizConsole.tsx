@@ -1,6 +1,7 @@
 import { useContext, createContext, useCallback, useEffect, useRef, useState } from 'react';
 import { GROUP_MIN, primaryAction, type QuizCommand, type RankView } from '@fafa/core';
 import { optionLook } from '@fafa/core/quiz-look';
+import { cutQuizName } from '@fafa/core/winner';
 import type { QuizPhase, QuizView, TeamView } from '@fafa/protocol';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
@@ -299,7 +300,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
           {view.phase === 'board' && board && <RankPicker view={view} board={board} ready={ready} drawing={drawing} show={(by) => void show(by)} />}
           {view.board && view.board.length > 0 && !view.groups && (view.phase === 'board' || view.phase === 'podium') && (
             <ol className="quiz-board" data-testid="quiz-board">
-              {view.board.map((r, i) => <li key={i}><span>{r.r}.</span> <span>{r.n}</span> <strong>{r.s}</strong></li>)}
+              {view.board.map((r, i) => <li key={i}><span>{r.r}.</span> <span>{cutQuizName(r.n)}</span> <strong>{r.s}</strong></li>)}
             </ol>
           )}
         </div>

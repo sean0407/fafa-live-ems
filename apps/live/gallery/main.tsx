@@ -52,6 +52,10 @@ const quiz = (over: Partial<QuizView>): QuizView => ({
   q: { kind: 'single', text: '公司成立至今幾年？', options: OPTS, limit: 20, points: 'standard', image: null }, ...over,
 });
 const board = (n: number) => Array.from({ length: n }, (_, i) => ({ r: Math.min(i + 1, 10), n: person(i).n, s: 9800 - i * 420 }));
+/** 問答的長名字：資料庫給前 20 個字；遮名最多 5 個字 */
+const LONG_QUIZ = ['歐陽上官諸葛司馬慕容夏侯南宮皇甫東方百里', 'Alexandria Wellingto', '司徒瑪麗亞・巴蘇雅・諾幹・瓦歷斯・一二三', '林小明', '瓦歷斯・諾幹・淑芬'];
+const longBoard = (n: number, ranks: number[]) => board(n).map((r, i) => ({ ...r, r: ranks[i] ?? 3, n: LONG_QUIZ[i % 5]!.slice(0, 20), s: 12_000 - i * 40 }));
+const podium = (rows: ReturnType<typeof board>) => q(quiz({ phase: 'podium', board: rows, podium: { tiers: [3, 2, 1], shown: 3 } }));
 const groups = (n: number) => Array.from({ length: n }, (_, i) => ({ r: i + 1, n: i === 3 ? '主桌' : `第 ${i + 1} 桌`, s: 8421.3 - i * 367.4, c: 12 - (i % 5) }));
 const TEAMS = ['紅隊', '藍隊', '綠隊', '黃隊', '第 5 桌 研發一處與財務部聯隊', '第 6 桌', '第 7 桌', '第 8 桌', '第 9 桌', '第 10 桌', '第 11 桌', '第 12 桌', '第 13 桌', '第 14 桌'];
 const team = (over: Partial<TeamView>, teams = 4): TeamView => ({
@@ -77,6 +81,10 @@ const LONG_INTRO = { name: 'Alexandria Montgomery-Wellington 歐陽菲菲菲菲'
 
 interface Shot { view: StageViewName; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; /** 給立體場景用的出場頁 */ i?: IntroPage; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
 const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: () => <StageDraw draw={d} display={display} /> });
+/** 又長又像的名字（前幾個字都一樣），混一些短的；伺服器給到 40 個字 */
+const LONG_NAMES = [(i: number) => `歐陽菲菲菲菲・Alexandria Wellington 三世${i}`, (i: number) => `Christopher Bartholomew Montgomery ${i}`, (i: number) => `歐陽上官諸葛司馬${i}號`, (i: number) => person(i).n, (i: number) => `瓦歷斯・諾幹・${GIVEN[i % GIVEN.length]}`];
+const LONG_DEPTS = ['研發部', '亞太區企業客戶暨策略夥伴發展事業群第二處', '業務一部', 'Global Strategic Partnership & Business Development', '財務部'];
+const longPeople = (n: number): DrawWinner[] => Array.from({ length: n }, (_, i) => ({ id: `l${i}`, n: LONG_NAMES[i % 5]!(i + 1).slice(0, 40), d: LONG_DEPTS[(i * 3) % 5]!.slice(0, 30) }));
 const withNo = (ws: DrawWinner[]) => ws.map((w, i) => ({ ...w, e: String(100 + i * 37).slice(-3) }));
 const q = (v: QuizView): Shot => ({ view: 'quiz', node: (look) => <StageQuiz view={v} skew={0} theme={look.theme} /> });
 const t = (v: TeamView): Shot => ({ view: 'quiz', node: (look) => <StageTeam view={v} theme={look.theme} /> });
@@ -127,6 +135,11 @@ export const STATES: Record<string, Shot> = {
   'x-20': draw(revealed(xPeople(20).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: X_PRIZE, image: PHOTO, kind: 'bonus' }, { round: 12, redraw: true })),
   'x-50': draw(revealed(xPeople(120).map((p, i) => (i === 1 ? { ...p, v: true } : p)), { name: X_PRIZE, image: PHOTO, kind: 'bonus' }, { round: 12, redraw: true })),
   // 得獎者顯示格式（T11b）：末三碼、遮名、只有姓名；最長的名字加上部門與末三碼
+  'long-10': draw(revealed(longPeople(10), { name: X_PRIZE, kind: 'bonus' })),
+  'long-20': draw(revealed(longPeople(20).map((p, i) => (i === 7 ? { ...p, v: true } : p)), { name: X_PRIZE, kind: 'bonus' })),
+  'long-20-no': draw(revealed(withNo(longPeople(20)), { name: X_PRIZE, kind: 'bonus' }), { show: 'name_dept_no', mask: false }),
+  'long-25': draw(revealed(longPeople(25), { name: '年度特別大獎：雙人來回機票與五星級飯店住宿券' })),
+  'long-50': draw(revealed(longPeople(50).map((p, i) => (i === 7 ? { ...p, v: true } : p)), { name: X_PRIZE, kind: 'bonus' })),
   'show-no-10': draw(revealed(withNo(people(10)), { name: '四獎 禮券兩千元' }), { show: 'name_dept_no', mask: false }),
   'show-mask-10': draw(revealed(withNo(people(10)), { name: '四獎 禮券兩千元' }), { show: 'name_no', mask: true }),
   'show-name-3': draw(revealed(people(3), { name: '二獎 雙人來回機票' }), { show: 'name', mask: false }),
@@ -151,6 +164,7 @@ export const STATES: Record<string, Shot> = {
   'winners-200': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '頭獎 雙人來回機票', list: withNo(people(1)) }, { prize: X_PRIZE, list: withNo(people(120)) }, { prize: '三獎', list: withNo(xPeople(79)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
   'winners-3': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '二獎 雙人來回機票', list: people(3) }] }} display={{ show: 'name_dept', mask: true }} /> },
   'winners-x-20': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, list: withNo(xPeople(20)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
+  'winners-long': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, list: longPeople(25) }] }} display={{ show: 'name_dept', mask: false }} /> },
   'winners-empty': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [] }} display={{ show: 'name_dept', mask: false }} /> },
   'cards-spin-50': draw(anim('cards', 50).spin),
   'cards-spin-2': draw(anim('cards', 2).spin),
@@ -186,6 +200,12 @@ export const STATES: Record<string, Shot> = {
   'quiz-board-empty': q(quiz({ phase: 'board', board: [] })),
   'quiz-podium-wait': q(quiz({ phase: 'podium', board: board(3), podium: { tiers: [3, 2, 1], shown: 0 } })),
   'quiz-podium': q(quiz({ phase: 'podium', board: board(3), podium: { tiers: [3, 2, 1], shown: 3 } })),
+  'quiz-podium-mask': podium(board(3).map((r, i) => ({ ...r, n: ['歐○○○菲', 'A○○○y', '司○○○亞'][i]!, s: 12_000 }))),
+  'quiz-podium-long': podium(longBoard(3, [1, 2, 3])),
+  'quiz-podium-long-tie': podium(longBoard(3, [1, 1, 3])),
+  'quiz-podium-long-5': podium(longBoard(5, [1, 1, 2, 3, 3])),
+  'quiz-podium-long-12': podium(longBoard(12, [1, 1, 2, 2, 2, 2])),
+  'quiz-board-long': q(quiz({ phase: 'board', board: longBoard(15, Array.from({ length: 15 }, (_, i) => i + 1)) })),
   'quiz-podium-12': q(quiz({ phase: 'podium', board: board(12).map((r, i) => ({ ...r, r: i < 2 ? 1 : i < 6 ? 2 : 3 })), podium: { tiers: [3, 2, 1], shown: 3 }, podiumMore: 8 })),
   'quiz-ended': q(quiz({ phase: 'ended', q: undefined })),
   // 各桌、各部門平均分（AC-QUZ-09）：一般、上榜最多的 15 列、部門名稱很長、還沒有人上榜；結束後的個人排行

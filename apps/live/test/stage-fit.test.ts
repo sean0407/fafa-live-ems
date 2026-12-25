@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, HERO_TWO_LINES_OVER, lookRetryMs, nameUnits, optionLong, PROVIDER_LONG_OVER, WIDE_OVER } from '@fafa/ui/stage-fit';
+import { columns, HERO_TWO_LINES_OVER, lookRetryMs, nameUnits, nameWraps, tightWrap, optionLong, PROVIDER_LONG_OVER, WIDE_OVER } from '@fafa/ui/stage-fit';
 
 // 舞台的字級與欄數判斷（T02b）。不需要資料庫、不需要瀏覽器。
 
@@ -66,4 +66,34 @@ describe('舞台：提供者多長算長', () => {
   it('超過 18 個字就縮字（上限 60 個字，縮字後四行放得完）', () => {
     expect(PROVIDER_LONG_OVER).toBe(18);
   });
+});
+
+describe('舞台：一頁很多位時，長名字排成一、二、三行各要多寬', () => {
+  it('中文可以在任何地方換行：兩行大約一半寬', () => {
+    expect(nameWraps('歐陽菲菲')).toEqual([4, 2, 2]);
+    expect(nameWraps('字'.repeat(21))).toEqual([21, 11, 7]);
+  });
+  it('英文不拆字：至少要放得下最長的那個字；連字號後面可以換行', () => {
+    const [one, two, three] = nameWraps('Christopher Bartholomew Featherstonehaugh');
+    expect(one).toBeGreaterThan(two);
+    expect(two).toBeGreaterThan(three);
+    expect(three).toBeGreaterThanOrEqual(nameWraps('Featherstonehaugh')[0]);
+    expect(nameWraps('Montgomery-Wellington')[1]).toBeLessThan(nameWraps('MontgomeryzWellington')[0] * 0.65);
+  });
+  it('間隔號不會排在行首：跟著前一個字走', () => {
+    // 兩行各 3 格：「瓦歷斯・」要 4 格放同一行，不能把「・」換到下一行開頭
+    expect(nameWraps('瓦歷斯・諾幹')[1]).toBe(4);
+  });
+  it('空白的名字也有寬度，不會除以零', () => {
+    expect(Math.min(...nameWraps(''))).toBeGreaterThan(0);
+  });
+});
+
+it('兩行高的格子：照字換行排不下的長英文名改成排滿就換，短的與中文名照舊', () => {
+  expect(tightWrap('林小明')).toBeNull();
+  expect(tightWrap('歐陽上官諸葛司馬3號')).toBeNull();
+  const name = 'Christopher Bartholomew Montgomery 47';
+  const [total, two] = nameWraps(name);
+  expect(tightWrap(name)).toBeLessThan(two);
+  expect(tightWrap(name)! * 2).toBeGreaterThanOrEqual(total);
 });
