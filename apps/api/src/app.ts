@@ -3899,7 +3899,7 @@ auth.post('/platform/site-style', async (c) => {
 auth.get('/platform/today', async (c) => {
   const data = await platformTx(c, async (q) => ({
     events: await q<{ id: string; org_name: string; name: string; event_date: string; starts_at: string | null; status: string; trial: boolean; shard_count: number; errors_24h: number; last_error_at: string | null; total: number }>(
-      'select * from app.platform_today()'),
+      'select *, event_date::text as event_date from app.platform_today()'),
     errors: await q<{ at: string; source: string; path: string; name: string; code: string | null; message: string; count: number; event_id: string | null; event_name: string | null }>(
       'select * from app.platform_errors(50)'),
   }));

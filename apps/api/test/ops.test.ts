@@ -73,6 +73,8 @@ describe('錯誤紀錄與今日活動（AC-OPS-04）', () => {
     expect(res.status).toBe(200);
     const mine = (res.json.events as { id: string; errors_24h: number; connections: unknown }[]).find((e) => e.id === ev.id);
     expect(mine).toMatchObject({ errors_24h: 2, connections: { hosts: 1, attendees: 3, missing: 0 } });
+    // 日期直接顯示在畫面上：要是「年-月-日」，不能是帶時區的時間
+    expect((mine as unknown as { event_date: string }).event_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(res.json.total).toBeGreaterThanOrEqual(1);
     expect((res.json.errors as { path: string; count: number }[]).find((x) => x.path === '/api/events/:id/attendees')!.count).toBe(2);
     room.down = true;
