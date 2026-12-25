@@ -697,7 +697,7 @@ export function Console({ eventId }: { eventId: string }) {
             onOffline={(source) => void goOffline(source)} onOnline={() => void goOnline()} />}
           <div className="stack">
             <h2 style={{ margin: 0 }}>大螢幕</h2>
-            <p className="muted" style={{ margin: 0 }}>按「開啟舞台視窗」，把新視窗拖到投影機或 LED 的螢幕，按 F11 全螢幕。</p>
+            <p className="muted" style={{ margin: 0 }}>按「開啟舞台視窗」，把新分頁拖出來變成視窗，拖到投影機或 LED 的螢幕，按 F11 全螢幕（Mac 按 Control＋Command＋F）。</p>
             {!fatal && <StagePairs eventId={eventId} online={status === 'online'} getToken={getToken.current} />}
           </div>
           {!fatal && <RescueCard rescue={rescue} where="console" />}
