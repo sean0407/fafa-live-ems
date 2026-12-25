@@ -1,15 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { GROUP_MIN } from '@fafa/core';
 import { titleSize, type Theme } from '@fafa/core/color';
 import { answeredShare, optionLook } from '@fafa/core/quiz-look';
 import { cutQuizName } from '@fafa/core/winner';
 import type { QuizView } from '@fafa/protocol';
-import { nameWraps, optionLong } from './stage-fit';
+import { fitName, optionLong, type NameCell } from './stage-fit';
+import { FitName } from './StageName';
 
-/** 排行、頒獎台的名字：放不下就縮字、排兩三行（stage.css 的 .quiz-name），看得出是誰。 */
+/** 排行、頒獎台的名字：放不下就縮字或排兩行；還放不下的，開頭維持大字、後段用小字接在下面（和名單格子同一套，見 fitName）。 */
 export function QuizName({ name }: { name: string }) {
-  const [one, two, three] = nameWraps(name);
-  return <span className="quiz-name"><span style={{ '--u1': one, '--u2': two, '--u3': three } as React.CSSProperties}>{name}</span></span>;
+  const [el, setEl] = useState<HTMLSpanElement | null>(null);
+  const [cell, setCell] = useState<NameCell>({ w: 28, h: 3.4, max: 2.28 });
+  useLayoutEffect(() => {
+    if (!el) return;
+    const read = () => {
+      const unit = (el.closest('.stage-frame')?.clientWidth ?? 0) / 100;
+      if (!unit || !el.clientWidth) return;
+      const s = getComputedStyle(el), max = parseFloat(s.fontSize) / unit;
+      // 名字最高可以幾倍字級：一列一位的排行、圓盤不一樣（stage.css 的 --name-room）
+      const next = { w: el.clientWidth / unit, h: max * (parseFloat(s.getPropertyValue('--name-room')) || 1.48), max };
+      setCell((old) => (Math.abs(old.w - next.w) + Math.abs(old.h - next.h) + Math.abs(old.max - next.max) < 0.02 ? old : next));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return <span className="quiz-name" ref={setEl}><FitName fit={fitName(name, cell)} cell={cell} /></span>;
 }
 
 function useNow(active: boolean): number {

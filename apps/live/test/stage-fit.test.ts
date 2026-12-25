@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, HERO_TWO_LINES_OVER, lookRetryMs, nameUnits, nameWraps, tightWrap, optionLong, PROVIDER_LONG_OVER, WIDE_OVER } from '@fafa/ui/stage-fit';
+import { breaksAtDot, columns, HERO_TWO_LINES_OVER, lookRetryMs, nameUnits, nameWraps, fitName, NAME_MIN, optionLong, PROVIDER_LONG_OVER, WIDE_OVER } from '@fafa/ui/stage-fit';
 
 // 舞台的字級與欄數判斷（T02b）。不需要資料庫、不需要瀏覽器。
 
@@ -89,11 +89,45 @@ describe('舞台：一頁很多位時，長名字排成一、二、三行各要�
   });
 });
 
-it('兩行高的格子：照字換行排不下的長英文名改成排滿就換，短的與中文名照舊', () => {
-  expect(tightWrap('林小明')).toBeNull();
-  expect(tightWrap('歐陽上官諸葛司馬3號')).toBeNull();
-  const name = 'Christopher Bartholomew Montgomery 47';
-  const [total, two] = nameWraps(name);
-  expect(tightWrap(name)).toBeLessThan(two);
-  expect(tightWrap(name)! * 2).toBeGreaterThanOrEqual(total);
+describe('舞台：一頁很多位時，名字的開頭永遠有畫面高度的 4%，放不下的後段才用小字（AC-DRW-04）', () => {
+  // 50 位一頁：最窄的主題一格大約 15.4×3.15（畫面寬度的 1%）
+  const cell = { w: 15.4, h: 3.15, max: 2.5 };
+  it('NAME_MIN 是 16:9 畫面高度的 4%', () => {
+    expect(NAME_MIN / 56.25).toBeGreaterThanOrEqual(0.04);
+  });
+  it('一般的中文名、遮名、六個字的複姓都整個照大字', () => {
+    for (const name of ['林明', '王小明', '歐陽志強', '張簡淑芬', '歐陽菲菲菲菲', '林○○○君']) expect(fitName(name, cell), name).toMatchObject({ head: name, rest: '', lines: 1 });
+    expect(fitName('王小明', cell).size).toBe(2.5);
+  });
+  it('特別長的名字：開頭六個字以上照 4%，後段接在下面，合起來一個字都沒少；不同人的後段看得到尾碼', () => {
+    for (const name of ['歐陽菲菲菲菲・Alexandria Montgomery-Wellington 57', 'Christopher Bartholomew Montgomery 47', '歐陽上官諸葛司馬3號', '瓦歷斯・諾幹・家豪']) {
+      const fit = fitName(name, cell);
+      expect(fit.head + fit.rest, name).toBe(name);
+      expect(fit.size, name).toBeGreaterThanOrEqual(NAME_MIN);
+      expect(fit.restSize, name).toBeGreaterThan(0.75);
+      expect(/^[A-Z]/.test(name) ? fit.head.trim() === 'Christopher' : [...fit.head].length >= 6, `${name} → ${fit.head}`).toBe(true);
+    }
+    expect(fitName('歐陽上官諸葛司馬3號', cell, 5.3, 3.5).head.length).toBeGreaterThanOrEqual(6);
+  });
+  it('後段不會只剩一個字，也不會從「・」開頭以外的地方少字', () => {
+    expect(fitName('一二三四五六七八', { ...cell, w: 16 }).rest).toBe('七八');
+    expect(fitName('歐陽菲菲菲菲・某某', { ...cell, w: 14 })).toMatchObject({ head: '歐陽菲菲菲菲', rest: '・某某' });
+  });
+  it('右邊有「已作廢」時，多出來的開頭不伸到它上面，但六個字一定留著', () => {
+    expect(fitName('歐陽上官諸葛司馬8號', { ...cell, w: 16.3 }, 5.3, 3.6).head).toBe('歐陽上官諸葛');
+  });
+  it('有間隔號的名字排兩行時，能在間隔號後面換行就不從名字中間斷開', () => {
+    expect(breaksAtDot('瓦歷斯・諾幹・淑芬', 6)).toBe(true);
+    expect(breaksAtDot('瓦歷斯・諾幹・淑芬', 4)).toBe(false);
+    expect(breaksAtDot('歐陽上官諸葛', 6)).toBe(false);
+  });
+  it('遮名、六個字以內的名字不會為了更大的字拆成兩行', () => {
+    expect(fitName('歐○○○菲', { w: 19.8, h: 12, max: 4.6 })).toMatchObject({ lines: 1, rest: '' });
+  });
+  it('格子夠高時寧可排兩行大字；第一個英文字就放不下時才從中間斷開', () => {
+    expect(fitName('歐陽上官諸葛司馬3號', { w: 18, h: 5.4, max: 3.2 })).toMatchObject({ lines: 2, rest: '' });
+    const long = fitName('Featherstonehaughworthington 9', cell);
+    expect(long.head.length).toBeGreaterThanOrEqual(8);
+    expect(long.head + long.rest).toBe('Featherstonehaughworthington 9');
+  });
 });

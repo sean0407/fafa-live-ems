@@ -37,6 +37,8 @@ async function openStage(page: Page, theme: string, state: string) {
   await expect(page.locator('.stage-frame').first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; }' });
+  // 字型到了之後格子寬度可能會變，名字會重算一次：等它算完
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
 }
 /** 每一位得獎者：名字有沒有被截掉、部門看得到幾個字（0 是整個沒放） */
 const winners = (page: Page) => page.locator('[data-testid="draw-winner"], [data-testid="board-winner"]').evaluateAll((all) => all.map((li) => {
@@ -50,25 +52,41 @@ const winners = (page: Page) => page.locator('[data-testid="draw-winner"], [data
   const box = dept?.closest('.reel-dept');
   const hidden = !dept || dept.textContent === '已作廢' || (!!box && dept.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1);
   const size = dept ? parseFloat(getComputedStyle(dept).fontSize) : 1;
-  return { text: name.textContent!, cut, dept: hidden ? 0 : Math.floor(dept.clientWidth / size + 0.05), full: hidden || dept.scrollWidth <= dept.clientWidth + 1 };
+  // 開頭（span 自己的字）至少佔畫面高度多少、放了哪些字；後段在 .name-rest
+  const rest = li.querySelector('.name-rest');
+  const frame = li.closest('.stage-frame')!.getBoundingClientRect().height;
+  const head = rest ? name.textContent!.slice(0, -rest.textContent!.length) : name.textContent!;
+  const main = parseFloat(getComputedStyle(name).fontSize) / frame;
+  const cutRest = !!rest && rest.scrollWidth > rest.clientWidth + 1;
+  // 末三碼、「已作廢」不能疊到名字
+  const small = li.querySelector('small.reel-no') ?? (li.getAttribute('data-voided') ? li.querySelector('small') : null);
+  const mark = small && document.createRange();
+  if (mark) mark.selectNodeContents(small!);
+  const m = mark?.getBoundingClientRect();
+  const over = !!m && [...range.getClientRects()].some((r) => { const h = r.height * 0.2; return r.right > m.left + 1 && r.left < m.right - 1 && r.bottom - h > m.top + m.height * 0.2 && r.top + h < m.bottom - m.height * 0.2; });
+  return { text: name.textContent!, cut: cut || cutRest, head, main, over, dept: hidden ? 0 : Math.floor(dept.clientWidth / size + 0.05), full: hidden || dept.scrollWidth <= dept.clientWidth + 1 };
 }));
 
 for (const theme of ['roundtable', 'newspaper', 'broadcast', 'ticket']) {
   test(`ui-01、02 舞台・${theme}：一次 20、25、50 位和得獎者總覽，長名字看得出是誰；部門不會只剩一兩個字`, async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     for (const size of SIZES) {
       await page.setViewportSize(size);
-      for (const state of ['long-10', 'long-20', 'long-20-no', 'long-25', 'long-50', 'winners-long']) {
+      for (const state of ['x-5', 'x-10', 'x-20', 'x-50', 'long-10', 'long-20', 'long-20-no', 'long-25', 'long-50', 'winners-long', 'winners-x-20', 'draw-50']) {
         const where = `${theme} ${state} ${size.width}`;
         await openStage(page, theme, state);
         const all = await winners(page);
-        expect(all.length, where).toBe(state === 'winners-long' ? 20 : Number(state.split('-')[1]));
+        expect(all.length, where).toBe(state.startsWith('winners') ? 20 : Number(state.split('-')[1]));
+        // 每一位的開頭字高都有 4%（AC-DRW-04）；開頭至少是六個中文字、或整個第一個英文字，超過才接小字
+        expect.soft(all.filter((w) => w.main < 0.04).map((w) => `${w.text} ${(w.main * 100).toFixed(1)}%`), `${where}：開頭太小`).toEqual([]);
+        expect.soft(all.filter((w) => w.head !== w.text && !(/^[A-Za-z]/.test(w.text) ? w.head.length >= w.text.split(' ')[0]!.length : [...w.head].length >= 6)).map((w) => w.head), `${where}：開頭不完整`).toEqual([]);
+        expect.soft(all.filter((w) => w.over).map((w) => w.text), `${where}：末三碼或「已作廢」疊到名字`).toEqual([]);
         expect.soft(all.filter((w) => w.cut).map((w) => w.text), `${where}：名字被截掉`).toEqual([]);
         expect.soft(all.filter((w) => w.dept > 0 && w.dept < 5 && !w.full).map((w) => `${w.text} 部門只剩 ${w.dept} 字`), where).toEqual([]);
         const m = await measure(page);
         expect.soft([...m.out, ...m.clipped, ...m.squeezed, ...m.outside], `${where}：跑出去、被切到或疊到`).toEqual([]);
-        // 獎項名稱（35 個字）也看得完
-        expect.soft(await page.locator('.draw-prize').evaluate((el) => {
+        // 獎項名稱（35 個字）也看得完（x-：又有照片、加碼重抽、頁數，字數又到上限的，可以截掉）
+        if (!state.startsWith('x-')) expect.soft(await page.locator('.draw-prize').evaluate((el) => {
           const range = document.createRange();
           range.selectNodeContents(el);
           const box = el.getBoundingClientRect();
@@ -96,10 +114,11 @@ test('ui-21 頒獎台與排行榜：三位、並列、很多人，長名字都�
         const [cx, cy, r] = [(plate.left + plate.right) / 2, (plate.top + plate.bottom) / 2, plate.width / 2];
         // 每一行字的四個角都在圓盤裡（上下用字的高度，不含行距）
         const off = round && rects.some((x) => [x.left, x.right].some((px) => [x.top + x.height * 0.2, x.bottom - x.height * 0.2].some((py) => Math.hypot(px - cx, py - cy) > r)));
-        return { text: el.textContent!, cut: rects.some((x) => x.right > box.right + 1.5 || (x.top + x.bottom) / 2 > box.bottom), off };
+        return { text: el.textContent!, cut: rects.some((x) => x.right > box.right + 1.5 || (x.top + x.bottom) / 2 > box.bottom), off, main: parseFloat(getComputedStyle(el.querySelector('span')!).fontSize) / el.closest('.stage-frame')!.getBoundingClientRect().height };
       }));
       expect(names.length, where).toBeGreaterThanOrEqual(3);
       expect.soft(names.filter((n) => n.cut).map((n) => n.text), `${where}：名字被截掉`).toEqual([]);
+      expect.soft(names.filter((n) => n.main < 0.04).map((n) => `${n.text} ${(n.main * 100).toFixed(1)}%`), `${where}：名字的開頭太小`).toEqual([]);
       expect.soft(names.filter((n) => n.off).map((n) => n.text), `${where}：字碰到圓盤的邊`).toEqual([]);
       // 剛好 20 個字的是被切過的：看得出後面還有
       if (state === 'quiz-podium-long') expect.soft(names.filter((n) => [...n.text].length >= 20).every((n) => n.text.endsWith('…')), `${where}：切掉的有「…」`).toBe(true);

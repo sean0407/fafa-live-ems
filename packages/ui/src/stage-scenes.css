@@ -90,7 +90,8 @@
 .stage-frame[data-theme="hall"] .draw-grid[data-cols="2"] .reel { font-size: 3.4cqw; }
 /* 作廢：名字變淡、槓掉的線維持最清楚的顏色 */
 .stage-frame[data-theme="hall"] .reel[data-voided="true"] span { color: color-mix(in srgb, var(--on-brand) 72%, var(--brand)); text-decoration: line-through .1em var(--on-brand); }
-.stage-frame[data-theme="hall"] .draw-grid[data-cols="5"] { gap: .2cqw 1.4cqw; }
+.stage-frame[data-theme="hall"] .draw-grid[data-cols="4"] { gap: .5cqw 2.4cqw; }
+.stage-frame[data-theme="hall"] .draw-grid[data-cols="5"] { gap: .2cqw 1cqw; }
 .stage-frame[data-theme="hall"] .stage-panel.draw[data-wide] .stage-card { display: grid; justify-content: stretch; }
 .stage-frame[data-theme="hall"] .stage-panel.draw[data-wide][data-phase] .card-stub { --stub-bg: var(--brand); height: 4.4cqw; }
 .stage-frame[data-theme="hall"] .stage-panel.draw[data-wide] { padding-inline: 3cqw; padding-block: 1.4cqw 1.2cqw; }
@@ -129,8 +130,6 @@
 .stage-frame[data-live="box"] .stage-panel.draw[data-phase="spinning"][data-single] { --hero-max: 13cqw; --hero-w: 40cqw; }
 .stage-frame[data-live="box"] .stage-panel.draw:not([data-wide]) .stage-foot { justify-self: center; height: 3.4cqw; padding: 0 2cqw; border-radius: 99cqw; background: var(--card); color: var(--on-card); }
 .stage-frame[data-live="box"] .stage-panel:is(.rules, .board-winners, [data-wide]) { bottom: 5.4cqw; }
-/* 卡片比平面版矮：四欄的長名字小一點，五列才放得下 */
-.stage-frame[data-live="box"] .draw-grid[data-cols="4"] { --k2: .66; --k3: .44; --kmin: .44; }
 .stage-frame[data-live="box"] .stage-panel.draw[data-wide]:has(.draw-grid[data-cols="5"]) { top: 8cqw; bottom: 3.6cqw; }
 
 /* ======== LED 牆：大字用燈珠排，小字在底下那一條 ======== */
@@ -176,7 +175,9 @@
 .stage-frame[data-theme="wall"] .stage-panel.draw:not([data-single]) .reel { text-align: left; padding: .5cqw 1.2cqw; border: 0; background: var(--card); box-shadow: inset 0 0 0 .14cqw var(--brand); }
 .stage-frame[data-theme="wall"] .draw-grid { gap: .7cqw 1cqw; }
 .stage-frame[data-theme="wall"] .draw-grid[data-cols="1"] { width: 60cqw; }
-.stage-frame[data-theme="wall"] .draw-grid[data-cols="5"] { gap: .35cqw .7cqw; }
+.stage-frame[data-theme="wall"] .draw-grid[data-cols="4"] { gap: .5cqw .8cqw; }
+.stage-frame[data-theme="wall"] .stage-panel.draw:not([data-single]) .draw-grid[data-cols="4"] .reel { padding-block: .4cqw; }
+.stage-frame[data-theme="wall"] .draw-grid[data-cols="5"] { gap: .25cqw .6cqw; }
 .stage-frame[data-theme="wall"] .stage-panel.draw:not([data-single]) .draw-grid[data-cols="5"] .reel { padding: .1cqw .8cqw; }
 .stage-frame[data-theme="wall"] .stage-panel.draw:not([data-single]):not([data-phase="ready"]) .card-body { justify-content: center; }
 .stage-frame[data-theme="wall"] .stage-panel.draw[data-wide][data-phase] .card-stub { --stub-bg: #0a0206; padding: 0 1.4cqw; background: #0a0206; height: 4.4cqw; }

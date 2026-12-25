@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DrawView, DrawWinner } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
 import { DEFAULT_WINNER_DISPLAY, maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import { useReducedMotion } from './motion';
 import { rollingName } from './reel';
-import { columns, DEPT_UNDER, HERO_TWO_LINES_OVER, nameLines, nameUnits, nameWraps, PROVIDER_LONG_OVER, tightWrap, WIDE_OVER } from './stage-fit';
+import { FitName } from './StageName';
+import { columns, DEPT_UNDER, fitName, HERO_TWO_LINES_OVER, nameUnits, nameWraps, PROVIDER_LONG_OVER, WIDE_OVER, type NameCell, type NameFit } from './stage-fit';
 
 /** 一頁最多顯示幾位得獎者；超過就自動分頁輪播（AC-DRW-04）。 */
 export const WINNERS_PER_PAGE = 50;
@@ -120,7 +121,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
         </p>
       );
   const few = draw.phase === 'revealed' && shown.length <= 3;
-  const heroStyle = (name: string) => (single || few ? ({ '--u': nameUnits(name) } as React.CSSProperties) : reelName(name, shown.length));
+  const [grid, cell] = useNameCell(shown.length);
   return (
     <div className="stage-panel draw" data-testid="stage-draw" data-phase={draw.phase} data-kind={contest ? 'contest' : assigned ? 'assigned' : redraw ? 'redraw' : bonus ? 'bonus' : 'draw'} data-image={draw.prize.image ? 'true' : undefined}
       data-settled={draw.phase === 'revealed' && !settling} data-anim={anim} data-dense={shown.length > 20} data-single={single ? '' : undefined} data-wide={wide ? '' : undefined} data-foot={wide ? undefined : ''}>
@@ -161,13 +162,15 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
               )}
               {draw.phase === 'spinning' && anim === 'none' && <p className="stage-title" data-size="m">抽獎中⋯</p>}
               {draw.phase === 'revealed' && (
-                <ul className="draw-grid" data-cols={columns(shown.length)} data-few={shown.length <= 3 ? '' : undefined} style={gridRows(shown.length)} data-testid="draw-winners" data-enter={entering && !entered ? anim : undefined}>
+                <ul className="draw-grid" data-cols={columns(shown.length)} data-few={shown.length <= 3 ? '' : undefined} ref={grid} data-testid="draw-winners" data-enter={entering && !entered ? anim : undefined}>
                   {shown.map((w, i) => {
                     if (i >= done) return <li key={`${page}-${i}`} className="reel spinning" aria-hidden="true"><span>{rolling(i)}</span></li>;
                     const line = winnerLine(w, display);
+                    const fit = single || few ? null : reelFit(line.name, cell, w.v ? 'void' : line.no ? 'no' : line.dept && shown.length <= 10 ? 'dept' : null);
                     return (
-                      <li key={`${page}-${i}`} className="reel" data-testid="draw-winner" data-voided={w.v ? 'true' : undefined} style={entering && !entered ? ({ '--i': i } as React.CSSProperties) : undefined}>
-                        <span style={heroStyle(line.name)} data-long={single && nameUnits(line.name) > HERO_TWO_LINES_OVER ? '' : undefined}>{line.name}</span>
+                      <li key={`${page}-${i}`} className="reel" data-testid="draw-winner" data-split={fit?.rest ? '' : undefined} data-voided={w.v ? 'true' : undefined} style={entering && !entered ? ({ '--i': i } as React.CSSProperties) : undefined}>
+                        {fit ? <FitName fit={fit} cell={cell} />
+                          : <span style={{ '--u': nameUnits(line.name) } as React.CSSProperties} data-long={single && nameUnits(line.name) > HERO_TWO_LINES_OVER ? '' : undefined}>{line.name}</span>}
                         {w.v ? <small>已作廢</small>
                           : single ? line.sub && <small>{line.sub}</small>
                           : <ReelSub line={line} count={shown.length} />}
@@ -187,20 +190,43 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
   );
 }
 
-/** 名單格子（4 位以上）：名字排成一、二、三行各要多寬；字級由樣式算（stage.css 的「名字」）。 */
-export function reelName(name: string, count = 0): React.CSSProperties {
-  const [one, two, three] = nameWraps(name);
-  // 兩欄、五欄八列以上的格子只有兩行：英文長名字照字換行放不下時，排滿一行就換
-  const cols = columns(count);
-  const tight = count > 0 && nameLines(cols, Math.ceil(count / cols)) === 2 ? tightWrap(name, cols === 5 ? 11 : 13) : null;
-  if (tight !== null) return { '--u1': one, '--u2': tight, '--u3': tight, wordBreak: 'break-all' } as React.CSSProperties;
-  return { '--u1': one, '--u2': two, '--u3': three } as React.CSSProperties;
+/** 名單最多可以多高（畫面寬度的 1%）：每一種主題、立體場景的抽獎畫面都放得下 */
+const GRID_ROOM = { 1: 26.4, 2: 29.5, 4: 33.4, 5: 36 } as const;
+/** 還沒量到格子之前先用的寬度與字級：照最窄的主題 */
+const FIRST_CELL = { 1: [43, 3.8], 2: [19.5, 3.6], 4: [18, 2.9], 5: [15.4, 2.5] } as const;
+/**
+ * 名單格子（4 位以上）裡放名字的地方有多大。每個主題、每種場景的格子寬度不同，直接量畫面上的格子
+ * （和畫面寬度的比例，換尺寸、全螢幕都不變）；高度照列數平分。用法：[ref, cell] = useNameCell(人數)，ref 放在 ul。
+ */
+export function useNameCell(n: number): [(el: HTMLUListElement | null) => void, NameCell] {
+  const cols = columns(n), rows = Math.max(1, Math.ceil(n / cols));
+  const [grid, setGrid] = useState<HTMLUListElement | null>(null);
+  const [seen, setSeen] = useState({ w: 0, gap: 0.5, pad: 0.9, max: 0 });
+  useLayoutEffect(() => {
+    if (!grid || n <= 3) return;
+    const read = () => {
+      const unit = (grid.closest('.stage-frame')?.clientWidth ?? 0) / 100;
+      const li = grid.querySelector<HTMLElement>('.reel:not(.spinning)') ?? grid.querySelector<HTMLElement>('.reel');
+      if (!unit || !li) return;
+      const s = getComputedStyle(li), px = (v: string) => (parseFloat(v) || 0) / unit;
+      const next = { w: li.clientWidth / unit - px(s.paddingLeft) - px(s.paddingRight), gap: px(getComputedStyle(grid).rowGap), pad: li.offsetHeight / unit - li.clientHeight / unit + px(s.paddingTop) + px(s.paddingBottom), max: px(s.fontSize) };
+      setSeen((old) => ((Object.keys(next) as (keyof typeof next)[]).every((k) => Math.abs(old[k] - next[k]) < 0.02) ? old : next));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(read);
+    watch.observe(grid);
+    return () => watch.disconnect();
+  }, [grid, n]);
+  const [w, max] = FIRST_CELL[cols];
+  return [setGrid, { w: seen.w || w, max: seen.max || max, h: (GRID_ROOM[cols] - (rows - 1) * seen.gap) / rows - seen.pad }];
 }
-/** 名單有幾列、一格最多幾行 */
-export function gridRows(n: number): React.CSSProperties {
-  const cols = columns(n);
-  const rows = Math.max(1, Math.ceil(n / cols));
-  return { '--rows': rows, '--lines': nameLines(cols, rows) } as React.CSSProperties;
+/** 名字怎麼放；旁邊有末三碼、「已作廢」、部門時留位置給它（寬度是格子字級的幾倍，和 stage.css 一致） */
+export function reelFit(name: string, cell: NameCell, mark: 'no' | 'void' | 'dept' | null): NameFit {
+  if (!mark) return fitName(name, cell);
+  // 部門只用剩下的位置，但中間一定有一點空隙
+  if (mark === 'dept') return fitName(name, { ...cell, w: cell.w - 0.35 * cell.max });
+  return mark === 'no' ? fitName(name, cell, 1.6 * cell.max, cell.max) : fitName(name, cell, 2.1 * cell.max, 1.45 * cell.max);
 }
 /** 獎項名稱的寬度：票根收成一行時，長的縮小、排兩行 */
 export const prizeUnits = (name: string): React.CSSProperties => ({ '--pu': nameWraps(name)[0] } as React.CSSProperties);

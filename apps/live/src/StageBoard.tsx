@@ -4,7 +4,8 @@ import { titleSize } from '@fafa/core/color';
 import { prizeSource, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import { columns, nameUnits } from '@fafa/ui/stage-fit';
 export { StageRules } from '@fafa/ui/stage-rules';
-import { gridRows, prizeUnits, reelName, ReelSub } from '@fafa/ui/stage-draw';
+import { prizeUnits, reelFit, ReelSub, useNameCell } from '@fafa/ui/stage-draw';
+import { FitName } from '@fafa/ui/stage-name';
 
 /** 得獎者總覽一頁幾位：比揭曉畫面少，放得下完整的名字與部門（反正會輪播）。 */
 export const BOARD_PER_PAGE = 20;
@@ -72,6 +73,7 @@ export function StageWinners({ board, display }: { board: StageBoard | null; dis
   }, [pages.length]);
   const page = pages.length > 0 ? pages[tick % pages.length]! : null;
   const n = page?.list.length ?? 0;
+  const [grid, cell] = useNameCell(n);
   return (
     <div className="stage-panel draw board-winners" data-testid="stage-winners" data-phase="revealed" data-settled="true"
       data-dense={n > 20} data-few={n > 0 && n <= 3 ? '' : undefined} data-wide={page ? '' : undefined} data-pages={pages.length}>
@@ -87,12 +89,13 @@ export function StageWinners({ board, display }: { board: StageBoard | null; dis
               </p>
             </div>
             <div className="card-body">
-              <ul key={tick} className="draw-grid" data-cols={columns(n)} data-few={n <= 3 ? '' : undefined} style={gridRows(n)} data-testid="winners-list">
+              <ul key={tick} className="draw-grid" data-cols={columns(n)} data-few={n <= 3 ? '' : undefined} ref={grid} data-testid="winners-list">
                 {page.list.map((w, i) => {
                   const line = winnerLine(w, display);
+                  const fit = n <= 3 ? null : reelFit(line.name, cell, line.no ? 'no' : line.dept && n <= 10 ? 'dept' : null);
                   return (
-                    <li key={i} className="reel" data-testid="board-winner">
-                      <span style={n <= 3 ? ({ '--u': nameUnits(line.name) } as React.CSSProperties) : reelName(line.name)}>{line.name}</span>
+                    <li key={i} className="reel" data-testid="board-winner" data-split={fit?.rest ? '' : undefined}>
+                      {fit ? <FitName fit={fit} cell={cell} /> : <span style={{ '--u': nameUnits(line.name) } as React.CSSProperties}>{line.name}</span>}
                       <ReelSub line={line} count={n} />
                     </li>
                   );

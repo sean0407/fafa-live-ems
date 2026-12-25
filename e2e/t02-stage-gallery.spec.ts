@@ -209,9 +209,8 @@ for (const theme of THEMES) {
         if (NO_ELLIPSIS.includes(state)) expect.soft(m.ellipsis, `${where}：字被截掉`).toEqual([]);
         // 得獎者的名字在任何人數下都不能被截掉（旁邊的部門可以）
         if (!state.startsWith('x-')) expect.soft(m.cutNames, `${where}：名字被截掉`).toEqual([]);
-        // 特別長的名字為了看得出是誰，可以縮到 2.2%（1080 的畫面 24px）、排成兩三行；一般的名字照 4%
         // 名字的字高至少是畫面高度的 4%；只抽一位（三、四個字的姓名）至少 20%（盤點 #6）
-        if (m.nameSize !== null) expect.soft(m.nameSize, `${where}：名字太小`).toBeGreaterThanOrEqual(state === 'draw-one' || state === 'draw-one-four' || state === 'draw-one-void' ? 0.2 : /^x-(5|10|20|50)$|long-(10|20|25|50)|^winners-long/.test(state) ? 0.022 : 0.04);
+        if (m.nameSize !== null) expect.soft(m.nameSize, `${where}：名字太小`).toBeGreaterThanOrEqual(state === 'draw-one' || state === 'draw-one-four' || state === 'draw-one-void' ? 0.2 : 0.04);
         if (state === 'blackout') {
           await expect(page.locator('.stage-sheet')).toHaveCount(0);
           await expect(page.getByTestId('trial-mark')).toBeVisible();
