@@ -382,6 +382,8 @@ for (const style of STYLES) for (const width of [320, 375, 768, 1280, 1920]) {
         broken: cells.filter((c) => { const r = document.createRange(); r.selectNodeContents(c); return new Set([...r.getClientRects()].filter((b) => b.width > 1).map((b) => Math.round(b.top))).size > 1; }).map((c) => c.textContent) };
     }), '加購對照表').toEqual({ widths: true, broken: [] });
     if (SHOTS) await scope.locator('xpath=..').screenshot({ path: `${SHOTS}/scope-${style}-${width}.png` });
+    // 捲到不同段落時底色與字色會漸變（0.25 秒）：等停下來再量，量的是看得到的樣子
+    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition && a.playState === 'running').length), '顏色還在變').toBe(0);
     const axe = await new AxeBuilder({ page }).exclude('.stage-frame').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(axe.violations.map((v) => `${v.id}：${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join('、')}`)).toEqual([]);
     if (SHOTS) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300); await page.screenshot({ path: `${SHOTS}/full-${style}-${width}.png`, fullPage: true }); }
