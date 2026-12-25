@@ -11,6 +11,7 @@ import { Members } from './Members';
 import { AuditLog } from './AuditLog';
 import { STATUS_LABELS, type EventRow } from './event-row';
 import { later } from './later';
+import { taipeiToday } from './dates';
 import { trialDeleteText } from './DataPanel';
 import { trialDeleteSoon } from './trial';
 import { adminHash, adminPlace, daysUntil, type AdminPlace, type AdminTab } from '@fafa/core';
@@ -259,7 +260,7 @@ function Events({ onOpen }: { onOpen: (id: string) => void }) {
         <h2>建立活動</h2>
         <div className="ev-new">
           <label>活動名稱<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label>活動日期<input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label>活動日期<input type="date" required min={taipeiToday()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <button className="primary" disabled={busy}>建立活動</button>
         </div>
         <div className="row ev-demo">

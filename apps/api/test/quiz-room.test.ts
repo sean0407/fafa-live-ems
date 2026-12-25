@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, applyTeamCommand, closeFlow, newFlow, newTeamFlow, tickFlow, type QuizFlow, type TeamCommand, type TeamFlow } from '@fafa/core';
-import { boardOf, currentGame, decideStart, isTeamFlow, noteWaiting, phonesTotal, podiumOf, quizView, quizWindow, resultsOf, scoreAnswers, teamView, waitingFrom, type RoomQuiz, type RoomTeam, type Standings } from '../src/quiz-room';
+import { boardOf, currentGame, decideStart, isTeamFlow, noteWaiting, phonesTotal, podiumOf, quizView, quizWindow, resultsOf, sendsResults, scoreAnswers, teamView, waitingFrom, type RoomQuiz, type RoomTeam, type Standings } from '../src/quiz-room';
 
 const questions: RoomQuiz['questions'] = [
   { id: '11111111-1111-4111-8111-111111111111', kind: 'single', text: '公司幾歲？', options: ['10', '15', '20'], answer: 1, limit: 10, points: 'standard', image: 'abcdef0123456789' },
@@ -193,6 +193,21 @@ describe('排行榜與每個人的結果', () => {
   it('並列的人同名次；沒得分的人不上榜；沒選顯示全名就遮名', () => {
     expect(boardOf(st)).toEqual([{ r: 1, n: '王○明', s: 900 }, { r: 1, n: '陳○文', s: 900 }, { r: 3, n: '張○', s: 500 }]);
     expect(boardOf({ ...st, mode: 'full' })[0]!.n).toBe('王小明');
+  });
+
+  it('名單上已經移除的人：大螢幕寫「已移除」，不會遮成看不懂的名字', () => {
+    const gone = { ...st, rows: st.rows.map((r) => (r.a === 'p1' ? { ...r, n: '來賓', gone: true } : r)) };
+    expect(boardOf(gone)[0]!.n).toBe('已移除');
+    expect(podiumOf(gone).rows[0]!.n).toBe('已移除');
+  });
+
+  it('結果什麼時候送到手機：公布答案、作廢，以及截止後沒公布就直接結束', () => {
+    expect(sendsResults('next', 'closed', 'reveal')).toBe(true);
+    expect(sendsResults('void', 'board', 'board')).toBe(true);
+    expect(sendsResults('end', 'closed', 'podium')).toBe(true);
+    // 已經公布過的不用再送
+    expect(sendsResults('end', 'board', 'podium')).toBe(false);
+    expect(sendsResults('next', 'reveal', 'board')).toBe(false);
   });
 
   it('每個人：這題對錯與得分、累計、名次；沒作答是 null；作廢的題目這題 0 分', () => {

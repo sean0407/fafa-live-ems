@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, EVENT_DATE, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
 
 // T10：揭曉後得獎者手機 3 秒內顯示中獎與兌獎 QR、報到站掃碼或搜尋後標示已領取、不能重複領取、
 // 中獎清冊與抽獎稽核紀錄匯出（AC-DRW-09、10）。
@@ -207,7 +207,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
   const roster = await readFile((await d1.path())!, 'utf8');
   const [head, line] = roster.replace(/^﻿/, '').split('\r\n');
   expect(head).toBe('活動,日期,輪次,獎項,姓名,員工編號,部門,身分類別,獎品類型,價值（元）,價值依據,提供者,抽出方式,狀態,領取時間（台北）,領取站別,來源');
-  expect(line).toContain(`${eventName},2027-01-22,1,頭獎 旅遊券,${winnerName},`);
+  expect(line).toContain(`${eventName},${EVENT_DATE},1,頭獎 旅遊券,${winnerName},`);
   expect(line).toMatch(/,員工,禮券,30000,發票,福委會,抽獎,已領取,\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},領獎台,線上$/);
   expect(roster).not.toMatch(/身分證|身份證/);
   const [d2] = await Promise.all([page.waitForEvent('download'), winnersPanel.getByRole('button', { name: '匯出抽獎稽核紀錄' }).click()]);

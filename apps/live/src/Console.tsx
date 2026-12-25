@@ -698,7 +698,7 @@ export function Console({ eventId }: { eventId: string }) {
           <div className="stack">
             <h2 style={{ margin: 0 }}>大螢幕</h2>
             <p className="muted" style={{ margin: 0 }}>按「開啟舞台視窗」，把新視窗拖到投影機或 LED 的螢幕，按 F11 全螢幕。</p>
-            {!fatal && <StagePairs eventId={eventId} online={status === 'online'} getToken={getToken.current} />}
+            {!fatal && <StagePairs eventId={eventId} online={status === 'online'} mine={mine} getToken={getToken.current} />}
           </div>
           {!fatal && <RescueCard rescue={rescue} where="console" />}
         </div>

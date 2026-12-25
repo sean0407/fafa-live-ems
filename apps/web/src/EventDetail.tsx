@@ -1,3 +1,4 @@
+import { taipeiToday } from './dates';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
 import { api } from './supabase';
@@ -511,7 +512,7 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
       <strong>{title}</strong>
       {hint && <span className="muted">{hint}</span>}
       <label>{title}的名稱<input required maxLength={100} value={v.name} onChange={(e) => edit({ ...v, name: e.target.value })} /></label>
-      <label>{title}的日期<input type="date" required value={v.date} onChange={(e) => edit({ ...v, date: e.target.value })} /></label>
+      <label>{title}的日期<input type="date" required min={withTime ? undefined : taipeiToday()} value={v.date} onChange={(e) => edit({ ...v, date: e.target.value })} /></label>
       {withTime && <label>開始時間（台北時間，選填）<input type="time" value={v.time} onChange={(e) => edit({ ...v, time: e.target.value })} /></label>}
       {ask !== null ? (
         <div className="warn stack" role="alertdialog" aria-label="確認改期">

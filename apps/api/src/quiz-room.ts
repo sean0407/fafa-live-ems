@@ -2,7 +2,7 @@
  * 房間物件裡問答的計算（不依賴 Cloudflare，方便測試；room.ts 是外殼）：
  * 每個角色看得到什麼、截止時怎麼把收到的答案算成分數、排行榜與每個人的結果。
  */
-import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
+import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizCommand, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
 import type { QuizBoardRow, QuizGroupRow, QuizResult, QuizTook, QuizView, TeamView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
 
@@ -210,10 +210,10 @@ export function scoreAnswers(rows: AnswerRow[], q: GameQuestion, at: number, end
 }
 
 /** 資料庫回來的累計（app.quiz_standings）。 */
-export interface StandingsRow { a: string; s: number; c: number; t: number; ok: boolean | null; p: number | null; n: string }
+export interface StandingsRow { a: string; s: number; c: number; t: number; ok: boolean | null; p: number | null; n: string; /** 名單上已經移除的人 */ gone?: boolean }
 export interface Standings { mode: 'off' | 'masked' | 'full'; voided: number[]; rows: StandingsRow[] }
 
-const displayName = (mode: Standings['mode'], n: string) => (mode === 'full' ? n : maskName(n));
+const displayName = (mode: Standings['mode'], r: Pick<StandingsRow, 'n' | 'gone'>) => (r.gone ? '已移除' : mode === 'full' ? r.n : maskName(r.n));
 
 /** 排行榜：前 top 名（並列的人一起列，最多再多列 5 位）。名字照主辦的設定，沒有選顯示全名就遮名。 */
 /** 頒獎台最多列幾位（兩欄各 10 位，1920 舞台放得下）。 */
@@ -222,13 +222,21 @@ export const PODIUM_MAX = 20;
 /** 頒獎台：完整排名裡第 1 到 3 名的人（並列的全部算，超過 PODIUM_MAX 的只報人數）。 */
 export function podiumOf(st: Standings): { rows: QuizBoardRow[]; more: number } {
   const top3 = rankStandings(st.rows.filter((r) => r.s > 0 || r.c > 0)).filter((r) => r.r <= 3);
-  return { rows: top3.slice(0, PODIUM_MAX).map((r) => ({ r: r.r, n: displayName(st.mode, r.n), s: r.s })), more: Math.max(0, top3.length - PODIUM_MAX) };
+  return { rows: top3.slice(0, PODIUM_MAX).map((r) => ({ r: r.r, n: displayName(st.mode, r), s: r.s })), more: Math.max(0, top3.length - PODIUM_MAX) };
 }
 
 export function boardOf(st: Standings, top = BOARD_SIZE): QuizBoardRow[] {
   const ranked = rankStandings(st.rows.filter((r) => r.s > 0 || r.c > 0));
   const cut = ranked[top - 1]?.r ?? Infinity;
-  return ranked.filter((r, i) => i < top || (r.r === cut && i < top + 5)).map((r) => ({ r: r.r, n: displayName(st.mode, r.n), s: r.s }));
+  return ranked.filter((r, i) => i < top || (r.r === cut && i < top + 5)).map((r) => ({ r: r.r, n: displayName(st.mode, r), s: r.s }));
+}
+
+/**
+ * 這個指令做完要不要把每個人自己的結果送到手機。
+ * 公布答案要送；作廢時已經看到結果的手機也要更新；截止之後沒公布就直接結束，最後一題的結果也要送，手機的名次才和頒獎台一致。
+ */
+export function sendsResults(cmd: QuizCommand, was: QuizFlow['phase'], next: QuizFlow['phase']): boolean {
+  return cmd === 'void' || (cmd === 'next' && next === 'reveal') || (cmd === 'end' && was === 'closed');
 }
 
 /** 每個人這一題的結果與目前名次（只給本人的手機）。 */

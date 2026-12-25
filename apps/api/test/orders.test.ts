@@ -21,9 +21,13 @@ async function makeOrgFor(user: TestUser, name: string): Promise<string> {
   return asApp({ userId: user.id }, async (c) => (await c.query('select app.create_org($1) as id', [name])).rows[0].id as string);
 }
 async function makeEvent(name = '下單測試', date = '2027-01-22'): Promise<string> {
-  const res = await api('POST', '/api/events', { name, date });
+  // 主辦只能選今天到兩年內；要測更早或更晚的活動時，建好再直接改資料庫
+  const ok = date >= '2026-12-31' && Date.parse(date) < Date.now() + 700 * 86_400_000;
+  const res = await api('POST', '/api/events', { name, date: ok ? date : '2027-01-22' });
   expect(res.status).toBe(201);
-  return (res.json.event as { id: string }).id;
+  const { id } = res.json.event as { id: string };
+  if (!ok) await admin('update events set event_date = $2 where id = $1', [id, date]);
+  return id;
 }
 const openTier = (key: TierKey) => platform('POST', `/api/platform/tiers/${key}`, { open: true, report: 'T21 壓測報告 3,000 人', rehearsalDate: '2026-12-01' });
 const closeTier = (key: TierKey) => platform('POST', `/api/platform/tiers/${key}`, { open: false });
@@ -443,7 +447,7 @@ describe('使用期限（AC-PLT-05）', () => {
     expect((await admin<{ s: string }>('select status as s from events where id = $1', [ev]))[0]!.s).toBe('draft');
   });
 
-  it('改期只能經由函式：應用程式角色不能自己改使用期限或改期紀錄；別家公司改不到；試用活動往後改日期不受限', async () => {
+  it('改期只能經由函式：應用程式角色不能自己改使用期限或改期紀錄；別家公司改不到；試用活動往後改日期不受付款後的一年限制', async () => {
     const ev = await paidEvent('權限', day(30));
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set rescheduled_at = null where id = $1', [ev]))).rejects.toThrow(/permission denied/);
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('update events set usable_until = now() where id = $1', [ev]))).rejects.toThrow(/permission denied/);
@@ -452,7 +456,7 @@ describe('使用期限（AC-PLT-05）', () => {
     expect(await asApp({ userId: other.user.id, orgId: other.orgId }, async (c) => (await c.query('select app.event_can_reschedule($1) as v', [ev])).rows[0].v)).toBe(false);
     const trial = await makeEvent('試用改日期', day(30));
     expect((await seen(trial)).can_reschedule).toBe(false);
-    for (const n of [60, 400, 800]) expect((await move(trial, day(n), false)).json).toMatchObject({ extended: false });
+    for (const n of [60, 400, 700]) expect((await move(trial, day(n), false)).json).toMatchObject({ extended: false });
   });
 
   it('彩排分身跟著正式活動的期限一起轉成唯讀；唯讀後主控與結束彩排都擋下（審查回歸）', async () => {
@@ -516,4 +520,53 @@ describe('訂單的取消與確認（審查回歸）', () => {
 
 it('加購項目的清單和 core 一樣', async () => {
   expect((await call('GET', '/api/pricing')).json.addons).toEqual(ADDONS);
+});
+
+describe('試用時先開放報到，之後才開通；取消已回報匯款的訂單', () => {
+  it('開通後照新的人數重算分片數，不會全部擠在一片；只加不減', async () => {
+    await openTier('t3000');
+    const early = await makeEvent('先開放');
+    expect((await api('POST', `/api/events/${early}/open-checkin`)).status).toBe(200);
+    const shards = async (id: string) => (await admin<{ n: number }>('select shard_count as n from events where id = $1', [id]))[0]!.n;
+    expect(await shards(early)).toBe(1);
+    const o = await api('POST', `/api/events/${early}/order`, { tier: 't3000', addons: [], total: (await api('GET', `/api/events/${early}/order?tier=t3000`)).json.total });
+    const order = (await admin<{ id: string }>('select id from orders where event_id = $1', [early]))[0];
+    expect(order, o.text).toBeTruthy();
+    await payOrder(early, order!.id);
+    const late = await makeEvent('後開放');
+    await admin("update events set activated_at = now(), attendee_limit = 3000 where id = $1", [late]);
+    expect((await api('POST', `/api/events/${late}/open-checkin`)).status).toBe(200);
+    expect(await shards(early)).toBe(await shards(late));
+    expect(await shards(early)).toBeGreaterThan(1);
+    await closeTier('t3000');
+  });
+
+  it('試用已滿 30 天：平台取消已回報的訂單後，至少再留 7 天，主辦看得到刪除日期；還沒滿的不變', async () => {
+    await openTier('t100');
+    const made = async (days: number) => {
+      const ev = await makeEvent(`試用 ${days} 天`);
+      await admin(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, status, transfer_last5, created_by)
+        values ($1, $2, 't100', 100, 6800, 1, 6800, 0, 6800, 'reported', '12345', $3)`, [orgId, ev, owner.id]);
+      await admin("update events set created_at = now() - make_interval(days => $2) where id = $1", [ev, days]);
+      const id = (await admin<{ id: string }>('select id from orders where event_id = $1', [ev]))[0]!.id;
+      expect((await platform('POST', `/api/platform/orders/${id}/cancel`)).status).toBe(200);
+      const list = (await api('GET', '/api/events')).json.events as { id: string; trial_delete_at: string }[];
+      return (new Date(list.find((e) => e.id === ev)!.trial_delete_at).getTime() - Date.now()) / 86_400_000;
+    };
+    expect(await made(45)).toBeCloseTo(7, 1);
+    expect(await made(28)).toBeCloseTo(7, 1);
+    expect(await made(5)).toBeCloseTo(25, 1);
+    await closeTier('t100');
+  });
+
+  it('級距的開關要明確：沒給或給錯型別就擋下，原本的狀態不變', async () => {
+    await openTier('t100');
+    const open = async () => (await admin<{ open: boolean }>("select open from price_tiers where key = 't100'"))[0]!.open;
+    for (const body of [{}, { open: 'true' }, { open: 1 }, null]) {
+      expect((await platform('POST', '/api/platform/tiers/t100', body)).status, JSON.stringify(body)).toBe(400);
+      expect(await open()).toBe(true);
+    }
+    await closeTier('t100');
+    expect(await open()).toBe(false);
+  });
 });

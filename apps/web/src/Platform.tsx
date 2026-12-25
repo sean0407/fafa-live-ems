@@ -1,3 +1,4 @@
+import { taipeiToday } from './dates';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ADDONS, DISCOUNT_LABELS, ntd, ORG_DISCOUNTS, TIERS, type DiscountKind, type OrgDiscount } from '@fafa/core';
 import { api, ApiError } from './supabase';
@@ -129,7 +130,7 @@ export function Platform() {
                     <div className="warn stack" role="alertdialog" aria-label="確認取消訂單">
                       <span style={WRAP}>
                         取消「{o.org_name}｜{o.event_name}」的訂單（{ntd(o.total)}）？
-                        {o.status === 'reported' ? <strong>主辦已回報匯款（末五碼 {o.transfer_last5}），取消前請先確認款項與退款。</strong> : '主辦要重新下單才能開通。'}
+                        {o.status === 'reported' ? <strong>主辦已回報匯款（末五碼 {o.transfer_last5}），取消前請先確認款項與退款。試用已滿 30 天的活動，取消後 7 天會自動刪除，請告訴主辦。</strong> : '主辦要重新下單才能開通。'}
                       </span>
                       <div className="row">
                         <button className="danger" disabled={busy} onClick={() => void act(async () => {
@@ -285,7 +286,7 @@ function TierItem({ tier, busy, act }: { tier: TierRow; busy: boolean; act: (fn:
           </label>
           <label className="stack" style={{ gap: 4 }}>
             <span>實機彩排日期（已經做過的）</span>
-            <input type="date" required value={date} max={new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" required value={date} max={taipeiToday()} onChange={(e) => setDate(e.target.value)} />
           </label>
           <div className="row"><button className="primary" type="submit" disabled={busy}>開放這個級距</button></div>
         </form>

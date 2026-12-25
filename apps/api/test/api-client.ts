@@ -1,3 +1,4 @@
+import { clock } from '../src/clock.js';
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
 import { queryOnce } from '../src/db.js';
@@ -62,6 +63,9 @@ export const alerts = { webhook: undefined as string | undefined, down: false, s
 const desk = () => new AlertDesk(
   { get: async () => structuredClone(alerts.state), put: async (s) => { alerts.state = structuredClone(s); } },
   { webhook: alerts.webhook, deployEnv: 'staging' }, () => alerts.now());
+
+// 測試的活動日期寫死在 2027-01-22、2028-01-20 等：API 的「今天」最晚停在 2026-12-31，日子過了測試也不會壞
+clock.now = () => Math.min(Date.now(), Date.parse('2026-12-31T12:00:00+08:00'));
 
 export function env(): Env {
   const db = new URL(local.dbUrl);

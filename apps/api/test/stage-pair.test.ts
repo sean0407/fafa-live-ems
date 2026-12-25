@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { secretFromString, signRoomToken, verifyRoomToken } from '@fafa/core';
-import { call, limiter, room, TEST_DEVICE, unpaired } from './api-client';
+import { call, holdControl, limiter, room, TEST_DEVICE, unpaired } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T14：舞台配對（AC-LIV-02）。另一台電腦（沒有登入）顯示 6 碼配對碼，控台輸入後換到只能顯示的憑證；可解除。
@@ -22,7 +22,9 @@ beforeEach(() => { unpaired.length = 0; room.down = false; limiter.allows = true
 
 async function makeEvent() {
   const res = await api('POST', '/api/events', { name: '配對測試', date: '2027-01-22' });
-  return (res.json.event as { id: string; code: string });
+  const ev = res.json.event as { id: string; code: string };
+  await holdControl(ev.id);
+  return ev;
 }
 const secretOf = (n: number) => `stage-secret-${String(n).padStart(4, '0')}-abcdefghijklmnopqrstuvwxyz`;
 let n = 0;
@@ -113,6 +115,27 @@ describe('舞台配對（AC-LIV-02）', () => {
     room.down = true;
     expect((await live(ev.id, 'stage/unpair', { id: a.id })).json).toEqual({ ok: true, closed: false });
     expect(await admin("select count(*)::int as n from audit_log where event_id = $1 and action = 'stage.unpair'", [ev.id])).toEqual([{ n: 1 }]);
+  });
+
+  it('不是主控的控台只能看配對清單：不能配對、不能解除；主控不受影響；離線進行時主控照樣可以', async () => {
+    const ev = await makeEvent();
+    const a = await begin(ev.id);
+    await live(ev.id, 'stage/pair', { code: a.code });
+    const b = await begin(ev.id);
+    // 換另一台主控，這台的憑證照樣有效
+    await holdControl(ev.id, 'another-device-00000001');
+    for (const [path, body] of [['stage/unpair', { id: a.id }], ['stage/pair', { code: b.code }]] as const) {
+      const res = await live(ev.id, path, body);
+      expect([res.status, res.json.code], path).toEqual([409, 'not_holder']);
+    }
+    expect(unpaired).toEqual([]);
+    expect((await state(a.id, a.secret)).json).toMatchObject({ state: 'paired' });
+    expect((await state(b.id, b.secret)).json).toMatchObject({ state: 'pending' });
+    expect((await live(ev.id, 'stage/list')).json.stages).toMatchObject([{ id: a.id }]);
+    await holdControl(ev.id);
+    await admin("update events set offline_since = now(), offline_source = 'synced' where id = $1", [ev.id]);
+    expect((await live(ev.id, 'stage/pair', { code: b.code })).status).toBe(200);
+    expect((await live(ev.id, 'stage/unpair', { id: a.id })).status).toBe(200);
   });
 
   it('輸錯 5 次：這場活動等待中的配對碼都作廢，舞台要換一組；之前配對好的不受影響', async () => {

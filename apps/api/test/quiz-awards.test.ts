@@ -57,11 +57,11 @@ const Q = { kind: 'truefalse', text: '尾牙在晚上', options: [], answer: 0, 
 /** 一題裡每個人的得分與作答時間：null 是沒作答，0 是答錯。 */
 type Answers = (readonly [points: number, ms: number] | null)[];
 /** 開一場、把每一題的答案寫進去、（預設）結束。回傳場次編號。 */
-async function play(ev: Event, rounds: Answers[], { voided = [], end = true, name = '暖身題' }: { voided?: number[]; end?: boolean; name?: string } = {}): Promise<string> {
+async function play(ev: Event, rounds: Answers[], { voided = [], unscored = [], end = true, name = '暖身題' }: { voided?: number[]; unscored?: number[]; end?: boolean; name?: string } = {}): Promise<string> {
   const quiz = await api('POST', `/api/events/${ev.id}/quizzes`, { name });
   const id = quiz.json.id as string;
   const version = (quiz.json.quizzes as { id: string; version: number }[]).find((z) => z.id === id)!.version;
-  expect((await api('PUT', `/api/events/${ev.id}/quizzes/${id}/questions`, { version, questions: rounds.map(() => Q) })).status).toBe(200);
+  expect((await api('PUT', `/api/events/${ev.id}/quizzes/${id}/questions`, { version, questions: rounds.map((_, i) => (unscored.includes(i) ? { ...Q, points: 'none' } : Q)) })).status).toBe(200);
   const start = await live(ev.id, 'quiz/start', { quiz: id, epoch: 0, request: uuid() });
   expect(start.status, start.text).toBe(200);
   const game = start.json.game as string;
@@ -117,6 +117,21 @@ describe('頒給前幾名：名次由資料庫照成績算（AC-QUZ-09）', () =
     // 不會出現在抽獎面板，也不能拿來抽
     expect((await live(ev.id, 'draw/board')).json.prizes).toEqual([]);
     expect((await live(ev.id, 'draw/select', { prize: viewOf(res).prize.id })).status).toBe(404);
+  });
+
+  it('不計分的題目不影響名次：同分的人只比計分題；全部不計分就沒有名次；名單上移除的人標出來', async () => {
+    const ev = await makeEvent(3);
+    const game = await play(ev, [[[0, 900], null, null], [[1000, 400], [1000, 400], [1000, 400]]], { unscored: [0] });
+    // 第 2 位答對不計分題（沒有分數）
+    await admin("insert into quiz_answers (org_id, event_id, game_id, idx, attendee_id, choice, time_ms, observed_ms, correct, points) select org_id, event_id, game_id, 0, $2, 0, 700, 700, true, 0 from quiz_answers where game_id = $1 limit 1", [game, ev.ids[1]]);
+    expect((await ranks(ev, game, 1)).rows.map((r) => r.rank)).toEqual([1, 1, 1]);
+    const all = await play(ev, [[[0, 900], null, null]], { unscored: [0], name: '全部不計分' });
+    await admin("update quiz_answers set correct = true where game_id = $1", [all]);
+    expect((await ranks(ev, all, 10)).rows).toEqual([]);
+    const st = async () => (await one<{ v: { rows: { a: string; gone: boolean }[] } }>({}, 'select app.quiz_standings($1, $2, 0) as v', [ev.id, game])).v.rows;
+    expect((await st()).map((r) => r.gone)).toEqual([false, false, false]);
+    await admin('delete from attendees where id = $1', [ev.ids[2]]);
+    expect((await st()).filter((r) => r.gone).map((r) => r.a)).toEqual([ev.ids[2]]);
   });
 
   it('同分並列：取前 2 名時並列第 2 的都在內；名次和 packages/core 的排法完全一樣', async () => {

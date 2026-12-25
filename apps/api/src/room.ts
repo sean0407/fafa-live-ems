@@ -11,7 +11,7 @@ import { deviceOs, HOST_QUIET_MS, keepLeft, mergeDevices, roomDevice, type RoomD
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
-import { boardOf, clearRank, currentGame, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
+import { boardOf, clearRank, currentGame, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
 
 const FANOUT_TIMEOUT_MS = 3_000;
 /** 報到人數有變時等這麼久再向資料庫問一次：尖峰時每秒幾十筆報到，合起來只問幾次（歡迎牆 2 秒內更新，AC-CHK-06）。 */
@@ -861,6 +861,7 @@ export class EventRoom extends DurableObject<Env> {
         this.lastStandings = { game: rq.game, idx: rq.flow.idx, st };
         this.standingsVer += 1;
       }
+      const results = sendsResults(cmd, rq.flow.phase, next.phase);
       rq.flow = next;
       // 舞台的排行回到原本的畫面：往下走了，或作廢之後剛才的平均分已經不準
       clearRank(rq);
@@ -869,8 +870,7 @@ export class EventRoom extends DurableObject<Env> {
       await this.ctx.storage.put('state', state);
       await this.broadcastQuiz(state);
       await this.armQuiz(state);
-      // 公布答案：每個人自己的結果送到他的手機。作廢：已經看到結果的手機也更新。
-      if (cmd === 'void' || (cmd === 'next' && next.phase === 'reveal')) await this.sendResults(state).catch((e) => this.logQuiz('results_failed', e));
+      if (results) await this.sendResults(state).catch((e) => this.logQuiz('results_failed', e));
       if (next.phase === 'ended') await this.endQuiz(state);
       return { ok: true, view: view() } as const;
     });

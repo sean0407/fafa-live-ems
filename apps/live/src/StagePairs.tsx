@@ -6,9 +6,9 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString('zh-TW', { hour:
 
 /**
  * 控台：讓另一台電腦當舞台（AC-LIV-02）。那台電腦開舞台網址會看到 6 碼配對碼，在這裡輸入後它才能顯示；
- * 配對的舞台只能顯示，可以隨時解除。
+ * 配對的舞台只能顯示。配對與解除都要這台是主控；不是主控時只看得到清單。
  */
-export function StagePairs({ eventId, online, getToken }: { eventId: string; online: boolean; getToken: () => Promise<string> }) {
+export function StagePairs({ eventId, online, mine, getToken }: { eventId: string; online: boolean; mine: boolean; getToken: () => Promise<string> }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,8 +65,9 @@ export function StagePairs({ eventId, online, getToken }: { eventId: string; onl
           <input inputMode="numeric" autoComplete="off" maxLength={7} value={code} placeholder="000000"
             onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
         </label>
-        <button className="primary" disabled={busy || !online || code.length !== 6}>配對</button>
+        <button className="primary" disabled={busy || !online || !mine || code.length !== 6}>配對</button>
       </form>
+      {!mine && <p className="muted" style={{ margin: 0 }} data-testid="pair-view-only">這台不是主控，取得主控後才能配對或解除。</p>}
       {message && <p className={message.ok ? 'muted' : 'error'} role={message.ok ? 'status' : 'alert'} style={{ margin: 0 }}>{message.text}</p>}
       {stages && stages.length > 0 && (
         <ul className="pair-list" data-testid="pair-list">
@@ -75,10 +76,10 @@ export function StagePairs({ eventId, online, getToken }: { eventId: string; onl
               <span>配對的舞台 {i + 1}（{clock(s.pairedAt)} 配對；{s.seenAt ? `最後連線 ${clock(s.seenAt)}` : '還沒連線過'}）</span>
               {asking === s.id ? (
                 <span className="row">
-                  <button className="danger" disabled={busy} onClick={() => void unpair(s.id)}>確定解除</button>
+                  <button className="danger" disabled={busy || !mine} onClick={() => void unpair(s.id)}>確定解除</button>
                   <button disabled={busy} onClick={() => setAsking(null)}>先不要</button>
                 </span>
-              ) : <button disabled={busy} onClick={() => setAsking(s.id)}>解除配對</button>}
+              ) : <button disabled={busy || !mine} onClick={() => setAsking(s.id)}>解除配對</button>}
             </li>
           ))}
         </ul>

@@ -23,7 +23,8 @@ import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
-import { getUser, type AuthUser } from './auth.js';
+import { clock } from './clock.js';
+import { AuthUnavailable, getUser, type AuthUser } from './auth.js';
 import { queryOnce, withTx, type Query } from './db.js';
 import { ARTICLES, articlePage } from './site/articles.js';
 import { guidePage } from './site/guide.js';
@@ -181,8 +182,13 @@ app.get('/api/ops/deploy-check', async (c) => {
 });
 
 /** 沒有被處理的錯誤：寫進錯誤紀錄（只有種類與代碼，見 errors.ts），回通用訊息。 */
+/** 資料庫說文字編碼不對（22021）、JSON 裡有存不了的字元（22P05） */
+const BAD_TEXT = ['22021', '22P05'];
+
 app.onError((e, c) => {
   if (e instanceof HTTPException) return e.getResponse();
+  // 內容裡有資料庫存不了的字元（例如 NUL）：是送來的資料不對，不是系統錯誤
+  if (BAD_TEXT.includes((e as { code?: string }).code ?? '')) return err('內容含有系統不收的字元，請刪掉後再試一次。', 400, 'bad_data');
   // 路徑存路由樣板（例如 /api/events/:id/search），不存實際網址：網址裡可能有活動代碼或其他資料
   let where = 'unknown';
   try { where = routePath(c) || 'unknown'; } catch { /* 沒對到路由 */ }
@@ -826,14 +832,17 @@ app.post('/api/stage/pair/status', async (c) => {
 });
 
 /** 控台輸入舞台畫面上的配對碼。 */
+/** 換掉或加上大螢幕會改變現場：要現在的主控才能做（AC-OFF-07）。離線進行時也可以，配對不影響抽獎紀錄。 */
+const STAGE_GATE = 'app.live_holder($1, $2, $4, true) as e';
+
 app.post('/api/live/:eventId/stage/pair', async (c) => {
-  const user = await consoleUser(c);
-  if (user instanceof Response) return user;
+  const t = await consoleToken(c);
+  if (t instanceof Response) return t;
   const eventId = c.req.param('eventId');
   const body = await jsonBody(c, 1024);
   const code = typeof body.code === 'string' ? body.code.replace(/\s/g, '') : '';
   if (!/^[0-9]{6}$/.test(code)) return err('配對碼是 6 個數字，請看舞台畫面再輸入一次。', 400, 'bad_code');
-  const v = await liveCall<{ ok: boolean; id?: string }>(c, 'select app.stage_pair_confirm($1, $2, $3) as v', [eventId, user, code]);
+  const v = await liveCall<{ ok: boolean; id?: string }>(c, `with g as materialized (select ${STAGE_GATE}) select app.stage_pair_confirm($1, $2, $3) as v from g`, [eventId, t.user, code, t.device]);
   if (v instanceof Response) return v;
   if (!v.ok) return err('配對碼不對，或已經過期。請看舞台畫面上現在的配對碼再輸入一次。', 409, 'pair_mismatch');
   return noStore(c.json({ ok: true, id: v.id }));
@@ -850,13 +859,13 @@ app.post('/api/live/:eventId/stage/list', async (c) => {
 
 /** 解除配對：資料庫記下來之後通知房間切斷那台電腦的連線（通知沒送到時，房間定期確認也會切）。 */
 app.post('/api/live/:eventId/stage/unpair', async (c) => {
-  const user = await consoleUser(c);
-  if (user instanceof Response) return user;
+  const t = await consoleToken(c);
+  if (t instanceof Response) return t;
   const eventId = c.req.param('eventId');
   const body = await jsonBody(c, 1024);
   if (typeof body.id !== 'string' || !UUID.test(body.id)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const id = body.id;
-  const v = await liveCall<boolean>(c, 'select app.stage_pair_revoke($1, $2, $3) as v', [eventId, user, id]);
+  const v = await liveCall<boolean>(c, `with g as materialized (select ${STAGE_GATE}) select app.stage_pair_revoke($1, $2, $3) as v from g`, [eventId, t.user, id, t.device]);
   if (v instanceof Response) return v;
   // 已經解除過的也再通知一次房間（上一次的通知可能沒送到）；房間沒回應不算失敗，定期確認會補上
   const closed = await roomCall(c, eventId, (room) => room.unpairStage(id) as Promise<number>).then(() => true, () => false);
@@ -1677,7 +1686,15 @@ app.post('/api/station/sync', async (c) => {
 const auth = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 auth.use('*', async (c, next) => {
-  const user = await getUser(c.env, c.req.header('authorization'));
+  let user: AuthUser | null;
+  try {
+    user = await getUser(c.env, c.req.header('authorization'));
+  } catch (e) {
+    if (!(e instanceof AuthUnavailable)) throw e;
+    const p = recordError(c.env, 'api', 'auth/user', e);
+    try { c.executionCtx.waitUntil(p); } catch { void p; }
+    return Response.json({ error: '登入服務暫時沒有回應，請稍後再試。', code: 'auth_unavailable' }, { status: 503, headers: { 'retry-after': '3' } });
+  }
   if (!user) return err('請重新登入。', 401);
   c.set('user', user);
   c.set('startedAt', Math.floor(Date.now() / 1000));
@@ -1822,9 +1839,31 @@ function eventNameAndDate(body: { name?: unknown; date?: unknown }): { name: str
   return { name, date };
 }
 
+/** 新的一場（建立、複製）的日期：今天到兩年內。過去的日期名單會馬上到期被刪；太遠的多半是年份打錯。 */
+const NEW_EVENT_DAYS = 731;
+function newEventInput(body: { name?: unknown; date?: unknown }): { name: string; date: string } | Response {
+  const input = eventNameAndDate(body);
+  if (input instanceof Response) return input;
+  if (input.date < taipeiDay(0)) return err(RULE_ERRORS.date_past![0], 400, 'date_past');
+  if (input.date > taipeiDay(NEW_EVENT_DAYS)) return err(DATE_FAR, 400, 'date_far');
+  return input;
+}
+const DATE_FAR = '活動日期最多排到兩年內，請確認年份後重新選擇。';
+/** 台灣時間的今天，加幾天 */
+function taipeiDay(plus: number): string {
+  return new Date(clock.now() + 8 * 3600_000 + plus * 86_400_000).toISOString().slice(0, 10);
+}
+/** 帶時區的時間（例如 2027-01-22T18:00:00+08:00）換成 ISO；沒帶時區、沒有這一天或這個時間就回 null。 */
+function zonedTime(v: unknown): string | null {
+  const m = typeof v === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(v) : null;
+  if (!m || !isRealDate(m[1]!) || Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 59 || Number(m[5] ?? 0) > 14 || Number(m[6] ?? 0) > 59
+      || Number.isNaN(Date.parse(v as string))) return null;
+  return new Date(v as string).toISOString();
+}
+
 orgScoped.post('/events', async (c) => {
   const org = c.get('org');
-  const input = eventNameAndDate((await jsonBody(c)) as { name?: unknown; date?: unknown });
+  const input = newEventInput(await jsonBody(c));
   if (input instanceof Response) return input;
   const event = await withTx(c.env, dbCtx(c), async (q) => {
     const [row] = await q<{ id: string; code: string }>(
@@ -1888,25 +1927,24 @@ orgScoped.patch('/events/:id', async (c) => {
   if (input instanceof Response) return input;
   let startsAt: string | null = null;
   if (body.startsAt !== null && body.startsAt !== undefined && body.startsAt !== '') {
-    // 要帶時區（例如 2027-01-22T18:00:00+08:00），不然伺服器不知道是哪裡的 18:00
-    const m = typeof body.startsAt === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(body.startsAt) : null;
-    if (!m || !isRealDate(m[1]!) || Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 59 || Number(m[5] ?? 0) > 14 || Number(m[6] ?? 0) > 59
-        || Number.isNaN(Date.parse(body.startsAt as string))) {
-      return err('開始時間不正確，請重新選擇。', 400);
-    }
-    startsAt = new Date(body.startsAt as string).toISOString();
+    // 要帶時區，不然伺服器不知道是哪裡的 18:00
+    startsAt = zonedTime(body.startsAt);
+    if (!startsAt) return err('開始時間不正確，請重新選擇。', 400);
   }
   const result = await withTx(c.env, dbCtx(c), async (q) => {
-    const [found] = await q<{ status: string; rehearsal_of: string | null }>('select status, rehearsal_of from events where id = $1 for update', [id]);
+    const [found] = await q<{ status: string; rehearsal_of: string | null; trial: boolean }>('select status, rehearsal_of, activated_at is null as trial from events where id = $1 for update', [id]);
     if (!found) return 'missing' as const;
     if (found.rehearsal_of) return 'rehearsal' as const;
     if (found.status === 'ended' || found.status === 'readonly') return 'closed' as const;
+    // 開通後的上限（付款時的日期往後一年）由資料庫管；試用的和建立時一樣，最遠兩年
+    if (found.trial && input.date > taipeiDay(NEW_EVENT_DAYS)) return 'far' as const;
     // 日期由資料庫的函式改：開通後能不能連使用期限一起延長（只有一次）、能不能改到那一天，都在那裡判斷
     const [date] = await q<{ v: { moved: boolean; opens: 'moved' | 'cancelled' | null } }>('select app.event_reschedule($1, $2, $3) as v', [id, input.date, body.confirmReschedule === true]);
     await q('update events set name = $2, starts_at = $3 where id = $1', [id, input.name, startsAt]);
     await q("select app.audit_write('event.update', $1, '{}')", [id]);
     return date!.v;
   });
+  if (result === 'far') return err(DATE_FAR, 400, 'date_far');
   if (result === 'missing') return err(NO_EVENT, 404);
   if (result === 'rehearsal') return err('彩排用的分身不能改名稱與日期，請到正式活動修改。', 409, 'is_rehearsal');
   if (result === 'closed') return err(RULE_ERRORS.event_closed![0], 409, 'event_closed');
@@ -1917,7 +1955,7 @@ orgScoped.patch('/events/:id', async (c) => {
 orgScoped.post('/events/:id/copy', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const input = eventNameAndDate((await jsonBody(c)) as { name?: unknown; date?: unknown });
+  const input = newEventInput(await jsonBody(c));
   if (input instanceof Response) return input;
   const row = await withTx(c.env, dbCtx(c), async (q) => {
     // 彩排用的分身不能複製成一場看起來正常的活動（要複製請從正式活動複製）
@@ -2872,9 +2910,8 @@ orgScoped.put('/events/:id/checkin-options', async (c) => {
   const body = await jsonBody(c);
   let opensAt: string | null = null;
   if (body.opensAt !== null && body.opensAt !== undefined) {
-    const d = typeof body.opensAt === 'string' ? new Date(body.opensAt) : new Date(NaN);
-    if (Number.isNaN(d.getTime())) return err(RULE_ERRORS.bad_open_time![0], 400, 'bad_open_time');
-    opensAt = d.toISOString();
+    opensAt = zonedTime(body.opensAt);
+    if (!opensAt) return err(RULE_ERRORS.bad_open_time![0], 400, 'bad_open_time');
   }
   if (typeof body.walkInLottery !== 'boolean') return err('請選擇現場新增的人能不能參加抽獎。', 400);
   await withTx(c.env, dbCtx(c), (q) => q('select app.set_checkin_options($1, $2, $3)', [id, opensAt, body.walkInLottery]));
@@ -3683,7 +3720,7 @@ orgScoped.post('/events/:id/delete', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (c.get('org').role !== 'owner') return err(RULE_ERRORS.not_owner![0], 403, 'not_owner');
-  const body = await c.req.json<{ confirmName?: unknown; whole?: unknown }>().catch(() => ({} as { confirmName?: unknown; whole?: unknown }));
+  const body = await jsonBody(c, 4096);
   const name = typeof body.confirmName === 'string' ? body.confirmName : null;
   // 主辦在畫面上看到、同意的範圍（整場刪除或只清個資）；和伺服器現在的判斷不同就不刪
   if (typeof body.whole !== 'boolean') return err('請重新看一次會刪什麼再確認。', 400, 'scope_changed');
@@ -3696,7 +3733,7 @@ orgScoped.post('/events/:id/delete', async (c) => {
 orgScoped.post('/events/:id/support', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = await c.req.json<{ hours?: unknown }>().catch(() => ({} as { hours?: unknown }));
+  const body = await jsonBody(c, 1024);
   const hours = body.hours === undefined ? 24 : body.hours;
   if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > 72) return err('支援模式的時間要是 1 到 72 小時，請重新選擇。', 400, 'bad_option');
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ until: string }>('select app.support_open($1, $2) as until', [id, hours]));
@@ -3801,7 +3838,8 @@ auth.post('/platform/tiers/:key', async (c) => {
   const key = c.req.param('key');
   if (!tierOf(key)) return err(RULE_ERRORS.bad_tier![0], 400, 'bad_tier');
   const body = await jsonBody(c, 2048);
-  const open = body.open === true;
+  if (typeof body.open !== 'boolean') return err('請選擇這個級距要開放還是停售。', 400, 'bad_option');
+  const open = body.open;
   const report = typeof body.report === 'string' ? body.report.trim() : '';
   const rehearsal = typeof body.rehearsalDate === 'string' ? body.rehearsalDate : '';
   if (open && (!report || report.length > 300 || !isRealDate(rehearsal))) return err(RULE_ERRORS.tier_evidence![0], 400, 'tier_evidence');
