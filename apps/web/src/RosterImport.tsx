@@ -266,7 +266,7 @@ function MapPane({ s, busy, onChange, onGo, onBack, onFirstRow }: { s: MapStep; 
       )}
       {built.repeated.length > 0 && <p className="muted" style={{ margin: 0 }} data-testid="repeated-headers">第 {some(built.repeated)} 列也是欄名，沒有匯入。</p>}
       {built.hidden.length > 0 && (
-        <div className="warn" data-testid="hidden-rows">
+        <div className="warn" style={{ margin: 0 }} data-testid="hidden-rows">
           <span>有 {built.hidden.length} 列在 Excel 是隱藏的{s.withHidden ? '' : '，沒有匯入'}。<Help label="隱藏的列說明">在 Excel 裡隱藏或篩選掉的列：第 {some(built.hidden)} 列。常見的是已經離職或不參加的人。</Help></span>
           <label className="check"><input type="checkbox" checked={s.withHidden} onChange={(e) => onChange({ ...s, edited: true, withHidden: e.target.checked })} />也要匯入</label>
         </div>
