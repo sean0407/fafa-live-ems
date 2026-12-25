@@ -10,6 +10,14 @@ export function normalizeForMatch(input: string): string {
 }
 
 /**
+ * 有沒有至少一個看得見的字。空白、控制字元、零寬字元、韓文填補字元、空白點字這些看不出來的都不算。
+ * 姓名「有沒有填」一律用這個判斷：名單匯入、後台新增、現場新增、離線補傳都一樣。
+ */
+export function hasVisibleText(input: string): boolean {
+  return /[^\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(input);
+}
+
+/**
  * 歡迎牆遮名：留第一個字和最後一個字，中間換成「○」；兩個字的只留第一個字。
  * 用字元（不是 UTF-16 單位）切，罕見字不會被切成一半。
  */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoster, checkRosterRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, secretColumns, setColumn, tableWidth, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
+import { buildRoster, checkRosterRow, findHeaderRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, secretColumns, setColumn, tableWidth, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
+import { hasVisibleText } from '../src/text';
 
 const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註'];
 
@@ -275,5 +276,104 @@ describe('檔案的一欄只有一個意思', () => {
   it('問題說得出是哪一格', () => {
     const r = buildRoster([['姓名', '身分類別', '到職日'], ['', '董事', '昨天']], guessMapping(['姓名', '身分類別', '到職日']));
     expect(r.problems.map((p) => p.field)).toEqual(['name', 'category', 'hireDate']);
+  });
+});
+
+/** 照畫面的做法讀一份表格：自己找欄名列、猜欄位、檢查 */
+const open = (table: string[][], opts: Parameters<typeof buildRoster>[3] = {}, mapping?: ReturnType<typeof guessMapping>) => {
+  const header = findHeaderRow(table);
+  return { header, ...buildRoster(table, mapping ?? guessMapping(table[header]!), [], { header, ...opts }) };
+};
+const names = (b: { rows: { name: string }[] }) => b.rows.map((r) => r.name);
+
+describe('欄名不在第一列', () => {
+  it('前面有大標題、空白列、說明：自己找到欄名列，上面的都不算人，列號還是檔案裡的', () => {
+    const got = open([['2027 尾牙參加者名單', '', ''], [], ['請填姓名與部門'], ['員工編號', '姓名', '部門'], ['A001', '甲', '業務部'], ['A002', '', '業務部']]);
+    expect(got.header).toBe(3);
+    expect(names(got)).toEqual(['甲', '']);
+    expect(got.lines).toEqual([5, 6]);
+    expect(got.problems).toEqual([{ line: 6, message: '沒有姓名。', field: 'name' }]);
+  });
+  it('只有一欄姓名、欄名帶括號、兩層欄名都認得', () => {
+    expect(findHeaderRow([['尾牙參加者名單'], ['姓名(必填)'], ['甲']])).toBe(1);
+    expect(findHeaderRow([['員工編號', '姓名', '聯絡', ''], ['員工編號', '姓名', '電話', '分機'], ['A1', '甲', '1', '2']])).toBe(1);
+  });
+  it('第一列就是欄名的檔案不變：後面的人、重複出現的欄名都不會被當成欄名列', () => {
+    expect(findHeaderRow([['姓名', '部門'], ['甲', '單位'], ['姓名', '部門'], ['乙', '業務部']])).toBe(0);
+    expect(findHeaderRow([['稱呼', '組'], ['Vietnamese Tag', '設計部門'], ['乙', '業務部']])).toBe(0);
+    expect(findHeaderRow([])).toBe(0);
+  });
+  it('整列正好是欄名的列，不管欄位怎麼對應都不算人，並回報是哪幾列', () => {
+    const table = [['2027 尾牙', '', ''], ['員工編號', '姓名', '部門'], ['A001', '甲', '業務部'], [' 員工編號 ', '姓 名', '部門'], ['A002', '乙', '單位']];
+    const byHand = { ...guessMapping([]), employeeNo: 0, name: 1, department: 2 };
+    const got = buildRoster(table, byHand);
+    expect(names(got)).toEqual(['甲', '乙']);
+    expect(got.repeated).toEqual([2, 4]);
+    // 欄位對錯了（部門當成姓名）也一樣
+    expect(names(buildRoster(table, { ...guessMapping([]), name: 2 }))).toEqual(['業務部', '單位']);
+    // 系統不認得的欄（電話）和欄名列一樣，也算同一列欄名
+    expect(open([['姓名', '電話'], ['甲', '1'], ['姓名', '電話']]).repeated).toEqual([3]);
+  });
+  it('證號、驗證碼的標題看的是真正的欄名列', () => {
+    const table = [['2027 尾牙', '', ''], ['姓名', '身分證後四碼', '密碼'], ['甲', '1234', 'x']];
+    expect(findIdNumberColumns(table, 1)).toEqual([{ column: 1, label: '「身分證後四碼」（B 欄）' }]);
+    const got = buildRoster(table, { ...guessMapping([]), name: 0, note: 2 }, [], { header: 1 });
+    expect(got.rows).toEqual([]);
+    expect(got.problems[0]!.message).toContain('C 欄的標題是驗證碼或密碼');
+  });
+});
+
+describe('Excel 裡隱藏的列、合併儲存格', () => {
+  const table = [['姓名', '標籤'], ['甲', ''], ['乙', ''], ['姓名', '標籤'], ['丙', '']];
+  it('隱藏的列預設不匯入，回報有哪幾列；選了才匯入。空白列與欄名不算', () => {
+    const off = open(table, { hidden: [1, 3, 4, 9] });
+    expect(names(off)).toEqual(['甲', '丙']);
+    expect(off.hidden).toEqual([3]);
+    const on = open(table, { hidden: [1, 3, 4, 9], withHidden: true });
+    expect(names(on)).toEqual(['甲', '乙', '丙']);
+    expect(on.hidden).toEqual([3]);
+  });
+  it('部門、桌次由合併儲存格帶下來沒有問題；姓名是帶下來的要主辦確認，不會悄悄多一個同名的人', () => {
+    const t = [['姓名', '部門', '眷屬'], ['甲', '業務部', '乙'], ['甲', '業務部', '丙']];
+    expect(open(t, { carried: ['3:1'] }).problems).toEqual([]);
+    const got = open(t, { carried: ['3:0', '3:1'] });
+    expect(got.problems).toHaveLength(1);
+    expect(got.problems[0]).toMatchObject({ line: 3, field: 'name' });
+  });
+});
+
+describe('看不見的字、顯示不出來的字', () => {
+  const BLANK = ['', ' ', '\u3000', '\u200b', '\u3164', '\uffa0', '\u2800', '\u00ad', '\ufeff\u200d', '\ufe0f', '\u202e \u2060', '\u{e0020}'];
+  it('姓名只有看不見的字元：當成沒填，匯入與伺服器用同一個判斷', () => {
+    for (const v of BLANK) {
+      expect(hasVisibleText(v), JSON.stringify(v)).toBe(false);
+      expect(checkRosterRow({ row_no: 1, name: v, category: 'guest', lottery_eligible: true, tags: [] }), JSON.stringify(v)).toEqual({ error: '沒有姓名，或姓名超過 100 個字。' });
+      expect(open([['員工編號', '姓名'], ['A1', v]]).problems.map((p) => p.message), JSON.stringify(v)).toEqual(['沒有姓名。']);
+    }
+    for (const v of ['王', 'a\u200b', '\u{20000}', '\ue000', '○', 'नमस्ते', '😀']) expect(hasVisibleText(v), JSON.stringify(v)).toBe(true);
+    // 整列都是看不見的字：和空白列一樣跳過
+    expect(open([['姓名', '部門'], ['\u200b', '\u3164'], ['甲', '']]).lines).toEqual([3]);
+  });
+  it('姓名、部門有造字或亂碼：列為要確認的提醒，說得出第幾列；不擋匯入', () => {
+    const got = open([['姓名', '部門', '備註'], ['王\ue000明', '業務部', ''], ['李小華', '\ufffd務部', '\ufffd'], ['陳大文', '業務部', '\ue000']]);
+    expect(got.problems).toEqual([]);
+    expect(got.rows).toHaveLength(3);
+    expect(got.notices.map((n) => [n.line, n.field])).toEqual([[2, 'name'], [3, 'department']]);
+    expect(got.notices[0]!.message).toContain('顯示不出來');
+  });
+});
+
+describe('標籤的寫法', () => {
+  it('頭尾與連續空白整理好；只差大小寫的沿用名單裡先出現的寫法；同一個人不會有兩個一樣的', () => {
+    const got = open([['姓名', '標籤'], ['甲', ' VIP ,資深  主管'], ['乙', 'vip'], ['丙', 'Vip、VIP、資深\u3000主管'], ['丁', 'v i p']]);
+    expect(got.problems).toEqual([]);
+    expect(got.rows.map((r) => r.tags)).toEqual([['VIP', '資深 主管'], ['VIP'], ['VIP', '資深 主管'], ['v i p']]);
+  });
+  it('沒有匯入的隱藏列不影響寫法', () => {
+    const t = [['姓名', '標籤'], ['甲', 'vip'], ['乙', 'VIP'], ['丙', 'vip']];
+    expect(open(t, { hidden: [2] }).rows.map((r) => r.tags)).toEqual([['VIP'], ['VIP']]);
+  });
+  it('伺服器收資料時也把標籤的空白整理好', () => {
+    expect(checkRosterRow({ row_no: 1, name: '甲', category: 'guest', lottery_eligible: true, tags: [' 資深  主管 ', '資深 主管'] })).toMatchObject({ row: { tags: ['資深 主管'] } });
   });
 });

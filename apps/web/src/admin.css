@@ -145,6 +145,7 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 .sheet-edit .why td { padding: 0 6px 10px; border: 0; white-space: normal; }
 /* 左右捲時，說明跟著留在看得到的地方 */
 .sheet-edit .why td > span { position: sticky; left: 6px; display: inline-grid; justify-items: start; max-width: min(620px, calc(100vw - 90px)); color: var(--danger-text); font-weight: 600; }
+.sheet-edit .why[data-ask] td > span { color: var(--warn-text); }
 [data-mode] .adm .sheet-edit .why button { min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font-weight: inherit; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
 
 /* ===== 邊改邊看：左邊填、右邊是大螢幕與手機 ===== */

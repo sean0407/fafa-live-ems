@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { decodeText, MAX_FILE_BYTES, parseCsv, TableFileError, tableFileMessage } from '../src/tablefile';
-import { excelSerialToDate, readXlsx, writeXlsx } from '../src/xlsx';
+import { excelSerialToDate, readSheet, readXlsx, writeXlsx } from '../src/xlsx';
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
@@ -39,11 +39,11 @@ describe('CSV', () => {
 });
 
 /** 自己組一個 .xlsx：共用字串、數字格式、日期都由測試指定。 */
-function fakeXlsx(sheet: string, opts: { shared?: string; styles?: string; workbook?: string; rels?: string } = {}): Uint8Array {
+function fakeXlsx(sheet: string, opts: { shared?: string; styles?: string; workbook?: string; rels?: string; merges?: string[] } = {}): Uint8Array {
   const files: Record<string, Uint8Array> = {
     'xl/workbook.xml': strToU8(opts.workbook ?? '<workbook xmlns:r="x"><sheets><sheet name="名單" sheetId="1" r:id="rId7"/></sheets></workbook>'),
     'xl/_rels/workbook.xml.rels': strToU8(opts.rels ?? '<Relationships><Relationship Id="rId7" Type="t" Target="worksheets/data.xml"/></Relationships>'),
-    'xl/worksheets/data.xml': strToU8(`<worksheet><sheetData>${sheet}</sheetData></worksheet>`),
+    'xl/worksheets/data.xml': strToU8(`<worksheet><sheetData>${sheet}</sheetData>${opts.merges ? `<mergeCells count="${opts.merges.length}">${opts.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}</worksheet>`),
   };
   if (opts.shared) files['xl/sharedStrings.xml'] = strToU8(`<sst>${opts.shared}</sst>`);
   if (opts.styles) files['xl/styles.xml'] = strToU8(opts.styles);
@@ -199,5 +199,44 @@ describe('Excel 的上限與壞檔', () => {
   it('注音標示不算在文字裡；自己關閉的列與格不影響後面的', () => {
     const phonetic = '<si><r><t>東</t></r><rPh sb="0" eb="1"><t>ㄉㄨㄥ</t></rPh><r><t>京</t></r><rPh sb="1" eb="2"><t>ㄐㄧㄥ</t></rPh></si>'.replaceAll('si>', 'is>');
     expect(readXlsx(fakeXlsx(`<row r="1"/><row r="2"><c r="A2"/><c r="B2" t="inlineStr">${phonetic}</c><c r="C2"><v>7</v></c></row>`))).toEqual([[], ['', '東京', '7']]);
+  });
+});
+
+/** 一列文字儲存格；空字串只留格式（Excel 合併之後，左上以外的格子就是這樣） */
+const textRow = (n: number, cells: string[], attrs = '') =>
+  `<row r="${n}"${attrs}>${cells.map((v, i) => (v === '' ? `<c r="${String.fromCharCode(65 + i)}${n}" s="1"/>` : `<c r="${String.fromCharCode(65 + i)}${n}" t="inlineStr"><is><t>${v}</t></is></c>`)).join('')}</row>`;
+
+describe('合併儲存格與隱藏的列', () => {
+  it('直的合併：範圍內每一列都帶到同一個值，並記下是哪幾格帶下來的', () => {
+    const sheet = textRow(1, ['編號', '姓名', '部門', '桌次']) + textRow(2, ['A1', '甲', '業務部', '1']) + textRow(3, ['A2', '乙', '', '']) + textRow(4, ['A3', '丙', '', '']) + textRow(5, ['A4', '丁', '研發部', '2']);
+    const got = readSheet(fakeXlsx(sheet, { merges: ['C2:C4', 'D2:D4'] }));
+    expect(got.table).toEqual([['編號', '姓名', '部門', '桌次'], ['A1', '甲', '業務部', '1'], ['A2', '乙', '業務部', '1'], ['A3', '丙', '業務部', '1'], ['A4', '丁', '研發部', '2']]);
+    expect(got.carried.sort()).toEqual(['3:2', '3:3', '4:2', '4:3']);
+    expect(got.hidden).toEqual([]);
+  });
+  it('橫的合併只給第一欄；橫直一起合併時，每一列也只給第一欄', () => {
+    const sheet = textRow(1, ['名單', '', '']) + textRow(2, ['甲', 'x', '']) + textRow(3, ['乙', '', 'y']);
+    expect(readSheet(fakeXlsx(sheet, { merges: ['A1:C1', 'B2:C3'] })).table).toEqual([['名單', '', ''], ['甲', 'x', ''], ['乙', 'x', 'y']]);
+  });
+  it('合併範圍往下拉過頭：沒有別的內容的列還是空白，不會多出人；很大的範圍、看不懂的範圍都不出錯', () => {
+    const sheet = textRow(1, ['姓名', '部門']) + textRow(2, ['甲', '業務部']) + textRow(3, ['', '']) + textRow(4, ['乙', '']);
+    expect(readSheet(fakeXlsx(sheet, { merges: ['B2:B1048576', 'B2', '', 'ZZZ1:ZZZ9'] })).table).toEqual([['姓名', '部門'], ['甲', '業務部'], [], ['乙', '業務部']]);
+    const many = fakeXlsx(sheet, { merges: Array.from({ length: 50_000 }, () => 'A1:XFD1048576') });
+    const t = performance.now();
+    readSheet(many);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+  it('隱藏（或被篩選掉）的列記下列號，內容照樣讀出來', () => {
+    const sheet = textRow(1, ['姓名']) + textRow(2, ['甲']) + textRow(3, ['乙'], ' hidden="1"') + textRow(4, ['丙'], ' ht="0" hidden="true"') + textRow(5, ['丁'], ' hidden="0"') + textRow(6, [''], ' hidden="1"');
+    const got = readSheet(fakeXlsx(sheet));
+    expect(got.table).toEqual([['姓名'], ['甲'], ['乙'], ['丙'], ['丁']]);
+    expect(got.hidden).toEqual([3, 4]);
+  });
+});
+
+describe('CSV 前面有大標題', () => {
+  it('第一行沒有分隔符號時，看後面的行決定用哪一種', () => {
+    expect(parseCsv('尾牙名單\n姓名\t桌次\n甲\t1\n')).toEqual([['尾牙名單'], ['姓名', '桌次'], ['甲', '1']]);
+    expect(parseCsv('姓名\n甲\n')).toEqual([['姓名'], ['甲']]);
   });
 });

@@ -1503,7 +1503,10 @@ app.post('/api/station/claim/cancel', async (c) => {
   return v instanceof Response ? v : noStore(c.json(claimDone(c, v)));
 });
 
-/** 現場新增來賓：姓名、身分類別，桌次選填。新增後直接報到，回傳個人連結讓報到站顯示成 QR。 */
+/**
+ * 現場新增來賓：姓名、身分類別，桌次選填。新增後直接報到，回傳個人連結讓報到站顯示成 QR。
+ * same 是 ask：名單上已經有同名的人就先不新增，回 same_name 與那幾位，讓工作人員選。沒帶（舊版報到站）就直接新增。
+ */
 app.post('/api/station/walk-in', async (c) => {
   if (!stationToken(c)) return noStation();
   const body = await jsonBody(c, 4096);
@@ -1514,7 +1517,7 @@ app.post('/api/station/walk-in', async (c) => {
     category: str(body.category) ?? 'guest', lottery_eligible: false, hire_date: null, diet: null, tags: [], note: null,
   });
   if ('error' in checked) return err(checked.error === '沒有姓名，或姓名超過 100 個字。' ? '請輸入姓名（100 字以內）。' : checked.error, 400);
-  const row = { name: checked.row.name, category: checked.row.category, table_label: checked.row.table_label };
+  const row = { name: checked.row.name, category: checked.row.category, table_label: checked.row.table_label, ask: body.same === 'ask' };
   const v = await stationCall(c, 'station_walk_in', [body.id, JSON.stringify(row)], ['', '::jsonb']);
   if (v instanceof Response) {
     if (v.status === 409 && ((await v.clone().json()) as { code?: string }).code === 'roster_limit') {
@@ -1522,6 +1525,7 @@ app.post('/api/station/walk-in', async (c) => {
     }
     return v;
   }
+  if (v.result === 'same_name') return noStore(c.json(v));
   const { code, eventCode, ...rest } = stationDone(c, v) as { code: string; eventCode: string };
   return c.json({ ...rest, link: personalLink(new URL(c.req.url).origin, eventCode, code) }, 201);
 });
