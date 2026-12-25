@@ -897,7 +897,7 @@ function Board({ eventId, feed }: { eventId: string; feed: CheckinFeed | null })
           </label>
           {!fresh ? <p className="muted" role="status" style={{ margin: 0 }}>載入中…</p> : data.missingTotal === 0 ? <p className="muted" style={{ margin: 0 }}>都到了。</p> : (
             <>
-              <ul className="board-missing" data-testid="board-missing">
+              <ul className="board-missing" data-testid="board-missing" tabIndex={0} aria-label="還沒到的人">
                 {data.missing.map((m, i) => (
                   <li key={i}><strong>{m.name}</strong><span className="muted">{[m.employeeNo, m.department, m.table && `桌次 ${m.table}`].filter(Boolean).join('・')}</span></li>
                 ))}

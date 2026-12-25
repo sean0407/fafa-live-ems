@@ -4,6 +4,7 @@ import { keepVoids, type DrawPrize, type DrawView } from '@fafa/protocol';
 import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
 import { MANUAL_TEXT, UNSAVED_TEXT, useAutoReveal } from './auto-reveal';
+import { useNextFocus } from './next-focus';
 import { WorkPanel } from './Work';
 import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
 
@@ -303,6 +304,8 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     return () => clearTimeout(t);
   }, [revealedId]);
   const hold = disabled || (revealedId !== null && settled !== revealedId);
+  const nextBox = useRef<HTMLDivElement>(null);
+  const followKeys = useNextFocus(nextBox, !hold);
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
   const contest = draw?.prize.kind === 'contest';
@@ -323,14 +326,14 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     <WorkPanel show={show} label="抽獎" testid="draw-panel" phase={spinning ? 'spinning' : draw?.phase ?? 'none'}>
       {/* 沒有權限了：只留下說明，不再顯示獎項與名單 */}
       {gone ? <div className="next"><p className="error" role="alert" style={{ margin: 0 }}>{error || '沒有權限操作這場活動的抽獎。'}</p></div> : <>
-      <div className="next">
+      <div className="next" ref={nextBox} onClickCapture={followKeys}>
         {spinning ? (
           <div className="stack" data-testid="draw-spinning">
             {cancelling === pendingId ? (
               <div className="warn stack" data-testid="draw-cancel-confirm">
                 <span>要取消{draw?.phase === 'spinning' ? <>「{draw.prize.name}」第 {draw.round} 輪</> : '這一輪'}嗎？這一輪的結果會作廢（沒有人看過名單），名額與人都回到獎池，之後可以重新抽。取消會留在紀錄裡。</span>
                 <label>取消的原因（會留在稽核紀錄）
-                  <select value={cancelReason} disabled={busy} onChange={(e) => setCancelReason(e.target.value as CancelReason)}>
+                  <select data-focus="" value={cancelReason} disabled={busy} onChange={(e) => setCancelReason(e.target.value as CancelReason)}>
                     {CANCEL_REASONS.map((r) => <option key={r} value={r}>{CANCEL_REASON_LABELS[r]}</option>)}
                   </select>
                 </label>
@@ -414,7 +417,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
           </div>
         )}
         {!spinning && board && board.prizes.length > 0 && (
-          <ul className="draw-prizes" data-testid="draw-prizes">
+          <ul className="draw-prizes" data-testid="draw-prizes" onClickCapture={(e) => { if ((e.target as Element).closest('button[aria-pressed]')) followKeys(e); }}>
             {board.prizes.map((p) => {
               const current = draw !== null && draw.prize.id === p.id;
               const only = onlyRedraw(p);
