@@ -28,6 +28,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'roster.import': '匯入名單',
   'roster.import_undo': '復原匯入',
   'roster.export_links': '匯出個人連結',
+  'roster.cards': '查看座位卡',
   'event.regenerate_codes': '重新產生個人 QR',
   'event.checkin_options': '修改報到設定',
   'event.live_options': '修改自助報到與歡迎牆設定',

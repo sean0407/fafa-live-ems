@@ -213,6 +213,66 @@ describe('部署正式環境', () => {
     expect(changes()).toEqual([]);
   });
 
+  describe('緊急放行（--emergency "<原因>"）', () => {
+    const WHY = '現場抽獎按不動';
+    const go = (...more: string[]) => run(deployProduction, ['--emergency', WHY, ...more]);
+    const sent = () => w.runs.filter((x) => x.args[1] === 'deploy').map((x) => x.args[x.args.indexOf('--message') + 1]);
+    beforeEach(() => { w.db.events = [LIVE]; w.guard = { ok: false, reason: '有活動' }; w.answers = ['abc123', `部署正式環境 ${HEAD.slice(0, 7)}`]; });
+
+    it('寫了原因、輸入每一場的代碼才部署；原因印出來，也留在 Cloudflare 的部署紀錄', async () => {
+      const r = await go();
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain(`緊急放行，原因：${WHY}`);
+      expect(sent()).toEqual(Array(2).fill(`commit ${HEAD.slice(0, 7)} 緊急：${WHY}`));
+      // 活動代碼不印出來，要自己去查
+      expect(r.out).not.toContain('abc123');
+    });
+
+    it('沒有帶這個參數：照樣擋，並說有這個做法', async () => {
+      const r = await run(deployProduction);
+      expect([r.code, r.out]).toEqual([1, expect.stringMatching(/不能部署.*--emergency/s)]);
+      expect(changes()).toEqual([]);
+    });
+
+    it.each([[[]], [['']], [['   ']], [['急']], [['a'.repeat(26)]], [['第一行\n第二行']], [['--dry-run']]])('原因沒寫、太短、太長或有換行就停：%j', async (reason) => {
+      const r = await run(deployProduction, ['--emergency', ...reason]);
+      expect([r.code, r.out]).toEqual([1, expect.stringMatching(/--emergency/)]);
+      expect(w.asked).toEqual([]);
+      expect(changes()).toEqual([]);
+    });
+
+    it.each<[string, (x: World) => void, RegExp]>([
+      ['代碼輸入錯', (x) => { x.answers[0] = 'zzz999'; }, /活動代碼不對/],
+      ['確認之後又有別的活動開始', (x) => { x.onBuild = () => { x.db.events = [LIVE, { ...LIVE, code: 'def456' }]; }; }, /確認之後，進行中的活動變了/],
+      ['問不到線上的狀態', (x) => { x.guard = 'down'; }, /問不到線上現在有沒有活動/],
+      ['雲端測試沒過', (x) => { x.ci.runs = []; }, /沒有雲端測試的紀錄/],
+      ['還原還沒確認', (x) => { x.db.state = restored('review'); }, /等人確認/],
+    ])('只放行「有活動」這一關，其他照擋：%s', async (_name, change, message) => {
+      change(w);
+      const r = await go();
+      expect([r.code, r.out]).toEqual([1, expect.stringMatching(message)]);
+      expect(changes()).toEqual([]);
+    });
+
+    it('確認之後活動結束了：照樣部署', async () => {
+      w.onBuild = () => { w.db.events = []; w.guard = { ok: true, reason: null }; };
+      expect((await go()).code).toBe(0);
+    });
+
+    it('預演：不問代碼，說執行時要輸入幾場；第一次部署不能用', async () => {
+      const r = await go('--dry-run');
+      expect([r.code, r.out]).toEqual([0, expect.stringMatching(/有 1 場活動.*執行時要輸入活動代碼/)]);
+      expect(w.asked).toEqual([]);
+      expect((await go('--first')).out).toMatch(/--first 不能和 --emergency 一起用/);
+    });
+  });
+
+  it('擋部署的活動：只算已開通、不是彩排的（資料庫的函式還沒更新時也一樣）', () => {
+    const query = /select distinct e\.code[\s\S]+?order by e\.code/.exec(read('../ops/production.mjs'))![0];
+    expect(query).toContain('e.activated_at is not null');
+    expect(query).toContain('e.rehearsal_of is null');
+  });
+
   it('migration 失敗：不部署程式，說出停在哪裡', async () => {
     w.pushFails = 'real';
     const r = await run(deployProduction);
