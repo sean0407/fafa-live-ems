@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObje
 
 /** 焦點換過去之前先等一下：連按兩下 Enter 時，第二下不會按到剛出現的「確定開始」或「揭曉」。 */
 export const NEXT_FOCUS_MS = 400;
+/** 下一步的按鈕最多等幾次（約 4 秒）：之後才冒出來的不搶焦點 */
+const MAX_TRIES = 10;
 
 /** 只用鍵盤時（按 Enter、空白鍵產生的點擊 detail 是 0），按下去的按鈕常常不見或變成不能按，焦點會掉到整頁最上面。 */
 const lost = (el: Element | null): boolean => !el || el === document.body || !el.isConnected || (el as HTMLButtonElement).disabled === true;
 
 /**
- * 鍵盤按完一步，焦點接到下一步：box 裡標了 data-focus 的那一格，沒有就是主要按鈕，再沒有就是第一顆能按的。
+ * 鍵盤按完一步，焦點接到下一步：box 裡標了 data-focus 的那一格，沒有就是主要按鈕。
+ * 兩種都沒有就不接（不能接到「收起」「作廢」這類按鈕：多按一次 Enter 會把得獎者收掉），等一下還是沒有就算了。
  * 只在鍵盤操作、而且焦點真的掉了的時候才動；用滑鼠的、焦點已經在別處的都不動，也不捲動畫面。
  * ready：伺服器回應了、按鈕可以按了。Enter 還按著時不動（按著會一直重複觸發）。
  */
@@ -24,12 +27,13 @@ export function useNextFocus(box: RefObject<HTMLElement | null>, ready: boolean)
   }, []);
   useEffect(() => {
     if (turn === 0 || !ready) return;
+    let tries = 0;
     const t = setInterval(() => {
       if (held.current) return;
       if (lost(document.activeElement)) {
         const find = (q: string) => box.current?.querySelector<HTMLElement>(q) ?? null;
-        const next = find('[data-focus]:not(:disabled)') ?? find('button.primary:not(:disabled)') ?? find('button:not(:disabled)');
-        if (!next) return;
+        const next = find('[data-focus]:not(:disabled)') ?? find('button.primary:not(:disabled)');
+        if (!next) { if ((tries += 1) >= MAX_TRIES) setTurn(0); return; }
         next.focus({ preventScroll: true });
       }
       setTurn(0);

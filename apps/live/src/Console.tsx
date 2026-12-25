@@ -613,6 +613,16 @@ export function Console({ eventId }: { eventId: string }) {
   // 離線時在這台準備、開始、揭曉一輪：大螢幕跟著換到抽獎（和線上由房間換的規則一樣，不用另外按一次）
   const toScene = useRef((s: Scene): void => { void s; });
   toScene.current = (s) => { if (scene !== s) pickScene(s, null, false); };
+  /**
+   * 離線問答換到大螢幕（和線上的房間同一套規則）。救場（含還沒送到房間的）要操作的人自己收起，不能被改寫成問答；
+   * 往下走（next）時全黑與轉動中的抽獎也不動。
+   */
+  const quizScene = useRef((next: boolean): void => { void next; });
+  quizScene.current = (next) => {
+    if (scene === 'hold' || (unsent.current?.rescue && unsent.current.scene === 'hold')) return;
+    if (next && (scene === 'blackout' || drawNow.current?.phase === 'spinning')) return;
+    toScene.current('quiz');
+  };
   const offlineDraw = useRef((view: DrawView | null, base?: number) => {
     const was = drawNow.current;
     applyDraw.current(view, base);
@@ -788,7 +798,7 @@ export function Console({ eventId }: { eventId: string }) {
           )}
         </nav>
         {frame(!fatal && offlineHere && offline && data.local && view
-          ? <OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => toScene.current('quiz')}
+          ? <OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
               resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} />
           : !fatal && (
             /* 不是主控的控台只能看：整塊操作區鎖起來。主控換人（世代編號變了）時整塊重讀 */

@@ -403,3 +403,50 @@ test('交叉審查回歸：觸控螢幕在舞台空白處點一下，也叫得�
   await expect(s.scene).toHaveAttribute('data-scene', 'hold');
   await context.close();
 });
+
+test('審查回歸：離線問答出題、公布、計分都不會收掉救場與全黑，還沒送到的救場照樣送到；停在別的畫面才換回問答', async ({ context }) => {
+  const question = { kind: 'truefalse', text: '尾牙在晚上', options: ['對', '錯'], answer: 0, limit: 10, points: 'standard', image: null };
+  const { page, fake, button } = await openConsole(context, { quizzes: [{ id: 'z1', name: '暖身', version: 1, questions: ['q1', 'q2', 'q3'].map((id) => ({ ...question, id })) }] });
+  const scene = page.getByTestId('console-scene');
+  await openTab(page, 'gear');
+  const card = page.getByTestId('offline-card');
+  await expect(card.getByTestId('offline-saved')).toBeVisible();
+  fake.drop();
+  await expect(page.getByTestId('console-status')).not.toHaveText('已連線');
+  await card.getByTestId('offline-enter').click();
+  await card.getByText(/全部名單都算已到/).click();
+  await card.getByTestId('offline-confirm').click();
+  await expect(page.getByTestId('console-offline')).toBeVisible();
+  await openTab(page, 'quiz');
+  const team = page.getByTestId('offline-team');
+  await team.getByTestId('offline-team-custom').check();
+  await team.getByTestId('offline-team-names').fill('紅隊\n藍隊');
+  await team.getByTestId('offline-team-start').click();
+  await expect(scene).toHaveText('問答');
+  const next = async (phase: string) => {
+    await team.getByTestId('team-main').click();
+    await expect(team.getByTestId('team-now')).toHaveAttribute('data-phase', phase);
+    await page.waitForTimeout(200);
+  };
+  // 停在別的畫面：出題就換回問答；全黑是操作的人自己蓋的，不掀開
+  const scenes = page.locator('.con-scenes');
+  await scenes.getByRole('button', { name: '歡迎牆' }).click();
+  await openTab(page, 'quiz');
+  await next('question');
+  await expect(scene).toHaveText('問答');
+  await scenes.getByRole('button', { name: '全黑' }).click();
+  await openTab(page, 'quiz');
+  await next('answer');
+  await expect(scene).toHaveText('全黑');
+  // 救場：問答照樣往下走，大螢幕不動，控台看得出還在救場
+  await button.click();
+  for (const phase of ['scores', 'question', 'answer']) {
+    await next(phase);
+    await expect(scene).toHaveText('救場');
+    await expect(button).toHaveText('收起救場');
+  }
+  // 這時才連回來：送給房間的還是救場，不是問答
+  fake.back();
+  await expect.poll(() => fake.heard, { timeout: 40_000 }).toEqual(['hold']);
+  await expect(scene).toHaveText('救場');
+});

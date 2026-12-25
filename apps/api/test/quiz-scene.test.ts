@@ -64,6 +64,17 @@ describe('分隊問答：舞台停在別的畫面', () => {
     expect(await r.room.teamCommand(EVENT, 'g1', NEXT, 99, 'u1', 1)).toMatchObject({ ok: false, error: 'stale' });
     expect(r.scene()).toBe('draw');
   });
+
+  it('救場與全黑：是操作的人自己蓋上的，問答往下走不掀開', async () => {
+    for (const scene of ['hold', 'blackout']) {
+      for (const [flow, cmd] of [[lobby, NEXT], [run(lobby, NEXT), NEXT], [run(lobby, NEXT, NEXT), SCORE], [run(lobby, NEXT, NEXT, SCORE), { cmd: 'end' }]] as [TeamFlow, TeamCommand][]) {
+        const r = await act(flow, cmd, { scene });
+        expect(r.scene(), `${scene} ${flow.phase} → ${cmd.cmd}`).toBe(scene);
+        expect(r.sent.some((m) => m.t === 'team')).toBe(true);
+        expect(r.sent.some((m) => m.t === 'scene')).toBe(false);
+      }
+    }
+  });
 });
 
 describe('個人問答：舞台停在別的畫面', () => {
@@ -80,5 +91,22 @@ describe('個人問答：舞台停在別的畫面', () => {
     const r = makeRoom({ ...quiz(), draw: { phase: 'spinning' } });
     expect(await r.room.quizCommand(EVENT, 'g1', 'next', 1, 1)).toMatchObject({ ok: true });
     expect(r.scene()).toBe('draw');
+  });
+
+  it('救場與全黑：是操作的人自己蓋上的，問答往下走不掀開', async () => {
+    for (const scene of ['hold', 'blackout']) {
+      const r = makeRoom({ ...quiz(), scene });
+      expect(await r.room.quizCommand(EVENT, 'g1', 'next', 1, 1)).toMatchObject({ ok: true });
+      expect(r.scene()).toBe(scene);
+    }
+  });
+
+  it('換舞台的排行：停在別的畫面或全黑時切回問答（按了就是要給人看），救場時不動', async () => {
+    const board: QuizFlow = { ...newFlow(2), phase: 'board', idx: 0 };
+    for (const [scene, after] of [['draw', 'quiz'], ['blackout', 'quiz'], ['hold', 'hold']]) {
+      const r = makeRoom({ ...quiz(board), scene });
+      expect(await r.room.quizShow(EVENT, 'g1', 'person', 1)).toMatchObject({ ok: true });
+      expect(r.scene(), scene).toBe(after);
+    }
   });
 });

@@ -28,7 +28,7 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 }
 
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+export interface FakeOptions { /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
 export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
@@ -117,7 +117,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
         look: { ...look, rules: null, claim: null },
         roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })),
-        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: [], images: [], intros, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
+        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: o.quizzes ?? [], images: [], intros, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
         prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, autoReveal: o.autoReveal ?? null, round: 1 })),
       };
       case 'offline/set':

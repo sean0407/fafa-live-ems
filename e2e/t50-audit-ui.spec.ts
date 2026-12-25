@@ -201,6 +201,29 @@ test('ui-13 控台：只用鍵盤抽完一輪，焦點一路接到下一顆大�
   await expect(big).not.toBeFocused();
 });
 
+test('審查回歸：鍵盤抽完最後一輪，焦點不落在「收起抽獎畫面」，多按一次 Enter 得獎者還在', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openConsole(page, { prizes: ['頭獎 旅遊券'] });
+  const big = page.getByTestId('draw-panel').locator('.next button.primary');
+  await expect(big).toBeEnabled();
+  await big.focus();
+  for (const name of ['開始抽獎', '確定開始', '揭曉']) {
+    await page.keyboard.press('Enter');
+    await expect(big).toHaveText(name);
+    await expect(big).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('draw-result')).toBeVisible();
+  const close = page.getByRole('button', { name: '收起抽獎畫面' });
+  await expect(close).toBeEnabled();
+  await page.waitForTimeout(1200);
+  await expect(close).not.toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId('draw-result')).toBeVisible();
+  await expect(close).toBeVisible();
+});
+
 test('ui-17 控台報到分頁：還沒到的人這塊可以用鍵盤捲', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await openConsole(page);

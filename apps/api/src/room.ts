@@ -869,7 +869,7 @@ export class EventRoom extends DurableObject<Env> {
       if (next.phase === 'ended') state.quizEndedAt = Date.now();
       await this.ctx.storage.put('state', state);
       await this.broadcastQuiz(state);
-      if (cmd === 'next' && next.phase !== 'ended') await this.quizOnStage(state);
+      if (cmd === 'next' && next.phase !== 'ended') await this.quizOnStage(state, false);
       await this.armQuiz(state);
       if (results) await this.sendResults(state).catch((e) => this.logQuiz('results_failed', e));
       if (next.phase === 'ended') await this.endQuiz(state);
@@ -922,14 +922,19 @@ export class EventRoom extends DurableObject<Env> {
       if (board) { rq.groups = board.rows; rq.groupsMore = board.more; }
       await this.ctx.storage.put('state', state);
       this.sendQuizLocal(state);
-      await this.quizOnStage(state);
+      await this.quizOnStage(state, true);
       return { ok: true, view: view() } as const;
     });
   }
 
-  /** 舞台停在別的場景（例如剛頒完獎）：切回問答，按了才看得到。有抽獎還沒揭曉時不切，免得把轉動中的抽獎蓋掉。 */
-  private async quizOnStage(state: RoomState): Promise<void> {
-    if (state.scene !== 'quiz' && state.draw?.phase !== 'spinning') await this.toScene(state, 'quiz');
+  /**
+   * 舞台停在別的場景（例如剛頒完獎）：切回問答，按了才看得到。有抽獎還沒揭曉時不切，免得把轉動中的抽獎蓋掉。
+   * 救場是操作的人蓋上的，要他自己收起；全黑只有換排行（show）才掀開，出題、公布、計分不會。
+   */
+  private async quizOnStage(state: RoomState, show: boolean): Promise<void> {
+    if (state.scene === 'quiz' || state.scene === 'hold' || state.draw?.phase === 'spinning') return;
+    if (state.scene === 'blackout' && !show) return;
+    await this.toScene(state, 'quiz');
   }
 
   /**
@@ -980,7 +985,7 @@ export class EventRoom extends DurableObject<Env> {
       await this.ctx.storage.put('state', state);
       this.sendTeamLocal(state);
       // 加減分只是改數字，不換畫面
-      if (command.cmd !== 'adjust' && !ended) await this.quizOnStage(state);
+      if (command.cmd !== 'adjust' && !ended) await this.quizOnStage(state, false);
       if (ended) await this.ensureAlarm(state.teamEndedAt! + DRAW_KEEP_MS + 1000);
       return { ok: true, view: teamView(rt, eventId, 'console') } as const;
     });
