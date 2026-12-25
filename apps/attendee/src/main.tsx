@@ -197,7 +197,10 @@ function WonPrize({ p, claim, compact, open, onToggle }: { p: Prize; claim: stri
   return (
     <div class="prize-fold" data-testid="attendee-prize" data-state="won">
       <button ref={strip} type="button" class="prize-strip" data-testid="prize-strip" aria-expanded={open} aria-controls={open ? `prize-${p.id}` : undefined} onClick={() => onToggle(!open)}>
-        <strong>恭喜中獎</strong><span class="prize-name">{p.prize}</span><span class="prize-more">{open ? '收起來' : '看兌獎 QR'}</span>
+        <span class="prize-lines" data-tagged={prizeSource(p.kind) !== null || undefined}>
+          <span class="prize-top"><strong>恭喜中獎</strong><Source kind={p.kind} /></span><span class="prize-name">{p.prize}</span>
+        </span>
+        <span class="prize-more">{open ? '收起來' : '看兌獎 QR'}</span>
       </button>
       {open && card}
     </div>
