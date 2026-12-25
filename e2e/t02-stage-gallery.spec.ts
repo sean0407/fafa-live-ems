@@ -221,10 +221,13 @@ for (const theme of THEMES) {
     if (SHOTS) writeFileSync(`${SHOTS}/b-measure-${theme}.json`, JSON.stringify(report, null, 1));
   });
 
-  test(`舞台樣張・${theme}：主辦主色換成各種顏色、加背景圖，每個畫面的字對比都在 4.5 以上`, async ({ page }) => {
+  test(`舞台樣張・${theme}：主辦主色換成各種顏色、加背景圖，每個畫面的字對比都在 4.5 以上`, async ({ page: first, context }) => {
     test.setTimeout(240_000);
-    await page.setViewportSize({ width: 1280, height: 720 });
+    let page = first;
     for (const primary of ['', '#123e9c', '#ffff00', '#ffffff', '#000000']) {
+      // 每種主色開新分頁：同一頁連開兩百次左右，瀏覽器偶爾會整頁載不出來
+      if (primary) { await page.close(); page = await context.newPage(); }
+      await page.setViewportSize({ width: 1280, height: 720 });
       for (const state of [...STATES, 'winners-3', 'winners-x-20']) {
         await open(page, { theme, state, primary, logo: '1', bg: primary === '#123e9c' ? '1' : '0', marks: '1' });
         const worst = await worstTextContrast(page.getByTestId('stage-scene'));

@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { expectMobileLayoutOk, paintsColor, worstTextContrast } from './helpers';
 
@@ -146,7 +147,7 @@ for (const width of [320, 375]) {
       // 朗讀的名稱要照著包含畫面上看得到的字（用語音說出畫面上的字也按得到）
       for (const b of await page.getByTestId('quiz-option').all()) {
         const [letter, text] = [await b.locator('.qopt-letter').innerText(), await b.locator('.qopt-text').innerText()];
-        expect(await b.getAttribute('aria-label')).toBe(`${letter} ${text}`);
+        await expect(b).toHaveAccessibleName(`${letter} ${text}`);
       }
       await expect(page.getByTestId('attendee-pass')).toHaveCount(0);
       await expect(page.getByTestId('look-band')).toHaveCount(0);
@@ -377,4 +378,13 @@ test('舊資料沒有主視覺：整頁照圓桌的顏色', async ({ page }) => 
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(249, 185, 198)');
   const worst = await worstTextContrast(page.getByTestId('attendee-page'));
   expect(worst.ratio, JSON.stringify(worst)).toBeGreaterThanOrEqual(4.5);
+});
+
+test('手機頁・作答：英文與中英混排的選項，自動無障礙檢查沒有問題', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openPhone(page, { theme: 'roundtable', scene: 'quiz', quiz: openQuestion(['Employee Stock Ownership Program', 'Customer Loyalty Program Upgrade 2027', '年度員工旅遊補助 Program 申請', '春酒']) });
+  await expect(page.getByTestId('quiz-option')).toHaveCount(4);
+  await expect(page.getByTestId('quiz-option').first()).toHaveAccessibleName('A Employee Stock Ownership Program');
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map((v) => `${v.id}：${v.nodes.map((n) => n.target.join(' ')).join('、')}`)).toEqual([]);
 });
