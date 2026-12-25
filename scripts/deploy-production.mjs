@@ -6,8 +6,9 @@
 //   → 同一個 commit 已經在測試環境 → Hyperdrive → migration 預演 → 資料庫可以用、沒有進行中或 3 小時內開始的活動 → 輸入確認文字。
 // 之後：建置 → 再確認一次程式與活動 → 套用 migration → 部署程式 → 線上讀回。migration 失敗就不部署程式。
 // * 真的要辦的活動（已開通、不是彩排）正在進行或 3 小時內開始就擋。沒有任何環境變數可以略過關卡。
-// * --emergency "<原因>"：現場已經壞掉、只能靠這次部署修好時才用。只放行「有活動」這一關；要輸入每一場活動的代碼，
-//   原因會印出來，也寫進 Cloudflare 的部署紀錄。不能和 --first 一起用。
+// * --emergency "<原因>"：現場已經壞掉、只能靠這次部署修好時才用。只放行「有活動」這一關；要輸入每一場活動的代碼；
+//   線上說有活動、資料庫卻列不出來時，要另外確認。原因、時間、版本、哪幾場在動手前先寫進這台電腦的紀錄檔，做完再記結果；
+//   原因也會寫進 Cloudflare 的部署紀錄。不能和 --first 一起用。
 // * --dry-run：只跑關卡並印出每一項的結果，不建置、不寫入任何東西。
 // * --first：第一次部署。Cloudflare 上沒有這個 Worker、資料庫也沒有任何資料，才接受。
 // * --after-restore：資料庫剛從備份還原，而且 db:restore-confirm 確認過。動手前先拿到這一次的資格，同時跑兩個只有一個拿得到；
@@ -19,7 +20,7 @@ import { appHyperdriveProblem, baseWranglerConfig, cloudflare, nearLine, product
 import { attempt, missingHeaders, scheduleCheck } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
 import { command, confirmText, gitWith, parseFlags, plainError, realIo, tail } from './ops/io.mjs';
-import { assertCiPassed, assertMain, assertOnStaging, confirmEvents, confirmTakeover, emergencyReason, guardEvents, productionConfig, restoreMode } from './ops/production.mjs';
+import { assertCiPassed, assertMain, assertOnStaging, confirmEvents, confirmMismatch, confirmTakeover, emergencyReason, guardEvents, productionConfig, recordEmergency, restoreMode } from './ops/production.mjs';
 import { claimDeploy, finishDeploy, holdsClaim } from './ops/restore-state.mjs';
 
 const undo = (head, applied) => [
@@ -92,7 +93,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   const held = await gate('資料庫可以用，沒有進行中或 3 小時內開始的活動', async () => {
     const now = await database(conn, (query) => guardEvents(io, production, query, mode, { takeover, emergency: reason !== null }));
     if (now.codes.length) return { value: now, detail: `有 ${now.codes.length} 場活動，緊急放行；執行時要輸入活動代碼` };
-    return { value: now, detail: now.blocked ? '線上說有活動，資料庫裡沒有真的要辦的；緊急放行' : reason ? '沒有活動擋著' : '' };
+    return { value: now, detail: now.mismatch ? '線上說有活動，資料庫查不到是哪一場；緊急放行，執行時要另外確認' : reason ? '沒有活動擋著' : '' };
   });
 
   if (dry) {
@@ -102,6 +103,7 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
 
   if (pending.length) io.log('這次會改資料庫：先確認今天已經備份過正式環境（npm run db:backup）。');
   if (held.codes.length) await confirmEvents(io, held.codes, '部署');
+  if (held.mismatch) await confirmMismatch(io);
   const previous = takeover ? await database(conn, (query) => confirmTakeover(io, production, query)) : null;
   await confirmText(io, `部署正式環境 ${sha.slice(0, 7)}`);
 
@@ -113,51 +115,64 @@ export async function deployProduction(argv, { io = realIo, load = loadConfig, d
   const secrets = await workerSecrets(io, production);
   const wranglerConfig = productionWranglerConfig(baseWranglerConfig(), production);
   let claim = null;
-  await database(conn, async (query) => {
-    // 緊急放行只放行剛才逐一確認過的那幾場
-    const now = await guardEvents(io, production, query, mode, { takeover, emergency: reason !== null });
-    if (now.codes.some((c) => !held.codes.includes(c)) || (now.blocked && !held.blocked && !held.codes.length)) throw new Error('確認之後，進行中的活動變了，正式環境沒有任何改動。請重新執行。');
-    const list = await plan(query);
-    if (JSON.stringify(list.map((f) => f.file)) !== JSON.stringify(pending.map((f) => f.file))) throw new Error('確認之後資料庫的 migration 變了，請重新執行。');
-    if (afterRestore) claim = await claimDeploy(query, sha, previous);
-    if (list.length) {
-      io.log(`套用 ${list.length} 個 migration……`);
-      await applyMigrations(io, conn, files, query).catch((e) => { throw new Error(`${plainError(e, values)}程式沒有部署，線上還是原本的版本。${afterRestore ? AGAIN : ''}`); });
-    }
-    if (claim) await holdsClaim(query, claim);
-  });
+  /** 緊急放行：把結果加進紀錄檔；一般部署沒有這個紀錄。step 是現在做到哪一步 */
+  let record = () => {};
+  let step = 'migration';
+  try {
+    await database(conn, async (query) => {
+      // 緊急放行只放行剛才逐一確認過的那幾場
+      const now = await guardEvents(io, production, query, mode, { takeover, emergency: reason !== null });
+      if (now.codes.some((c) => !held.codes.includes(c)) || (now.mismatch && !held.mismatch)) throw new Error('確認之後，進行中的活動變了，正式環境沒有任何改動。請重新執行。');
+      const list = await plan(query);
+      if (JSON.stringify(list.map((f) => f.file)) !== JSON.stringify(pending.map((f) => f.file))) throw new Error('確認之後資料庫的 migration 變了，請重新執行。');
+      if (reason) record = recordEmergency(io, production, { reason, commit: sha, scope: { codes: now.codes, mismatch: now.mismatch }, migrations: list.map((f) => f.file) });
+      if (afterRestore) claim = await claimDeploy(query, sha, previous);
+      if (list.length) {
+        io.log(`套用 ${list.length} 個 migration……`);
+        await applyMigrations(io, conn, files, query).catch((e) => { throw new Error(`${plainError(e, values)}程式沒有部署，線上還是原本的版本。${afterRestore ? AGAIN : ''}`); });
+      }
+      if (claim) await holdsClaim(query, claim);
+    });
 
-  io.log('部署程式……');
-  const deploy = wranglerDeploy(io, { config: production, environment: 'production', wranglerConfig, secrets, head: sha, note: reason ? `緊急：${reason}` : '' });
-  if (deploy.status !== 0) {
-    io.log(tail(deploy, values));
-    throw new Error(`wrangler deploy 失敗，線上應該還是原本的版本${pending.length ? '，但 migration 已經套用' : ''}。用 check:env 確認後再決定重試或撤回。${claim ? AGAIN : ''}`);
-  }
-
-  // 自訂網域第一次生效要等憑證，給久一點
-  const back = await readBackUntil(io, production.url, sha, mode === 'first' ? 40 : 10, deploy);
-  const missing = missingHeaders(back.headers);
-  const checks = [
-    { name: '線上就是這個 commit', ok: back.version === sha, detail: back.version === sha ? '' : `線上版本：${typeof back.version === 'string' ? back.version.slice(0, 7) : '讀不到'}` },
-    { name: '後台頁面打得開', ok: back.page, detail: '' },
-    ...await Promise.all([['/', '官網'], ['/live/', '控台']].map(([path, name]) => attempt(`${name}頁面打得開`, async () => ({ ok: (await io.fetch(`${production.url}${path}`)).status === 200, detail: '' })))),
-    { name: '安全標頭齊全', ok: missing.length === 0, detail: missing.length ? `少了 ${missing.join('、')}` : '' },
-    { name: '新版連得到資料庫', ok: back.database, detail: '' },
-    await attempt('排程有在跑', () => database(conn, (query) => scheduleCheck(io, production, query, { first: mode !== 'normal' })), values),
-  ];
-  for (const c of checks) io.log(`${c.ok ? '通過' : '沒過'}　${c.name}${c.detail ? `：${c.detail}` : ''}`);
-  io.log(nearLine(back.near));
-  if (checks.some((c) => !c.ok)) {
-    io.log(`部署失敗：程式已經送上去，但讀回有 ${checks.filter((c) => !c.ok).length} 項不對。\n${claim ? AGAIN : undo(sha, pending)}`);
-    return 1;
-  }
-  if (claim) {
-    try { await database(conn, (query) => finishDeploy(query, claim)); } catch (e) {
-      throw new Error(`程式已經部署，讀回都正常，但沒辦法記下「還原後已經部署過」：${plainError(e, values)}${AGAIN}`);
+    step = 'deploy';
+    io.log('部署程式……');
+    const deploy = wranglerDeploy(io, { config: production, environment: 'production', wranglerConfig, secrets, head: sha, note: reason ? `緊急：${reason}` : '' });
+    if (deploy.status !== 0) {
+      io.log(tail(deploy, values));
+      throw new Error(`wrangler deploy 失敗，線上應該還是原本的版本${pending.length ? '，但 migration 已經套用' : ''}。用 check:env 確認後再決定重試或撤回。${claim ? AGAIN : ''}`);
     }
+
+    step = 'check';
+    // 自訂網域第一次生效要等憑證，給久一點
+    const back = await readBackUntil(io, production.url, sha, mode === 'first' ? 40 : 10, deploy);
+    const missing = missingHeaders(back.headers);
+    const checks = [
+      { name: '線上就是這個 commit', ok: back.version === sha, detail: back.version === sha ? '' : `線上版本：${typeof back.version === 'string' ? back.version.slice(0, 7) : '讀不到'}` },
+      { name: '後台頁面打得開', ok: back.page, detail: '' },
+      ...await Promise.all([['/', '官網'], ['/live/', '控台']].map(([path, name]) => attempt(`${name}頁面打得開`, async () => ({ ok: (await io.fetch(`${production.url}${path}`)).status === 200, detail: '' })))),
+      { name: '安全標頭齊全', ok: missing.length === 0, detail: missing.length ? `少了 ${missing.join('、')}` : '' },
+      { name: '新版連得到資料庫', ok: back.database, detail: '' },
+      await attempt('排程有在跑', () => database(conn, (query) => scheduleCheck(io, production, query, { first: mode !== 'normal' })), values),
+    ];
+    for (const c of checks) io.log(`${c.ok ? '通過' : '沒過'}　${c.name}${c.detail ? `：${c.detail}` : ''}`);
+    io.log(nearLine(back.near));
+    if (checks.some((c) => !c.ok)) {
+      record({ result: 'failed', failedAt: step });
+      io.log(`部署失敗：程式已經送上去，但讀回有 ${checks.filter((c) => !c.ok).length} 項不對。\n${claim ? AGAIN : undo(sha, pending)}`);
+      return 1;
+    }
+    if (claim) {
+      try { await database(conn, (query) => finishDeploy(query, claim)); } catch (e) {
+        throw new Error(`程式已經部署，讀回都正常，但沒辦法記下「還原後已經部署過」：${plainError(e, values)}${AGAIN}`);
+      }
+    }
+    record({ result: 'ok' });
+    io.log(`正式環境已部署 commit ${sha.slice(0, 7)}，讀回都正常。`);
+    return 0;
+  } catch (e) {
+    record({ result: 'failed', failedAt: step });
+    throw e;
   }
-  io.log(`正式環境已部署 commit ${sha.slice(0, 7)}，讀回都正常。`);
-  return 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await command(() => deployProduction(process.argv.slice(2)));

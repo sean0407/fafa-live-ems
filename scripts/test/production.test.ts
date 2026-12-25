@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,8 @@ import { AUTH_LIMITS, authProblems, hiddenFromSearch, OTP, workerCrons, workerNa
 import { assertSeparate, loadConfig, parseConfig } from '../ops/env-config.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { absolutePaths, nearConfigs, productionWranglerConfig, wranglerDeploy } from '../ops/deploy.mjs';
+// @ts-expect-error 腳本是 .mjs，沒有型別
+import { realIo } from '../ops/io.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { CI_JOBS } from '../ops/production.mjs';
 import { bindings, fakeDatabase, fakeIo, HEAD, OLD, OLDER, production, restored, SECRETS, staging, type World, world } from './ops-fakes';
@@ -70,6 +72,7 @@ describe('正式環境設定檔', () => {
     const config = loadConfig('production');
     expect(config.secret('dbPassword')).toBe('pw');
     expect(config.caPath).toBe(join(dir, 'ca.pem'));
+    expect(config.logPath).toBe(join(dir, 'production-emergency.jsonl'));
     expect(() => config.secret('roomSecret')).toThrow('正式環境設定檔的 secretFiles 少了 roomSecret。');
   });
 
@@ -257,6 +260,96 @@ describe('部署正式環境', () => {
     it('確認之後活動結束了：照樣部署', async () => {
       w.onBuild = () => { w.db.events = []; w.guard = { ok: true, reason: null }; };
       expect((await go()).code).toBe(0);
+    });
+
+    describe('線上說有活動，資料庫卻列不出來', () => {
+      const GAP = '線上說有活動，資料庫查不到，確定要部署';
+      beforeEach(() => { w.db.events = []; w.answers = [GAP, `部署正式環境 ${HEAD.slice(0, 7)}`]; });
+
+      it('先說清楚兩邊不一樣，另外確認過才繼續', async () => {
+        const r = await go();
+        expect(r.code, r.out).toBe(0);
+        expect(w.asked[0]).toContain(GAP);
+        expect(r.out).toMatch(/兩邊說的不一樣.*還原/s);
+        expect(w.logged[0]).toMatchObject({ scope: { codes: [], mismatch: true } });
+      });
+
+      it('沒有照著確認就停，什麼都沒改', async () => {
+        w.answers[0] = '';
+        const r = await go();
+        expect([r.code, r.out]).toEqual([1, expect.stringMatching(/確認文字不對/)]);
+        expect(changes()).toEqual([]);
+        expect(w.logged).toEqual([]);
+      });
+
+      it('確認過代碼之後才變成這樣：不沿用剛才的確認，停下來', async () => {
+        w.db.events = [LIVE];
+        w.guard = { ok: true, reason: null };
+        w.answers[0] = 'abc123';
+        w.onBuild = () => { w.db.events = []; w.guard = { ok: false, reason: '有活動' }; };
+        const r = await go();
+        expect([r.code, r.out]).toEqual([1, expect.stringMatching(/進行中的活動變了/)]);
+        expect(changes()).toEqual([]);
+      });
+
+      it('預演：說出不一樣，提醒執行時要另外確認', async () => {
+        const r = await go('--dry-run');
+        expect([r.code, r.out]).toEqual([0, expect.stringMatching(/線上說有活動，資料庫查不到.*另外確認/)]);
+        expect([w.asked, w.logged]).toEqual([[], []]);
+      });
+    });
+
+    describe('留在這台電腦的紀錄', () => {
+      it('第一個會改到正式環境的步驟之前就寫好：原因、時間、版本、哪幾場；做完再記結果', async () => {
+        expect((await go()).code).toBe(0);
+        expect(w.logged).toEqual([
+          { at: w.now.toISOString(), action: 'deploy', id: expect.any(String), step: 'start', commit: HEAD, reason: WHY, scope: { codes: ['abc123'], mismatch: false }, migrations: ['00000000000002_b.sql'] },
+          { at: w.now.toISOString(), action: 'deploy', id: w.logged[0]!.id, step: 'end', commit: HEAD, result: 'ok' },
+        ]);
+        expect(w.calls.indexOf('寫緊急放行紀錄')).toBeLessThan(w.calls.indexOf(changes()[0]!));
+        for (const s of SECRETS) expect(JSON.stringify(w.logged)).not.toContain(s);
+      });
+
+      it.each<[string, (x: World) => void, string]>([
+        ['migration 失敗', (x) => { x.pushFails = 'real'; }, 'migration'],
+        ['程式送不上去', (x) => { x.wranglerStatus = 1; }, 'deploy'],
+        ['讀回不對', (x) => { x.pages['/live/'] = 500; }, 'check'],
+      ])('沒成功也記，寫停在哪一步：%s', async (_name, change, failedAt) => {
+        change(w);
+        expect((await go()).code).toBe(1);
+        expect(w.logged).toHaveLength(2);
+        expect(w.logged[1]).toMatchObject({ step: 'end', result: 'failed', failedAt });
+      });
+
+      it('紀錄寫不進去：什麼都不改', async () => {
+        w.logFailsFrom = 0;
+        const r = await go();
+        expect([r.code, r.out]).toEqual([1, expect.stringMatching(/紀錄.*寫不進去.*沒有任何改動/)]);
+        expect(changes()).toEqual([]);
+      });
+
+      it('做完了但結果記不下來：說出來，不改變部署的結果', async () => {
+        w.logFailsFrom = 1;
+        const r = await go();
+        expect([r.code, r.out]).toEqual([0, expect.stringMatching(/結果沒有記進/)]);
+      });
+
+      it('一般部署不寫這個紀錄', async () => {
+        w.db.events = []; w.guard = { ok: true, reason: null }; w.answers = [`部署正式環境 ${HEAD.slice(0, 7)}`];
+        expect((await run(deployProduction)).code).toBe(0);
+        expect(w.logged).toEqual([]);
+      });
+
+      it('紀錄檔放在設定檔旁邊，一行一筆，只有自己能讀，寫過的不會蓋掉', () => {
+        const at = mkdtempSync(join(tmpdir(), 'fafa-log-'));
+        try {
+          const file = join(at, 'x.jsonl');
+          realIo.append(file, '{"a":1}');
+          realIo.append(file, '{"a":2}');
+          expect(readFileSync(file, 'utf8')).toBe('{"a":1}\n{"a":2}\n');
+          expect(statSync(file).mode & 0o777).toBe(0o600);
+        } finally { rmSync(at, { recursive: true, force: true }); }
+      });
     });
 
     it('預演：不問代碼，說執行時要輸入幾場；第一次部署不能用', async () => {

@@ -1,8 +1,9 @@
+import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { chainRecord, CHAIN_START, encodeSyncCode, makeSyncFile, type StationSnapshot } from '@fafa/core';
-import { openNow, sigHash } from '../src/station-offline';
-import type { StationLocal } from '../src/station-store';
+import { chainRecord, CHAIN_START, encodeSyncCode, makeSyncFile, mergeStationHere, type StationSnapshot } from '@fafa/core';
+import { addWalkIn, openNow, sigHash, stationFile } from '../src/station-offline';
+import { appendRecord, applySynced, closeStation, readStation, savePack, type StationLocal, type StationPack } from '../src/station-store';
 import { placeSnapshot, readStationSync } from '../src/station-sync';
 
 // T15：報到站的 PIN 鎖、離線時能不能報到的判斷、控台收同步碼與同步檔的規則。
@@ -170,5 +171,84 @@ describe('控台收同步碼與同步檔（AC-OFF-04）', () => {
     expect(afterCode[device]).toMatchObject({ n: 2, via: 'code', ids: [1, 2], walkIns });
     const afterFile = placeSnapshot(afterCode, snap(3, [1, 2], 'file', []))!;
     expect(afterFile[device]!.walkIns).toEqual([]);
+  });
+});
+
+const syncKey = Buffer.from(new Uint8Array(32).fill(7)).toString('base64url');
+let made = 0;
+/** 這台存好一場活動的名單：三個人，3 號伺服器說已報到 */
+async function saved(): Promise<string> {
+  const code = `st${++made}`;
+  await savePack(code, {
+    v: 1, at: new Date().toISOString(),
+    event: { id: 'e1', code, name: '尾牙', date: '2099-01-22', status: 'checkin_open', opensAt: null, rosterVersion: 1, codeFloor: 0 },
+    station: { id: 's1', label: '入口／手機 A' }, look: {} as StationPack['look'], syncKey,
+    roster: ['甲一', '乙二', '丙三'].map((n, i) => ({ i: `a${i + 1}`, s: i + 1, n, e: null, d: null, t: null, f: null, h: 'h' })),
+    here: [[3, 100]],
+  }, null, { wipes: 0, rev: null });
+  return code;
+}
+const uuid = () => crypto.randomUUID();
+const record = (code: string, s: number, kind: 'checkin' | 'cancel' = 'checkin') => appendRecord(code, uuid(), () => ({ kind, method: 'search', at: new Date().toISOString(), since: 0, s }));
+
+describe('離線時現場新增的同名確認', () => {
+  it('兩個分頁同時新增同名的人：只會記一位，另一個要先問', async () => {
+    const code = await saved();
+    const got = await Promise.all([addWalkIn(code, uuid(), { name: '陳來賓', same: 'ask' }), addWalkIn(code, uuid(), { name: '陳來賓', same: 'ask' })]);
+    expect(got.map((r) => r.kind).sort()).toEqual(['ok', 'same_name']);
+    expect((await readStation(code)).records).toHaveLength(1);
+  });
+  it('只有明確選「另外新增」才略過；同一個編號重送不再問', async () => {
+    const code = await saved();
+    expect(await addWalkIn(code, uuid(), { name: '甲一' })).toMatchObject({ kind: 'same_name', rows: [{ id: 'a1' }] });
+    const id = uuid();
+    expect(await addWalkIn(code, id, { name: '甲一', same: 'new' })).toMatchObject({ kind: 'ok' });
+    expect(await addWalkIn(code, id, { name: '甲一', same: 'ask' })).toMatchObject({ kind: 'ok' });
+    expect((await readStation(code)).records).toHaveLength(1);
+  });
+});
+
+describe('只剩沒上傳的紀錄時匯出同步檔', () => {
+  it('不含名單，也不取代控台先前收下的那一份：先前算已報到的人都還在', async () => {
+    const code = await saved();
+    const sent = (await record(code, 1)).record!;
+    await applySynced(code, [{ id: sent.id, result: 'ok' }], { here: [[1, 200], [3, 100]], status: 'live', opensAt: null }, null);
+    const read = async () => {
+      const f = (await stationFile(code))!;
+      const snap = await readStationSync(syncKey, code, f.text);
+      if ('error' in snap) throw new Error(snap.error);
+      return { f, snap };
+    };
+    const full = await read();
+    expect(full.snap.ids).toEqual([1, 3]);
+    let stations = placeSnapshot({}, full.snap)!;
+    await record(code, 2);
+    await record(code, 3, 'cancel');
+    await addWalkIn(code, uuid(), { name: '陳來賓', same: 'ask' });
+    expect(await closeStation(code)).toBe(3);
+
+    const rest = await read();
+    expect(rest.snap).toMatchObject({ ids: [2], gone: [3], walkIns: [{ name: '陳來賓' }] });
+    for (const n of ['甲一', '乙二', '丙三']) expect(rest.f.text).not.toContain(n);
+    stations = placeSnapshot(stations, rest.snap)!;
+    const byShort = new Map([[1, 'a1'], [2, 'a2'], [3, 'a3']]);
+    // 伺服器先前說 3 號已報到；1 號只有先前那一份同步檔知道
+    expect([...mergeStationHere(['a3'], byShort, Object.values(stations)).here].sort()).toEqual(['a1', 'a2']);
+    // 上傳過的取消不算：他後來又報到了沒有，這台已經不知道
+    expect(rest.f.text).not.toContain(sent.id);
+    // 再匯出一次：取代同一份，不會越疊越多
+    expect(Object.keys(placeSnapshot(stations, (await read()).snap)!)).toHaveLength(2);
+  });
+  it('到期、還沒整理過：上傳過的取消不會被當成現在沒報到', async () => {
+    const code = await saved();
+    const gone = (await record(code, 3, 'cancel')).record!;
+    const back = (await record(code, 3)).record!;
+    await applySynced(code, [{ id: gone.id, result: 'ok' }, { id: back.id, result: 'ok' }], { here: [[3, 300]], status: 'live', opensAt: null }, null);
+    await record(code, 1);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2099-01-25T00:00:00') });
+    try {
+      const f = JSON.parse((await stationFile(code))!.text) as { ids: number[]; gone: number[]; records: unknown[] };
+      expect([f.ids, f.gone, f.records.length]).toEqual([[1], [], 1]);
+    } finally { vi.useRealTimers(); }
   });
 });

@@ -166,10 +166,26 @@ function isHeaderRow(row: string[], header: string[], known: Set<number>): boole
   return sure;
 }
 
+const SECRET_WORDS = [...HEADER_SYNONYMS.verifyCode.map(key), '密碼', '通關碼', '通行碼', 'password', 'passcode', 'pincode'];
 /** 標題看起來是驗證碼或密碼的欄（可能不只一欄）。內容不顯示在畫面上，也不能當成別的欄位匯入。 */
 export function secretColumns(header: readonly (string | undefined)[]): number[] {
-  const words = [...HEADER_SYNONYMS.verifyCode.map(key), '密碼', '通關碼', '通行碼', 'password', 'passcode', 'pincode'];
-  return header.flatMap((h, i) => { const k = key(h ?? ''); return k === 'pin' || words.some((w) => k.includes(w)) ? [i] : []; });
+  return header.flatMap((h, i) => { const k = key(h ?? ''); return k === 'pin' || SECRET_WORDS.some((w) => k.includes(w)) ? [i] : []; });
+}
+
+/**
+ * 整份檔案裡，任何一個可能是欄名列的列標成驗證碼或密碼的欄。欄名列換成別列之後，這幾欄還是不顯示、不能當成別的欄位。
+ * 正好寫著「驗證碼」「密碼」的一律算；「報到驗證碼(舊)」這種包含的，同一列要另外有「姓名」欄才算（大標題、備註裡剛好有這幾個字不算）。
+ * 開檔案時算一次就記著：之後在畫面上改掉或刪掉那一列，也不會解除。
+ */
+export function secretColumnsInFile(table: Table): number[] {
+  const out = new Set<number>();
+  for (const row of table.slice(0, HEADER_SCAN)) {
+    const keys = row.map((v) => key(v ?? ''));
+    for (const c of secretColumns(row)) {
+      if (keys[c] === 'pin' || SECRET_WORDS.includes(keys[c]!) || keys.some((k, i) => i !== c && (NAME_WORDS.has(k) || k.includes('姓名')))) out.add(c);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 /** 有內容的欄數：檔案尾端常帶著一大串空白欄，不算。 */
@@ -181,11 +197,11 @@ export function tableWidth(table: Table): number {
 
 /**
  * 驗證碼不能存進其他欄位：原文會顯示在畫面上、跟著匯出。兩種情況都擋：和別的欄位對應到檔案的同一欄；
- * 標題寫著驗證碼的那一欄被當成別的欄位（給 header 才查得到）。
+ * 標題寫著驗證碼的那一欄被當成別的欄位（給 header 才查得到；known 是檔案裡其他列標過的欄，見 secretColumnsInFile）。
  * 有的話回傳說明（只寫欄位名稱與第幾欄，不寫內容），沒有回傳 null。
  */
-export function verifyCodeConflict(mapping: Mapping, header: readonly (string | undefined)[] = []): string | null {
-  const secret = secretColumns(header);
+export function verifyCodeConflict(mapping: Mapping, header: readonly (string | undefined)[] = [], known: readonly number[] = []): string | null {
+  const secret = [...secretColumns(header), ...known];
   for (const column of new Set([...(mapping.verifyCode === null ? [] : [mapping.verifyCode]), ...secret])) {
     const others = ROSTER_FIELDS.filter((f) => f !== 'verifyCode' && mapping[f] === column);
     if (others.length === 0) continue;
@@ -248,17 +264,22 @@ export interface RowProblem {
   other?: number;
 }
 
+/** 要主辦看一眼的字。unshowable：造字或亂碼，顯示不出來；replaced：舊系統的造字被解成別的字，看起來正常但可能不對 */
+export interface RowNotice extends RowProblem { field: RosterField; kind: 'unshowable' | 'replaced' }
+
 export interface RosterBuild {
   rows: RosterRow[];
   /** rows[i] 在檔案裡的列號 */
   lines: number[];
   problems: RowProblem[];
   /** 要主辦看一眼的提醒，不擋匯入 */
-  notices: RowProblem[];
+  notices: RowNotice[];
   /** 整列正好是欄名、所以略過的列 */
   repeated: number[];
   /** 在 Excel 是隱藏的、有內容的列（要不要匯入看 withHidden） */
   hidden: number[];
+  /** 只差大小寫的標籤：一組一個標籤，每種寫法在哪幾列（多的在前）。抽獎條件比對標籤時大小寫要一樣，所以提醒主辦，不自動改 */
+  tagCases: { form: string; lines: number[] }[][];
 }
 
 export interface RosterOptions {
@@ -269,6 +290,10 @@ export interface RosterOptions {
   withHidden?: boolean;
   /** 由合併儲存格帶下來的格子（Sheet.carried） */
   carried?: readonly string[];
+  /** 檔案裡標過驗證碼或密碼的欄（secretColumnsInFile） */
+  secret?: readonly number[];
+  /** 舊系統的造字被解成的字（decodeText 的 replaced） */
+  replaced?: readonly string[];
 }
 
 /** 造字（私用區）或亂碼（U+FFFD）：別台電腦與大螢幕顯示不出來 */
@@ -284,18 +309,18 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
   const rows: RosterRow[] = [];
   const lines: number[] = [];
   const problems: RowProblem[] = [];
-  const notices: RowProblem[] = [];
+  const notices: RowNotice[] = [];
   const repeated: number[] = [];
   const hidden: number[] = [];
   const headerRow = options.header ?? 0;
   const header = table[headerRow] ?? [];
-  const conflict = verifyCodeConflict(mapping, header);
-  if (conflict) return { rows, lines, problems: [{ line: 0, message: conflict }], notices, repeated, hidden };
+  const conflict = verifyCodeConflict(mapping, header, options.secret);
+  if (conflict) return { rows, lines, problems: [{ line: 0, message: conflict }], notices, repeated, hidden, tagCases: [] };
   const known = new Set(Object.values(guessMapping(header)).filter((c) => c !== null));
   const hiddenLines = new Set(options.hidden);
   const carried = new Set(options.carried);
-  /** 標籤第一次出現的寫法：抽獎條件比對標籤時大小寫要一樣 */
-  const tagForms = new Map<string, string>();
+  /** 標籤（不分大小寫）→ 每種寫法在哪幾列 */
+  const tagForms = new Map<string, Map<string, number[]>>();
   const kept = new Set(touched);
   const seen = new Map<string, number>();
   const seenCodes = new Map<string, number>();
@@ -353,14 +378,19 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
     if (note.length > LIMITS.note) bad('備註超過 200 個字。', 'note');
 
     for (const [field, text] of [['name', name], ['department', department]] as const) {
-      if (UNSHOWABLE.test(text)) notices.push({ line, field, message: `${ROSTER_FIELD_LABELS[field]}有顯示不出來的字。` });
+      if (UNSHOWABLE.test(text)) notices.push({ line, field, kind: 'unshowable', message: `${ROSTER_FIELD_LABELS[field]}有顯示不出來的字。` });
+      // 看整理之前的原文：整理時 ① 會變成 1，拿整理後的比會把每個 1 都算進去
+      const original = raw[mapping[field] ?? -1] ?? '';
+      if (options.replaced?.some((c) => original.includes(c))) notices.push({ line, field, kind: 'replaced', message: `${ROSTER_FIELD_LABELS[field]}有舊系統的造字，可能變成別的字。` });
     }
 
-    const tags = [...new Set(cell(raw, 'tags').split(/[,，、;；|]/).map(tidyTag).filter(Boolean).map((t) => {
-      const k = t.toLowerCase();
-      if (!tagForms.has(k)) tagForms.set(k, t);
-      return tagForms.get(k)!;
-    }))];
+    const tags = [...new Set(cell(raw, 'tags').split(/[,，、;；|]/).map(tidyTag).filter(Boolean))];
+    for (const t of tags) {
+      const forms = tagForms.get(t.toLowerCase()) ?? new Map<string, number[]>();
+      const at = forms.get(t);
+      if (at) at.push(line); else forms.set(t, [line]);
+      tagForms.set(t.toLowerCase(), forms);
+    }
     if (tags.length > 10 || tags.join(',').length > 200) bad('標籤太多（最多 10 個，合計 200 個字以內）。', 'tags');
 
     if (containsTwId([employeeNo, name, department, tableLabel, diet, note, ...tags].filter(Boolean).join(' | '))) {
@@ -404,7 +434,9 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
     }
   }
   if (rows.length > ROSTER_MAX_ROWS) problems.unshift({ line: 0, message: `名單有 ${rows.length} 人，超過一次匯入的上限 ${ROSTER_MAX_ROWS} 人。` });
-  return { rows, lines, problems, notices, repeated, hidden };
+  const tagCases = [...tagForms.values()].filter((f) => f.size > 1)
+    .map((f) => [...f].map(([form, at]) => ({ form, lines: at })).sort((x, y) => y.lines.length - x.lines.length));
+  return { rows, lines, problems, notices, repeated, hidden, tagCases };
 }
 
 /**

@@ -1,6 +1,6 @@
 // 維運工具對外的動作都經過這裡：跑其他程式、連網路、問問題、輸出。測試換成假的，就不會真的連外。
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { closeSync, fchmodSync, fsyncSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -13,6 +13,16 @@ export const expandPath = (p, base = process.cwd()) => resolve(base, p.replace(/
 
 /** 寫一個新檔：只有自己能讀；同名的檔案或捷徑已經存在就停，不覆寫、不跟著捷徑走。 */
 export const writeNew = (path, data) => writeFileSync(path, data, { flag: 'wx', mode: 0o600 });
+
+/** 在檔案最後加一行（沒有就建立，只有自己能讀），確定寫進硬碟才回來：之後就算當掉，這一行也還在。 */
+export function append(path, line) {
+  const fd = openSync(path, 'a', 0o600);
+  try {
+    fchmodSync(fd, 0o600);
+    writeSync(fd, `${line}\n`);
+    fsyncSync(fd);
+  } finally { closeSync(fd); }
+}
 
 /**
  * 輸出前遮掉不該出現的內容：已知的值（帳號代號、專案代號、金鑰……）加上看起來像編號、信箱、連線字串的字。
@@ -56,6 +66,7 @@ async function ask(question) {
 export const realIo = {
   run,
   ask,
+  append,
   fetch: (url, init) => fetch(url, { signal: AbortSignal.timeout(20_000), ...init }),
   sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }),
   now: () => new Date(),

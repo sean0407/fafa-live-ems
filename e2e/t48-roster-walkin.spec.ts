@@ -1,7 +1,7 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { strToU8, zipSync } from 'fflate';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, openStationOffline } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, openStationOffline } from './helpers';
 
 // 名單匯入：欄名列、隱藏的列、合併儲存格、顯示不出來的字、已經得獎的人；現場新增：同名確認（線上與離線）。
 // 每個畫面都用長姓名、長部門、很多列量 320、375、390、1366 四種寬度。設 SHOTS=資料夾 會存截圖。
@@ -10,9 +10,9 @@ const WIDTHS = [320, 375, 390, 1366];
 const DEPT = '亞太區企業客戶暨策略夥伴發展事業群第二處';
 const LONG = '歐陽上官慕容諸葛司徒夏侯皇甫尉遲公孫令狐';
 
-async function everyWidth(page: Page, name: string, look?: () => Promise<void>): Promise<void> {
+async function everyWidth(page: Page, name: string, look?: () => Promise<void>, widths = WIDTHS): Promise<void> {
   const before = page.viewportSize();
-  for (const width of WIDTHS) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: width < 500 ? 780 : 860 });
     await expectMobileLayoutOk(page);
     await look?.();
@@ -199,5 +199,227 @@ test('現場新增：名單上有同名的人先選是不是同一位；離線�
   await expect(s.getByTestId('result')).toContainText('請輸入姓名');
   await ctx.setOffline(false);
   await expect.poll(() => count('王小明'), { timeout: 60_000 }).toBe(4);
+  await ctx.close();
+});
+
+test('名單匯入：標籤照原本的大小寫、有不同寫法時提醒；換了欄名列，驗證碼那一欄還是遮住、不能當成別的欄位', async ({ page }) => {
+  test.setTimeout(180_000);
+  await loginAndCreateOrg(page);
+  await createEvent(page, '標籤與驗證碼測試');
+  await openAdmin(page, 'roster');
+  const file = page.getByLabel('選擇名單檔案');
+  const cases = page.getByTestId('tag-cases');
+  await file.setInputFiles(csvFile('標籤.csv', [['姓名', '部門', '標籤'],
+    ...Array.from({ length: 12 }, (_, i) => [`${LONG}${i + 1}`, DEPT, i === 9 ? 'vip' : i === 10 ? 'Vip、LongServiceAward' : 'VIP、longserviceaward'])]));
+  await expect(cases).toContainText('標籤大小寫不同，會當成不同的標籤：「VIP」「vip」「Vip」、「longserviceaward」「LongServiceAward」。');
+  await expect(page.getByLabel('第 11 列標籤')).toHaveValue('vip');
+  await everyWidth(page, 'import-tag-cases');
+  // 說明框在每種寬度下各自打開（開著改視窗寬度時，框要等瀏覽器通知才重新定位，那一瞬間量不準）
+  const help = cases.getByRole('button', { name: '標籤大小寫說明' });
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: width < 500 ? 780 : 860 });
+    await help.click();
+    await expect(cases.getByTestId('help-tip')).toContainText('「vip」在第 11 列');
+    await everyWidth(page, 'import-tag-cases-help', undefined, [width]);
+    await page.keyboard.press('Escape');
+  }
+  await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeEnabled();
+  // 改成同一種寫法就不再提醒
+  await page.getByLabel('第 11 列標籤').fill('VIP');
+  await page.getByLabel('第 12 列標籤').fill('VIP、longserviceaward');
+  await expect(cases).toHaveCount(0);
+
+  await page.getByRole('button', { name: '選別的檔案' }).click();
+  await file.setInputFiles(csvFile('驗證碼.csv', [['尾牙名單', ''], ['姓名', '驗證碼'], ['甲', 'TREE88'], ['乙', 'LAKE77']]));
+  await expect(page.getByLabel('B 欄是什麼')).toHaveValue('verifyCode');
+  await page.getByRole('button', { name: '改用第 1 列' }).click();
+  await page.getByLabel('A 欄是什麼').selectOption('name');
+  await expect(page.locator('body')).not.toContainText('TREE88');
+  await page.getByLabel('B 欄是什麼').selectOption('note');
+  await expect(page.getByText('不能當成「備註」')).toBeVisible();
+  await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeDisabled();
+  expect(await page.locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value).join())).not.toContain('TREE88');
+  await everyWidth(page, 'import-secret-column');
+});
+
+test('名單匯入：舊版 CSV（Big5）裡公司自己造的字會變成別的字，列出來請主辦確認，不擋匯入；超過購買人數時請主辦聯絡', async ({ page }) => {
+  test.setTimeout(180_000);
+  await loginAndCreateOrg(page);
+  await createEvent(page, '造字與人數測試');
+  const eventId = (await dbAdmin("select id from events where name = '造字與人數測試' order by created_at desc limit 1"))[0]!.id as string;
+  await openAdmin(page, 'roster');
+  const file = page.getByLabel('選擇名單檔案');
+  // 姓名,部門 / 王〔造字〕明,A / 王小明,A
+  await file.setInputFiles({ name: '舊版.csv', mimeType: 'text/csv', buffer: Buffer.from([0xa9, 0x6d, 0xa6, 0x57, 0x2c, 0xb3, 0xa1, 0xaa, 0xf9, 0x0a, 0xa4, 0xfd, 0xfa, 0x40, 0xa9, 0xfa, 0x2c, 0x41, 0x0a, 0xa4, 0xfd, 0xa4, 0x70, 0xa9, 0xfa, 0x2c, 0x41, 0x0a]) });
+  await expect(page.getByTestId('replaced-chars')).toContainText('第 2 列有舊系統的造字，可能變成別的字');
+  await expect(page.getByLabel('第 2 列姓名')).toHaveValue('王\u{20547}明');
+  await expect(page.getByText('第 2 列：姓名有舊系統的造字')).toBeVisible();
+  await expect(page.getByRole('button', { name: '上傳並預覽' })).toBeEnabled();
+  await everyWidth(page, 'import-replaced-chars');
+  await page.getByLabel('第 2 列姓名').fill('王大明');
+  await expect(page.getByTestId('replaced-chars')).toHaveCount(0);
+
+  await dbAdmin('update events set activated_at = now(), attendee_limit = 1 where id = $1', [eventId]);
+  await page.getByRole('button', { name: '上傳並預覽' }).click();
+  await expect(page.getByTestId('over-limit')).toContainText('請減少名單；要提高上限，請與我們聯絡。');
+  await everyWidth(page, 'import-over-limit');
+});
+
+/** 建一場開放報到的活動與報到站連結，回傳開站的方法 */
+async function withStation(page: Page, name: string, people: string[]) {
+  await loginAndCreateOrg(page);
+  await createEvent(page, name);
+  for (const n of people) await addAttendee(page, { name: n });
+  const eventId = (await dbAdmin('select id from events where name = $1 order by created_at desc limit 1', [name]))[0]!.id as string;
+  await openAdmin(page, 'live');
+  await page.getByRole('button', { name: '開放報到' }).click();
+  await page.getByRole('button', { name: '確定開放報到' }).click();
+  await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
+  const link = async (label: string) => {
+    await page.getByLabel('站別名稱').fill(label);
+    await page.getByRole('button', { name: '建立連結' }).click();
+    await expect(page.getByTestId('new-link')).toContainText(`「${label}」`);
+    return { url: await page.getByTestId('new-link-url').inputValue(), pin: (await page.getByTestId('new-link-pin').textContent())! };
+  };
+  const enter = async (s: Page, l: { url: string; pin: string }) => {
+    await s.goto(l.url);
+    await s.getByLabel('這台裝置的名稱').fill('手機 A');
+    await s.getByLabel('PIN（6 位數字）').fill(l.pin);
+    await s.getByRole('button', { name: '進入報到站' }).click();
+    await expect(s.getByTestId('station-header')).toBeVisible();
+  };
+  return { eventId, link, enter };
+}
+
+test('現場新增：送出期間欄位鎖住；「另外新增」用的是被問的那一份，改了任何一欄就重問', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { eventId, link, enter } = await withStation(page, '現場新增鎖欄測試', ['王小明']);
+  const ctx = await page.context().browser()!.newContext({ viewport: { width: 375, height: 780 } });
+  const s = await ctx.newPage();
+  await enter(s, await link('入口'));
+  await s.getByRole('button', { name: '現場新增', exact: true }).click();
+  let release = () => {};
+  const held = new Promise<void>((ok) => { release = ok; });
+  await s.route('**/walk-in', async (route) => { await held; await route.continue(); });
+  await s.getByLabel('姓名').fill('王小明');
+  await s.getByLabel('桌次（選填）').fill('A1');
+  await s.getByRole('button', { name: '新增並報到' }).click();
+  await expect(s.getByLabel('姓名')).toBeDisabled();
+  await expect(s.getByLabel('身分類別')).toBeDisabled();
+  await expect(s.getByLabel('桌次（選填）')).toBeDisabled();
+  await everyWidth(s, 'walkin-locked');
+  release();
+  const same = s.getByTestId('same-name');
+  await expect(same).toContainText('名單上有同名的「王小明」');
+  await expect(s.getByLabel('姓名')).toBeEnabled();
+  // 改桌次也重問
+  await s.getByLabel('桌次（選填）').fill('B2');
+  await expect(same).toHaveCount(0);
+  await s.getByRole('button', { name: '新增並報到' }).click();
+  await s.getByRole('button', { name: '不是同一人，另外新增' }).click();
+  await expect(s.getByTestId('qr')).toBeVisible();
+  expect(await dbAdmin("select name, table_label from attendees where event_id = $1 and source = 'walk_in'", [eventId])).toEqual([{ name: '王小明', table_label: 'B2' }]);
+  await ctx.close();
+});
+
+test('報到站連結停用時還有沒上傳的：名單馬上清掉、說還有幾筆、不用登入就匯得出來；用新連結登入會補傳並整份清掉', async ({ page }) => {
+  test.setTimeout(240_000);
+  const { eventId, link, enter } = await withStation(page, '停用連結測試', ['王小明', '李小華']);
+  const ctx = await page.context().browser()!.newContext({ viewport: { width: 375, height: 780 }, acceptDownloads: true });
+  const s = await ctx.newPage();
+  const stored = () => s.evaluate(() => new Promise<string>((resolve) => {
+    const open = indexedDB.open('fafa-station');
+    open.onsuccess = () => {
+      const t = open.result.transaction(['packs', 'log']);
+      const out: unknown[] = [];
+      for (const n of ['packs', 'log']) t.objectStore(n).getAll().onsuccess = (e) => { out.push(...(e.target as IDBRequest<unknown[]>).result); };
+      t.oncomplete = () => { open.result.close(); resolve(JSON.stringify(out)); };
+    };
+  }));
+  await enter(s, await link('入口'));
+  await openStationOffline(s);
+  await s.getByTestId('station-download').click();
+  await s.getByTestId('station-download-confirm').click();
+  await expect(s.getByTestId('station-offline')).toHaveAttribute('data-ready', 'true');
+  await ctx.setOffline(true);
+  await s.getByRole('button', { name: '搜尋', exact: true }).first().click();
+  await s.getByLabel('姓名、員工編號或部門').fill('王小明');
+  await s.getByRole('search').getByRole('button', { name: '搜尋' }).click();
+  await s.getByTestId('search-row').getByRole('button', { name: '報到' }).click();
+  await expect(s.getByTestId('station-offline')).toHaveAttribute('data-pending', '1');
+  await s.getByRole('button', { name: '現場新增', exact: true }).click();
+  await s.getByLabel('姓名').fill('周來賓');
+  await s.getByRole('button', { name: '新增並報到' }).click();
+  await expect(s.getByTestId('station-offline')).toHaveAttribute('data-pending', '2');
+
+  await page.getByTestId('link-row').getByRole('button', { name: '停用' }).click();
+  await page.getByRole('button', { name: '確定停用' }).click();
+  await expect(page.getByTestId('link-row')).toContainText('已停用');
+  await ctx.setOffline(false);
+  const rest = s.getByTestId('station-leftover');
+  await expect(rest).toContainText('還有 2 筆報到沒上傳', { timeout: 40_000 });
+  await expect(rest).toContainText('請主辦再給一個報到站連結');
+  await expect(s.getByText('這台裝置上的名單已經清除')).toBeVisible();
+  expect(await stored()).not.toMatch(/王小明|李小華/);
+  await rest.getByText('同步檔可以做什麼？').click();
+  await everyWidth(s, 'station-revoked-leftover');
+  const [file] = await Promise.all([s.waitForEvent('download'), rest.getByRole('button', { name: '匯出同步檔' }).click()]);
+  const text = readFileSync((await file.path())!, 'utf8');
+  expect(JSON.parse(text)).toMatchObject({ kind: 'station', gone: [], walkIns: [{ name: '周來賓' }] });
+  expect((JSON.parse(text) as { ids: number[] }).ids).toHaveLength(1);
+  expect(text).not.toMatch(/王小明|李小華/);
+  await everyWidth(s, 'station-revoked-exported');
+  // 關掉再開（沒有連結）也看得到
+  await s.goto(s.url().split('#')[0]!);
+  await expect(rest).toContainText('還有 2 筆報到沒上傳');
+
+  await enter(s, await link('入口二'));
+  await expect.poll(async () => (await dbAdmin('select count(*)::int as n from checkin_events where event_id = $1', [eventId]))[0]!.n, { timeout: 40_000 }).toBe(2);
+  await expect.poll(stored).toBe('[]');
+  await expect(rest).toHaveCount(0);
+  // 清完就回到一般的報到站，可以重新下載名單
+  await openStationOffline(s);
+  await expect(s.getByTestId('station-download')).toBeEnabled();
+  await ctx.close();
+});
+
+test('活動日過了還有沒上傳的：離線備援寫幾筆、可以匯出；連不上時重新開啟也看得到，登出前先問', async ({ page }) => {
+  test.setTimeout(180_000);
+  const { link, enter } = await withStation(page, '到期未上傳測試', ['王小明']);
+  const ctx = await page.context().browser()!.newContext({ viewport: { width: 375, height: 780 } });
+  const s = await ctx.newPage();
+  const l = await link('入口');
+  await enter(s, l);
+  await openStationOffline(s);
+  await s.getByTestId('station-download').click();
+  await s.getByTestId('station-download-confirm').click();
+  await expect(s.getByTestId('station-offline')).toHaveAttribute('data-ready', 'true');
+  await s.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await ctx.setOffline(true);
+  await s.getByRole('button', { name: '現場新增', exact: true }).click();
+  await s.getByLabel('姓名').fill('周來賓');
+  await s.getByRole('button', { name: '新增並報到' }).click();
+  await expect(s.getByTestId('station-offline')).toHaveAttribute('data-pending', '1');
+  // 這台存的活動日改成三天前
+  await s.evaluate(() => new Promise<void>((resolve) => {
+    const open = indexedDB.open('fafa-station');
+    open.onsuccess = () => {
+      const t = open.result.transaction('packs', 'readwrite');
+      const all = t.objectStore('packs').getAll();
+      all.onsuccess = () => { for (const p of all.result) { p.pack.event.date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10); t.objectStore('packs').put(p); } };
+      t.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  }));
+  await s.goto(l.url.split('#')[0]!);
+  await s.getByLabel('PIN（6 位數字）').fill(l.pin);
+  await s.getByRole('button', { name: '解鎖' }).click();
+  const rest = s.getByTestId('station-leftover');
+  await expect(rest).toContainText('還有 1 筆報到沒上傳');
+  await expect(rest.getByRole('button', { name: '匯出同步檔' })).toBeEnabled();
+  await everyWidth(s, 'station-expired-offline');
+  await s.getByRole('button', { name: '登出這台裝置' }).click();
+  await expect(s.getByTestId('station-foot')).toContainText('還有 1 筆報到沒上傳，登出後就找不回來');
+  await everyWidth(s, 'station-expired-logout');
+  await s.getByRole('button', { name: '先不要' }).click();
   await ctx.close();
 });

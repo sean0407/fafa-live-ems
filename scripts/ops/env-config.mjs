@@ -77,5 +77,7 @@ export function loadConfig(environment, { optional = false } = {}) {
     },
     /** 資料庫憑證的根憑證（PEM）在哪個檔案；測試環境可以沒有 */
     caPath: config.dbCaFile === undefined ? null : beside(config.dbCaFile),
+    /** 緊急放行的紀錄，放在設定檔旁邊（repo 以外） */
+    logPath: beside(`${environment}-emergency.jsonl`),
   };
 }

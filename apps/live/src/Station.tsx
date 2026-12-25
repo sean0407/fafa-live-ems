@@ -1,5 +1,5 @@
 import { reportAsStation } from './report';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CATEGORY_LABELS, type Category } from '@fafa/core';
 import type { PublicLook } from '@fafa/core/color';
 import { PRIVACY_NOTICE } from '@fafa/core/keep';
@@ -8,8 +8,8 @@ import { Scanner } from './Scanner';
 import { applyStationLook } from './station-theme';
 import { StationError, saved, stationCall, stationLogin, stationLogout, takeKeyFromUrl } from './station-api';
 import { forgetPin, isUnlocked, lockedFor, markUnlocked, rememberPin, unlock } from './station-lock';
-import { StationOfflineCard, offlineAttention, fromOtherTab, openNow, stationChannel, tellTabs, useStationOffline, type StationOffline } from './station-offline';
-import { clearStation, hasStationPack, readStation, sweepStations } from './station-store';
+import { LeftoverCard, StationOfflineCard, offlineAttention, fromOtherTab, openNow, stationChannel, tellTabs, useStationOffline, type StationOffline } from './station-offline';
+import { clearStation, closeStation, hasStationPack, onlyUnsent, readStation, sweepStations } from './station-store';
 import { walkInLabels, type Attendee, type Result, type ResultKind, type SearchRow } from './station-types';
 
 interface Counts { checkedIn: number; total: number }
@@ -66,6 +66,10 @@ export function Station({ eventCode }: { eventCode: string }) {
   const [stored, setStored] = useState<boolean | null>(null);
   /** 這台的儲存空間讀不出來：不知道有沒有名單，不能當成沒有（那樣會跳過 PIN） */
   const [storeError, setStoreError] = useState(false);
+  /** 名單清掉了（到期、連結停用），但這台還有幾筆沒上傳：登入前就要看得到，也匯得出來 */
+  const [leftover, setLeftover] = useState<{ pending: number; closed: boolean } | null>(null);
+  /** 停用或登出時沒清掉：名單可能還在這台，要讓人知道並再清一次 */
+  const [uncleared, setUncleared] = useState<{ how: 'close' | 'clear'; said: string } | null>(null);
   const [unlocked, setUnlocked] = useState(() => isUnlocked(eventCode));
   const storedRef = useRef<boolean | null>(null);
   const look = useCallback(() => {
@@ -73,7 +77,13 @@ export function Station({ eventCode }: { eventCode: string }) {
     // 活動日過了的名單，開啟時就清掉（PIN 的驗證值一起）
     return sweepStations().then((gone) => { for (const g of gone) forgetPin(g); }, () => undefined)
       .then(() => hasStationPack(eventCode))
-      .then((has) => { storedRef.current = has; setStored(has); }, () => setStoreError(true));
+      .then(async (has) => {
+        const d = has ? await readStation(eventCode) : null;
+        const pending = d?.records.filter((r) => !r.sent).length ?? 0;
+        setLeftover(d?.local && pending > 0 && onlyUnsent(d.local) ? { pending, closed: d.local.closedAt !== undefined } : null);
+        storedRef.current = has;
+        setStored(has);
+      }).catch(() => setStoreError(true));
   }, [eventCode]);
   useEffect(() => { void look(); }, [look]);
   // 登入、PIN 畫面先用這台上次記下的主題；進到報到畫面後換成伺服器（或離線名單）上的
@@ -88,7 +98,7 @@ export function Station({ eventCode }: { eventCode: string }) {
         setToken(null);
         // 另一個分頁是按「登出」的話連結金鑰也忘了；是連結被停用的話金鑰還在，可以再輸入 PIN
         setKey(takeKeyFromUrl(eventCode));
-        setEnded((prev) => prev || '這台裝置已經在另一個分頁登出或被停用。（這台裝置上的名單已經清除。）');
+        setEnded((prev) => prev || '這台裝置已經在另一個分頁登出或被停用。');
       }
       void look();
     };
@@ -110,31 +120,36 @@ export function Station({ eventCode }: { eventCode: string }) {
     return () => window.removeEventListener('pointerdown', unlockAudio);
   }, []);
 
-  /** 把這台裝置上這場活動的名單、報到紀錄、PIN 驗證值都清掉。 */
-  const wipe = useCallback(async () => {
+  /**
+   * 這台不能再用了，清掉存著的東西，再告訴其他分頁。said 是要先說的原因。
+   * close：連結被停用，名單馬上清，還沒上傳的紀錄留著；clear：工作人員自己登出（畫面上問過了），全部清掉。
+   */
+  const clean = useCallback(async (how: 'close' | 'clear', said: string) => {
+    setEnded(said);
     forgetPin(eventCode);
-    await clearStation(eventCode).catch(() => undefined);
-    storedRef.current = false;
-    setStored(false);
+    try {
+      await (how === 'close' ? closeStation(eventCode) : clearStation(eventCode));
+      setUncleared(null);
+      setEnded(`${said}（這台裝置上的名單已經清除。）`);
+    } catch { setUncleared({ how, said }); }
     tellTabs(eventCode, { t: 'signed-out' });
-  }, [eventCode]);
-  // 伺服器不認這台了。expired：只是登入過期，重新輸入 PIN 就好，這台還沒上傳的紀錄要留著；
+    await look();
+  }, [eventCode, look]);
+  // 伺服器不認這台了。expired：只是登入過期，重新輸入 PIN 就好，名單和還沒上傳的紀錄要留著；
   // 其他（連結被停用）：主辦不讓這台再用，名單馬上清掉。
   const signOut = useCallback((message: string, code?: string) => {
     saved.setToken(eventCode, null);
     setToken(null);
-    if (code === 'station_expired') { setEnded(message); return; }
-    void wipe();
-    setEnded(`${message}（這台裝置上的名單已經清除。）`);
-  }, [eventCode, wipe]);
+    if (code === 'station_expired') { setEnded(message); void look(); return; }
+    void clean('close', message);
+  }, [eventCode, clean, look]);
   const forget = useCallback(() => {
     if (token) stationLogout(token);
     saved.forget(eventCode);
-    void wipe();
     setToken(null);
     setKey(null);
-    setEnded('已登出這台裝置，名單也清除了。要再使用，請重新開啟主辦提供的報到站連結。');
-  }, [eventCode, wipe, token]);
+    void clean('clear', '已登出這台裝置。要再使用，請重新開啟主辦提供的報到站連結。');
+  }, [eventCode, clean, token]);
 
   // 報到站開著的時候才下載名單：這次開啟不用再輸入一次 PIN（下次重新開啟瀏覽器才要）
   const onStored = useCallback((has: boolean) => {
@@ -145,8 +160,17 @@ export function Station({ eventCode }: { eventCode: string }) {
 
   if (!token) {
     return (
-      <Login eventCode={eventCode} linkKey={key} notice={ended} stored={stored === true}
-        onDone={(t, pin) => { void rememberPin(eventCode, pin); setUnlocked(true); saved.setToken(eventCode, t); setEnded(''); setToken(t); }} />
+      <Login eventCode={eventCode} linkKey={key} notice={ended} stored={stored === true && !leftover && !uncleared}
+        onDone={(t, pin) => { void rememberPin(eventCode, pin); setUnlocked(true); saved.setToken(eventCode, t); setEnded(''); setUncleared(null); setToken(t); }}>
+        {uncleared && (
+          <div className="warn stack" role="alert" data-testid="station-uncleared">
+            <strong>這台裝置可能還留著名單，沒有清掉</strong>
+            <span>請關掉報到站的其他分頁，再清一次。還是不行，就到瀏覽器設定清除這個網站的資料。</span>
+            <div className="row"><button type="button" onClick={() => void clean(uncleared.how, uncleared.said)}>再清一次</button></div>
+          </div>
+        )}
+        {leftover && <LeftoverCard code={eventCode} {...leftover} />}
+      </Login>
     );
   }
   if (storeError) {
@@ -236,7 +260,7 @@ function Lock({ eventCode, token, onRevoked, onUnlocked, onRelogin, onClear }: {
   );
 }
 
-function Login({ eventCode, linkKey, notice, stored, onDone }: { eventCode: string; linkKey: string | null; notice: string; stored: boolean; onDone: (token: string, pin: string) => void }) {
+function Login({ eventCode, linkKey, notice, stored, onDone, children }: { children?: ReactNode; eventCode: string; linkKey: string | null; notice: string; stored: boolean; onDone: (token: string, pin: string) => void }) {
   const [name, setName] = useState(saved.name);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -248,6 +272,7 @@ function Login({ eventCode, linkKey, notice, stored, onDone }: { eventCode: stri
         <h1 style={{ margin: 0 }}>報到站</h1>
         {notice && <p className="notice" role="status" style={{ margin: 0 }}>{notice}</p>}
         {!notice && <p className="warn" role="alert" style={{ margin: 0 }}>請用主辦提供的報到站連結（或 QR）開啟這個頁面。</p>}
+        {children}
       </main>
     );
   }
@@ -266,6 +291,7 @@ function Login({ eventCode, linkKey, notice, stored, onDone }: { eventCode: stri
       <h1 style={{ margin: 0 }}>報到站</h1>
       {notice && <p className="warn" role="status" style={{ margin: 0 }}>{notice}</p>}
       {stored && <p className="notice" role="status" style={{ margin: 0 }} data-testid="login-stored">這台裝置上還存著名單與報到紀錄。登入後，還沒上傳的會自動上傳。</p>}
+      {children}
       <form className="card stack" onSubmit={submit}>
         <label>這台裝置的名稱
           <input required maxLength={30} placeholder="例如：入口 1 號機" value={name} onChange={(e) => setName(e.target.value)} />
@@ -299,7 +325,6 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   /** 剛現場新增的來賓（含個人 QR）。另外存，切到別的分頁再回來還在。 */
   const [walkIn, setWalkIn] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -441,13 +466,17 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   const viewTheme = view?.look.theme;
   const viewPrimary = view?.look.primary;
   useEffect(() => { if (viewTheme !== undefined) applyStationLook(eventCode, { theme: viewTheme, primary: viewPrimary }); }, [eventCode, viewTheme, viewPrimary]);
+  // 名單清掉了、只剩沒上傳的：平常在離線備援面板裡；連不上而看不到面板時直接放在畫面上
+  const rest = off.local && !off.usable && off.pending > 0 ? <LeftoverCard code={eventCode} pending={off.pending} closed={off.local.closedAt !== undefined} /> : null;
   if (!view) {
     return (
       <main className="page station stack">
         <h1 style={{ margin: 0 }}>報到站</h1>
         {loadError && off.loaded
-          ? <div className="card stack"><p className="error" role="alert" style={{ margin: 0 }}>{loadError}</p><div className="row"><button onClick={() => void refresh()}>再試一次</button><button onClick={onLogout}>登出這台裝置</button></div></div>
+          ? <div className="card stack"><p className="error" role="alert" style={{ margin: 0 }}>{loadError}</p><div className="row"><button onClick={() => void refresh()}>再試一次</button></div></div>
           : <p className="muted" role="status">載入中…</p>}
+        {rest}
+        {loadError && off.loaded && <LogoutFoot pending={off.pending} onLogout={onLogout} />}
       </main>
     );
   }
@@ -486,6 +515,7 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
         <section className="card stack" data-testid="station-stale">
           <p className="warn" role="alert" style={{ margin: 0 }}>連不上伺服器超過一分鐘，畫面先收起來。網路恢復後按「重新連線」。</p>
           <div className="row"><button className="primary" onClick={() => void refresh()}>重新連線</button></div>
+          {rest}
         </section>
       ) : (
         <>
@@ -529,18 +559,26 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
           {tab === 'claim' && <Claim call={call} busy={busy} busyRef={busyRef} setBusy={setBusy} />}
         </>
       )}
-      <footer className="station-foot" data-testid="station-foot">
-        {leaving ? (
-          <div className="warn stack">
-            <span>登出後，這台裝置要重新開啟報到站連結、輸入 PIN 才能再用；這台存的名單也會清除。借來的手機用完請登出。{off.pending > 0 && <strong>還有 {off.pending} 筆報到沒上傳，登出後就找不回來。</strong>}</span>
-            <div className="row">
-              <button className="danger" onClick={onLogout}>確定登出</button>
-              <button onClick={() => setLeaving(false)}>先不要</button>
-            </div>
-          </div>
-        ) : <button onClick={() => setLeaving(true)}>登出這台裝置</button>}
-      </footer>
+      <LogoutFoot pending={off.pending} onLogout={onLogout} />
     </main>
+  );
+}
+
+/** 登出這台裝置：先問，有還沒上傳的寫明幾筆。 */
+function LogoutFoot({ pending, onLogout }: { pending: number; onLogout: () => void }) {
+  const [leaving, setLeaving] = useState(false);
+  return (
+    <footer className="station-foot" data-testid="station-foot">
+      {leaving ? (
+        <div className="warn stack">
+          <span>登出後，這台裝置要重新開啟報到站連結、輸入 PIN 才能再用；這台存的名單也會清除。借來的手機用完請登出。{pending > 0 && <strong>還有 {pending} 筆報到沒上傳，登出後就找不回來。</strong>}</span>
+          <div className="row">
+            <button className="danger" onClick={onLogout}>確定登出</button>
+            <button onClick={() => setLeaving(false)}>先不要</button>
+          </div>
+        </div>
+      ) : <button onClick={() => setLeaving(true)}>登出這台裝置</button>}
+    </footer>
   );
 }
 
@@ -828,6 +866,9 @@ function Search({ call, act, busy, result, off }: { call: Call; act: Act; busy: 
   );
 }
 
+/** 現場新增送出的內容 */
+type Guest = { name: string; category: Category; table: string | null };
+
 function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; result: Result | null; done: Result | null; onDone: (r: Result | null) => void }) {
   const empty = { name: '', category: 'guest' as Category, table: '' };
   const [v, setV] = useState(empty);
@@ -836,8 +877,16 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
    * 斷線時不知道伺服器新增了沒，再按一次也只會有一位（伺服器認得這個編號）。
    */
   const pending = useRef<{ form: string; id: string } | null>(null);
-  /** 送出後名單上有同名的人：先選是不是同一位，還沒新增。改了姓名就重問 */
-  const [asked, setAsked] = useState<{ name: string; rows: SearchRow[]; more: boolean } | null>(null);
+  /**
+   * 送出後名單上有同名的人：先選是不是同一位，還沒新增。body 是當時送出的那一份，「另外新增」就送這一份；
+   * 改了任何一欄就收起來，重新送出再問。
+   */
+  const [asked, setAsked] = useState<{ body: Guest; rows: SearchRow[]; more: boolean } | null>(null);
+  const edit = (next: Partial<typeof empty>) => { setV({ ...v, ...next }); setAsked(null); };
+  const typed: Guest = { name: v.name.trim(), category: v.category, table: v.table.trim() || null };
+  /** 現在畫面上填的；回應回來時用來對照 */
+  const now = useRef('');
+  now.current = JSON.stringify(typed);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { if (asked) { panel.current?.scrollIntoView({ block: 'nearest' }); panel.current?.focus({ preventScroll: true }); } }, [asked]);
 
@@ -861,13 +910,12 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
     );
   }
   /** same：ask 是有同名的先問；new 是工作人員看過了，確定另外新增 */
-  function send(same: 'ask' | 'new') {
+  function send(same: 'ask' | 'new', body: Guest) {
     if (busy) return;
-    const body = { name: v.name.trim(), category: v.category, table: v.table.trim() || null };
     const form = JSON.stringify(body);
     if (pending.current?.form !== form) pending.current = { form, id: crypto.randomUUID() };
     void act('/walk-in', { ...body, same }, pending.current.id).then((r) => {
-      if (r.kind === 'same_name') setAsked({ name: body.name, rows: r.rows ?? [], more: r.more === true });
+      if (r.kind === 'same_name' && now.current === form) setAsked({ body, rows: r.rows ?? [], more: r.more === true });
       if (r.kind === 'ok' && (r.link || r.offline)) { pending.current = null; setAsked(null); onDone(r); }
     });
   }
@@ -880,22 +928,25 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
   const labels = walkInLabels(asked?.rows ?? [], true);
   return (
     <>
-      <form className="card stack" aria-label="現場新增來賓" onSubmit={(e) => { e.preventDefault(); send('ask'); }}>
+      <form className="card stack" aria-label="現場新增來賓" onSubmit={(e) => { e.preventDefault(); send('ask', typed); }}>
         <span className="muted">名單上沒有的人才用這裡。新增後會直接報到。</span>
-        <label>姓名<input required maxLength={100} value={v.name} onChange={(e) => { setV({ ...v, name: e.target.value }); setAsked(null); }} /></label>
-        <label>身分類別
-          <select value={v.category} onChange={(e) => setV({ ...v, category: e.target.value as Category })}>
-            {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
-          </select>
-        </label>
-        <label>桌次（選填）<input maxLength={20} value={v.table} onChange={(e) => setV({ ...v, table: e.target.value })} /></label>
+        {/* 送出期間鎖住：回來的結果一定是畫面上這一份 */}
+        <fieldset className="plain stack" disabled={busy}>
+          <label>姓名<input required maxLength={100} value={v.name} onChange={(e) => edit({ name: e.target.value })} /></label>
+          <label>身分類別
+            <select value={v.category} onChange={(e) => edit({ category: e.target.value as Category })}>
+              {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+            </select>
+          </label>
+          <label>桌次（選填）<input maxLength={20} value={v.table} onChange={(e) => edit({ table: e.target.value })} /></label>
+        </fieldset>
         {!asked && <button className="primary" disabled={busy || !v.name.trim()}>新增並報到</button>}
         <PrivacyNotice />
       </form>
       {result && result.kind !== 'same_name' && <ResultCard result={result} />}
       {asked && (
         <section className="card stack" ref={panel} tabIndex={-1} aria-label="名單上有同名的人" data-testid="same-name">
-          <strong role="status">名單上有同名的「{asked.name}」，還沒新增。是這位嗎？</strong>
+          <strong role="status">名單上有同名的「{asked.body.name}」，還沒新增。是這位嗎？</strong>
           <ul className="list">
             {asked.rows.map((r) => (
               <li key={r.id} data-testid="same-name-row">
@@ -908,7 +959,7 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
             ))}
           </ul>
           {asked.more && <p className="muted" style={{ margin: 0 }}>同名的人超過 20 位，其他的請用「搜尋」加上部門或編號找。</p>}
-          <button type="button" disabled={busy} onClick={() => send('new')}>不是同一人，另外新增</button>
+          <button type="button" disabled={busy} onClick={() => send('new', asked.body)}>不是同一人，另外新增</button>
         </section>
       )}
       {result?.kind === 'error' && <p className="muted" style={{ margin: 0 }}>不確定有沒有成功時，直接再按一次剛才的按鈕：同一位來賓不會被新增兩次。</p>}

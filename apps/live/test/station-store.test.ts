@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  appendRecord, applySynced, clearStation, hasStationPack, hereNow, noteHere, readStation, savePack, sweepStations, takeSnapshot,
+  appendRecord, applySynced, clearStation, closeStation, hasStationPack, hereNow, noteHere, readStation, savePack, sweepStations, takeSnapshot,
   type StationPack,
 } from '../src/station-store';
 
@@ -92,6 +92,85 @@ describe('活動日過了還有沒上傳的報到', () => {
     expect(await sweepStations(dayEnd + 7 * 24 * HOUR)).not.toContain(c);
     expect(await sweepStations(dayEnd + 8 * 24 * HOUR + HOUR)).toContain(c);
     expect((await readStation(c)).records).toEqual([]);
+  });
+});
+
+describe('主辦停用這台的連結', () => {
+  const HOUR = 3600_000;
+  it('沒有還沒上傳的：整份清掉；沒存過名單的也不會出錯', async () => {
+    const c = code();
+    await savePack(c, pack([[3, 9]]), null, await before(c));
+    const sent = (await appendRecord(c, crypto.randomUUID(), checkin(1))).record!;
+    await applySynced(c, [{ id: sent.id, result: 'ok' }], null, null);
+    expect(await closeStation(c)).toBe(0);
+    expect(await readStation(c)).toMatchObject({ local: null, records: [] });
+    expect(await closeStation(code())).toBe(0);
+  });
+
+  it('有還沒上傳的：名單、誰已報到、上傳過的馬上清，沒上傳的留著；不能再記新的，路上的下載不存', async () => {
+    const c = code();
+    await savePack(c, pack([[3, 9]]), null, await before(c));
+    const sent = (await appendRecord(c, crypto.randomUUID(), checkin(1))).record!;
+    await applySynced(c, [{ id: sent.id, result: 'ok' }], null, null);
+    const kept = (await appendRecord(c, crypto.randomUUID(), checkin(2))).record!;
+    const asked = await before(c);
+    expect(await closeStation(c)).toBe(1);
+    const d = await readStation(c);
+    expect([d.local!.pack.roster, d.local!.pack.here]).toEqual([[], []]);
+    expect(d.records).toEqual([kept]);
+    expect(JSON.stringify(d)).not.toContain('人1');
+    expect((await appendRecord(c, crypto.randomUUID(), checkin(3))).record).toBeNull();
+    expect(await savePack(c, pack(), null, asked)).toBeNull();
+    // 另一個分頁也收到停用：一樣留著
+    expect(await closeStation(c)).toBe(1);
+  });
+
+  it('從停用那一刻起最多留 7 天；再次收到停用不會重新算', async () => {
+    const c = code();
+    const t = Date.now();
+    await savePack(c, pack(), null, await before(c));
+    await appendRecord(c, crypto.randomUUID(), checkin(2));
+    await closeStation(c, t);
+    await closeStation(c, t + 5 * 24 * HOUR);
+    expect(await sweepStations(t + 7 * 24 * HOUR - HOUR)).not.toContain(c);
+    expect((await readStation(c)).records).toHaveLength(1);
+    expect(await sweepStations(t + 7 * 24 * HOUR + HOUR)).toContain(c);
+    expect(await readStation(c)).toMatchObject({ local: null, records: [] });
+  });
+
+  it('換新連結登入後重新下載名單：恢復成一般的狀態，沒上傳的還在', async () => {
+    const c = code();
+    await savePack(c, pack(), null, await before(c));
+    await appendRecord(c, crypto.randomUUID(), checkin(2));
+    await closeStation(c);
+    await savePack(c, pack(), null, await before(c));
+    expect((await appendRecord(c, crypto.randomUUID(), checkin(3))).record).not.toBeNull();
+    expect((await readStation(c)).records).toHaveLength(2);
+  });
+});
+
+describe('只剩沒上傳的紀錄時補傳（到期或停用）', () => {
+  const state = { here: [[1, 5], [2, 6], [3, 7]] as [number, number][], status: 'live', opensAt: null };
+  afterEach(() => { vi.useRealTimers(); });
+  const expired = async () => {
+    const c = code();
+    await savePack(c, pack([[3, 9]], { date: '2098-01-22' }), null, await before(c));
+    return c;
+  };
+  const twoPending = async (c: string) => [(await appendRecord(c, crypto.randomUUID(), checkin(1))).record!, (await appendRecord(c, crypto.randomUUID(), checkin(2))).record!] as const;
+  it.each(['到期', '停用'])('%s：整場的報到狀態不寫回來；傳完一筆刪一筆，最後一筆傳完整份清掉', async (why) => {
+    const c = await expired();
+    const [a, b] = await twoPending(c);
+    if (why === '停用') await closeStation(c); else {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2098-01-25T00:00:00') });
+      await sweepStations();
+    }
+    await applySynced(c, [{ id: a.id, result: 'ok' }], state, null);
+    const d = await readStation(c);
+    expect(d.local!.pack.here).toEqual([]);
+    expect(d.records.map((r) => r.id)).toEqual([b.id]);
+    expect(await applySynced(c, [{ id: b.id, result: 'not_found' }], state, null)).toBeNull();
+    expect(await readStation(c)).toMatchObject({ local: null, records: [] });
   });
 });
 

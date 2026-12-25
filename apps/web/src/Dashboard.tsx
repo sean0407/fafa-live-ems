@@ -132,15 +132,20 @@ export function Dashboard({ email }: { email: string }) {
   /** 活動建立完成要打開它：如果這期間已經換了組織，就不要動現在的畫面。 */
   const openIn = (gen: number) => (id: string, to: AdminTab = 'home') => { if (gen === generation.current) visit({ id, tab: to }); };
 
-  /** 登出時先清掉這台電腦存的名單；有還不能清的（沒上傳、正在離線）先問 */
-  const [kept, setKept] = useState<HeldEvent[] | null>(null);
+  /** 登出時先清掉這台電腦存的名單；有還不能清的（沒上傳、正在離線）先問，讀不到或沒清掉要說 */
+  const [leaving, setLeaving] = useState<{ why: 'held'; list: HeldEvent[] } | { why: 'unsure' } | { why: 'failed'; all: boolean } | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const goodbye = async () => { await (await supabase()).auth.signOut(); };
   async function signOut(all = false) {
-    await clearRosters(all);
-    await (await supabase()).auth.signOut();
+    setClearing(true);
+    try {
+      if (await clearRosters(all)) await goodbye(); else setLeaving({ why: 'failed', all });
+    } finally { setClearing(false); }
   }
   async function askSignOut() {
-    const list = await heldEvents();
-    if (list.length > 0) setKept(list); else await signOut();
+    setClearing(true);
+    const list = await heldEvents().finally(() => setClearing(false));
+    if (list === null) setLeaving({ why: 'unsure' }); else if (list.length > 0) setLeaving({ why: 'held', list }); else await signOut();
   }
 
   const org = me?.org ?? null;
@@ -155,20 +160,31 @@ export function Dashboard({ email }: { email: string }) {
           <AdminLook />
           <span className="muted">{email}</span>
           {me?.platformAdmin && <a href="/app/platform" className="tap" data-testid="platform-link">平台後台</a>}
-          <button onClick={() => void askSignOut()}>登出</button>
+          <button disabled={clearing} onClick={() => void askSignOut()}>登出</button>
         </div>
       </header>}
-      {kept && (
+      {leaving?.why === 'held' && (
         <div className="warn stack" role="alertdialog" aria-label="登出前確認" style={{ marginBlock: 12 }}>
           <strong>這台電腦還有離線資料（含名單）沒處理完</strong>
           <ul style={{ margin: 0, paddingInlineStart: '1.2em' }}>
-            {kept.map((e) => <li key={e.id}>{e.name}：{[e.records > 0 && `${e.records} 筆離線紀錄還沒上傳`, e.offline && '正在離線進行'].filter(Boolean).join('、')}</li>)}
+            {leaving.list.map((e) => <li key={e.id}>{e.name}：{[e.records > 0 && `${e.records} 筆離線紀錄還沒上傳`, e.offline && '正在離線進行'].filter(Boolean).join('、')}</li>)}
           </ul>
           <span>留著的話，之後在這台登入、開啟控台就能接著上傳。清掉就找不回來。</span>
           <div className="row">
-            <button className="primary" autoFocus onClick={() => void signOut()}>留著並登出</button>
-            <button onClick={() => setKept(null)}>先不要登出</button>
-            <button className="danger" onClick={() => void signOut(true)}>全部清掉並登出</button>
+            <button className="primary" autoFocus disabled={clearing} onClick={() => void signOut()}>留著並登出</button>
+            <button onClick={() => setLeaving(null)}>先不要登出</button>
+            <button className="danger" disabled={clearing} onClick={() => void signOut(true)}>全部清掉並登出</button>
+          </div>
+        </div>
+      )}
+      {(leaving?.why === 'unsure' || leaving?.why === 'failed') && (
+        <div className="warn stack" role="alertdialog" aria-label="名單可能還在這台電腦" style={{ marginBlock: 12 }} data-testid="roster-left">
+          <strong>這台電腦可能還留著名單，還沒登出</strong>
+          <span role="status">{clearing ? '清除中…' : `${leaving.why === 'unsure' ? '讀不到這台電腦存的資料，不知道有沒有名單。' : '剛才沒有清掉。'}請關掉這個網站的其他分頁，再清一次。`}</span>
+          <div className="row">
+            <button className="primary" autoFocus disabled={clearing} onClick={() => void (leaving.why === 'failed' ? signOut(leaving.all) : askSignOut())}>再清一次</button>
+            <button disabled={clearing} onClick={() => setLeaving(null)}>先不要登出</button>
+            <button className="danger" disabled={clearing} onClick={() => void goodbye()}>不清了，直接登出</button>
           </div>
         </div>
       )}

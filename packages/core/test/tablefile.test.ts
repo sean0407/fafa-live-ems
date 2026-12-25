@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
+import { buildRoster, guessMapping } from '../src/roster';
 import { decodeText, MAX_FILE_BYTES, parseCsv, TableFileError, tableFileMessage } from '../src/tablefile';
 import { excelSerialToDate, readSheet, readXlsx, writeXlsx } from '../src/xlsx';
 
@@ -12,6 +13,60 @@ describe('CSV', () => {
     const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...body]);
     expect(decodeText(withBom).encoding).toBe('utf-8');
     expect(parseCsv(decodeText(withBom).text)[0]![0]).toBe('員工編號');
+  });
+  describe('舊系統的造字（Big5 造字區）', () => {
+    // Node 把造字區解成私用區的碼位；瀏覽器照香港字集等解成別的正常字。這裡換成瀏覽器的解法（只列用到的幾個）
+    const BROWSER: Record<number, string> = { 0xfa40: '\u{20547}', 0xfe40: '\u5159', 0x8e40: '\u{2010c}', 0xa040: '\u62ab', 0xc6e7: '\u3041', 0xc840: '\u0401', 0xc6a3: '\u2462' };
+    beforeEach(() => {
+      const Real = TextDecoder;
+      vi.stubGlobal('TextDecoder', class {
+        private readonly real: TextDecoder;
+        constructor(private readonly label: string, options?: TextDecoderOptions) { this.real = new Real(label, options); }
+        decode(b: Uint8Array): string {
+          if (this.label !== 'big5') return this.real.decode(b);
+          let out = '';
+          for (let i = 0; i < b.length; i++) {
+            const two = b[i]! * 256 + (b[i + 1] ?? 0);
+            if (b[i]! < 0x80) out += String.fromCharCode(b[i]!); else { out += BROWSER[two] ?? this.real.decode(b.subarray(i, i + 2)); i += 1; }
+          }
+          return out;
+        }
+      });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('審查回歸：解出來是別的正常字，要記下來；字照解出來的，不改', () => {
+      for (const [code, char] of Object.entries(BROWSER)) {
+        const d = decodeText(new Uint8Array([0xa4, 0xfd, Number(code) >> 8, Number(code) & 255, 0xa9, 0xfa]));
+        expect([d.encoding, d.text, d.replaced]).toEqual(['big5', `王${char}明`, [char]]);
+      }
+      expect(decodeText(new Uint8Array([0xfa, 0x40, 0xfa, 0x40, 0xa4, 0xfd])).replaced).toEqual(['\u{20547}']);
+    });
+    it('審查回歸：名單檢查把那一格列出來請主辦確認，不擋；改掉就不再提醒；整理後長得像的字（③ 和 3）不誤報', () => {
+      // 姓名,部門 / 王〔造字〕明,A / 王小明,3 / 王小明,〔C6A3〕
+      const bytes = new Uint8Array([0xa9, 0x6d, 0xa6, 0x57, 0x2c, 0xb3, 0xa1, 0xaa, 0xf9, 0x0a, 0xa4, 0xfd, 0xfa, 0x40, 0xa9, 0xfa, 0x2c, 0x41, 0x0a,
+        0xa4, 0xfd, 0xa4, 0x70, 0xa9, 0xfa, 0x2c, 0x33, 0x0a, 0xa4, 0xfd, 0xa4, 0x40, 0x2c, 0xc6, 0xa3, 0x0a]);
+      const { text, replaced } = decodeText(bytes);
+      const table = parseCsv(text);
+      const mapping = guessMapping(table[0]!);
+      const got = buildRoster(table, mapping, [], { replaced });
+      expect(got.problems).toEqual([]);
+      expect(got.rows.map((r) => r.name)).toEqual(['王\u{20547}明', '王小明', '王一']);
+      expect(got.notices).toEqual([
+        { line: 2, field: 'name', kind: 'replaced', message: '姓名有舊系統的造字，可能變成別的字。' },
+        { line: 4, field: 'department', kind: 'replaced', message: '部門有舊系統的造字，可能變成別的字。' },
+      ]);
+      const fixed = table.map((r, i) => (i === 1 ? ['王大明', 'A'] : r));
+      expect(buildRoster(fixed, mapping, [2], { replaced }).notices.map((n) => n.line)).toEqual([4]);
+    });
+  });
+  it('一般的 Big5 字不算：常用字、次常用字、標點、倚天擴充的七個字，第二個位元組剛好像造字區的也不會看錯', () => {
+    // 王小明、堃（次常用）、恒裏墻粧嫺（F9D6–F9FE）、全形逗號；「一」是 A4 40，後面接 ASCII
+    const usual = [0xa4, 0xfd, 0xa4, 0x70, 0xa9, 0xfa, 0xd2, 0xc3, 0xf9, 0xd6, 0xf9, 0xda, 0xf9, 0xdc, 0xa1, 0x41, 0xa4, 0x40, 0x41, 0x2c, 0xc6, 0x40, 0xc6, 0x7e, 0xc9, 0x40, 0xa4, 0xfa, 0xa4, 0xfe, 0x40];
+    const d = decodeText(new Uint8Array(usual));
+    expect([d.encoding, d.replaced]).toEqual(['big5', []]);
+    expect(d.text).not.toContain('\uFFFD');
+    expect(decodeText(new TextEncoder().encode('姓名\n王𠕇明\n')).replaced).toEqual([]);
   });
   it('Big5（舊版 Excel 存的 CSV）自動辨識', () => {
     // 「姓名,王小明」的 Big5 編碼
