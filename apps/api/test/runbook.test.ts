@@ -26,7 +26,9 @@ function screens(): string {
       if (/\.tsx?$/.test(f) && !/site\/(guide|articles)\.ts$|^planner\.ts$/.test(f)) all += `${read(`${dir}/${f}`)}\n`;
     }
   }
-  const code = all.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
+  const code = all
+    // accept="video/*" 裡的 /* 不是註解
+    .replace(/(?<!\w)\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
   return squash(code) + squash(code.replace(/<[^<>{}\n]*>/g, ''));
 }
 

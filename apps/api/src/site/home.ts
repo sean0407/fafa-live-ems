@@ -75,7 +75,7 @@ ${drawLog}
 <div class="screen">${shot('stage-draw-broadcast', { alt: '同一個揭曉畫面換成「轉播」風格' })}</div>
 </div>
 </div>
-<p class="after">也能放背景圖，不另外收費。</p>
+<p class="after">背景圖、主持人和表演的出場頁、背景音樂也都有，不另外收費。</p>
 </div></section>
 
 <section class="band net" data-scene="offline" aria-labelledby="offline"><div class="wrap">
