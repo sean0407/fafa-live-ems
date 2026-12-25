@@ -143,6 +143,19 @@ for (const [theme, kind, solid] of [...KINDS.map(([t, k]) => [t, k, '1'] as cons
   }
 });
 
+// 線上走流程回歸：抽 2～5 位時左右留白被歸零，名字貼著邊，圓桌的圓角還會切到字
+for (const theme of ['roundtable', 'broadcast']) test(`平面版 ${theme}：滾動的名字不貼邊、不被圓角切到 @layout`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const state of ['slot-spin-2', 'slot-spin-6', 'slot-spin-20']) {
+    await open(page, theme, state, { solid: '0' });
+    await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
+    const inset = await page.locator('.reel.spinning').evaluateAll((all) => all.map((el) => el.querySelector('span')!.getBoundingClientRect().left - el.getBoundingClientRect().left));
+    expect(inset.length, state).toBeGreaterThan(1);
+    expect.soft(Math.min(...inset), `${theme} ${state}`).toBeGreaterThanOrEqual(theme === 'roundtable' ? 24 : 12);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${theme}-${state}.png` });
+  }
+});
+
 for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：轉動時頁面上找不到得獎者，揭曉後才出現`, async ({ page }) => {
   await drawAnyway(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });

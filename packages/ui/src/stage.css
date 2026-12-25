@@ -252,7 +252,7 @@
 .reel .reel-dept small { display: inline-block; white-space: nowrap; font-size: 1em; }
 .draw-grid:not([data-cols="1"]) .reel:has(.reel-no) { padding-right: 2.2cqw; }
 .draw-grid[data-cols="1"] .reel { font-size: 3.8cqw; }
-.draw-grid[data-cols="1"][data-few] .reel { font-size: 6cqw; padding: .5cqw 0; }
+.draw-grid[data-cols="1"][data-few] .reel { font-size: 6cqw; padding-block: .5cqw; }
 .draw-grid[data-cols="2"] .reel { font-size: 3.6cqw; }
 .draw-grid[data-cols="4"] .reel { font-size: 3.2cqw; padding: .4cqw 0; }
 .draw-grid[data-cols="5"] { gap: .3cqw 1.2cqw; }
