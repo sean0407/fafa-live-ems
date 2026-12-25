@@ -60,7 +60,12 @@ export function useEventLook(eventId: string): EventLook {
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), 20_000);
       return fetch(`/api/look/${eventId}`, { signal: abort.signal })
-        .then((r): Promise<{ name: string; look: PublicLook } | { status: number; wait: number }> => (r.ok ? r.json() : Promise.resolve({ status: r.status, wait: Number(r.headers.get('retry-after')) || 0 })))
+        .then((r): Promise<{ name: string; look: PublicLook } | { status: number; wait: number }> => {
+          if (r.ok) return r.json();
+          // 不用的內容也要讀掉，不然這條連線會一直掛著
+          void r.text().catch(() => {});
+          return Promise.resolve({ status: r.status, wait: Number(r.headers.get('retry-after')) || 0 });
+        })
         .then((got) => {
           // 比較晚發出的請求已經回來的話，這個舊的結果就不用了
           if (stop || mine !== latest) return;
