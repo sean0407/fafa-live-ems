@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { MUSIC_START, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type RoomRole, type TeamCommand } from '@fafa/core';
+import { MUSIC_START, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
@@ -52,6 +52,8 @@ interface RoomState {
   introLast?: IntroLast;
   /** 背景音樂（AC-BGM-04）：控台調過才有 */
   music?: MusicState;
+  /** 舞台那台電腦上自己的音樂（AC-BGM-08）：只有代號和名稱 */
+  songs?: OwnSong[];
   /** 已經開放報到；openTold：每一個分片都送到了 */
   open?: true;
   openTold?: true;
@@ -274,7 +276,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow(), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow(), ...(state.songs ? { songs: state.songs } : {}), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -301,6 +303,18 @@ export class EventRoom extends DurableObject<Env> {
       // 上面等過儲存空間：身分可能剛換過新的，只改這一欄
       ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), shown: msg.on, saidAt: Date.now() });
       this.tellStages();
+      return;
+    }
+
+    if (msg.t === 'songs') {
+      if (att.role !== 'stage') { this.fail(ws, 'forbidden'); return; }
+      const songs = toOwnSongs(msg.v) ?? [];
+      // 有兩台舞台時，沒放音樂的那一台不會把另一台的清單清掉
+      if (songs.length === 0 && this.stagesNow(ws).length > 0) return;
+      if (JSON.stringify(state.songs ?? []) === JSON.stringify(songs)) return;
+      state.songs = songs;
+      await this.ctx.storage.put('state', state);
+      this.broadcastLocal({ t: 'songs', v: songs }, ['console']);
       return;
     }
 

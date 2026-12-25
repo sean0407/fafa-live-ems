@@ -104,6 +104,7 @@
 .clip-list li > .error { flex-basis: 100%; }
 .clip-text { flex: 1 1 160px; min-width: 0; display: grid; overflow-wrap: anywhere; }
 .clip-text > .muted { font-size: 14px; }
+.song-error { white-space: pre-line; overflow-wrap: anywhere; }
 .clip-more > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
 .clip-more > summary::before { content: "▸"; }
 .clip-more[open] > summary::before { content: "▾"; }
@@ -306,7 +307,7 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
 .con .sfx-pad button { min-height: 56px; padding: 0 4px; font-weight: 700; }
 .con-tracks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .con-tracks li { display: flex; gap: 8px; align-items: center; min-width: 0; }
-.con-track { flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 10px; text-align: left; font-weight: 700; }
+.con-track { flex: 1 1 0; min-width: 0; min-height: 48px; padding-block: 8px; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 10px; text-align: left; font-weight: 700; }
 .con-track > span { min-width: 0; overflow-wrap: anywhere; }
 .con-track small { font-weight: 400; font-size: 14px; }
 .con-track[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }

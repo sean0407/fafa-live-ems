@@ -14,7 +14,7 @@ import { useLocalMedia } from './local-media';
 import { useRescue } from './rescue-store';
 import { useSolid } from './solid';
 import { useSteady } from './steady';
-import { MUSIC_START, toMusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import { MUSIC_START, ownName, toMusicSettings, type MusicState, type OwnSong, type SfxId } from '@fafa/core/music';
 import { MusicPanel, soundTrouble } from './MusicPanel';
 import { IntroPanel, useIntroSeen } from './IntroPanel';
 import { firstTab, TAB_OF, WorkFrame, WorkPanel, type WorkTab } from './Work';
@@ -95,6 +95,9 @@ export function Console({ eventId }: { eventId: string }) {
   beforeHold.current ??= readBefore(eventId);
   const rescue = useRescue(eventId);
   const clips = useLocalMedia(eventId, 'clip');
+  const songs = useLocalMedia(eventId, 'song');
+  /** 舞台那台電腦上自己的音樂（房間說的） */
+  const [stageSongs, setStageSongs] = useState<OwnSong[]>([]);
   const solid = useSolid();
   /** 現在的畫面，給下面隔一下才做的事用 */
   const sceneNow = useRef({ scene, image });
@@ -272,6 +275,7 @@ export function Console({ eventId }: { eventId: string }) {
           if (pick && !again) forgetUnsent.current(pick.scene === m.scene);
           setScene(m.scene);
           setStages(m.stages ?? null);
+          setStageSongs(m.songs ?? []);
           setIntroLast(m.intro ?? null);
           roomMusic.current = { v: m.music ?? MUSIC_START, after: asked.current };
           setRoomPlays(m.music !== undefined);
@@ -284,6 +288,7 @@ export function Console({ eventId }: { eventId: string }) {
         if (m.t === 'welcome') { setSkew(m.now - Date.now()); setClock(anchorAt(m.now)); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setError(''); if (m.checkin) setFeed(m.checkin); fromRoom.current(m.draw ?? null, m.drawLast ?? 0); void loadControl.current(); }
         if (m.t === 'control') void loadControl.current();
         if (m.t === 'stages') setStages(m.v);
+        if (m.t === 'songs') setStageSongs(m.v);
         if (m.t === 'music') {
           setMusic(m.v);
           if (owedMusic.current) { owedMusic.current = null; void off.current.patch({ musicDirty: false }); }
@@ -679,7 +684,7 @@ export function Console({ eventId }: { eventId: string }) {
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <Board eventId={eventId} feed={feed} />}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!mine || (status !== 'online' && !offline)} pick={(id) => pickScene('intro', id)}
         clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)} />
-      <MusicPanel show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
+      <MusicPanel songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備">
         <div className="side stack">

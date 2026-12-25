@@ -14,7 +14,7 @@ export function useListen(): Listen {
       stop.current();
       if (next === file) return;
       // 每次用新的：前一首被停掉時的「沒播完」通知晚一步才到，不能把這一首也停掉
-      const a = audio.current = new Audio(musicUrl(next));
+      const a = audio.current = new Audio(next.startsWith('blob:') ? next : musicUrl(next));
       const done = () => { if (audio.current === a) stop.current(); };
       a.onended = a.onerror = done;
       setFile(next);

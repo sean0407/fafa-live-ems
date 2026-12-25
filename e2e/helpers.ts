@@ -94,8 +94,8 @@ export async function createEvent(page: Page, name: string): Promise<string> {
   return page.url();
 }
 
-export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'intro' | 'look' | 'winner' | 'rules' | 'live' | 'rehearsal' | 'watch' | 'results' | 'settings';
-/** 後台活動頁：換到某一頁（已經在那一頁就不動）。獎項、問答、出場都在「節目」裡。 */
+export type AdminTab = 'home' | 'roster' | 'prizes' | 'quiz' | 'intro' | 'music' | 'look' | 'winner' | 'rules' | 'live' | 'rehearsal' | 'watch' | 'results' | 'settings';
+/** 後台活動頁：換到某一頁（已經在那一頁就不動）。獎項、問答、出場、音樂都在「節目」裡。 */
 export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
   const press = async (id: string, now: string) => {
     const button = page.getByTestId(id);
@@ -113,7 +113,7 @@ export async function openAdmin(page: Page, tab: AdminTab): Promise<void> {
     await press('nav-live', 'aria-current');
     return press(`seg-${tab}`, 'aria-pressed');
   }
-  const part = tab === 'prizes' || tab === 'quiz' || tab === 'intro';
+  const part = tab === 'prizes' || tab === 'quiz' || tab === 'intro' || tab === 'music';
   await press(`nav-${part ? 'show' : tab}`, 'aria-current');
   if (part) await press(`seg-${tab}`, 'aria-pressed');
 }

@@ -513,6 +513,26 @@ describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
     expect([...got(r.stage, 'sfx'), ...got(r.stage, 'music')]).toEqual([]);
   });
 
+  it('自己的音樂：舞台回報清單，只有控台收到、之後連上的控台也有；兩台舞台時空的那台不會清掉；其他角色與看不懂的不收（AC-BGM-08）', async () => {
+    const r = makeRoom();
+    const songs = [{ id: 'my-1a2b3c4d', name: '公司之歌' }];
+    const v = [['my-1a2b3c4d', '公司之歌']];
+    await say(r, r.stage, { t: 'shown', on: { s: 'welcome' } });
+    await say(r, r.stage, { t: 'songs', v });
+    await say(r, r.stage, { t: 'songs', v });
+    for (const ws of [r.holder, r.viewer]) expect(got(ws, 'songs')).toEqual([{ t: 'songs', v: songs }]);
+    for (const ws of [r.stage, r.station]) expect(got(ws, 'songs')).toEqual([]);
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => (sql.includes('event_members') ? [{ id: USER }] : [{ v: sql.includes('welcome_feed') ? null : LIVE }])) as never);
+    expect((await r.join('console')).sent.find((m) => m.t === 'welcome')).toMatchObject({ songs });
+    const second = await r.join('stage');
+    for (const ws of [second, await r.join('station')]) expect(ws.sent.find((m) => m.t === 'welcome')).not.toHaveProperty('songs');
+    await say(r, second, { t: 'songs', v: [] });
+    expect(r.state()).toMatchObject({ songs });
+    for (const bad of [[['x', 'y']], [['my-1a2b3c4d', '']], 'x', Array(21).fill(v[0])]) await say(r, second, { t: 'songs', v: bad });
+    await say(r, r.viewer, { t: 'songs', v: [] });
+    expect(r.state()).toMatchObject({ songs });
+  });
+
   it('審查回歸：換人接手後，舊主控較晚才問到的結果不能蓋掉新主控的音樂', async () => {
     const r = makeRoom();
     const old = say(r, r.holder, { t: 'music', v: { ...V, vol: 10 } });

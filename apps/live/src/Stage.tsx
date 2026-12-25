@@ -1,6 +1,7 @@
 import { HOLD, RescueControls, RescuePlayer } from './Rescue';
 import { ClipControls, ClipPlayer } from './Clips';
 import { useLocalMedia } from './local-media';
+import { SongControls } from './Songs';
 import { useRescue } from './rescue-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
@@ -22,7 +23,7 @@ import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
-import { MUSIC_START, type MusicSettings, type MusicState } from '@fafa/core/music';
+import { MUSIC_START, ownName, type MusicSettings, type MusicState } from '@fafa/core/music';
 import { playSfx, useMusicPlaying, useStageMusic } from './bgm';
 import { useSoundState } from './sound';
 import { StageScene, toShow } from '@fafa/ui/stage-scene';
@@ -158,6 +159,9 @@ export function Stage({ eventId }: { eventId: string }) {
   const rescue = useRescue(eventId);
   const [covered, setCovered] = useState(false);
   const clips = useLocalMedia(eventId, 'clip');
+  const songs = useLocalMedia(eventId, 'song');
+  /** 房間收自己的音樂清單；每次重新連上都要再送 */
+  const [songAsks, setSongAsks] = useState(0);
   const [clipAt, setClipAt] = useState<{ id: string; state: 'play' | 'wait' } | null>(null);
   /** 現在是哪一位的時間：中間按了救場、全黑還是他 */
   const cue = useRef<string | null>(null);
@@ -207,7 +211,7 @@ export function Stage({ eventId }: { eventId: string }) {
         setPairing(e instanceof NeedPairingError ? e.reason : 'none');
       },
       onMessage: (m) => {
-        if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); }
+        if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); setSongAsks((n) => (m.music ? n + 1 : 0)); }
         if (m.t === 'offline') setRoomOffline(m.on);
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
@@ -324,13 +328,15 @@ export function Stage({ eventId }: { eventId: string }) {
   // 個人模式的問答只有房間有：連著房間時照房間給的顯示（切離線後停在目前進度，AC-OFF-02）；連不上就不顯示過時的
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
   // 背景音樂（AC-BGM-03）：跟著畫面換；連不上房間時照同一台電腦的控台
-  useStageMusic(pairing ? null : (following ? local.music?.settings : null) ?? images?.music ?? local?.music?.settings ?? null, (following ? local.music?.state : null) ?? music, { scene: shown, intro: now.intro ?? null }, images?.intros ?? [], clip !== null && !clip.quiet);
+  const badSongs = useStageMusic(pairing ? null : (following ? local.music?.settings : null) ?? images?.music ?? local?.music?.settings ?? null, (following ? local.music?.state : null) ?? music, { scene: shown, intro: now.intro ?? null }, images?.intros ?? [], songs.items, clip !== null && !clip.quiet);
   const sounding = useSoundState();
   const playing = useMusicPlaying().id;
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
   const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
+  const songList = songs.items && JSON.stringify(songs.items.filter((s) => !badSongs.includes(s.id)).map((s) => [s.id, ownName(s.name)]));
+  useEffect(() => { if (online && songAsks > 0 && songList) client.current?.send({ t: 'songs', v: JSON.parse(songList) as [string, string][] }); }, [online, songAsks, songList]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
@@ -359,6 +365,7 @@ export function Stage({ eventId }: { eventId: string }) {
       <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null}>
         <RescueControls rescue={rescue} on={holding} onToggle={() => press(!holding)} />
         <ClipControls intros={line} shelf={clips} />
+        <SongControls shelf={songs} />
         {!online && !following && <span role="status" data-testid="stage-net">連線中斷，正在重新連線…</span>}
       </StageSound>
     </div>

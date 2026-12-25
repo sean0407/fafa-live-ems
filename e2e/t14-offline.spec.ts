@@ -50,16 +50,16 @@ async function setup(page: Page, name: string) {
   return { eventId, links };
 }
 
-const localData = (page: Page, eventId: string) => page.evaluate((id) => new Promise<{ people: number; names: string[]; epoch: number; offline: unknown; scene?: string } | null>((resolve) => {
+const localData = (page: Page, eventId: string) => page.evaluate((id) => new Promise<{ people: number; names: string[]; epoch: number; offline: unknown; scene?: string; intros: number } | null>((resolve) => {
   const open = indexedDB.open('fafa-live');
   open.onsuccess = () => {
     const db = open.result;
     if (!db.objectStoreNames.contains('events')) { db.close(); resolve(null); return; }
     const get = db.transaction('events').objectStore('events').get(id);
     get.onsuccess = () => {
-      const r = get.result as { pack: { roster: { n: string }[] }; epoch: number; offline: unknown; scene?: string } | undefined;
+      const r = get.result as { pack: { roster: { n: string }[]; intros?: unknown[] }; epoch: number; offline: unknown; scene?: string } | undefined;
       db.close();
-      resolve(r ? { people: r.pack.roster.length, names: r.pack.roster.map((x) => x.n), epoch: r.epoch, offline: r.offline, scene: r.scene } : null);
+      resolve(r ? { people: r.pack.roster.length, names: r.pack.roster.map((x) => x.n), epoch: r.epoch, offline: r.offline, scene: r.scene, intros: r.pack.intros?.length ?? 0 } : null);
     };
   };
   open.onerror = () => resolve(null);
@@ -107,6 +107,23 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   const [stageOnline] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stageOnline.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await expect(stageOnline.getByTestId('stage-panel')).toContainText(name);
+
+  // 出場影片與自己的音樂：選好存在這台電腦（AC-ENT-06、AC-BGM-08）
+  await openTab(consolePage, 'intro');
+  await consolePage.getByTestId('intro-add').click();
+  await consolePage.getByTestId('intro-form').getByLabel('名稱').fill('主持人甲');
+  await consolePage.getByTestId('intro-form').getByRole('button', { name: '新增', exact: true }).click();
+  await expect(consolePage.getByTestId('scene-intro')).toHaveCount(1);
+  await expect.poll(async () => (await localData(consolePage, eventId))?.intros, { timeout: 15_000 }).toBe(1);
+  await consolePage.getByTestId('clip-more').locator('summary').click();
+  const [clipChooser] = await Promise.all([consolePage.waitForEvent('filechooser'), consolePage.getByRole('button', { name: '選 主持人甲 的影片' }).click()]);
+  await clipChooser.setFiles('e2e/fixtures/clip.mp4');
+  await expect(consolePage.getByTestId('clip-row')).toContainText('clip.mp4');
+  await openTab(consolePage, 'music');
+  await consolePage.getByTestId('song-more').locator('summary').click();
+  await consolePage.getByTestId('song-file').setInputFiles('e2e/fixtures/song-a.mp3');
+  // 舞台告訴房間它有這首，控台就選得到
+  await expect(consolePage.getByTestId('music-track').filter({ hasText: 'song-a' })).toHaveCount(1);
 
   // ---- 關掉瀏覽器；沒有網路、隔 3 天再開 ----
   await context.close();
@@ -191,6 +208,16 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   // 舞台（同一台電腦的第二個視窗）跟著控台換場景
   await consolePage.getByRole('button', { name: '歡迎牆' }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
+  // 沒有網路也放得出自己的音樂；出場影片播一次、停在介紹頁
+  await openTab(consolePage, 'music');
+  await consolePage.getByTestId('music-track').filter({ hasText: 'song-a' }).click();
+  await expect(stage.locator('[data-bgm]')).toHaveAttribute('data-bgm', /^my-/);
+  await openTab(consolePage, 'intro');
+  await consolePage.getByTestId('intro-next').click();
+  await expect(stage.getByTestId('stage-clip')).toHaveAttribute('data-on', 'true');
+  await expect(stage.getByTestId('stage-clip')).not.toHaveAttribute('data-on', 'true', { timeout: 15_000 });
+  await expect(stage.getByTestId('stage-panel')).toContainText('主持人甲');
+  await openTab(consolePage, 'gear');
   await consolePage.getByRole('button', { name: '全黑', exact: true }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'blackout');
   await expect(stage.getByTestId('offline-mark')).toBeVisible();

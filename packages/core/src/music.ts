@@ -47,6 +47,33 @@ export const RECOMMENDED: Record<MusicSpot, [string, ...string[]]> = {
 export const NO_MUSIC = 'none';
 const TRACK_ID = /^[a-z0-9-]{1,24}$/;
 export const isTrackId = (v: unknown): v is string => typeof v === 'string' && TRACK_ID.test(v);
+/** 主辦自己的音樂（AC-BGM-08）：檔案只在舞台那台電腦，房間只知道代號和名稱 */
+export interface OwnSong { id: string; name: string }
+export const OWN_LIMIT = 20;
+const OWN_NAME = 20;
+export const isOwnTrack = (v: unknown): v is string => typeof v === 'string' && /^my-[0-9a-f]{8}$/.test(v);
+export const newOwnId = (): string => `my-${crypto.randomUUID().slice(0, 8)}`;
+/** 檔名變成曲名：去掉副檔名。一次要把 20 首的名稱放進一則訊息，所以會切短；不會把一個字切成兩半。 */
+export function ownName(file: string): string {
+  // eslint-disable-next-line no-control-regex -- 就是要拿掉控制字元
+  const clean = file.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[\u0000-\u001f\u007f"\\]/g, ' ').trim() || '沒有名稱';
+  if (clean.length <= OWN_NAME) return clean;
+  let out = '';
+  for (const c of clean) { if (out.length + c.length > OWN_NAME - 1) break; out += c; }
+  return `${out}…`;
+}
+export function toOwnSongs(v: unknown): OwnSong[] | null {
+  if (!Array.isArray(v) || v.length > OWN_LIMIT) return null;
+  const out: OwnSong[] = [];
+  for (const x of v as unknown[]) {
+    if (!Array.isArray(x) || !isOwnTrack(x[0]) || typeof x[1] !== 'string' || x[1].length === 0 || x[1].length > OWN_NAME) return null;
+    out.push({ id: x[0], name: x[1] });
+  }
+  return out;
+}
+/** 這台放不出來的自己的音樂（不在這台、檔案壞了）當作沒選過：照原本該放的放，不會變成沒聲音 */
+export const withoutLost = (state: MusicState, has: (id: string) => boolean): MusicState =>
+  Object.values(state.picks).every((t) => !isOwnTrack(t) || has(t)) ? state : { ...state, picks: Object.fromEntries(Object.entries(state.picks).filter(([, t]) => !isOwnTrack(t) || has(t))) };
 /** 後台能選的：內建的曲子或不放音樂 */
 export const isBuiltIn = (v: unknown): v is string => v === NO_MUSIC || TRACKS.some((t) => t.id === v);
 export const trackOf = (id: string | null | undefined): Track | null => TRACKS.find((t) => t.id === id) ?? null;

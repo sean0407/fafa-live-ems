@@ -76,6 +76,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const lastMusic = () => music;
   /** 舞台回報過的畫面 */
   const shown: unknown[] = [];
+  /** 舞台回報過的自己的音樂 */
+  const songs: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const introForms: string[][] = [];
   const room = { /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
@@ -91,6 +93,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       if (m.t === 'ping') send({ t: 'pong' });
       if (m.t === 'music') { music = (m as unknown as { v: unknown }).v; heard.push('music'); send({ t: 'music', v: music }); }
       if (m.t === 'sfx') heard.push(`sfx:${(m as unknown as { k: string }).k}`);
+      if (m.t === 'songs') songs.push((m as unknown as { v: unknown }).v);
       if (m.t === 'shown') shown.push((m as unknown as { on: unknown }).on);
       if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), no: true }); else toScene(m.s!, m.i); }
     });
@@ -183,5 +186,5 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const say = (m: unknown) => { const v = m as { t: string; s: string; i?: string }; if (v.t === 'scene') { scene = v.s; image = v.i; } send(m); };
   /** 網路回來：下次重連就連得上 */
   const back = () => { cut = false; };
-  return { welcome, drop, back, say, heard, lastMusic, introForms, shown, room };
+  return { welcome, drop, back, say, heard, lastMusic, introForms, shown, songs, room };
 }

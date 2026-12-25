@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, TRACKS, trackOf, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import { LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, TRACKS, trackOf, withoutLost, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
 import { onDuck, outlet } from './sound';
 
 /**
@@ -17,7 +17,7 @@ const CACHE = 'fafa-live-music';
 const KEEP_DECODED = 2;
 const RETRY_MS = 5_000;
 
-interface Deck { id: string; gain: GainNode; src: AudioBufferSourceNode; buffer: AudioBuffer; loop: number; /** 從第幾秒、在聲音時鐘的幾秒開始放 */ from: number; at: number }
+interface Deck { id: string; gain: GainNode; /** 現在放到第幾秒 */ pos: () => number; /** 幾秒後停掉，停了叫 done；可以再叫一次改成更快 */ end: (secs: number, done: () => void) => void }
 let deck: Deck | null = null;
 /** 暫停或救場時停在哪裡，接回來從這裡繼續 */
 let held: { id: string; from: number } | null = null;
@@ -65,14 +65,53 @@ function wire(): { ctx: AudioContext; to: AudioNode } | null {
   }
   return { ctx: o.ctx, to: level };
 }
-const posOf = (d: Deck, now: number) => { const p = d.from + Math.max(0, now - d.at); return LOOP_FROM + ((p - LOOP_FROM) % d.loop); };
+/** 內建的曲子：整首解開，從樣本的位置循環 */
+function playBuilt(ctx: AudioContext, buf: AudioBuffer, loop: number, from: number, gain: GainNode): Pick<Deck, 'pos' | 'end'> {
+  const at = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.loop = true;
+  src.loopStart = LOOP_FROM;
+  src.loopEnd = LOOP_FROM + loop;
+  src.connect(gain);
+  src.start(at, from);
+  return {
+    pos: () => LOOP_FROM + ((from + Math.max(0, ctx.currentTime - at) - LOOP_FROM) % loop),
+    end: (secs, done) => { src.stop(ctx.currentTime + secs); src.onended = () => { src.disconnect(); done(); }; },
+  };
+}
+/** 主辦自己的音樂（AC-BGM-08）：檔案可能很長，邊播邊讀，不整首解開 */
+const own = new Map<string, string>();
+let ownBroke: (id: string) => void = () => undefined;
+function playOwn(ctx: AudioContext, id: string, url: string, from: number, gain: GainNode): Pick<Deck, 'pos' | 'end'> {
+  const el = new Audio(url);
+  el.loop = true;
+  el.currentTime = from;
+  const src = ctx.createMediaElementSource(el);
+  src.connect(gain);
+  let over = false;
+  const broke = () => { if (!over) ownBroke(id); };
+  // 瀏覽器還沒讓這台出聲：等有人點過再開始
+  const go = () => { if (!over && ctx.state === 'running' && el.paused) el.play().catch((e: Error) => { if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') broke(); }); };
+  el.onerror = broke;
+  ctx.addEventListener('statechange', go);
+  go();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    pos: () => el.currentTime,
+    end: (secs, done) => {
+      over = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => { ctx.removeEventListener('statechange', go); el.onerror = null; el.pause(); el.removeAttribute('src'); src.disconnect(); done(); }, secs * 1000);
+    },
+  };
+}
 function fadeOut(ctx: AudioContext, d: Deck, secs: number): void {
   const now = ctx.currentTime;
   leaving.add(d);
   d.gain.gain.cancelScheduledValues(now);
   d.gain.gain.setTargetAtTime(0, now, secs / 4);
-  d.src.stop(now + secs);
-  d.src.onended = () => { leaving.delete(d); d.src.disconnect(); d.gain.disconnect(); };
+  d.end(secs, () => { leaving.delete(d); d.gain.disconnect(); });
 }
 
 export interface MusicWant { /** 曲子代號；none 是安靜；undefined 是不換，繼續放原本的 */ track: string | undefined; /** 要不要出聲（暫停、救場、全黑時是 false） */ on: boolean; /** 馬上停（救場、全黑） */ cut?: boolean }
@@ -87,20 +126,22 @@ export async function putMusic(want: MusicWant): Promise<void> {
   const id = want.track ?? deck?.id ?? held?.id ?? null;
   if (id === null) return;
   const track = trackOf(id);
-  if (!want.on || !track) {
+  const url = own.get(id);
+  const start = track ? LOOP_FROM : 0;
+  if (!want.on || !(track || url)) {
     if (deck) {
-      held = track && deck.id === id ? { id, from: posOf(deck, ctx.currentTime) } : null;
+      held = (track || url) && deck.id === id ? { id, from: deck.pos() } : null;
       fadeOut(ctx, deck, want.cut ? STOP_S : FADE_S);
       deck = null;
-    } else if (held && held.id !== id) held = track ? { id, from: LOOP_FROM } : null;
+    } else if (held && held.id !== id) held = track || url ? { id, from: start } : null;
     // 停著的時候換了首：接回來時放新的那一首
-    if (!held && track) held = { id, from: LOOP_FROM };
+    if (!held && (track || url)) held = { id, from: start };
     notify();
     return;
   }
   if (deck?.id === id) return;
-  let buf: AudioBuffer;
-  try { buf = await buffer(ctx, track.file, KEEP_DECODED); } catch {
+  let buf: AudioBuffer | null = null;
+  if (track) try { buf = await buffer(ctx, track.file, KEEP_DECODED); } catch {
     // 網路不穩下載不到：過一下再試，還是這一首才放
     setTimeout(() => { if (mine === turn) void putMusic(want); }, RETRY_MS);
     return;
@@ -112,15 +153,9 @@ export async function putMusic(want: MusicWant): Promise<void> {
   gain.gain.value = 0;
   // 用漸近、不用直線：淡入到一半又換首時，取消才不會跳回零
   gain.gain.setTargetAtTime(1, now, FADE_S / 4);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.loop = true;
-  src.loopStart = LOOP_FROM;
-  src.loopEnd = LOOP_FROM + track.loop;
-  const from = held?.id === id ? held.from : LOOP_FROM;
-  src.connect(gain).connect(w.to);
-  src.start(now, from);
-  deck = { id, gain, src, buffer: buf, loop: track.loop, from, at: now };
+  gain.connect(w.to);
+  const from = held?.id === id ? held.from : start;
+  deck = { id, gain, ...(track && buf ? playBuilt(ctx, buf, track.loop, from, gain) : playOwn(ctx, id, url!, from, gain)) };
   held = null;
   notify();
 }
@@ -217,7 +252,16 @@ export function useMusicPlaying(): MusicPlaying {
 }
 
 /** 舞台：照場景、後台設定、控台調的放音樂，並把會用到的先存好。settings 還沒讀到時不放（免得先放錯一首）。 */
-export function useStageMusic(settings: MusicSettings | null, state: MusicState, at: MusicAt, intros: { music?: string | null }[], /** 有聲音的影片正在播：先停，播完接回來 */ hush = false): void {
+export function useStageMusic(wanted: MusicSettings | null, asked: MusicState, at: MusicAt, intros: { music?: string | null }[], /** 這台電腦上自己的音樂；還在讀是 null */ songs: { id: string; url: string }[] | null, /** 有聲音的影片正在播：先停，播完接回來 */ hush = false): /** 播不出來的自己的音樂 */ string[] {
+  const [bad, setBad] = useState<string[]>([]);
+  const state = withoutLost(asked, (id) => !songs || (songs.some((s) => s.id === id) && !bad.includes(id)));
+  // 選了自己的音樂而清單還沒讀到：等一下，不要先放錯一首
+  const settings = songs || state === withoutLost(state, () => false) ? wanted : null;
+  useEffect(() => {
+    own.clear();
+    for (const s of songs ?? []) own.set(s.id, s.url);
+    ownBroke = (id) => setBad((v) => (v.includes(id) ? v : [...v, id]));
+  }, [songs]);
   const track = settings ? musicNow(settings, state, at) : undefined;
   const stop = musicStops(at.scene) || hush;
   useEffect(() => {
@@ -234,6 +278,7 @@ export function useStageMusic(settings: MusicSettings | null, state: MusicState,
     const timer = setTimeout(() => void readySounds(used.split(',')), READY_AFTER_MS);
     return () => clearTimeout(timer);
   }, [used]);
+  return bad;
 }
 const READY_AFTER_MS = 2_000;
 const deckOrHeld = () => deck !== null || held !== null;

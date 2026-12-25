@@ -63,6 +63,26 @@ export const sizeLabel = (bytes: number): string => (bytes >= 1024 * 1024 ? `${M
 export const lengthLabel = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 const UNPLAYABLE = '這台電腦播不出這支影片。請換成 MP4（H.264）再選。';
+/** 音樂檔真的在這台電腦上打得開才收。回傳幾秒。 */
+export function probeAudio(blob: Blob): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const a = new Audio();
+    const done = (seconds: number | null) => {
+      clearTimeout(timer);
+      a.onloadeddata = a.onerror = null;
+      a.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      if (seconds === null) reject(new Error('這台電腦播不出這首。請換成 MP3 或 M4A 檔。'));
+      else resolve(seconds);
+    };
+    const timer = setTimeout(() => done(null), 10_000);
+    a.preload = 'auto';
+    a.onloadeddata = () => done(a.duration > 0 ? (Number.isFinite(a.duration) ? a.duration : 0) : null);
+    a.onerror = () => done(null);
+    a.src = url;
+  });
+}
 /** 確定沒有聲音才是 true；瀏覽器看不出來時當作有 */
 function noSound(v: HTMLVideoElement): boolean {
   const x = v as HTMLVideoElement & { mozHasAudio?: boolean; captureStream?: () => MediaStream };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MUSIC_START, musicNow, musicUsed, NO_MUSIC, pickKey, toMusicSettings, toMusicState, withPick } from '../src/index';
+import { isBuiltIn, isOwnTrack, isTrackId, MUSIC_START, musicNow, musicUsed, newOwnId, NO_MUSIC, OWN_LIMIT, ownName, pickKey, RECOMMENDED, toMusicSettings, toMusicState, withoutLost, withPick } from '../src/index';
 
 const auto = toMusicSettings(null);
 const id = '11111111-2222-4333-8444-555555555555';
@@ -46,5 +46,30 @@ describe('現在該放哪一首（AC-BGM-02、03）', () => {
     expect(toMusicState({ on: true, vol: 50, picks: { draw: 'suspense', [id]: 'none' } })).toEqual({ on: true, vol: 50, picks: { draw: 'suspense', [id]: 'none' } });
     for (const bad of [null, {}, { on: 1, vol: 5, picks: {} }, { on: true, vol: 101, picks: {} }, { on: true, vol: 1.5, picks: {} }, { on: true, vol: 5, picks: { draw: 'A B' } }, { on: true, vol: 5, picks: { '../x': 'a' } }, { on: true, vol: 5, picks: [] },
       { on: true, vol: 5, picks: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`11111111-2222-4333-8444-5555555555${String(i).padStart(2, '0')}`, 'a'])) }]) expect(toMusicState(bad)).toBeNull();
+  });
+});
+
+describe('自己的音樂（AC-BGM-08）', () => {
+  it('曲名：去掉副檔名與會撐大訊息的字，太長的切短、不切壞表情符號；20 首最長的也放得進一則訊息', () => {
+    expect(ownName('公司之歌.mp3')).toBe('公司之歌');
+    expect(ownName('.mp3')).toBe('沒有名稱');
+    expect(ownName('a"b\\c\n.m4a')).toBe('a b c');
+    for (const long of ['很'.repeat(80), '🎉'.repeat(80), `a${'🎉'.repeat(80)}`, '"'.repeat(80) + 'x']) {
+      const n = ownName(`${long}.mp3`);
+      expect(n.length).toBeLessThanOrEqual(20);
+      expect(() => encodeURIComponent(n)).not.toThrow();
+      expect(JSON.stringify({ t: 'songs', v: Array(OWN_LIMIT).fill([newOwnId(), n]) }).length).toBeLessThan(1024);
+    }
+  });
+  it('代號：控台選得到、後台不能選；放不出來的當作沒選過', () => {
+    const id = newOwnId();
+    expect(isOwnTrack(id) && isTrackId(id)).toBe(true);
+    expect(isBuiltIn(id)).toBe(false);
+    const state = { on: true, vol: 70, picks: { draw: id, quiz: 'triumph' } };
+    expect(toMusicState(state)).toEqual(state);
+    expect(musicNow(toMusicSettings(null), state, { scene: 'draw' })).toBe(id);
+    expect(withoutLost(state, () => true)).toBe(state);
+    expect(withoutLost(state, () => false).picks).toEqual({ quiz: 'triumph' });
+    expect(musicNow(toMusicSettings(null), withoutLost(state, () => false), { scene: 'draw' })).toBe(RECOMMENDED.draw[0]);
   });
 });
