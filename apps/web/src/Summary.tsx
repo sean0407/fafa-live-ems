@@ -1,11 +1,11 @@
 import './summary.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  commonRules, drawGroups, drawTotals, drawTotalsText, percentText, prizeSource, quarterText, roundNotes, roundRules, summaryTime, type DrawGroup, type EventSummary, type SummaryDraw,
+  commonRules, drawGroups, drawTotals, drawTotalsText, percentText, poolNotes, prizeSource, quarterText, roundNotes, roundRules, summaryTime, type DrawGroup, type EventSummary, type SummaryDraw,
 } from '@fafa/core';
 import { api } from './supabase';
 import { Help } from './Help';
-import { keptUntil } from './DataPanel';
+import { keptUntil, trialDeleteText } from './DataPanel';
 
 type View = 'result' | 'draws';
 const VIEWS: Record<View, string> = { result: '活動成果', draws: '抽獎說明' };
@@ -16,13 +16,13 @@ const VIEWS: Record<View, string> = { result: '活動成果', draws: '抽獎說�
  */
 export function Summary({ eventId }: { eventId: string }) {
   const [data, setData] = useState<EventSummary | null>(null);
-  const [until, setUntil] = useState<string | null>(null);
+  const [until, setUntil] = useState<{ purgeAt: string; trialDeleteAt: string | null } | null>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).get('view') === 'draws' ? 'draws' : 'result'));
   useEffect(() => {
     api<EventSummary>(`/events/${eventId}/summary`).then(setData, (e: Error) => setError(e.message));
     // 數字留到哪一天；讀不到（例如彩排）就不寫
-    api<{ purgeAt: string }>(`/events/${eventId}/data`).then((d) => setUntil(d.purgeAt), () => undefined);
+    api<{ purgeAt: string; trialDeleteAt: string | null }>(`/events/${eventId}/data`).then(setUntil, () => undefined);
   }, [eventId]);
   // 存成 PDF 時瀏覽器拿標題當檔名
   useEffect(() => { if (data) document.title = `${VIEWS[view]}－${data.name}`; }, [data, view]);
@@ -44,12 +44,15 @@ export function Summary({ eventId }: { eventId: string }) {
         </div>
         {!over && <p className="muted" data-testid="summary-running">活動還沒結束，數字會再變。</p>}
         {data.reconcile > 0 && <p className="warn" data-testid="summary-reconcile">離線紀錄還有 {data.reconcile} 筆沒處理，處理完數字可能會變。</p>}
-        {view === 'result' && until && !data.purgedAt && <p className="muted" data-testid="summary-until">報到與問答的數字保存到 {keptUntil(until)}，請在這之前存檔。</p>}
+        {/* 沒開通的試用活動整場刪除，抽獎紀錄也不留，所以兩份都寫 */}
+        {until?.trialDeleteAt ? <p className="muted" data-testid="summary-until">{trialDeleteText(until.trialDeleteAt)}，請先存檔。</p>
+          : view === 'result' && until && !data.purgedAt && <p className="muted" data-testid="summary-until">報到與問答的數字保存到 {keptUntil(until.purgeAt)}，請在這之前存檔。</p>}
       </header>
       <article className="sum-sheet" data-testid="summary-sheet">
         <header className="sum-head">
           <h1>{data.name}</h1>
           <p>{VIEWS[view]}・{data.date.replaceAll('-', '/')}{data.rehearsal && '・彩排'}</p>
+          {(!over || data.reconcile > 0) && <p data-testid="summary-late">補傳離線紀錄後，次數可能改變。</p>}
         </header>
         {view === 'result' ? <Result data={data} /> : <Draws data={data} />}
       </article>
@@ -126,7 +129,7 @@ function Result({ data }: { data: EventSummary }) {
                 <tr key={i}>
                   <th scope="row">{g.name}<small>{g.questions} 題{g.mode === 'stage' && '・舞台模式'}{g.running && '・還沒結束'}</small></th>
                   <td>{g.mode === 'stage' ? `${g.teams} 隊` : g.players === null ? '沒有保留' : `${g.players} 人`}</td>
-                  <td>{(g.answers !== null && percentText(g.correct ?? 0, g.answers)) || '－'}</td>
+                  <td>{g.mode === 'solo' && g.answers === null ? '沒有保留' : percentText(g.correct ?? 0, g.answers ?? 0) ?? '－'}</td>
                 </tr>
               ))}
             </tbody>
@@ -150,8 +153,9 @@ function Draws({ data }: { data: EventSummary }) {
           <ul className="sum-how" data-testid="summary-how">
             <li>同一輪裡，符合資格的每個人機會一樣。</li>
             {total.offline < total.rounds && <li>按下開始時，伺服器就隨機決定結果並存好。揭曉前任何畫面都看不到；轉動時跑的名字只是動畫。</li>}
-            {total.offline > 0 && <li>標「離線抽的」：當時沒有網路，由主控電腦在按下開始時隨機決定。揭曉前畫面不會顯示，連上網路後才傳回伺服器。</li>}
+            {total.offline > 0 && <li>寫著離線模式的那幾輪，由主控電腦抽出，不是伺服器。</li>}
             {common && <li data-testid="summary-common">資格：{common}。資格不同的獎項另外寫。</li>}
+            {poolNotes(data.draws).map((n) => <li key={n} data-testid="summary-pool">{n}</li>)}
             <li>取消、作廢、重抽都照實列在下面。</li>
             {data.purgedAt && <li>名單已刪除，得獎者有沒有報到已經查不到。</li>}
           </ul>
@@ -181,7 +185,7 @@ function Prize({ g, date, common }: { g: DrawGroup; date: string; common: string
       {g.rules && g.rules !== common && <p>資格：{g.rules}</p>}
       <ol className="sum-rounds">
         {g.rounds.map((d) => (
-          <Round key={d.n} d={d} date={date} rules={g.rules === null}><span>符合資格 <b>{d.pool}</b> 人，抽 <b>{d.count}</b> 位</span></Round>
+          <Round key={d.n} d={d} date={date} rules={g.rules === null} renamed={g.renamed}><span>符合資格 <b>{d.pool}</b> 人，抽 <b>{d.count}</b> 位</span></Round>
         ))}
       </ol>
     </section>
@@ -189,7 +193,7 @@ function Prize({ g, date, common }: { g: DrawGroup; date: string; common: string
 }
 
 /** 一輪：第幾次、時間、內容、要另外說明的事。編號和抽獎稽核紀錄的「抽獎序號」一樣。 */
-function Round({ d, date, rules = false, children }: { d: SummaryDraw; date: string; rules?: boolean; children: ReactNode }) {
+function Round({ d, date, rules = false, renamed = false, children }: { d: SummaryDraw; date: string; rules?: boolean; renamed?: boolean; children: ReactNode }) {
   const notes = roundNotes(d);
   return (
     <li data-testid="summary-round" data-state={d.state}>
@@ -197,6 +201,7 @@ function Round({ d, date, rules = false, children }: { d: SummaryDraw; date: str
       <time dateTime={d.at}>{summaryTime(d.at, date)}</time>
       <div className="sum-what">
         <div className="sum-line">{children}</div>
+        {renamed && <p>當時名稱：{d.prize}</p>}
         {rules && <p>資格：{roundRules(d)}</p>}
         {notes.length > 0 && <ul className="sum-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       </div>

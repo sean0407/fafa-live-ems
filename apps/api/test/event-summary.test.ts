@@ -144,6 +144,63 @@ describe('得獎與抽獎的經過', () => {
     expect((await summary(ev.id)).draws[3]).toMatchObject({ absent: 1, gone: 1 });
   });
 
+  it('獎池另外的規則照實標：和真正的獎池一致，沒用到的不標', async () => {
+    const ev = await makeEvent(6);
+    await checkin(ev.id, ev.ids, '2027-01-22T18:05:00+08:00');
+    const basis = async () => (await summary(ev.id)).draws.map((d) => d.basis);
+    const eligible = async (prize: string) => (await admin<{ n: number }>('select count(*)::int as n from app.prize_pool($1, (select rules from prizes where id = $2), $2)', [ev.id, prize]))[0]!.n;
+    const none = { assigned: false, contest: false, returned: false, kept: false, barred: false, mistake: false };
+    const assign = async (name: string, who: string) => live(ev.id, 'award/assign', { epoch: 0, request: crypto.randomUUID(), name, provider: null, attendee: who });
+    const voidOne = (winner: string, reason: string, returnToPool: boolean) => live(ev.id, 'draw/void', { winner, epoch: 0, reason, returnToPool });
+    const [a, b] = [await addPrize(ev.id, '甲獎', 6, 1), await addPrize(ev.id, '乙獎', 6, 1)];
+
+    // 指定頒獎不占資格：6 個人都還在獎池裡
+    await assign('貢獻獎', ev.ids[0]!);
+    expect(await eligible(a)).toBe(6);
+    const [w1] = await reveal(ev.id, await start(ev.id, a));
+    expect(await basis()).toEqual([null, { ...none, assigned: true }]);
+
+    // 作廢又放回：別的獎項抽得到他，同一個獎項不行
+    await voidOne(w1!, 'absent', true);
+    const before = [await eligible(a), await eligible(b)];
+    expect(before[1]! - before[0]!).toBe(1);
+    await reveal(ev.id, await start(ev.id, a, true));
+    const [w2] = await reveal(ev.id, await start(ev.id, b));
+    expect((await basis()).slice(2)).toEqual([{ ...none, assigned: true, barred: true }, { ...none, assigned: true, returned: true }]);
+
+    // 操作錯誤又放回：同一個獎項也抽得到
+    const mid = await eligible(b);
+    await voidOne(w2!, 'mistake', true);
+    expect(await eligible(b)).toBe(mid + 1);
+    const [w3] = await reveal(ev.id, await start(ev.id, b, true));
+    expect((await basis())[4]).toEqual({ ...none, assigned: true, returned: true, mistake: true });
+
+    // 沒放回：當作中過獎
+    await voidOne(w3!, 'declined', false);
+    await reveal(ev.id, await start(ev.id, a));
+    expect((await basis())[5]).toMatchObject({ kept: true, barred: true, mistake: false });
+
+    // 可以重複中獎的獎項沒有「中過獎」這回事，頒獎、別的獎項作廢都影響不到
+    await reveal(ev.id, await start(ev.id, await addPrize(ev.id, '可重複獎', 1, 1, { excludeWinners: false })));
+    expect((await basis())[6]).toEqual(none);
+  });
+
+  it('與資格不符、主辦決定保留的得獎者：那一輪有幾位；還沒決定、已作廢、名額超出的不算', async () => {
+    const ev = await makeEvent(5);
+    await checkin(ev.id, ev.ids, '2027-01-22T18:05:00+08:00');
+    const won = await reveal(ev.id, await start(ev.id, await addPrize(ev.id, '離線獎', 5, 5)));
+    const item = (kind: string, winner: string, status: string) => admin(
+      `insert into reconcile_items (org_id, event_id, kind, key, winner_id, draw_id, status) select org_id, event_id, $2, $1::text, id, draw_id, $3 from winners where id = $1::uuid`, [winner, kind, status]);
+    await item('offline_check', won[0]!, 'kept');
+    await item('double_win', won[0]!, 'kept');
+    await item('double_win', won[1]!, 'kept');
+    await item('offline_check', won[2]!, 'open');
+    await item('over_quota', won[3]!, 'kept');
+    await item('offline_check', won[4]!, 'kept');
+    await live(ev.id, 'draw/void', { winner: won[4]!, epoch: 0, reason: 'mistake', returnToPool: false });
+    expect(await summary(ev.id)).toMatchObject({ reconcile: 1, draws: [{ accepted: 2 }] });
+  });
+
   it('離線抽的與「名單上的人都算已到」照實標', async () => {
     const ev = await makeEvent(3);
     const prize = await addPrize(ev.id, '離線獎', 1, 1);

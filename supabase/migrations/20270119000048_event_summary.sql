@@ -2,6 +2,7 @@
 --
 -- * app.event_summary：報到、得獎、領獎、問答的統計，與每一次抽獎的經過。只有數字與規則，沒有姓名、員工編號。
 --   名單到期刪除之後，報到與問答作答已經不在了，那兩塊回 null，不能回 0。
+--   basis：這一輪的獎池用到哪些另外的規則（頒獎不算中過獎、作廢的處理）；改 app.prize_pool 的規則時要一起改。
 -- * app.draw_numbers：這一場的第幾次抽獎或頒獎（照開始時間），稽核匯出與抽獎說明共用。draws.seq 是全平台共用的流水號，只給系統內部排先後。
 -- * app.draw_audit：抽獎序號改用上面那一個，欄位與順序不變。
 -- * app.attendee_prizes、app.stage_board：不是一般抽獎的多帶 kind（bonus 加碼、assigned 指定頒獎、contest 問答頒獎）。
@@ -176,6 +177,15 @@ begin
       select x.draw_id, jsonb_object_agg(x.reason, x.n) as v from (
         select w.draw_id, v.reason, count(*) as n from public.winner_actions v join public.winners w on w.id = v.winner_id
         where v.event_id = p_event and v.action = 'void' group by 1, 2) x group by 1),
+    -- 占過中獎資格又作廢的（指定頒獎不占資格），用來說明後面幾輪的獎池，規則和 app.prize_pool 一樣
+    undone as materialized (
+      select w.prize_id, v.at, v.return_to_pool as returned, v.return_to_pool and v.reason = 'mistake' as again
+      from public.winner_actions v join public.winners w on w.id = v.winner_id join public.draws d on d.id = w.draw_id
+      where v.event_id = p_event and v.action = 'void' and d.kind <> 'assigned'),
+    -- 離線補傳後發現與資格不符（含不可重複中獎的重複中獎）、主辦決定保留、現在還有效的
+    accepted as materialized (
+      select w.draw_id, count(distinct w.id) as n from public.reconcile_items i join public.winners w on w.id = i.winner_id
+      where i.event_id = p_event and i.status = 'kept' and i.kind in ('offline_check', 'double_win') and not app.winner_voided(w.id) group by 1),
     rounds as (
       select no.n, jsonb_build_object(
           'n', no.n, 'at', d.started_at, 'prize', coalesce(d.rules->'prize'->>'name', p.name), 'prizeId', d.prize_id, 'type', p.kind,
@@ -187,6 +197,18 @@ begin
           -- 揭曉之後才給：在那之前，任何和得獎者有關的數字都不能出去
           'absent', case when x.action = 'reveal' and e.purged_at is null then coalesce(u.absent, 0) end,
           'gone', case when x.action = 'reveal' and e.purged_at is null then coalesce(u.gone, 0) end,
+          'accepted', case when x.action = 'reveal' then coalesce(k.n, 0) end,
+          'basis', case when d.kind <> 'assigned' then (
+            select jsonb_build_object(
+              'assigned', o.once and exists (select 1 from public.draws a join public.prizes ap on ap.id = a.prize_id
+                where a.event_id = p_event and a.kind = 'assigned' and ap.kind = 'assigned' and a.started_at < d.started_at),
+              'contest', o.once and exists (select 1 from public.draws a join public.prizes ap on ap.id = a.prize_id
+                where a.event_id = p_event and a.kind = 'assigned' and ap.kind = 'contest' and a.started_at < d.started_at),
+              'returned', o.once and exists (select 1 from undone t where t.at < d.started_at and t.prize_id <> d.prize_id and t.returned),
+              'kept', o.once and exists (select 1 from undone t where t.at < d.started_at and t.prize_id <> d.prize_id and not t.returned),
+              'barred', exists (select 1 from undone t where t.at < d.started_at and t.prize_id = d.prize_id and not t.again),
+              'mistake', exists (select 1 from undone t where t.at < d.started_at and t.prize_id = d.prize_id and t.again))
+            from (select coalesce((d.rules->'rules'->>'excludeWinners')::boolean, false) as once) o) end,
           'quiz', case when d.rules ? 'quiz' then jsonb_build_object(
             'name', d.rules->'quiz'->'name', 'top', d.rules->'quiz'->'top', 'skipped', coalesce(d.rules->'quiz'->'skipped', '[]'::jsonb)) end) as row
       from public.draws d
@@ -195,6 +217,7 @@ begin
       left join public.draw_actions x on x.draw_id = d.id
       left join unseen u on u.draw_id = d.id
       left join voids v on v.draw_id = d.id
+      left join accepted k on k.draw_id = d.id
       where d.event_id = p_event),
     -- 作廢與不計分的題目不算答對率（和 app.quiz_standings 的答對題數一樣）
     games as materialized (

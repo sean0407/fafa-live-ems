@@ -38,23 +38,24 @@ async function seedEvent(id: string, people: number): Promise<{ org: string; at:
       'department', case n % 12 when 0 then $4::text when 1 then null else '第 ' || n % 12 || ' 事業處' end), 'manual', null, null) from generate_series(1, $5::int) n`, [org, id, LONG_NAME, DEPT, people]);
   return { org, at: (hhmm) => `${EVENT_DATE}T${hhmm}:00+08:00` };
 }
-interface Round { prize: string; kind?: string; count: number; at: string; redraw?: boolean; offline?: boolean; cancel?: string; quiz?: object; attendance?: string; voids?: number }
+interface Round { prize: string; kind?: string; count: number; at: string; redraw?: boolean; offline?: boolean; cancel?: string; quiz?: object; attendance?: string; voids?: number; as?: string }
 let round = 0;
 async function addRound(event: string, org: string, r: Round): Promise<void> {
   const kind = r.kind ?? 'normal';
-  const rules = { requireEligible: true, requireCheckedIn: kind !== 'assigned', excludeWinners: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null };
+  const award = kind === 'assigned' || kind === 'contest';
+  const rules = { requireEligible: true, requireCheckedIn: !award, excludeWinners: !award, categories: [], departments: [], tags: [], hiredOnOrBefore: null };
   await dbAdmin(`insert into prizes (event_id, org_id, name, quantity, per_draw, rules, kind) select $1, $2, $3, 50, 10, $4::jsonb, $5
     where not exists (select 1 from prizes where event_id = $1 and name = $3)`, [event, org, r.prize, JSON.stringify(rules), kind]);
   const [d] = await dbAdmin(`insert into draws (event_id, org_id, prize_id, round, request_id, count, pool_size, pool_hash, rules, rng, control_epoch, source, kind, started_at)
     select $1, $2, p.id, $4, gen_random_uuid(), $5, 86, repeat('0', 64), $6::jsonb, 'test', 0, $7, $8, $9 from prizes p where p.event_id = $1 and p.name = $3 returning id`,
-  [event, org, r.prize, ++round, r.count, JSON.stringify({ prize: { name: r.prize, kind }, rules, ...(r.quiz ? { quiz: r.quiz } : {}), ...(r.attendance ? { attendance: r.attendance } : {}) }),
-    r.offline ? 'offline' : 'online', kind === 'assigned' ? 'assigned' : r.redraw ? 'redraw' : 'draw', r.at]);
+  [event, org, r.prize, ++round, r.count, JSON.stringify({ prize: { name: r.as ?? r.prize, kind }, rules, ...(r.quiz ? { quiz: r.quiz } : {}), ...(r.attendance ? { attendance: r.attendance } : {}) }),
+    r.offline ? 'offline' : 'online', award ? 'assigned' : r.redraw ? 'redraw' : 'draw', r.at]);
   // 每一輪從還沒得獎的人裡照編號拿，第一個永遠是編號最小的那一位之後
   await dbAdmin(`insert into winners (draw_id, event_id, org_id, prize_id, attendee_id, position, name, department)
     select d.id, d.event_id, d.org_id, d.prize_id, a.id, row_number() over (order by a.employee_no), a.name, a.department from draws d,
       lateral (select * from attendees where event_id = d.event_id and id not in (select attendee_id from winners where event_id = d.event_id) order by employee_no limit $2) a where d.id = $1`, [d!.id, r.count]);
   await dbAdmin("insert into draw_actions (draw_id, event_id, org_id, action, reason, control_epoch) values ($1, $2, $3, $4, $5, 0)", [d!.id, event, org, r.cancel ? 'cancel' : 'reveal', r.cancel ?? null]);
-  if (r.voids) await dbAdmin("insert into winner_actions (winner_id, event_id, org_id, action, reason, return_to_pool, control_epoch) select id, event_id, org_id, 'void', 'absent', false, 0 from winners where draw_id = $1 order by position limit $2", [d!.id, r.voids]);
+  if (r.voids) await dbAdmin("insert into winner_actions (winner_id, event_id, org_id, action, reason, return_to_pool, control_epoch) select id, event_id, org_id, 'void', 'absent', position = 1, 0 from winners where draw_id = $1 order by position limit $2", [d!.id, r.voids]);
 }
 
 test('活動成果：數字對、沒有姓名、能列印；抽獎說明列出每一輪；名單刪除後寫清楚，不寫 0', async ({ page }) => {
@@ -69,6 +70,10 @@ test('活動成果：數字對、沒有姓名、能列印；抽獎說明列出�
   await expect(page.getByTestId('stat-checkin')).toHaveText('報到率還沒有名單');
   await expect(page.getByTestId('stat-prizes')).toHaveText('得獎沒有得獎紀錄');
   await expect(page.getByTestId('summary-running')).toBeVisible();
+  await expect(page.getByTestId('summary-late')).toHaveText('補傳離線紀錄後，次數可能改變。');
+  // 沒開通的試用活動到期會整場刪除：寫那個時間，不是活動後 90 天
+  await expect(page.getByTestId('summary-until')).toContainText('沒開通會整場刪除');
+  await everyWidth(page, 'result-trial');
   await expect(page.getByTestId('summary-sheet')).not.toContainText('0%');
   await page.getByTestId('summary-draws').click();
   await expect(page.getByTestId('draws-empty')).toBeVisible();
@@ -80,14 +85,18 @@ test('活動成果：數字對、沒有姓名、能列印；抽獎說明列出�
   await checkin(31, 95, at('18:20'));
   await checkin(96, 103, at('18:40'));
 
-  await addRound(id, org, { prize: LONG_PRIZE, count: 3, at: at('19:01'), cancel: 'host' });
+  await addRound(id, org, { prize: LONG_PRIZE, count: 3, at: at('19:01'), cancel: 'host', as: '頭獎：雙人來回機票與五星級飯店三天兩夜住宿券' });
   await addRound(id, org, { prize: LONG_PRIZE, count: 5, at: at('19:03'), voids: 2 });
   await addRound(id, org, { prize: LONG_PRIZE, count: 2, at: at('19:06'), redraw: true });
   for (let i = 0; i < 12; i++) await addRound(id, org, { prize: `第 ${i + 2} 獎`, count: 2, at: at(`19:${20 + i}`) });
   await addRound(id, org, { prize: '離線備援獎', count: 1, at: at('19:40'), offline: true, attendance: 'all' });
   await addRound(id, org, { prize: '總經理加碼紅包', kind: 'bonus', count: 3, at: at('19:45') });
-  await addRound(id, org, { prize: '年度特別貢獻獎', kind: 'assigned', count: 1, at: at('19:50') });
-  await addRound(id, org, { prize: '知識王獎', kind: 'contest', count: 2, at: at('20:05'), quiz: { name: '尾牙知識王', top: 3, skipped: [2] } });
+  await addRound(id, org, { prize: '年度特別貢獻獎', kind: 'assigned', count: 1, at: at('18:58') });
+  await addRound(id, org, { prize: '知識王獎', kind: 'contest', count: 2, at: at('20:05'), quiz: { name: '尾牙知識王', top: 3, skipped: [1, 3, 3] } });
+  // 離線抽的那一位與資格不符，主辦決定保留；另外還有一筆沒決定
+  await dbAdmin(`insert into reconcile_items (org_id, event_id, kind, key, winner_id, draw_id, status) select w.org_id, w.event_id, 'offline_check', w.id::text, w.id, w.draw_id, 'kept'
+    from winners w join draws d on d.id = w.draw_id where w.event_id = $1 and d.source = 'offline'`, [id]);
+  await dbAdmin("insert into reconcile_items (org_id, event_id, kind, key) values ($1, $2, 'chain_gap', 'x')", [org, id]);
   await dbAdmin(`insert into prize_claims (id, winner_id, org_id, event_id, kind, method, source) select gen_random_uuid(), w.id, w.org_id, w.event_id, 'claim', 'search', 'online'
     from winners w join draw_actions x on x.draw_id = w.draw_id and x.action = 'reveal' where w.event_id = $1 and w.id not in (select winner_id from winner_actions) order by w.name limit 30`, [id]);
   const questions = JSON.stringify([1, 2].map((n) => ({ kind: 'single', text: `第 ${n} 題`, options: ['甲', '乙'], answer: 0, limit: 10, points: 'standard' })));
@@ -117,7 +126,9 @@ test('活動成果：數字對、沒有姓名、能列印；抽獎說明列出�
   await expect(stat('quiz')).toContainText('80 人');
   await expect(stat('correct')).toContainText('／作答 160 題次');
   await expect(report.getByTestId('summary-running')).toHaveCount(0);
-  await expect(report.getByTestId('summary-until')).toBeVisible();
+  await expect(report.getByTestId('summary-until')).toContainText('報到與問答的數字保存到');
+  await expect(report.getByTestId('summary-reconcile')).toContainText('1 筆');
+  await expect(report.getByTestId('summary-late')).toBeVisible();
   await expect(report.getByTestId('summary-departments').locator('tbody tr')).toHaveCount(12);
   await expect(report.getByTestId('summary-departments')).toContainText('沒有填部門');
   await everyWidth(report, 'result', async () => { await wideEnough(report.locator('.sum-table tbody th'), 90); await wideEnough(report.locator('.sum-stat'), 200); });
@@ -127,19 +138,27 @@ test('活動成果：數字對、沒有姓名、能列印；抽獎說明列出�
   await expect(report).toHaveURL(/view=draws$/);
   const rounds = report.getByTestId('summary-prize').first().getByTestId('summary-round');
   await expect(rounds).toHaveCount(3);
-  await expect(rounds.nth(0)).toContainText('第 1 次19:01');
+  await expect(rounds.nth(0)).toContainText('第 2 次19:01');
+  // 改過名：每一輪寫當時的名稱（和稽核匯出一樣）
+  await expect(rounds.nth(0)).toContainText('當時名稱：頭獎：雙人來回');
+  await expect(rounds.nth(1)).toContainText(`當時名稱：${LONG_PRIZE}`);
   await expect(rounds.nth(0)).toContainText('沒有揭曉就取消：主持人要求重來');
   await expect(rounds.nth(1)).toContainText('符合資格 86 人，抽 5 位');
   await expect(rounds.nth(1)).toContainText('作廢 2 位：不在場');
   await expect(rounds.nth(2)).toContainText('重抽，補作廢空出來的名額');
-  await expect(report.getByTestId('summary-total')).toHaveText('共抽獎 17 次，揭曉 16 次，取消 1 次。作廢 2 位得獎者，重抽 1 次。離線抽的 1 次。');
-  await expect(report.getByTestId('summary-prize').filter({ hasText: '離線備援獎' })).toContainText('當時沒有報到資料，名單上的人都算已報到');
+  await expect(report.getByTestId('summary-total')).toHaveText('共抽獎 17 次，揭曉 16 次，取消 1 次。作廢 2 位得獎者，重抽 1 次。離線模式抽的 1 次。');
+  await expect(report.getByTestId('summary-prize').filter({ hasText: '離線備援獎' })).toContainText('這輪把名單上的人都當作已報到');
+  await expect(report.getByTestId('summary-prize').filter({ hasText: '離線備援獎' })).toContainText('有 1 位與資格不符，主辦決定保留');
   // 大家一樣的資格只寫一次，不同的那個獎項自己寫
   await expect(report.getByTestId('summary-common')).toContainText('要已報到；中過獎的不再抽');
   await expect(rounds.locator('xpath=../..').first()).not.toContainText('資格：');
   await expect(report.getByTestId('summary-how')).toContainText('由主控電腦');
+  await expect(report.getByTestId('summary-sheet')).not.toContainText(/沒有網路|沒有報到資料/);
+  // 獎池另外的規則：這場用到的才列（知識王在最後才頒，影響不到前面的抽獎）
+  await expect(report.getByTestId('summary-pool')).toHaveText(['指定頒獎不算中過獎，得獎者還是可以抽獎。', '作廢後放回獎池的人，可以再抽別的獎項。', '作廢後沒有放回獎池的人，當作中過獎。', '作廢的人不會再抽中同一個獎項。']);
   await expect(report.getByTestId('summary-awards').getByTestId('summary-round')).toHaveCount(2);
   await expect(report.getByTestId('summary-awards')).toContainText('問答「尾牙知識王」的前 3 名');
+  await expect(report.getByTestId('summary-awards')).toContainText('第 1 名有 1 位、第 3 名有 2 位沒有頒');
   await everyWidth(report, 'draws', async () => { await wideEnough(report.locator('.sum-what'), 200); });
   // 兩份都沒有姓名、員工編號
   for (const v of ['result', 'draws']) {
@@ -168,7 +187,9 @@ test('活動成果：數字對、沒有姓名、能列印；抽獎說明列出�
   await expect(stat('quiz')).toHaveText('問答名單已刪除，這個數字沒有保留');
   await expect(stat('prizes')).toContainText('36 人次');
   await expect(report.getByTestId('summary-until')).toHaveCount(0);
-  await everyWidth(report, 'result-purged');
+  await expect(report.getByTestId('summary-games').locator('tbody tr').filter({ hasText: '尾牙知識王' }).locator('td')).toHaveText(['沒有保留', '沒有保留']);
+  await expect(report.getByTestId('summary-games').locator('tbody tr').filter({ hasText: '各桌搶答' }).locator('td').last()).toHaveText('－');
+  await everyWidth(report, 'result-purged', async () => { await wideEnough(report.locator('.sum-table tbody th'), 90); });
   await report.getByTestId('summary-draws').click();
   await expect(rounds.nth(1)).toContainText('作廢 2 位：不在場');
   await expect(report.getByTestId('summary-how')).toContainText('有沒有報到已經查不到');
