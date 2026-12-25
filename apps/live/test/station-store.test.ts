@@ -51,7 +51,8 @@ describe('活動日過後自動清除（AC-OFF-03）', () => {
   it('活動日結束後 24 小時內還在，過了就清掉名單與紀錄；其他場不受影響', async () => {
     const [old, later] = [code(), code()];
     await savePack(old, pack([], { date: '2098-01-22' }), null, await before(old));
-    await appendRecord(old, crypto.randomUUID(), checkin(1));
+    const sent = (await appendRecord(old, crypto.randomUUID(), checkin(1))).record!;
+    await applySynced(old, [{ id: sent.id, result: 'ok' }], null, null);
     await savePack(later, pack([], { date: '2098-03-22' }), null, await before(later));
     // 和程式一樣用這台裝置的當地時間
     const dayEnd = new Date('2098-01-23T00:00:00').getTime();
@@ -61,6 +62,36 @@ describe('活動日過後自動清除（AC-OFF-03）', () => {
     expect(await hasStationPack(old)).toBe(false);
     expect((await readStation(old)).records).toEqual([]);
     expect(await hasStationPack(later)).toBe(true);
+  });
+});
+
+describe('活動日過了還有沒上傳的報到', () => {
+  const dayEnd = new Date('2098-01-23T00:00:00').getTime();
+  const HOUR = 3600_000;
+  it('只清名單和上傳過的紀錄；沒上傳的留著，上傳完才整份清掉', async () => {
+    const c = code();
+    await savePack(c, pack([[3, 9]], { date: '2098-01-22' }), null, await before(c));
+    const sent = (await appendRecord(c, crypto.randomUUID(), checkin(1))).record!;
+    await applySynced(c, [{ id: sent.id, result: 'ok' }], null, null);
+    const kept = (await appendRecord(c, crypto.randomUUID(), checkin(2))).record!;
+    expect(await sweepStations(dayEnd + 25 * HOUR)).not.toContain(c);
+    const d = await readStation(c);
+    expect([d.local!.pack.roster, d.local!.pack.here]).toEqual([[], []]);
+    expect(d.records.map((r) => [r.id, r.sent])).toEqual([[kept.id, false]]);
+    // 同步檔還匯得出來
+    expect((await takeSnapshot(c))!.records.map((r) => r.id)).toEqual([kept.id]);
+    await applySynced(c, [{ id: kept.id, result: 'ok' }], null, null);
+    expect(await sweepStations(dayEnd + 26 * HOUR)).toContain(c);
+    expect(await hasStationPack(c)).toBe(false);
+  });
+
+  it('一直沒上傳：最多多留 7 天', async () => {
+    const c = code();
+    await savePack(c, pack([], { date: '2098-01-22' }), null, await before(c));
+    await appendRecord(c, crypto.randomUUID(), checkin(2));
+    expect(await sweepStations(dayEnd + 7 * 24 * HOUR)).not.toContain(c);
+    expect(await sweepStations(dayEnd + 8 * 24 * HOUR + HOUR)).toContain(c);
+    expect((await readStation(c)).records).toEqual([]);
   });
 });
 

@@ -201,8 +201,9 @@ export function useStationOffline(code: string, call: Call): StationOffline {
       if (err.code === 'pack_expired') {
         // 活動日過了好幾天：這台的也清掉
         gen.current += 1;
-        await clearStation(code).catch(() => undefined);
-        forgetPin(code);
+        // 還有沒上傳的紀錄：只清名單，紀錄留著補傳或匯出
+        if (!(await sweepStations().catch(() => [] as string[])).includes(code) && !(await readStation(code)).records.some((r) => !r.sent)) await clearStation(code).catch(() => undefined);
+        if (!(await readStation(code)).local) forgetPin(code);
         tellTabs(code, { t: 'cleared' });
       } else if (err.code === 'event_closed') {
         // 活動結束了：不再報到，但這台還沒上傳的紀錄要留著（繼續補傳，或匯出同步檔）
@@ -252,7 +253,7 @@ export function useStationOffline(code: string, call: Call): StationOffline {
       const d = await reload();
       if (alive.current) { setNet('online'); setError(''); }
       // 名單或個人碼換過了：這台的名單要重新下載（不然掃到新的人、新的 QR 會查不到）
-      if (d.local && state.status !== 'ended' && state.status !== 'readonly' && (d.local.pack.event.rosterVersion !== state.rosterVersion || d.local.pack.event.codeFloor !== state.codeFloor)) void download();
+      if (d.local && !localExpired(d.local) && state.status !== 'ended' && state.status !== 'readonly' && (d.local.pack.event.rosterVersion !== state.rosterVersion || d.local.pack.event.codeFloor !== state.codeFloor)) void download();
       return true;
     } catch (e) {
       const err = e as StationError;
@@ -509,12 +510,14 @@ export function StationOfflineCard({ off, eventCode, online }: { off: StationOff
           </div>
         </div>
       )}
-      {local && (
+      {local && !expired && (
         <p style={{ margin: 0 }} data-testid="station-saved">
           這台存的名單：{local.pack.roster.length} 人，報到狀態更新於 <strong>{savedLabel(local.hereAt)}</strong>。
         </p>
       )}
-      {expired && <p className="warn" role="status" style={{ margin: 0 }}>活動日已經過了，這份名單不能再用，下次開啟會自動清除。</p>}
+      {expired && <p className="warn" role="status" style={{ margin: 0 }}>{off.pending > 0
+        ? `活動日已經過了，名單不能再用。還有 ${off.pending} 筆報到沒上傳：請連上網路讓它自動上傳，或匯出同步檔交給主辦；最多再留 7 天。`
+        : '活動日已經過了，這份名單不能再用，下次開啟會自動清除。'}</p>}
       {local && off.kept === false && (
         <p className="warn" role="status" style={{ margin: 0 }} data-testid="station-not-kept">這個瀏覽器不保證長期保存資料（空間不夠時可能自己清掉）。請不要用無痕模式；還沒上傳的紀錄請盡快連上網路，或匯出同步檔。</p>
       )}

@@ -278,20 +278,44 @@ export function takeSnapshot(code: string): Promise<{ local: StationLocal; recor
 
 /** 清除這台裝置上這場活動的名單與報到紀錄（裝置編號與序號留著，不含個資）。 */
 export function clearStation(code: string): Promise<void> {
-  return tx<void>('readwrite', (s, done) => {
-    s.packs.delete(code);
-    s.log.delete(range(code));
-    // 記下「清過一次」：清除之前送出的下載就算晚一點回來也不會再寫進去
-    const metaReq = s.meta.get(code) as IDBRequest<StationMeta | undefined>;
-    metaReq.onsuccess = () => {
-      const meta = metaReq.result ?? newMeta(code);
-      s.meta.put({ ...meta, wipes: (meta.wipes ?? 0) + 1 });
-      done(undefined);
+  return tx<void>('readwrite', (s, done) => wipe(s, code, () => done(undefined)));
+}
+function wipe(s: Stores, code: string, done: () => void): void {
+  s.packs.delete(code);
+  s.log.delete(range(code));
+  // 記下「清過一次」：清除之前送出的下載就算晚一點回來也不會再寫進去
+  const metaReq = s.meta.get(code) as IDBRequest<StationMeta | undefined>;
+  metaReq.onsuccess = () => {
+    const meta = metaReq.result ?? newMeta(code);
+    s.meta.put({ ...meta, wipes: (meta.wipes ?? 0) + 1 });
+    done();
+  };
+}
+
+/** 名單到期了、這台還有沒上傳的紀錄：最多再留這麼久，等它上傳或匯出 */
+const UNSENT_KEEP_MS = 7 * 24 * 3_600_000;
+
+/**
+ * 到期了：名單、誰已報到、上傳過的紀錄都清掉；還沒上傳的紀錄留著（連上網路會自動補傳，也可以匯出同步檔）。
+ * 沒有還沒上傳的，或已經多留了 7 天，就整份清掉。看有沒有上傳和清除在同一筆交易裡做。回傳是不是整份清掉了。
+ */
+function expireStation(code: string, now: number): Promise<boolean> {
+  return tx<boolean>('readwrite', (s, done) => {
+    (s.packs.get(code) as IDBRequest<StationLocal | undefined>).onsuccess = (p) => {
+      const local = (p.target as IDBRequest<StationLocal | undefined>).result;
+      if (!local) { done(true); return; }
+      (s.log.getAll(range(code)) as IDBRequest<LoggedRecord[]>).onsuccess = (e) => {
+        const records = (e.target as IDBRequest<LoggedRecord[]>).result;
+        if (!records.some((r) => !r.sent) || localExpired(local, now - UNSENT_KEEP_MS)) { wipe(s, code, () => done(true)); return; }
+        for (const r of records) if (r.sent) s.log.delete([code, r.seq]);
+        if (local.pack.roster.length > 0 || local.pack.here.length > 0) s.packs.put({ ...local, pack: { ...local.pack, roster: [], here: [] }, rev: (local.rev ?? 0) + 1 });
+        done(false);
+      };
     };
   });
 }
 
-/** 把過期的名單清掉（活動日過了；彩排的放了一天）。回傳清掉了哪幾場。 */
+/** 把過期的名單清掉（活動日過了；彩排的放了一天）。還有沒上傳的紀錄時只清名單。回傳整份清掉了哪幾場。 */
 export async function sweepStations(now = Date.now()): Promise<string[]> {
   const all = await tx<StationLocal[]>('readonly', (s, done) => {
     (s.packs.getAll() as IDBRequest<StationLocal[]>).onsuccess = (e) => done((e.target as IDBRequest<StationLocal[]>).result);
@@ -299,8 +323,7 @@ export async function sweepStations(now = Date.now()): Promise<string[]> {
   const gone: string[] = [];
   for (const r of all) {
     if (localExpired(r, now)) {
-      await clearStation(r.code);
-      gone.push(r.code);
+      if (await expireStation(r.code, now)) gone.push(r.code);
     }
   }
   return gone;
