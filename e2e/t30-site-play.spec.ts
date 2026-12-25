@@ -86,11 +86,11 @@ test('首屏：按一下就抽出一位；抽過的在下面留下紀錄，重�
   // 不用捲就看得到、按得到
   await expect(plate).toBeInViewport({ ratio: 0.9 });
   const before = asked.length;
+  // 抽獎中再按一次（按下之後 0.1 秒，不受機器快慢影響）：不會多抽一次，也看不到是誰
+  await plate.evaluate((b) => b.addEventListener('click', () => setTimeout(() => (b as HTMLElement).click(), 100), { once: true }));
   await plate.click();
   await expect(plate).toContainText('抽獎中');
-  // 抽獎中看不到是誰，再按也不會多抽一次
   await expect(page.getByTestId('log')).not.toContainText('揭曉：');
-  await plate.dispatchEvent('click');
   await expect(won, '還沒揭曉看不到是誰').toHaveText('');
   await expect(plate).toHaveAttribute('data-phase', 'done');
   const first = (await won.locator('b').textContent())!;
