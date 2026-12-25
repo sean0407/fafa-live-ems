@@ -669,6 +669,14 @@ describe('撤回正式環境', () => {
     expect(r.code, r.out).toBe(0);
     expect(r.out).not.toMatch(/abc123|def456/);
     rolledBackTo('version-id-1', OLD);
+    expect(w.logged).toMatchObject([
+      { action: 'rollback', step: 'start', reason: '緊急撤回', commit: OLD, scope: { codes: ['abc123', 'def456'] } },
+      { action: 'rollback', step: 'end', commit: OLD, result: 'ok' },
+    ]);
+    // 紀錄寫不進去：救火照做，只提醒
+    w = world(); w.deployed = HEAD; w.db.events = [LIVE]; w.answers = ['abc123', ANSWER]; w.logFailsFrom = 0;
+    const again = await run(rollbackProduction, ['--emergency']);
+    expect([again.code, again.out]).toEqual([0, expect.stringContaining('請自己補記')]);
   });
 
   it('兩版之間換過密鑰：退版後說出是哪幾個', async () => {

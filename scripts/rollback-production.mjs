@@ -16,7 +16,7 @@ import { appHyperdriveProblem, cloudflare, readBackUntil } from './ops/deploy.mj
 import { missingHeaders, workerName } from './ops/env-checks.mjs';
 import { loadConfig } from './ops/env-config.mjs';
 import { command, confirmText, gitWith, parseFlags, realIo, ROOT, tail } from './ops/io.mjs';
-import { assertMain, blockingEvents, confirmEvents, deployments, productionConfig } from './ops/production.mjs';
+import { assertMain, blockingEvents, confirmEvents, deployments, productionConfig, recordEmergency } from './ops/production.mjs';
 import { assertUsable, restoreState } from './ops/restore-state.mjs';
 
 const REDEPLOY = '不能直接撤回。請在 main 用 git revert 退掉有問題的改動，再照平常的關卡部署。';
@@ -114,19 +114,26 @@ export async function rollbackProduction(argv, { io = realIo, load = loadConfig,
   if (JSON.stringify(await events()) !== JSON.stringify(codes)) throw new Error('確認之後，進行中的活動變了，沒有撤回。請重新執行。');
   if (JSON.stringify((await history())[0]) !== JSON.stringify(past[0])) throw new Error('確認之後，線上的版本變了，沒有撤回。請重新執行。');
 
+  // 有活動時撤回：留一筆紀錄（和緊急部署同一個檔案）。這是救火，寫不進去只提醒，不擋
+  let record = () => {};
+  if (codes.length) {
+    try { record = recordEmergency(io, production, { action: 'rollback', reason: '緊急撤回', commit: to.commit, scope: { codes, mismatch: false }, migrations: [] }); } catch { io.log('注意：這次撤回沒有寫進緊急放行的紀錄，請自己補記。'); }
+  }
   const done = io.run('npx', ['wrangler', 'rollback', to.id, '--message', `rollback to ${to.commit.slice(0, 7)}`, '--yes', '--name', workerName()], {
     cwd: join(ROOT, 'apps/api'), env: { CLOUDFLARE_API_TOKEN: production.secret('cloudflareToken'), CLOUDFLARE_ACCOUNT_ID: production.accountId },
   });
-  if (done.status !== 0) { io.log(tail(done, values)); throw new Error('Cloudflare 退版失敗，線上應該還是原本的版本。'); }
+  if (done.status !== 0) { record({ result: 'failed' }); io.log(tail(done, values)); throw new Error('Cloudflare 退版失敗，線上應該還是原本的版本。'); }
   // 兩版之間換過密鑰時，wrangler 會提示名稱；沒有人在它的終端機前，它會直接繼續，所以要替它講出來
   const secrets = /The following secrets have changed[^\n]*\n((?:\s*\* \w+\s*\n?)+)/.exec(`${done.out}\n${done.err}`)?.[1].match(/\w+/g);
   if (secrets) io.log(`注意：這兩版之間換過密鑰（${secrets.join('、')}），退版後用的是舊的那一份。連線憑證可能失效；如果當初是外洩才換的，請改用 git revert 重新部署。`);
   // wrangler 自己取消時也會正常結束，所以一定要讀回
   const back = await readBackUntil(io, production.url, to.commit);
   if (!back.ok || missingHeaders(back.headers).length) {
+    record({ result: 'failed' });
     io.log(`退版後讀回不對（線上版本：${back.version?.slice(0, 7) ?? '讀不到'}）。請到 Cloudflare 後台確認目前的版本。`);
     return 1;
   }
+  record({ result: 'ok' });
   io.log(`已退回 commit ${to.commit.slice(0, 7)}，讀回正常。接著執行 npm run check:env -- --target production。`);
   return 0;
 }

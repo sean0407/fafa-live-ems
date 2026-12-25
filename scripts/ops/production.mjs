@@ -184,9 +184,9 @@ export async function confirmMismatch(io) {
  * 緊急放行的紀錄：一行一筆，寫在這台電腦（位置見 docs/runbook/production.md）。start 在第一個會改到正式環境的步驟之前寫，寫不進去就停；
  * 回傳的函式在做完或失敗時加上結果。只有 start、沒有 end 的，就是中途斷掉、結果不明。只記原因、時間、版本、活動代碼，不記錯誤原文。
  */
-export function recordEmergency(io, config, { reason, commit, scope, migrations }) {
+export function recordEmergency(io, config, { action = 'deploy', reason, commit, scope, migrations }) {
   const id = randomUUID();
-  const write = (entry) => io.append(config.logPath, JSON.stringify({ at: io.now().toISOString(), action: 'deploy', id, ...entry }));
+  const write = (entry) => io.append(config.logPath, JSON.stringify({ at: io.now().toISOString(), action, id, ...entry }));
   try { write({ step: 'start', commit, reason, scope, migrations }); } catch { throw new Error('緊急放行的紀錄寫不進去，正式環境沒有任何改動。先確認設定檔的資料夾可以寫入。'); }
   return (result) => {
     try { write({ step: 'end', commit, ...result }); } catch { io.log(`注意：這次的結果沒有記進緊急放行的紀錄（${result.result === 'ok' ? '成功' : '失敗'}），請自己補記。`); }
