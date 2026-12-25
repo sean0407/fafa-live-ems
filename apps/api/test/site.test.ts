@@ -165,10 +165,8 @@ describe('官網（T20）', () => {
     for (const path of ['/terms', '/privacy', '/data-processing'] as const) expect(pages[path]).toContain('草稿，待法務確認');
     const privacy = text(pages['/privacy']);
     for (const say of ['90 天', '3 月 31 日', '30 天', `最多還會保留 ${BACKUP_DAYS} 天`, '沒有加密', 'PIN 只擋住畫面', '24 小時', '代客設定']) expect(privacy).toContain(say);
-    expect(BACKUP_DAYS).toBe(7);
-    // 正式環境的機房與備份方案還沒決定，不能寫成定案
+    // 正式環境的機房還沒決定，不能寫成定案
     expect(privacy).toContain('正式環境的位置待確認');
-    expect(privacy).toContain('備份天數待正式環境確認');
     // 退款與改期（2026-12-22 定案）
     const terms = text(pages['/terms']);
     for (const say of ['已經匯款的全額退還', '不退款，但可以免費改期一次', '還沒開放報到時改', '原本活動日的一年後']) expect(terms).toContain(say);
@@ -184,6 +182,14 @@ describe('官網（T20）', () => {
     expect(terms).not.toContain('得獎清冊');
     // 快速上手也要寫 PIN 不是加密（AC-OFF-03）
     expect(text(pages['/guide'])).toContain('PIN 只擋住畫面，不是加密');
+  });
+
+  it('備份最久留幾天：隱私頁、備份工具、手冊三處一樣', async () => {
+    const tool = /export const MAX_AGE_DAYS = (\d+);/.exec(read('scripts/ops/backup.mjs'))?.[1];
+    const manual = /\*\*最多留 \d+ 份，最久 (\d+) 天\*\*/.exec(read('docs/runbook/production.md'))?.[1];
+    const page = /資料庫的備份最多還會保留 (\d+) 天/.exec(text((await all())['/privacy']))?.[1];
+    expect({ page, manual }).toEqual({ page: tool, manual: tool });
+    expect(tool).toBe('30');
   });
 
   it('官網時間軸的天數（core 的 keepDates）和資料庫實際刪除的規則一致', () => {
