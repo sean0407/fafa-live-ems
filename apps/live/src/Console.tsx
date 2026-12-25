@@ -442,7 +442,7 @@ export function Console({ eventId }: { eventId: string }) {
     try {
       const token = await getToken.current();
       // 這台自己切的離線還沒報給伺服器：先補報（紀錄上要有「什麼時候開始離線」），再回到線上
-      if (localOff && !localOff.reported) await livePost(eventId, 'offline/set', { on: true, source: localOff.source, epoch: view.epoch, since: localOff.since }, token);
+      if (localOff && !localOff.reported) await livePost(eventId, 'offline/set', { on: true, source: localOff.source, epoch: view.epoch, since: localOff.since, now: Date.now() }, token);
       await livePost(eventId, 'offline/set', { on: false, epoch: view.epoch }, token);
       setControl((c) => (c ? { ...c, offline: null } : c));
       unsent.current = null;
@@ -472,7 +472,7 @@ export function Console({ eventId }: { eventId: string }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       try {
-        const r = await livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source: unreported.source, epoch: control.epoch, since: unreported.since }, getToken.current());
+        const r = await livePost<{ offline: Control['offline'] }>(eventId, 'offline/set', { on: true, source: unreported.source, epoch: control.epoch, since: unreported.since, now: Date.now() }, getToken.current());
         if (stop) return;
         setOffError('');
         setControl((c) => (c ? { ...c, offline: r.offline ?? null } : c));
