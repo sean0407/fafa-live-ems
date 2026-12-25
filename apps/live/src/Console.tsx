@@ -352,7 +352,7 @@ export function Console({ eventId }: { eventId: string }) {
   }
 
   // 離線資料：主控而且連著線時持續存到這台電腦
-  const data = useOfflineData(eventId, { holder: control?.holder ?? null, online: status === 'online', getToken: getToken.current });
+  const data = useOfflineData(eventId, { holder: control?.holder ?? null, online: status === 'online', getToken: getToken.current, draw: stageDraw });
   const off = useRef(data);
   off.current = data;
   // 沒有網路重開瀏覽器：伺服器問不到，用這台電腦上次存的（存的時候這台是主控）

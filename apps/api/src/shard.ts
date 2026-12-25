@@ -5,6 +5,7 @@ import type { Env } from './env.js';
 import { recordError } from './errors.js';
 import type { RoomSnapshot } from './room.js';
 import {
+  codeOutdated,
   allowMessage,
   canReceive,
   HELLO_TIMEOUT_MS,
@@ -147,7 +148,7 @@ export class RoomShard extends DurableObject<Env> {
           } else this.fail(other, 'elsewhere');
         }
       }
-      ws.serializeAttachment({ ...att, role: 'attendee', attendeeId: token.a, exp: token.x, ...(device ? { device } : {}) } satisfies Attachment);
+      ws.serializeAttachment({ ...att, role: 'attendee', attendeeId: token.a, codeVersion: token.v ?? 0, exp: token.x, ...(device ? { device } : {}) } satisfies Attachment);
       let snap: RoomSnapshot;
       try {
         snap = (await this.coreFor(eventId, shard).current()) as RoomSnapshot;
@@ -255,10 +256,10 @@ export class RoomShard extends DurableObject<Env> {
     await this.ctx.storage.put('wiped', true);
   }
 
-  /** 整場重新產生了個人 QR：這一片的手機全部斷開，拿舊版本的憑證也連不回來（新的 QR 換到的憑證版本比較新）。回傳斷開幾支。 */
+  /** 整場重新產生了個人 QR：這一片拿舊版本憑證的手機斷開，也連不回來；已經用新 QR 進來的不動。重複通知沒有影響。回傳斷開幾支。 */
   async codesReset(floor: number): Promise<number> {
     await this.ctx.storage.put('codeFloor', Math.max(floor, (await this.ctx.storage.get<number>('codeFloor')) ?? 0));
-    const phones = this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment | null)?.role === 'attendee');
+    const phones = this.ctx.getWebSockets().filter((ws) => codeOutdated(ws.deserializeAttachment() as Attachment | null, floor));
     for (const ws of phones) this.fail(ws, 'expired');
     return phones.length;
   }

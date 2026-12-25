@@ -73,6 +73,42 @@ describe('離線抽獎引擎', () => {
     expect(snap.broken).toBe(-1);
   });
 
+  it('線上剛公布就斷線、資料包還沒更新到：那一輪算數，得獎者不再進獎池、名額照扣', async () => {
+    const round = (winners: { n: string; d: string; e: string; v?: boolean }[]) => ({
+      phase: 'revealed' as const, id: uid(801), seq: 7, round: 1, count: winners.length, redraw: false,
+      prize: { id: uid(501), name: '頭獎', kind: 'normal' as const, animation: 'slot' as const, provider: null, image: null, quantity: 3 },
+      winners: winners.map((w, i) => ({ id: uid(810 + i), t: '', v: false, ...w })),
+    });
+    // 資料包裡這一輪還停在「還沒揭曉」
+    const local = makeLocal({ lastSeq: 7, pendingDraw: { id: uid(801), p: uid(501), kind: 'draw', count: 2, round: 1, seq: 7 } });
+    local.shown = [round([{ n: '來賓1', d: '業務部', e: '1' }, { n: '來賓2', d: '業務部', e: '2' }])] as never;
+    const e = engineFor(local);
+    const board = await e.call<{ pending: string | null; prizes: { left: number }[] }>('draw/board');
+    expect(board).toMatchObject({ pending: null, prizes: [{ left: 1 }] });
+    // 已報到 6 位，扣掉剛得獎的 2 位
+    const started = await startRound(e);
+    expect(started).toMatchObject({ pool: 4 });
+    await e.call('draw/reveal', { draw: (started.view as { id: string }).id, epoch: 4 });
+    const mine = (await e.snapshot()).state.draws.at(-1)!;
+    expect(mine.winners.map((w) => w.attendee)).not.toContain(uid(1));
+    expect(mine.winners.map((w) => w.attendee)).not.toContain(uid(2));
+    // 資料包更新到這一輪之後，不會算兩次
+    const pack = baseFromLocal({ ...local, pack: { ...local.pack, pendingDraw: null, draws: [{ id: uid(801) }] as never } }, 'synced');
+    expect(pack.draws.filter((d) => d.id === uid(801))).toHaveLength(1);
+    // 剛開始、還沒公布就斷線：知道有一輪還在線上，先取消才能再抽
+    const spinning = makeLocal();
+    spinning.spin = { id: uid(802), p: uid(501), seq: 8, round: 1, count: 2, kind: 'draw', name: '頭獎' };
+    expect((await engineFor(spinning).call<{ pending: string | null }>('draw/board')).pending).toBe(uid(802));
+    expect(baseFromLocal({ ...spinning, shown: [{ ...round([]), id: uid(802) }] as never }, 'synced').pendingDraw).toBeNull();
+    // 對不出是哪一位（同名同部門）：名額照扣，不亂指定
+    const twins = makeLocal();
+    twins.pack.roster.push({ ...twins.pack.roster[0]!, id: uid(99), s: '99', e: null });
+    twins.pack.roster[0]!.e = null;
+    twins.shown = [round([{ n: '來賓1', d: '業務部', e: '' }])] as never;
+    expect((await engineFor(twins).call<{ prizes: { left: number }[] }>('draw/board')).prizes[0]!.left).toBe(2);
+    expect(baseFromLocal(twins, 'synced').draws[0]!.w[0]!.a).toBe('');
+  });
+
   it('瀏覽器當掉重開（新的引擎）：紀錄都還在，接回還沒揭曉的那一輪，揭曉的結果就是當初抽的', async () => {
     const local = makeLocal();
     const first = engineFor(local);

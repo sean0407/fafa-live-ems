@@ -11,6 +11,9 @@ import { StationSync, type Stations } from './station-sync';
 /** 多久重新下載一次離線資料 */
 const REFRESH_MS = 60_000;
 
+/** 這台自己記的幾項 */
+type LocalChange = Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty' | 'shown' | 'spin'>>;
+
 export interface OfflineData {
   /** 這台電腦上存的這場活動（沒有是 null） */
   local: LocalEvent | null;
@@ -22,7 +25,7 @@ export interface OfflineData {
   error: string;
   refresh: () => Promise<void>;
   clear: () => Promise<void>;
-  patch: (change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty'>>) => Promise<void>;
+  patch: (change: LocalChange | ((prev: LocalEvent) => LocalChange)) => Promise<void>;
   /** 改各報到站的同步狀態：讀、改、寫在同一筆交易裡（兩個視窗同時收也不會互相蓋掉）。fn 回傳 null 表示不改。 */
   /** 回傳有沒有成功（寫進這台了，或本來就不用改）。false：沒有寫成功 */
   stations: (fn: (prev: Stations) => Stations | null) => Promise<boolean>;
@@ -33,7 +36,7 @@ export interface OfflineData {
  * holder：伺服器說這台是不是主控（me／other／none；還沒問到是 null）。只有主控而且連著線才下載；
  * 伺服器說主控是別台，而且這台沒有離線中的紀錄，就把這台的資料清掉。
  */
-export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' | 'none' | null; online: boolean; getToken: () => Promise<string> }): OfflineData {
+export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' | 'none' | null; online: boolean; getToken: () => Promise<string>; draw?: DrawView | null }): OfflineData {
   const [local, setLocal] = useState<LocalEvent | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [kept, setKept] = useState<boolean | null>(null);
@@ -101,7 +104,10 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       const record = await updateLocal(eventId, (prev) => {
         if (gen.current !== mine) return null;
         const offline: LocalOffline | null = prev?.offline && !prev.offline.reported ? prev.offline : pack.event.offline ? { ...pack.event.offline, reported: true } : null;
-        return { eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes === true, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
+        // 這份資料已經有的那幾輪不必再另外記
+        const shown = (prev?.shown ?? []).filter((v) => !(pack.draws ?? []).some((d) => d.id === v.id));
+        const spin = prev?.spin && prev.spin.seq > Number(pack.lastSeq ?? 0) ? prev.spin : null;
+        return { ...(shown.length > 0 ? { shown } : {}), ...(spin ? { spin } : {}), eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes === true, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
       });
       if (!record) return;
       setLocal(record);
@@ -132,6 +138,24 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
     return () => clearInterval(timer);
   }, [active, loaded]);
 
+  // 抽獎每走一步（開始、公布、取消、作廢）馬上更新這台的資料：下一秒斷線，離線時看到的也是同一個結果。
+  // 剛開始、剛公布的那一輪先記在這台，不等下載完
+  const step = opts.draw === undefined ? '' : opts.draw === null || opts.draw.phase === 'ready' ? 'idle' : `${opts.draw.phase}:${opts.draw.id}:${opts.draw.phase === 'revealed' ? opts.draw.winners.map((w) => (w.v ? 1 : 0)).join('') : ''}`;
+  const lastStep = useRef('');
+  useEffect(() => {
+    const before = lastStep.current;
+    lastStep.current = step;
+    if (!active || !loaded || before === '' || before === step) return;
+    const view = opts.draw;
+    void patch.current((prev) => {
+      if (view?.phase === 'revealed') return { spin: null, shown: [...(prev.shown ?? []).filter((d) => d.id !== view.id), view].slice(-5) };
+      if (view?.phase !== 'spinning') return { spin: null };
+      return { spin: { id: view.id, p: view.prize.id, seq: view.seq, round: view.round, count: view.count, kind: view.redraw ? 'redraw' : 'draw', name: view.prize.name } };
+    });
+    void refresh.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看抽獎走到哪一步
+  }, [step, active, loaded]);
+
   // 伺服器說主控是別台了：名單不留在這台。這台先前在沒有網路時切的離線也一起作廢——現場已經由另一台主持。
   // （T16 之後這台可能有還沒同步的離線抽獎結果，那時要先留著結果再清名單，見 tasks.md T17。）
   const lost = opts.holder === 'other' && loaded && local !== null;
@@ -139,10 +163,10 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
 
   // 這台自己記的改動一個接一個寫：連按兩個場景時，後按的一定後寫（重新整理後看到的是最後按的那一個）
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const patch = useRef((change: Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty'>>) => {
+  const patch = useRef((change: LocalChange | ((prev: LocalEvent) => LocalChange)) => {
     const mine = gen.current;
     const work = queue.current.then(async () => {
-      const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, ...change } : null)).catch(() => null);
+      const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, ...(typeof change === 'function' ? change(prev) : change) } : null)).catch(() => null);
       if (next) setLocal(next);
     });
     queue.current = work;

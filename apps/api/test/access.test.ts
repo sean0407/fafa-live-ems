@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { call, shards } from './api-client';
+import { codeOutdated } from '../src/room-rules.js';
 
 // 人離開公司、重新產生個人碼之後，舊的入口還開著哪些。需要本機 Supabase。
 
@@ -95,6 +96,22 @@ describe('重新產生個人碼', () => {
     expect(shards.resets).toEqual([0, 1, 2].map((i) => ({ shard: `${ev}:${i}`, floor: row!.f })));
     shards.down = true;
     expect((await as(owner)('POST', `/api/events/${ev}/codes/regenerate`)).json.closed).toBe(false);
+  });
+
+  it('還沒開放報到（分片數還沒定）：照名單人數通知，彩排時連著的手機也會斷開', async () => {
+    const ev = await makeEvent();
+    await admin(`select app.attendee_insert($1, $2, '{"name":"來賓","category":"employee"}', 'manual', $3, null)`, [orgId, ev, owner.id]);
+    shards.resets.length = 0;
+    expect((await as(owner)('POST', `/api/events/${ev}/codes/regenerate`)).json).toMatchObject({ count: 1, closed: true });
+    expect(shards.resets.map((r) => r.shard)).toEqual([`${ev}:0`]);
+  });
+
+  it('只斷開比較舊的那一版：已經用新的 QR 進來的留著，重複通知也一樣', () => {
+    expect(codeOutdated({ role: 'attendee', codeVersion: 1 }, 2)).toBe(true);
+    expect(codeOutdated({ role: 'attendee' }, 2)).toBe(true);
+    expect(codeOutdated({ role: 'attendee', codeVersion: 2 }, 2)).toBe(false);
+    expect(codeOutdated({ role: 'console' }, 2)).toBe(false);
+    expect(codeOutdated(null, 2)).toBe(false);
   });
 });
 

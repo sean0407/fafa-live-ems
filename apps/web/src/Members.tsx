@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api } from './supabase';
+import { ApiError, api } from './supabase';
 import { useAsync } from './hooks';
 import { Help } from './Help';
 
@@ -48,7 +48,14 @@ export function Members({ onLeft }: { onLeft: () => void }) {
   /** 停用這些活動的報到站連結與配對的舞台 */
   function closeOpen() {
     void act(async () => {
-      for (const ev of open) for (const link of ev.links) await api(`/events/${ev.event}/staff-links/${link}`, { method: 'DELETE' });
+      for (const ev of open) for (const link of ev.links) {
+        await api(`/events/${ev.event}/staff-links/${link}`, { method: 'DELETE' }).catch((e: unknown) => {
+          // 已經被別人停用了：當作完成，繼續停用剩下的
+          if (!(e instanceof ApiError) || e.status !== 404) throw e;
+        });
+        // 停用一個拿掉一個：中途失敗時，再按只做剩下的
+        setOpen((now) => now.map((x) => (x.event === ev.event ? { ...x, links: x.links.filter((l) => l !== link) } : x)).filter((x) => x.links.length > 0 || x.stages > 0));
+      }
       setOpen([]);
       setNotice('報到站連結都停用了。要繼續報到，請到各活動的報到頁建立新的連結。');
     });

@@ -112,7 +112,7 @@ async function offlineOf(ev: string, device = A) {
   await reportOffline(ev);
   return { off: new Offline(ev, base, pack.event.epoch, pack.quizzes, device), pack };
 }
-type Item = { id: string; kind: string; status: string; detail: Record<string, unknown>; winner: { name: string; voided: boolean; claimed: boolean } | null; draw: { valid: number } | null; people: { id: string; here: boolean }[] };
+type Item = { id: string; kind: string; sight?: string; status: string; detail: Record<string, unknown>; winner: { name: string; voided: boolean; claimed: boolean } | null; draw: { valid: number } | null; people: { id: string; here: boolean }[] };
 const items = async (ev: string) => ((await api('GET', `/api/events/${ev}/reconcile`)).json.items as Item[]);
 const upload = (ev: string, records: ControlRecord[], device = A) => live(ev, 'offline/upload', { records }, device);
 
@@ -466,12 +466,22 @@ describe('六種列進對帳的情況（AC-OFF-06）', () => {
     list = await items(ev);
     expect(list.filter((i) => i.detail.reason === 'different')).toHaveLength(1);
     expect(await admin('select hash from control_records where event_id = $1 and seq = 1', [ev])).toEqual([{ hash: rec[0]!.hash }]);
-    // 作廢「第 3 筆接不上」：那一台從第 3 筆之後抽出的人作廢，之前的（第一輪）不動
-    const gap3 = (await admin<{ id: string }>("select id from reconcile_items where event_id = $1 and kind = 'chain_gap' and seq = 3 and detail->>'reason' = 'gap'", [ev]))[0]!.id;
-    expect((await api('POST', `/api/events/${ev}/reconcile/${gap3}`, { keep: false })).status).toBe(200);
-    const voided = (await admin<{ id: string }>('select id from winners where event_id = $1 and app.winner_voided(id)', [ev])).map((w) => w.id).sort();
-    expect(voided).toEqual([...r2.winners, ...r3.winners].map((w) => w.id).sort());
-    expect(await admin('select count(*)::int as n from winners where draw_id = $1 and not app.winner_voided(id)', [r1.draw])).toEqual([{ n: 2 }]);
+    // 缺的第 2 筆、壞掉的第 5 筆都補齊了：那兩項自動結案
+    expect(list.filter((i) => i.status === 'open').map((i) => i.detail.reason)).toEqual(['different']);
+    expect(list.filter((i) => i.status === 'cleared').map((i) => i.detail.reason).sort()).toEqual(['gap', 'hash']);
+
+    // 作廢「第 3 筆接不上」（第 2 筆一直沒傳來）：那一台從第 3 筆之後抽出的人作廢，之前的（第一輪）不動
+    const { ev: ev3 } = await makeEvent('一直少一筆', 4);
+    const p3 = await prize(ev3, '參加獎', 4, 2);
+    const { off: gone } = await offlineOf(ev3);
+    const g1 = gone.round(p3);
+    const g2 = gone.round(p3);
+    await upload(ev3, gone.records.filter((x) => x.seq !== 2));
+    const gap3 = (await items(ev3)).find((i) => i.detail.reason === 'gap')!;
+    expect((await api('POST', `/api/events/${ev3}/reconcile/${gap3.id}`, { keep: false })).status).toBe(200);
+    const voided = (await admin<{ id: string }>('select id from winners where event_id = $1 and app.winner_voided(id)', [ev3])).map((w) => w.id).sort();
+    expect(voided).toEqual(g2.winners.map((w) => w.id).sort());
+    expect(await admin('select count(*)::int as n from winners where draw_id = $1 and not app.winner_voided(id)', [g1.draw])).toEqual([{ n: 2 }]);
 
     // 接不上的動作：揭曉一輪伺服器上沒有的抽獎
     const { ev: ev2 } = await makeEvent('接不上的動作', 2);
@@ -509,7 +519,7 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     const sel = await ok(ev, 'draw/select', { prize: p, redraw: false });
     return ((await ok(ev, 'draw/start', { prize: p, epoch, request: crypto.randomUUID(), version: sel.version, count: (sel.view as { count: number }).count, redraw: false })).view as { id: string }).id;
   };
-  const decide = (ev: string, id: string, keep: boolean) => api('POST', `/api/events/${ev}/reconcile/${id}`, { keep });
+  const decide = (ev: string, id: string, keep: boolean, sight?: string) => api('POST', `/api/events/${ev}/reconcile/${id}`, { keep, sight });
   const actionOf = async (draw: string) => (await admin<{ action: string }>('select action from draw_actions where draw_id = $1', [draw]))[0]?.action;
 
   it('資格、規則、姓名和伺服器對不起來的離線抽獎：照樣入帳，逐項列進對帳', async () => {
@@ -594,7 +604,10 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     expect((await upload(ev, off.records)).json).toMatchObject({ added: 1, open: 1 });
     const [it] = (await items(ev)) as (Item & { pending: number; affected: number })[];
     expect(it).toMatchObject({ kind: 'stale_epoch', pending: 1, affected: 0 });
-    expect((await decide(ev, it!.id, false)).json).toEqual({ status: 'voided' });
+    // 舊版的畫面不知道會取消整輪：請重新整理；看過新的說明才照做
+    expect((await decide(ev, it!.id, false)).json).toMatchObject({ code: 'reconcile_changed' });
+    expect(await actionOf(r.draw)).toBeUndefined();
+    expect((await decide(ev, it!.id, false, it!.sight)).json).toEqual({ status: 'voided' });
     expect(await actionOf(r.draw)).toBe('cancel');
     expect((await live(ev, 'draw/reveal', { draw: r.draw, epoch: took.epoch }, B)).json).toMatchObject({ code: 'draw_cancelled' });
   }, 60_000);
@@ -641,6 +654,8 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     const { off } = await offlineOf(ev);
     const online = await start(ev, p, epoch);
     await ok(ev, 'draw/reveal', { draw: online, epoch });
+    // 離線那台抽到的是另一位（不然會多一筆重複中獎）
+    off.base.here.delete((await admin<{ a: string }>('select attendee_id as a from winners where draw_id = $1', [online]))[0]!.a);
     const r = off.round(p);
     expect((await upload(ev, off.records)).json).toMatchObject({ open: 1 });
     const [it] = await items(ev);
@@ -695,7 +710,7 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     const p = await prize(ev, '頭獎', 1);
     // 這個獎不用報到就能抽，只抽貴賓（報到過的人不能移出名單）
     await admin(`update prizes set rules = rules || '{"requireCheckedIn": false, "categories": ["guest"]}' where id = $1`, [p]);
-    const add = async (no: string) => (await admin<{ id: string }>(`select app.attendee_insert($1, $2, jsonb_build_object('name', '貴賓甲', 'employee_no', $4::text, 'category', 'guest', 'lottery_eligible', true), 'manual', $3, null) as id`, [orgId, ev, owner.id, no]))[0]!.id;
+    const add = async (no: string, name = '貴賓甲') => (await admin<{ id: string }>(`select app.attendee_insert($1, $2, jsonb_build_object('name', $5::text, 'employee_no', $4::text, 'category', 'guest', 'lottery_eligible', true), 'manual', $3, null) as id`, [orgId, ev, owner.id, no, name]))[0]!.id;
     const prizesOf = async (id: string) => (await admin<{ v: { prize: string; state: string }[] }>('select app.attendee_prizes($1, $2, (select code_version from attendees where id = $2)) as v', [ev, id]))[0]!.v;
     const first = await add('V1');
     const draw = await start(ev, p, epoch);
@@ -704,6 +719,74 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     await admin('delete from attendees where id = $1', [first]);
     expect(await prizesOf(await add('v1 '))).toEqual([expect.objectContaining({ prize: '頭獎', state: 'won' })]);
     expect(await prizesOf(await add('V2'))).toEqual([]);
+    // 同一個編號換了別人用：看不到前一位的獎
+    await admin("delete from attendees where event_id = $1 and app.norm_employee_no(employee_no) = app.norm_employee_no('V1')", [ev]);
+    expect(await prizesOf(await add('V1', '貴賓乙'))).toEqual([]);
+  }, 60_000);
+
+  it('抽獎前報到已經被取消的得獎者：列進對帳；從來沒有報到紀錄的不列（報到站可能還沒回線）', async () => {
+    const { ev, ids } = await makeEvent('報到已取消', 2);
+    const p = await prize(ev, '頭獎', 2);
+    const { off: { base, epoch } } = await offlineOf(ev);
+    // 控台下載資料之後：第一位在報到站取消報到；第二位的報到紀錄還沒傳到伺服器
+    await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'cancel', 'search', now())", [orgId, ev, ids[0]]);
+    await admin('delete from checkin_events where event_id = $1 and attendee_id = $2', [ev, ids[1]]);
+    await new Promise((r) => setTimeout(r, 20));
+    const off = new Offline(ev, base, epoch);
+    off.round(p);
+    expect((await upload(ev, off.records)).json).toMatchObject({ added: 2, open: 1 });
+    expect((await items(ev)).map((i) => [i.kind, i.winner?.name, i.detail.reasons])).toEqual([['offline_check', '來賓1', ['uncheckedin']]]);
+  }, 60_000);
+
+  it('另一輪還在轉動：重複中獎的對帳要等它揭曉才列，不會先看出抽到誰', async () => {
+    const { ev, epoch } = await makeEvent('轉動中的重複', 1);
+    const p = await prize(ev, '頭獎', 1);
+    const q = await prize(ev, '二獎', 1);
+    const { off } = await offlineOf(ev);
+    const online = await start(ev, p, epoch);
+    await new Promise((r) => setTimeout(r, 20));
+    off.round(q);
+    expect((await upload(ev, off.records)).json).toMatchObject({ added: 2, open: 0 });
+    expect(await items(ev)).toEqual([]);
+    await ok(ev, 'draw/reveal', { draw: online, epoch });
+    await admin('select app.reconcile_rescan($1)', [ev]);
+    expect((await items(ev)).map((i) => [i.kind, i.winner?.name])).toEqual([['double_win', '來賓1']]);
+  }, 60_000);
+
+  it('看完說明之後又補傳了別的得獎者：按作廢先請主辦重新確認，不會多作廢人', async () => {
+    const { ev } = await makeEvent('確認後變多', 6);
+    const p = await prize(ev, '參加獎', 6, 2);
+    const { off } = await offlineOf(ev);
+    off.round(p);
+    off.round(p);
+    off.round(p);
+    const rec = off.records;
+    await upload(ev, [rec[0]!, rec[2]!, rec[3]!]);
+    const seen = (await items(ev)).find((i) => i.detail.reason === 'gap')!;
+    await upload(ev, [rec[4]!, rec[5]!]);
+    const late = await decide(ev, seen.id, false, seen.sight);
+    expect([late.status, late.json.code]).toEqual([409, 'reconcile_changed']);
+    expect(await admin('select count(*)::int as n from winner_actions where event_id = $1', [ev])).toEqual([{ n: 0 }]);
+    const now = (await items(ev)).find((i) => i.id === seen.id)!;
+    expect((await decide(ev, seen.id, false, now.sight)).json).toEqual({ status: 'voided' });
+    expect(await admin('select count(*)::int as n from winner_actions where event_id = $1', [ev])).toEqual([{ n: 4 }]);
+  }, 60_000);
+
+  it('重複中獎的另一筆已經作廢並放回獎池：剩下這一筆算數，按作廢只會結案', async () => {
+    const { ev, epoch } = await makeEvent('重複已處理', 1);
+    const p = await prize(ev, '頭獎', 1);
+    const q = await prize(ev, '二獎', 1);
+    const { off } = await offlineOf(ev);
+    const online = await start(ev, p, epoch);
+    await ok(ev, 'draw/reveal', { draw: online, epoch });
+    await new Promise((r) => setTimeout(r, 20));
+    off.round(q);
+    expect((await upload(ev, off.records)).json).toMatchObject({ open: 1 });
+    const [it] = await items(ev);
+    expect(it).toMatchObject({ kind: 'double_win' });
+    await admin("insert into winner_actions (winner_id, org_id, event_id, action, reason, return_to_pool, control_epoch) select id, org_id, event_id, 'void', 'mistake', true, $2 from winners where draw_id = $1", [online, epoch]);
+    expect((await decide(ev, it!.id, false, it!.sight)).json).toEqual({ status: 'cleared' });
+    expect(await admin('select count(*)::int as n from winners where event_id = $1 and not app.winner_voided(id)', [ev])).toEqual([{ n: 1 }]);
   }, 60_000);
 });
 

@@ -3,7 +3,7 @@ import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { MusicSettings, MusicState } from '@fafa/core/music';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
-import type { OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
+import type { DrawView, OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
 
 /**
  * 這台電腦上的離線資料（AC-OFF-01）：主控的控台把現場要用的資料存在瀏覽器的 IndexedDB，圖片存在快取。
@@ -51,9 +51,16 @@ export interface LocalOffline {
   epoch?: number;
 }
 
+/** 線上已經公布的一輪（控台畫面收到的樣子） */
+export type ShownDraw = Extract<DrawView, { phase: 'revealed' }>;
+
 export interface LocalEvent {
   eventId: string;
   pack: OfflinePack;
+  /** 線上公布了、這份資料還沒更新到的幾輪：公布完馬上斷線時，離線抽獎靠它知道誰已經得獎 */
+  shown?: ShownDraw[];
+  /** 線上剛開始、這份資料還沒更新到的一輪（還沒公布，得獎者只有伺服器知道） */
+  spin?: BasePending | null;
   /** 這台電腦存好的時間 */
   savedAt: number;
   /** 存的時候這台是主控，世代編號是這個 */

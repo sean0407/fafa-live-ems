@@ -840,7 +840,7 @@ app.post('/api/stage/pair/status', async (c) => {
 
 /** 控台輸入舞台畫面上的配對碼。 */
 /** 換掉或加上大螢幕會改變現場：要現在的主控才能做（AC-OFF-07）。離線進行時也可以，配對不影響抽獎紀錄。 */
-const STAGE_GATE = 'app.live_holder($1, $2, $4, true) as e';
+const STAGE_GATE = 'app.live_holder_lock($1, $2, $4) as e';
 
 app.post('/api/live/:eventId/stage/pair', async (c) => {
   const t = await consoleToken(c);
@@ -1847,13 +1847,17 @@ function eventNameAndDate(body: { name?: unknown; date?: unknown }): { name: str
 }
 
 /** 新的一場（建立、複製）的日期：今天到兩年內。過去的日期名單會馬上到期被刪；太遠的多半是年份打錯。 */
-const NEW_EVENT_DAYS = 731;
 function newEventInput(body: { name?: unknown; date?: unknown }): { name: string; date: string } | Response {
   const input = eventNameAndDate(body);
   if (input instanceof Response) return input;
   if (input.date < taipeiDay(0)) return err(RULE_ERRORS.date_past![0], 400, 'date_past');
-  if (input.date > taipeiDay(NEW_EVENT_DAYS)) return err(DATE_FAR, 400, 'date_far');
+  if (input.date > twoYearsOn()) return err(DATE_FAR, 400, 'date_far');
   return input;
+}
+/** 兩年後的同一天（2 月 29 日算到 2 月 28 日） */
+function twoYearsOn(): string {
+  const [y, md] = [Number(taipeiDay(0).slice(0, 4)) + 2, taipeiDay(0).slice(4)];
+  return `${y}${md === '-02-29' ? '-02-28' : md}`;
 }
 const DATE_FAR = '活動日期最多排到兩年內，請確認年份後重新選擇。';
 /** 台灣時間的今天，加幾天 */
@@ -1944,7 +1948,7 @@ orgScoped.patch('/events/:id', async (c) => {
     if (found.rehearsal_of) return 'rehearsal' as const;
     if (found.status === 'ended' || found.status === 'readonly') return 'closed' as const;
     // 開通後的上限（付款時的日期往後一年）由資料庫管；試用的和建立時一樣，最遠兩年
-    if (found.trial && input.date > taipeiDay(NEW_EVENT_DAYS)) return 'far' as const;
+    if (found.trial && input.date > twoYearsOn()) return 'far' as const;
     // 日期由資料庫的函式改：開通後能不能連使用期限一起延長（只有一次）、能不能改到那一天，都在那裡判斷
     const [date] = await q<{ v: { moved: boolean; opens: 'moved' | 'cancelled' | null } }>('select app.event_reschedule($1, $2, $3) as v', [id, input.date, body.confirmReschedule === true]);
     await q('update events set name = $2, starts_at = $3 where id = $1', [id, input.name, startsAt]);
@@ -2766,7 +2770,7 @@ orgScoped.post('/events/:id/reconcile/:item', async (c) => {
   const body = await jsonBody(c, 1024);
   if (typeof body.keep !== 'boolean') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const v = await withTx(c.env, dbCtx(c), async (q) =>
-    (await q<{ v: { status: string; who: string[]; draws?: string[]; checkin: boolean } }>('select app.reconcile_decide($1, $2, $3) as v', [id, item, body.keep]))[0]!.v);
+    (await q<{ v: { status: string; who: string[]; draws?: string[]; checkin: boolean } }>('select app.reconcile_decide($1, $2, $3, $4) as v', [id, item, body.keep, typeof body.sight === 'string' ? body.sight.slice(0, 64) : null]))[0]!.v);
   const who = [...new Set(v.who)];
   if (who.length > 0) {
     const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' });
@@ -2977,7 +2981,7 @@ orgScoped.post('/events/:id/codes/regenerate', async (c) => {
     return { n: made!.n, floor: ev!.floor, shards: ev!.shards };
   });
   // 用舊 QR 進來、還開著的手機一起斷開；通知不到的，手上的憑證最長 10 分鐘到期
-  const closed = await resetPhones(c.env, id, row.floor, row.shards ?? 0);
+  const closed = await resetPhones(c.env, id, row.floor, row.shards ?? shardCount(row.n));
   return c.json({ ok: true, count: row.n, closed });
 });
 

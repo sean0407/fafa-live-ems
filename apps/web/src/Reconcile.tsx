@@ -11,6 +11,8 @@ interface Item {
   affected: number; claimed: number;
   /** 其中還沒揭曉的有幾輪（作廢時整輪取消） */
   pending: number;
+  /** 作廢會動到的內容的代碼：按下作廢時帶回去，和伺服器現在的不一樣就要重新確認 */
+  sight?: string;
   /** 哪一台控台（裝置代號） */
   device: string | null;
   /** 可能重複的現場新增：作廢時會取消報到的那一位 */
@@ -40,6 +42,7 @@ const GAP: Record<string, string> = {
 };
 const CHECKS: Record<string, string> = {
   ineligible: '照名單上的資格，這位不能抽這個獎',
+  uncheckedin: '抽的時候，這位的報到已經取消',
   rules: '離線抽的時候用的抽獎規則，和獎項現在的設定不一樣',
   name: '得獎者的姓名或員工編號，和名單上的不一樣',
   prize_deleted: '這個獎項在離線期間被刪除，已經照當時的內容補回來',
@@ -103,12 +106,12 @@ export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: b
   const box = useRef<HTMLElement>(null);
   useEffect(() => { if (items && window.location.hash === `#reconcile:${eventId}`) box.current?.scrollIntoView(); }, [items === null]);
 
-  const decide = async (id: string, keep: boolean) => {
+  const decide = async ({ id, sight }: Item, keep: boolean) => {
     if (deciding) return;
     setDeciding(true);
     setFailed(null);
     try {
-      await api(`/events/${eventId}/reconcile/${id}`, { method: 'POST', body: JSON.stringify({ keep }) });
+      await api(`/events/${eventId}/reconcile/${id}`, { method: 'POST', body: JSON.stringify({ keep, sight }) });
       setAsking(null);
     } catch (e) {
       // 錯誤顯示在那一筆底下；別人可能剛決定過，重讀一次
@@ -147,7 +150,7 @@ export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: b
                   <div className="warn stack" data-testid="reconcile-confirm" role="group" aria-label={`確認作廢：${TITLES[i.kind]}`}>
                     <span>{voidEffect(i)}確定要作廢嗎？</span>
                     <div className="row">
-                      <button className="danger" disabled={busy} onClick={() => void decide(i.id, false)}>確定作廢</button>
+                      <button className="danger" disabled={busy} onClick={() => void decide(i, false)}>確定作廢</button>
                       <button ref={cancelRef} disabled={busy} onClick={() => setAsking(null)}>先不要</button>
                     </div>
                   </div>
@@ -155,7 +158,7 @@ export function ReconcilePanel({ eventId, closed }: { eventId: string; closed: b
               </div>
               {!closed && asking !== i.id && (
                 <div className="row">
-                  <button disabled={busy} onClick={() => void decide(i.id, true)}>保留</button>
+                  <button disabled={busy} onClick={() => void decide(i, true)}>保留</button>
                   <button disabled={busy || i.claimed > 0} onClick={() => setAsking(i.id)}>作廢…</button>
                 </div>
               )}

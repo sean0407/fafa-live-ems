@@ -1,7 +1,8 @@
 -- 離線紀錄入帳與對帳的補強。
 --
 -- * 對帳多一種 offline_check（離線抽獎和伺服器的資料對不起來）：核對資格、規則、姓名、有沒有離線紀錄；照樣入帳，由主辦決定。
--- * 對帳項目的狀況已經排除時自動結案（cleared）；名額超出作廢之前再核對一次。
+-- * 對帳項目的狀況已經排除時自動結案（cleared），缺的紀錄補到了也算；作廢之前先重算一次，已經沒有這個狀況就不作廢人。
+-- * 作廢要帶畫面上看到的內容代碼（sight）：看完之後又補傳了別的，就請主辦重新確認。舊版畫面沒帶，會取消整輪時一樣要重新整理。
 -- * 作廢對帳時，還沒揭曉的那一輪整輪取消。
 -- * 離線時取消「線上開始、還沒揭曉」的那一輪，回線後照樣取消（紀錄完整、主控沒換過才算）。
 -- * 離線進行時不能刪獎項；獎項已經被刪而離線那台抽過的，用當時的快照補回來再入帳。
@@ -10,12 +11,14 @@
 --
 -- 上線順序：先套用這個 migration，再部署 API（舊版 API 可以照常運作）。
 --
--- 回滾（先回滾前端與 API，再回滾資料庫）：
---   1. app.control_apply、control_ingest、reconcile_add、reconcile_scan、reconcile_targets、reconcile_decide 換回 20261218000016–20261221000019 的版本；
+-- 回滾：先回滾前端與 API 就好——舊版 API 可以用這個版本的資料庫，不必退資料庫。
+-- 一定要退資料庫時，先 create table public.reconcile_items_backup as select * from public.reconcile_items（開 RLS、不給 fafa_app 權限），
+-- 之後重新上線時把狀態照編號寫回來（不然自動結案的會變成「主辦決定保留」），再照下面做：
+--   1. app.control_apply 換回 20261229000027 的版本；control_ingest、reconcile_add、reconcile_scan、reconcile_targets、reconcile_decide 換回 20261220000018 的版本；
 --      app.reconcile_rescan、reconcile_list、draw_cancel、prize_delete、attendee_prizes、station_prize_rows 換回各自前一次的版本（git log -S 函式名稱 -- supabase/migrations）。
 --   2. update public.reconcile_items set status = 'kept' where status = 'cleared' or (kind = 'offline_check' and status = 'open');
 --      kind = 'offline_check' 的列先匯出留存再刪除，兩個檢查條件換回原本的清單，再 alter table public.reconcile_items drop column seen_at。
---   3. drop function app.draw_view(uuid, uuid)。
+--   3. drop function app.draw_view(uuid, uuid)、app.reconcile_sight(public.reconcile_items)、app.reconcile_decide(uuid, uuid, boolean, text)，建回三個參數的 reconcile_decide。
 
 alter table public.reconcile_items drop constraint reconcile_items_kind_check;
 alter table public.reconcile_items add constraint reconcile_items_kind_check
@@ -23,7 +26,7 @@ alter table public.reconcile_items add constraint reconcile_items_kind_check
 alter table public.reconcile_items drop constraint reconcile_items_status_check;
 alter table public.reconcile_items add constraint reconcile_items_status_check check (status in ('open', 'kept', 'voided', 'cleared'));
 -- 最近一次重掃還看得到這個狀況的時間
-alter table public.reconcile_items add column seen_at timestamptz not null default now();
+alter table public.reconcile_items add column seen_at timestamptz not null default clock_timestamp();
 
 CREATE OR REPLACE FUNCTION app.reconcile_add(p_org uuid, p_event uuid, p_kind text, p_key text, p_winner uuid, p_draw uuid, p_attendee uuid, p_other uuid, p_device text, p_seq integer, p_detail jsonb)
  RETURNS void
@@ -34,7 +37,7 @@ AS $function$
   insert into public.reconcile_items (org_id, event_id, kind, key, winner_id, draw_id, attendee_id, other_attendee_id, device, seq, detail)
     values (p_org, p_event, p_kind, p_key, p_winner, p_draw, p_attendee, p_other, p_device, p_seq, coalesce(p_detail, '{}'::jsonb))
     -- 重掃算得出來的四種：狀況還在就更新內容，自動結案過又出現就重新打開；主辦決定過的不動
-    on conflict (event_id, kind, key) do update set detail = excluded.detail, seen_at = now(), status = 'open'
+    on conflict (event_id, kind, key) do update set detail = excluded.detail, seen_at = clock_timestamp(), status = 'open'
       where reconcile_items.kind in ('removed_winner', 'double_win', 'over_quota', 'offline_check') and reconcile_items.status in ('open', 'cleared')
 $function$;
 
@@ -307,10 +310,16 @@ begin
                    else d end,
               v_result, p_user);
     v_new := v_new + 1;
-    -- 先前缺的這一筆補到了：下一筆（之前收下時接不上）現在接得上了（之前列的對帳留著，由主辦決定）
+    -- 先前缺的這一筆補到了：下一筆（之前收下時接不上）現在接得上了，列過的「少了一筆」自動結案。
+    -- 這一筆之前收到的內容壞了、現在是完整的，也一樣
     if coalesce((r->>'hashOk')::boolean, false) then
       update public.control_records c set linked = true
         where c.event_id = p_event and c.device = p_device and c.seq = (r->>'seq')::integer + 1 and c.prev = r->>'hash' and c.hash_ok and not c.linked;
+      update public.reconcile_items i set status = 'cleared'
+        where i.event_id = p_event and i.kind = 'chain_gap' and i.device = p_device and i.status = 'open'
+          and ((i.detail->>'reason' = 'gap' and exists (select 1 from public.control_records c
+                 where c.event_id = p_event and c.device = p_device and c.seq = i.seq and c.linked and c.result = 'ok'))
+            or (i.detail->>'reason' = 'hash' and i.seq = (r->>'seq')::integer and v_linked and v_result = 'ok'));
     end if;
 
     -- 5. 紀錄不連續：接不上前一筆、內容對不上雜湊、或這一筆沒辦法入帳
@@ -360,7 +369,10 @@ CREATE OR REPLACE FUNCTION app.reconcile_scan(p_event uuid)
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-declare v_org uuid;
+declare
+  v_org uuid;
+  -- 這次重掃開始的時間（呼叫端已經拿到抽獎鎖）。不能用 now()：那是交易開始的時間，可能比前一次重掃還早
+  v_from timestamptz := clock_timestamp();
 begin
   select e.org_id into v_org from public.events e where e.id = p_event;
   if not found then return; end if;
@@ -390,17 +402,17 @@ begin
     where v.offline and v.revealed and not v.voided and not exists (select 1 from public.attendees a where a.id = v.attendee_id and a.event_id = p_event);
 
   -- 2. 不可重複中獎的獎項，同一個人之前已經佔過中獎資格（和獎池的規則一樣：指定頒獎不算；作廢時放回獎池的不算）。
-  --    兩筆裡至少一筆是離線的才比；照比較晚那一筆的獎項規則判斷，列比較晚的那一筆（線上的也列）。
+  --    兩筆都揭曉了才列（沒揭曉的那一輪抽到誰，不能從這裡看出來）；兩筆裡至少一筆是離線的才比；照比較晚那一筆的獎項規則判斷，列比較晚的那一筆（線上的也列）。
   perform app.reconcile_add(v_org, p_event, 'double_win', v.winner_id::text, v.winner_id, v.draw_id, v.attendee_id, null, null, null,
       jsonb_build_object('other', (select o.winner_id from pg_temp.fafa_valid o
-        where o.winner_id <> v.winner_id and o.kind <> 'assigned' and not (o.voided and o.returned)
+        where o.winner_id <> v.winner_id and o.revealed and o.kind <> 'assigned' and not (o.voided and o.returned)
           and (o.attendee_id = v.attendee_id or (v.employee_no is not null and o.employee_no = v.employee_no))
           and (o.started_at, o.pos, o.winner_id) < (v.started_at, v.pos, v.winner_id)
         order by o.started_at, o.pos limit 1)))
     from pg_temp.fafa_valid v
     where v.revealed and not v.voided and v.kind <> 'assigned' and coalesce((v.rules->'rules'->>'excludeWinners')::boolean, false)
       and exists (select 1 from pg_temp.fafa_valid o
-        where o.winner_id <> v.winner_id and o.kind <> 'assigned' and not (o.voided and o.returned)
+        where o.winner_id <> v.winner_id and o.revealed and o.kind <> 'assigned' and not (o.voided and o.returned)
           and (o.attendee_id = v.attendee_id or (v.employee_no is not null and o.employee_no = v.employee_no))
           and (o.started_at, o.pos, o.winner_id) < (v.started_at, v.pos, v.winner_id)
           and (v.offline or o.offline));
@@ -429,21 +441,28 @@ begin
       from public.draws d where d.event_id = p_event and d.source = 'offline' and app.draw_is_revealed(d.id)
         and exists (select 1 from pg_temp.fafa_valid v where v.draw_id = d.id and not v.voided)) q
     where cardinality(q.reasons) > 0;
-  --    一位的：照那一輪的規則，名單上的資格不能抽（有沒有報到不看：報到站可能比控台晚回線）
-  perform app.reconcile_add(v_org, p_event, 'offline_check', v.winner_id::text, v.winner_id, v.draw_id, v.attendee_id, null, null, null, jsonb_build_object('reasons', '["ineligible"]'::jsonb))
-    from pg_temp.fafa_valid v join public.attendees a on a.id = v.attendee_id and a.event_id = p_event
-    where v.offline and v.revealed and not v.voided and not (
+  --    一位的：照那一輪的規則，名單上的資格不能抽；或抽的時候報到已經被取消。
+  --    從來沒有報到紀錄的不列：報到站可能比控台晚回線
+  perform app.reconcile_add(v_org, p_event, 'offline_check', r.winner_id::text, r.winner_id, r.draw_id, r.attendee_id, null, null, null, jsonb_build_object('reasons', to_jsonb(r.reasons)))
+   from (select v.winner_id, v.draw_id, v.attendee_id,
+      case when coalesce((v.rules->'rules'->>'requireCheckedIn')::boolean, false) and v.rules->>'attendance' is distinct from 'all'
+             and (select c.kind from public.checkin_events c where c.event_id = p_event and c.attendee_id = v.attendee_id and c.occurred_at <= v.started_at
+                  order by c.occurred_at desc, c.seq desc limit 1) = 'cancel' then array['uncheckedin'] else '{}'::text[] end
+      || case when not (
       (not coalesce((v.rules->'rules'->>'requireEligible')::boolean, true) or a.lottery_eligible)
       and (jsonb_array_length(v.rules->'rules'->'categories') = 0 or v.rules->'rules'->'categories' ? a.category)
       and (jsonb_array_length(v.rules->'rules'->'departments') = 0 or v.rules->'rules'->'departments' ? coalesce(a.department, ''))
       and (jsonb_array_length(v.rules->'rules'->'tags') = 0
            or exists (select 1 from jsonb_array_elements_text(v.rules->'rules'->'tags') t where t = any(a.tags)))
       and (v.rules->'rules'->>'hiredOnOrBefore' is null
-           or (a.hire_date is not null and a.hire_date <= (v.rules->'rules'->>'hiredOnOrBefore')::date)));
+           or (a.hire_date is not null and a.hire_date <= (v.rules->'rules'->>'hiredOnOrBefore')::date))) then array['ineligible'] else '{}'::text[] end as reasons
+    from pg_temp.fafa_valid v join public.attendees a on a.id = v.attendee_id and a.event_id = p_event
+    where v.offline and v.revealed and not v.voided) r
+   where cardinality(r.reasons) > 0;
 
   -- 這次重掃已經看不到的狀況（多出來的已經作廢、離線紀錄補到了）：自動結案
   update public.reconcile_items i set status = 'cleared'
-    where i.event_id = p_event and i.status = 'open' and i.kind in ('removed_winner', 'double_win', 'over_quota', 'offline_check') and i.seen_at < now();
+    where i.event_id = p_event and i.status = 'open' and i.kind in ('removed_winner', 'double_win', 'over_quota', 'offline_check') and i.seen_at < v_from;
 
   -- 6. 可能重複的現場新增：姓名（去掉頭尾空白、不分大小寫）與類別相同，其中一位是報到站離線時現場新增的（另一位可以是名單上原本就有的）。
   --    先後照現場新增那一刻的時間（離線新增的人是補傳時才建立名單資料，不能看建立時間）；列的時候 other 是比較晚、作廢時要取消報到的那位，
@@ -494,7 +513,17 @@ begin
   return app.reconcile_open(p_event);
 end $function$;
 
-CREATE OR REPLACE FUNCTION app.reconcile_decide(p_event uuid, p_item uuid, p_keep boolean)
+-- 作廢這一筆會動到哪些：得獎者、揭曉了沒、作廢了沒、領了沒。主辦按下去時和畫面上看到的不一樣，就要重新確認
+create function app.reconcile_sight(it public.reconcile_items) returns text
+language sql stable security definer set search_path to 'public', 'pg_temp' as $$
+  select md5(it.kind || coalesce(string_agg(w.id::text || app.draw_is_revealed(w.draw_id) || app.draw_cancelled(w.draw_id) || app.winner_voided(w.id)
+                                 || ((app.winner_claim(w.id)).id is not null), ',' order by w.id), ''))
+  from unnest(app.reconcile_targets(it)) t(x) join public.winners w on w.id = t.x
+$$;
+revoke all on function app.reconcile_sight(public.reconcile_items) from public;
+
+drop function app.reconcile_decide(uuid, uuid, boolean);
+CREATE FUNCTION app.reconcile_decide(p_event uuid, p_item uuid, p_keep boolean, p_sight text default null)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -510,7 +539,6 @@ declare
   v_who uuid[] := '{}';
   v_done integer := 0;
   v_draws uuid[] := '{}';
-  v_over integer;
   x uuid;
 begin
   if v_org is null or p_keep is null then raise exception 'fafa:bad_option'; end if;
@@ -526,15 +554,20 @@ begin
   end if;
 
   if not p_keep then
-    v_ids := app.reconcile_targets(it);
-    -- 名額超出：作廢之前再核對一次。別的處理已經讓名額不超出（或這一位已經作廢）就自動結案，不再作廢人
-    if it.kind = 'over_quota' then
-      select (select count(*) from public.winners x where x.prize_id = w.prize_id and not app.draw_cancelled(x.draw_id) and not app.winner_voided(x.id)) - p.quantity into v_over
-        from public.winners w join public.prizes p on p.id = w.prize_id where w.id = it.winner_id;
-      if coalesce(v_over, 0) <= 0 or app.winner_voided(it.winner_id) then
-        update public.reconcile_items i set status = 'cleared' where i.id = p_item;
+    -- 作廢之前先重算一次：別的處理已經排除這個狀況就自動結案，不再作廢人
+    if it.kind in ('removed_winner', 'double_win', 'over_quota', 'offline_check') then
+      perform app.reconcile_scan(p_event);
+      select * into it from public.reconcile_items i where i.id = p_item;
+      if it.status = 'cleared' then
         return jsonb_build_object('status', 'cleared', 'who', '[]'::jsonb, 'draws', '[]'::jsonb, 'checkin', false);
       end if;
+    end if;
+    v_ids := app.reconcile_targets(it);
+    -- 和主辦確認時看到的不一樣（又補傳了別的、剛揭曉、剛領獎）：請他重新看過。
+    -- 舊版的畫面沒帶 sight：只有會取消還沒揭曉的那一輪時擋（舊版的說明沒寫這件事）
+    if p_sight is distinct from app.reconcile_sight(it) and (p_sight is not null
+        or exists (select 1 from public.winners w where w.id = any(v_ids) and not exists (select 1 from public.draw_actions a where a.draw_id = w.draw_id))) then
+      raise exception 'fafa:reconcile_changed';
     end if;
     if it.kind = 'walkin_dup' then
       if exists (select 1 from app.event_checkins(p_event) c where c.attendee_id = it.other_attendee_id) then
@@ -575,6 +608,9 @@ begin
     'checkin', it.kind = 'walkin_dup' and not p_keep);
 end $function$;
 
+revoke all on function app.reconcile_decide(uuid, uuid, boolean, text) from public;
+grant execute on function app.reconcile_decide(uuid, uuid, boolean, text) to fafa_app;
+
 CREATE OR REPLACE FUNCTION app.reconcile_list(p_event uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -602,7 +638,7 @@ begin
                   where not exists (select 1 from public.draw_actions a where a.draw_id = w.draw_id)),
       'claimed', (select count(*) from unnest(app.reconcile_targets(i)) t(x) join public.winners w on w.id = t.x
                   where app.draw_is_revealed(w.draw_id) and not app.winner_voided(w.id) and (app.winner_claim(w.id)).id is not null),
-      'device', i.device,
+      'device', i.device, 'sight', app.reconcile_sight(i),
       'cancels', case when i.kind = 'walkin_dup' then i.other_attendee_id end,
       'people', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'category', a.category, 'table', a.table_label,
                     'here', exists (select 1 from app.event_checkins(p_event) c where c.attendee_id = a.id)) order by a.id = i.other_attendee_id, a.id), '[]'::jsonb)
@@ -680,13 +716,13 @@ CREATE OR REPLACE FUNCTION app.attendee_prizes(p_event uuid, p_attendee uuid, p_
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
-declare v_no text;
+declare v_no text; v_name text;
 begin
   if not exists (select 1 from public.attendees a
                  where a.id = p_attendee and a.event_id = p_event and a.code_version = p_version) then
     return null;
   end if;
-  select app.norm_employee_no(a.employee_no) into v_no from public.attendees a where a.id = p_attendee;
+  select app.norm_employee_no(a.employee_no), app.norm_key(a.name) into v_no, v_name from public.attendees a where a.id = p_attendee;
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
              'id', t.id, 'prize', t.prize, 'state', t.state, 'claimedAt', t.claimed_at,
@@ -703,8 +739,8 @@ begin
         join public.event_secrets s on s.event_id = w.event_id
         left join lateral (select x.kind, x.occurred_at from public.prize_claims x where x.winner_id = w.id order by x.seq desc limit 1) c on true
         where w.event_id = p_event and (w.attendee_id = p_attendee
-          -- 名單重新匯入過：原本那一筆已經不在，用員工編號接回來（和獎池認人的規則一樣）
-          or (v_no is not null and app.norm_employee_no(w.employee_no) = v_no and not exists (select 1 from public.attendees x where x.id = w.attendee_id))) and app.draw_is_revealed(d.id)
+          -- 名單重新匯入過：原本那一筆已經不在，用員工編號接回來。姓名也要一樣：編號可能換了人用，不同人由報到站查姓名處理
+          or (v_no is not null and app.norm_employee_no(w.employee_no) = v_no and app.norm_key(w.name) = v_name and not exists (select 1 from public.attendees x where x.id = w.attendee_id))) and app.draw_is_revealed(d.id)
       ) x
       order by (x.state = 'won') desc, x.seq desc, x.position
       limit 50
@@ -723,11 +759,12 @@ declare
   v_like text;
   v_attendee uuid;
   v_no text;
+  v_name text;
   v jsonb;
 begin
   perform app.station_require_open(s.event_id, 'none');
   if p_short is not null then
-    select a.id, app.norm_employee_no(a.employee_no) into v_attendee, v_no
+    select a.id, app.norm_employee_no(a.employee_no), app.norm_key(a.name) into v_attendee, v_no, v_name
       from public.attendees a join public.event_secrets k on k.event_id = a.event_id
       where a.event_id = s.event_id and a.short_id = p_short
         and digest(coalesce(p_sig, ''), 'sha256') = digest(app.personal_sig(k.secret, a.short_id, a.code_version), 'sha256');
@@ -751,8 +788,8 @@ begin
     left join lateral (select x.id, x.kind, x.occurred_at, x.station_label from public.prize_claims x where x.winner_id = w.id order by x.seq desc limit 1) c on true
     where w.event_id = s.event_id and app.draw_is_revealed(d.id)
       and case when v_attendee is not null then (w.attendee_id = v_attendee
-          -- 名單重新匯入過：原本那一筆已經不在，用員工編號接回來（和獎池認人的規則一樣）
-          or (v_no is not null and app.norm_employee_no(w.employee_no) = v_no and not exists (select 1 from public.attendees x where x.id = w.attendee_id)))
+          -- 名單重新匯入過：原本那一筆已經不在，用員工編號接回來。姓名也要一樣：編號可能換了人用，不同人由報到站查姓名處理
+          or (v_no is not null and app.norm_employee_no(w.employee_no) = v_no and app.norm_key(w.name) = v_name and not exists (select 1 from public.attendees x where x.id = w.attendee_id)))
                else app.norm_key(w.name) like v_like or app.norm_key(w.employee_no) like v_like or app.norm_key(w.department) like v_like end
     order by rn
     limit 21

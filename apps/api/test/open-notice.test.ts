@@ -67,6 +67,22 @@ describe('開放報到的通知', () => {
     expect(await admin("select detail->>'auto' as auto from audit_log where event_id = $1 and action = 'event.open_checkin'", [due])).toEqual([{ auto: 'true' }]);
   });
 
+  it('一場正被別的動作鎖著：其他場照樣準時開放，那一場下一次再開', async () => {
+    const [busy, next] = [await makeEvent('正在忙'), await makeEvent('下一場')];
+    await admin("update events set checkin_opens_at = now() - interval '9 seconds' where id = $1", [busy]);
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [next]);
+    await asAdmin(async (c) => {
+      await c.query('begin');
+      await c.query('select 1 from events where id = $1 for update', [busy]);
+      try {
+        await Promise.race([noticeOpened(env()), new Promise((_, no) => setTimeout(() => no(new Error('排程卡住了')), 5000))]);
+        expect([await statusOf(busy), await statusOf(next)]).toEqual(['draft', 'checkin_open']);
+      } finally { await c.query('rollback'); }
+    });
+    await noticeOpened(env());
+    expect(await statusOf(busy)).toBe('checkin_open');
+  });
+
   it('先被別的請求打開的（例如報到站掃碼）、手動開放但第一次沒送到的，下一次排程都會通知', async () => {
     const ev = await makeEvent('先被打開');
     await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [ev]);

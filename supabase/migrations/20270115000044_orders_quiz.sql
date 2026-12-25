@@ -71,6 +71,9 @@ begin
     where e.status = 'draft' and e.checkin_opens_at is not null and e.checkin_opens_at <= now() order by e.checkin_opens_at
   loop
     begin
+      -- 這一場正被別的動作鎖著：先做別場，下一分鐘再來
+      perform 1 from public.events e where e.id = v_id for update skip locked;
+      continue when not found;
       perform app.auto_open_checkin(v_id);
     exception when others then
       perform app.error_record('scheduled', 'scheduled/open_event', 'OpenCheckin', sqlstate, '定時開放報到沒有成功，下一分鐘再試', v_id);

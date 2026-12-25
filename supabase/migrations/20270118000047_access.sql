@@ -8,8 +8,8 @@
 --
 -- 上線順序：先套用這個 migration，再部署 API（舊版 API 可以照常運作）。
 --
--- 回滾：
---   1. drop function app.org_open_access(), app.close_invites_by(uuid, uuid)。
+-- 回滾（先回滾前端與 API，再在同一個交易裡做完下面幾步）：
+--   1. drop function app.org_open_access(), app.close_invites_by(uuid, uuid), app.live_holder_lock(uuid, uuid, text)。
 --   2. app.remove_member、leave_org、set_member_role、stage_pair_begin、self_checkin、purge_event 換回各自前一次的版本（git log -S 函式名稱）。
 --   3. delete from public.self_checkin_failures where kind = 'who'，再把 kind 的檢查換回 ('emp', 'name', 'device')。
 
@@ -22,6 +22,29 @@ language sql security definer set search_path to 'public', 'pg_temp' as $$
   where i.org_id = p_org and i.invited_by = p_user and i.accepted_at is null and i.closed_at is null
 $$;
 revoke all on function app.close_invites_by(uuid, uuid) from public;
+
+-- 之前已經移除或不再是擁有者的人發出、還沒人接受的邀請，一次關掉
+update public.org_invites i set closed_at = now(), closed_reason = 'revoked'
+  where i.accepted_at is null and i.closed_at is null
+    and not exists (select 1 from public.org_members m where m.org_id = i.org_id and m.user_id = i.invited_by and m.role = 'owner');
+
+-- 之前已經到期刪除名單的活動，自訂隊名一起換掉
+update public.quiz_games g set
+    teams = (select jsonb_agg('第 ' || t.i || ' 隊' order by t.i) from jsonb_array_elements(g.teams) with ordinality as t(v, i)),
+    team_state = case when g.team_state ? 'teams' then jsonb_set(g.team_state, '{teams}',
+      (select coalesce(jsonb_agg('第 ' || t.i || ' 隊' order by t.i), '[]'::jsonb) from jsonb_array_elements(g.team_state->'teams') with ordinality as t(v, i))) else g.team_state end
+  from public.events e
+  where e.id = g.event_id and e.purged_at is not null and jsonb_typeof(g.teams) = 'array' and jsonb_array_length(g.teams) > 0;
+
+-- 現在的主控才能做、離線進行時也可以的動作（舞台配對與解除）：先鎖住活動那一列再確認，主控同時換手也不會漏
+create function app.live_holder_lock(p_event uuid, p_user uuid, p_device text) returns integer
+language plpgsql security definer set search_path to 'public', 'pg_temp' as $$
+begin
+  perform 1 from public.events e where e.id = p_event and e.org_id = app.live_org(p_event, p_user) for update;
+  return app.live_holder(p_event, p_user, p_device, true);
+end $$;
+revoke all on function app.live_holder_lock(uuid, uuid, text) from public;
+grant execute on function app.live_holder_lock(uuid, uuid, text) to fafa_app;
 
 -- 還開著的入口：報到站連結與已配對的舞台。連結不綁個人，知道連結和 PIN 的人都能用，所以人離開時要看得到。只給擁有者。
 create function app.org_open_access() returns jsonb

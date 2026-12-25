@@ -53,6 +53,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   station_expired: ['這個報到站的登入過期了，請重新輸入 PIN。', 401],
   bad_sync: ['補傳的資料格式不正確，請更新這一頁後再試。', 400],
   reconcile_not_found: ['找不到這一筆對帳，請重新整理。', 404],
+  reconcile_changed: ['這一筆的內容剛剛有變動，請看過新的說明再決定一次。', 409],
   reconcile_decided: ['這一筆已經有人決定過了，請重新整理看結果。', 409],
   sync_limit: ['這台報到站補傳的筆數超過上限。請匯出同步檔交給主辦。', 409],
   checkin_not_open: ['活動還沒開放報到，請等主辦開放後再試。', 409],

@@ -117,6 +117,20 @@ describe('舞台配對（AC-LIV-02）', () => {
     expect(await admin("select count(*)::int as n from audit_log where event_id = $1 and action = 'stage.unpair'", [ev.id])).toEqual([{ n: 1 }]);
   });
 
+  it('按下配對的同時主控被別台接手：等接手完成再確認，不會配對成功', async () => {
+    const ev = await makeEvent();
+    const a = await begin(ev.id);
+    await asAdmin(async (c) => {
+      await c.query('begin');
+      await c.query("update events set control_device_hash = app.device_hash('another-device-00000002') where id = $1", [ev.id]);
+      const late = live(ev.id, 'stage/pair', { code: a.code });
+      await new Promise((r) => setTimeout(r, 400));
+      await c.query('commit');
+      expect((await late).json).toMatchObject({ code: 'not_holder' });
+    });
+    expect((await state(a.id, a.secret)).json).toMatchObject({ state: 'pending' });
+  });
+
   it('不是主控的控台只能看配對清單：不能配對、不能解除；主控不受影響；離線進行時主控照樣可以', async () => {
     const ev = await makeEvent();
     const a = await begin(ev.id);

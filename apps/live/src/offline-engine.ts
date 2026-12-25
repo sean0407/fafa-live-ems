@@ -6,7 +6,7 @@ import {
 } from '@fafa/core';
 import type { DrawView, OfflineSource, TeamView } from '@fafa/protocol';
 import { appendControl, controlStart, loadControl, markBackedUp, ControlStaleError, type ControlMeta } from './control-store';
-import type { LocalEvent } from './offline-store';
+import type { LocalEvent, ShownDraw } from './offline-store';
 
 /**
  * 控台離線時的「伺服器」（AC-OFF-05、08、10）：抽獎面板送出的請求改由這裡在這台電腦上處理，
@@ -39,6 +39,21 @@ const fail = (code: OfflineRefusal | 'offline_only' | 'no_pack', message?: strin
   Object.assign(new Error(message ?? (code === 'offline_only' ? '離線時不能指定頒獎。請回到線上後再操作。'
     : code === 'no_pack' ? '這台電腦上的離線資料是舊版，沒有抽獎要用的資料。請連上網路按「立即更新離線資料」。' : OFFLINE_ERRORS[code])), { status: 409, code });
 
+/**
+ * 線上剛公布、資料包還沒更新到的一輪。控台畫面只有姓名、部門和員工編號末幾碼，要對回名單上的人；
+ * 對到不只一位（同名同部門）就不指定是誰：名額照算，回到線上後由對帳處理。
+ */
+function shownDraw(v: ShownDraw, pack: LocalEvent['pack']): OfflineBase['draws'][number] {
+  return {
+    id: v.id, p: v.prize.id, seq: v.seq, round: v.round, count: v.count, kind: v.redraw ? 'redraw' : 'draw',
+    pz: { name: v.prize.name, animation: v.prize.animation, kind: v.prize.kind, provider: v.prize.provider },
+    w: v.winners.map((w) => {
+      const hits = pack.roster.filter((a) => a.n === w.n && (a.d ?? '') === (w.d ?? '') && (!w.e || (a.e ?? '').endsWith(w.e)));
+      return { id: w.id, a: hits.length === 1 ? hits[0]!.id : '', n: w.n, d: w.d || null, e: hits.length === 1 ? hits[0]!.e : null, v: w.v ? { r: 'mistake', ret: false } : null, c: null };
+    }),
+  };
+}
+
 /** 離線資料包裡和抽獎有關的部分；已報到的人照「報到資料來源」算（design.md 7.6）。 */
 export function baseFromLocal(local: LocalEvent, source: OfflineSource): OfflineBase {
   const pack = local.pack;
@@ -47,9 +62,15 @@ export function baseFromLocal(local: LocalEvent, source: OfflineSource): Offline
     const byShort = new Map<number, string>(pack.roster.map((a) => [Number(a.s), a.id]));
     here = mergeStationHere(pack.here.map((h) => h.a), byShort, Object.values(local.stations ?? {})).here;
   }
+  const known = new Set((pack.draws ?? []).map((d) => d.id));
+  const shown = (local.shown ?? []).filter((v) => !known.has(v.id)).map((v) => shownDraw(v, pack));
+  // 還沒公布的那一輪：這台自己記的比資料包新（公布過、取消過的不算）
+  const settled = (id: string) => known.has(id) || shown.some((d) => d.id === id);
+  const pending = [local.spin, pack.pendingDraw].find((d) => d && !settled(d.id)) ?? null;
   return {
-    status: pack.event.status, roster: pack.roster, prizes: pack.prizes, draws: pack.draws ?? [], lastSeq: Number(pack.lastSeq ?? 0),
-    pendingDraw: pack.pendingDraw ?? null, here,
+    status: pack.event.status, roster: pack.roster, prizes: pack.prizes, draws: [...(pack.draws ?? []), ...shown],
+    lastSeq: Math.max(Number(pack.lastSeq ?? 0), ...shown.map((d) => d.seq), pending?.seq ?? 0),
+    pendingDraw: pending, here,
   };
 }
 
