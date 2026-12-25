@@ -10,7 +10,7 @@ import { StationError, saved, stationCall, stationLogin, stationLogout, takeKeyF
 import { forgetPin, isUnlocked, lockedFor, markUnlocked, rememberPin, unlock } from './station-lock';
 import { StationOfflineCard, offlineAttention, fromOtherTab, openNow, stationChannel, tellTabs, useStationOffline, type StationOffline } from './station-offline';
 import { clearStation, hasStationPack, readStation, sweepStations } from './station-store';
-import type { Attendee, Result, ResultKind, SearchRow } from './station-types';
+import { walkInLabels, type Attendee, type Result, type ResultKind, type SearchRow } from './station-types';
 
 interface Counts { checkedIn: number; total: number }
 interface State {
@@ -23,9 +23,9 @@ type Tab = 'scan' | 'search' | 'walkin' | 'claim';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false });
 const dateTime = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const TITLES: Record<ResultKind, string> = { ok: '報到成功', duplicate: '已經報到過', not_found: '查無此人', not_open: '活動還沒開放報到', cancelled: '已取消報到', error: '沒有完成', pending: '處理中…' };
+const TITLES: Record<ResultKind, string> = { ok: '報到成功', duplicate: '已經報到過', not_found: '查無此人', not_open: '活動還沒開放報到', cancelled: '已取消報到', error: '沒有完成', pending: '處理中…', same_name: '名單上有同名的人' };
 /** 卡片不只靠顏色區分：每種結果有自己的符號。 */
-const MARKS: Record<ResultKind, string> = { ok: '✓', duplicate: '!', not_found: '✕', not_open: '!', cancelled: '✓', error: '✕', pending: '…' };
+const MARKS: Record<ResultKind, string> = { ok: '✓', duplicate: '!', not_found: '✕', not_open: '!', cancelled: '✓', error: '✕', pending: '…', same_name: '!' };
 /** 連續這麼久確認不了權限（連不上伺服器），就把畫面上的個資遮起來。 */
 const STALE_AFTER_MS = 60_000;
 
@@ -44,7 +44,7 @@ function feedback(kind: ResultKind): void {
   try { navigator.vibrate?.(good ? 80 : [120, 80, 120]); } catch { /* 沒有震動 */ }
   try {
     if (!audio || audio.state !== 'running') return;
-    const tones = good ? [[880, 0, 0.12]] : kind === 'duplicate' ? [[440, 0, 0.12], [440, 0.18, 0.12]] : [[220, 0, 0.35]];
+    const tones = good ? [[880, 0, 0.12]] : kind === 'duplicate' || kind === 'same_name' ? [[440, 0, 0.12], [440, 0.18, 0.12]] : [[220, 0, 0.35]];
     for (const [freq, at, len] of tones as [number, number, number][]) {
       const osc = audio.createOscillator();
       const gain = audio.createGain();
@@ -377,7 +377,7 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
     } else {
       try {
         const r = await call(path, { id: rid, ...body });
-        next = { kind: r.result as ResultKind, attendee: r.attendee as Attendee | undefined, at: r.at as string | undefined, station: r.station as string | null | undefined, link: r.link as string | undefined };
+        next = { kind: r.result as ResultKind, attendee: r.attendee as Attendee | undefined, at: r.at as string | undefined, station: r.station as string | null | undefined, link: r.link as string | undefined, rows: r.rows as SearchRow[] | undefined, more: r.more === true };
         // 這台的名單也馬上記下這一筆：剛報到完就斷線，這台也知道他報到過了（不會再報到一次、同步碼裡也有他）
         if (next.attendee && (next.kind === 'ok' || next.kind === 'duplicate')) offRef.current.noteOnline(next.attendee.id, next.at ?? new Date().toISOString());
         else if (next.kind === 'cancelled') { const who = next.attendee?.id ?? (typeof body.attendee === 'string' ? body.attendee : null); if (who) offRef.current.noteOnline(who, null); }
@@ -742,6 +742,10 @@ function ManualCode({ busy, onSubmit }: { busy: boolean; onSubmit: (text: string
   );
 }
 
+/** 清單上名字下面那一行。extra：同名的現場新增要多寫的時間 */
+const about = (r: SearchRow, extra?: string): string =>
+  [r.employeeNo, r.department, r.table ? `桌次 ${r.table}` : null, r.diet, r.category && r.category !== 'employee' ? CATEGORY_LABELS[r.category] : null, extra].filter(Boolean).join('・') || '—';
+
 function Search({ call, act, busy, result, off }: { call: Call; act: Act; busy: boolean; result: Result | null; off: StationOffline }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ rows: SearchRow[]; more: boolean; q: string } | null>(null);
@@ -783,6 +787,7 @@ function Search({ call, act, busy, result, off }: { call: Call; act: Act; busy: 
     if (current.current === q) await search(q, true);
   };
 
+  const labels = walkInLabels(found?.rows ?? []);
   return (
     <>
       <form className="row" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void search(q.trim()); }}>
@@ -800,7 +805,7 @@ function Search({ call, act, busy, result, off }: { call: Call; act: Act; busy: 
             <li key={r.id} data-testid="search-row">
               <div className="list-main">
                 <strong>{r.name}{r.checkedInAt && <span className="tag">已報到 {time(r.checkedInAt)}</span>}</strong>
-                <span className="muted">{[r.employeeNo, r.department, r.table ? `桌次 ${r.table}` : null, r.diet, r.category && r.category !== 'employee' ? CATEGORY_LABELS[r.category] : null].filter(Boolean).join('・') || '—'}</span>
+                <span className="muted">{about(r, labels.get(r.id))}</span>
                 {r.note && <span className="muted">備註：{r.note}</span>}
               </div>
               {!r.checkedInAt && <button className="primary" disabled={busy || searching} onClick={() => void run('/checkin', r.id, found.q)}>報到</button>}
@@ -831,6 +836,10 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
    * 斷線時不知道伺服器新增了沒，再按一次也只會有一位（伺服器認得這個編號）。
    */
   const pending = useRef<{ form: string; id: string } | null>(null);
+  /** 送出後名單上有同名的人：先選是不是同一位，還沒新增。改了姓名就重問 */
+  const [asked, setAsked] = useState<{ name: string; rows: SearchRow[]; more: boolean } | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { if (asked) { panel.current?.scrollIntoView({ block: 'nearest' }); panel.current?.focus({ preventScroll: true }); } }, [asked]);
 
   if (done) {
     return (
@@ -851,32 +860,58 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
       </>
     );
   }
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  /** same：ask 是有同名的先問；new 是工作人員看過了，確定另外新增 */
+  function send(same: 'ask' | 'new') {
     if (busy) return;
     const body = { name: v.name.trim(), category: v.category, table: v.table.trim() || null };
     const form = JSON.stringify(body);
     if (pending.current?.form !== form) pending.current = { form, id: crypto.randomUUID() };
-    void act('/walk-in', body, pending.current.id).then((r) => {
-      if (r.kind === 'ok' && (r.link || r.offline)) { pending.current = null; onDone(r); }
+    void act('/walk-in', { ...body, same }, pending.current.id).then((r) => {
+      if (r.kind === 'same_name') setAsked({ name: body.name, rows: r.rows ?? [], more: r.more === true });
+      if (r.kind === 'ok' && (r.link || r.offline)) { pending.current = null; setAsked(null); onDone(r); }
     });
   }
+  function itsThem(attendee: string) {
+    if (busy) return;
+    void act('/checkin', { attendee }).then((r) => {
+      if (r.kind === 'ok' || r.kind === 'duplicate') { pending.current = null; setAsked(null); setV(empty); }
+    });
+  }
+  const labels = walkInLabels(asked?.rows ?? [], true);
   return (
     <>
-      <form className="card stack" aria-label="現場新增來賓" onSubmit={submit}>
+      <form className="card stack" aria-label="現場新增來賓" onSubmit={(e) => { e.preventDefault(); send('ask'); }}>
         <span className="muted">名單上沒有的人才用這裡。新增後會直接報到。</span>
-        <label>姓名<input required maxLength={100} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
+        <label>姓名<input required maxLength={100} value={v.name} onChange={(e) => { setV({ ...v, name: e.target.value }); setAsked(null); }} /></label>
         <label>身分類別
           <select value={v.category} onChange={(e) => setV({ ...v, category: e.target.value as Category })}>
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
           </select>
         </label>
         <label>桌次（選填）<input maxLength={20} value={v.table} onChange={(e) => setV({ ...v, table: e.target.value })} /></label>
-        <button className="primary" disabled={busy || !v.name.trim()}>新增並報到</button>
+        {!asked && <button className="primary" disabled={busy || !v.name.trim()}>新增並報到</button>}
         <PrivacyNotice />
       </form>
-      {result && <ResultCard result={result} />}
-      {result?.kind === 'error' && <p className="muted" style={{ margin: 0 }}>不確定有沒有新增成功時，直接再按一次「新增並報到」：同一位來賓不會被新增兩次。</p>}
+      {result && result.kind !== 'same_name' && <ResultCard result={result} />}
+      {asked && (
+        <section className="card stack" ref={panel} tabIndex={-1} aria-label="名單上有同名的人" data-testid="same-name">
+          <strong role="status">名單上有同名的「{asked.name}」，還沒新增。是這位嗎？</strong>
+          <ul className="list">
+            {asked.rows.map((r) => (
+              <li key={r.id} data-testid="same-name-row">
+                <div className="list-main">
+                  <strong>{r.name}{r.checkedInAt && <span className="tag">已報到 {time(r.checkedInAt)}</span>}</strong>
+                  <span className="muted">{about(r, labels.get(r.id))}</span>
+                </div>
+                <button type="button" className={r.checkedInAt ? undefined : 'primary'} disabled={busy} onClick={() => itsThem(r.id)}>{r.checkedInAt ? '就是這位' : '就是這位，幫他報到'}</button>
+              </li>
+            ))}
+          </ul>
+          {asked.more && <p className="muted" style={{ margin: 0 }}>同名的人超過 20 位，其他的請用「搜尋」加上部門或編號找。</p>}
+          <button type="button" disabled={busy} onClick={() => send('new')}>不是同一人，另外新增</button>
+        </section>
+      )}
+      {result?.kind === 'error' && <p className="muted" style={{ margin: 0 }}>不確定有沒有成功時，直接再按一次剛才的按鈕：同一位來賓不會被新增兩次。</p>}
     </>
   );
 }

@@ -36,7 +36,9 @@ beforeAll(async () => {
 
 /** 一場已開通、每張有個資的表都有資料的活動 */
 async function fullEvent(name: string, date: string): Promise<{ id: string; attendees: string[] }> {
-  const ev = (await api('POST', '/api/events', { name, date })).json.event as { id: string };
+  // 主辦不能選過去的日期：建好再直接改資料庫
+  const ev = (await api('POST', '/api/events', { name, date: '2027-01-22' })).json.event as { id: string };
+  await admin('update events set event_date = $2 where id = $1', [ev.id, date]);
   await holdControl(ev.id);
   await admin('update events set activated_at = now(), attendee_limit = 1000, usable_until = app.usable_until($2::date) where id = $1', [ev.id, date]);
   const list = [{ name: '王小明', employee_no: 'E001', department: '業務部' }, { name: '陳大華', employee_no: 'E002', department: '研發部' }];
@@ -160,10 +162,10 @@ describe('到期自動刪除（AC-PLT-06）', () => {
   });
 
   it('試用活動 30 天沒開通就整場刪除；前 7 天後台看得到刪除日期；已回報匯款的不刪', async () => {
-    const trial = (await api('POST', '/api/events', { name: '試用到期', date: '2000-02-01' })).json.event as { id: string };
-    const paidLater = (await api('POST', '/api/events', { name: '試用但已回報匯款', date: '2000-02-01' })).json.event as { id: string };
+    const trial = (await api('POST', '/api/events', { name: '試用到期', date: '2028-02-01' })).json.event as { id: string };
+    const paidLater = (await api('POST', '/api/events', { name: '試用但已回報匯款', date: '2028-02-01' })).json.event as { id: string };
     await api('POST', `/api/events/${trial.id}/attendees`, { name: '試用者' });
-    await admin("update events set created_at = '2000-01-01T00:00:00+08:00' where id = any($1)", [[trial.id, paidLater.id]]);
+    await admin("update events set created_at = '2000-01-01T00:00:00+08:00', event_date = '2000-02-01' where id = any($1)", [[trial.id, paidLater.id]]);
     await admin(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, status, transfer_last5, created_by)
       values ($1, $2, 't100', 100, 6800, 1, 6800, 0, 6800, 'reported', '12345', $3)`, [orgId, paidLater.id, owner.id]);
     const list = (await api('GET', '/api/events')).json.events as { id: string; trial_delete_at: string }[];

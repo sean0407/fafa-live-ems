@@ -357,9 +357,9 @@ function CodesAndCards({ eventId, closed, onRegenerated }: { eventId: string; cl
           <span><strong>全部的個人 QR 都會換新。</strong>已經印好的座位卡、已經發出去的連結全部失效，要重印、重發。已經報到的紀錄不受影響。</span>
           <div className="row">
             <button className="danger" disabled={busy} onClick={() => void run(async () => {
-              const r = await api<{ count: number }>(`/events/${eventId}/codes/regenerate`, { method: 'POST' });
+              const r = await api<{ count: number; closed?: boolean }>(`/events/${eventId}/codes/regenerate`, { method: 'POST' });
               setConfirming(false);
-              setNotice(`已重新產生 ${r.count} 人的個人 QR。請重印座位卡或重新匯出連結。`);
+              setNotice(`已重新產生 ${r.count} 人的個人 QR。請重印座位卡或重新匯出連結。${r.closed === false ? '有些開著的手機暫時通知不到，用舊 QR 的最晚 10 分鐘內會失效。' : ''}`);
               onRegenerated(); // 名單上的個人連結也要換成新的
             })}>確定重新產生</button>
             <button disabled={busy} onClick={() => setConfirming(false)}>先不要</button>

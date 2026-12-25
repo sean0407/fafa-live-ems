@@ -1,3 +1,4 @@
+import { withTimeout } from './shard-core.js';
 import { NEAR, askNear, fromFront } from './near.js';
 import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
@@ -23,7 +24,8 @@ import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
-import { getUser, type AuthUser } from './auth.js';
+import { clock } from './clock.js';
+import { AuthUnavailable, getUser, type AuthUser } from './auth.js';
 import { queryOnce, withTx, type Query } from './db.js';
 import { ARTICLES, articlePage } from './site/articles.js';
 import { guidePage } from './site/guide.js';
@@ -181,8 +183,19 @@ app.get('/api/ops/deploy-check', async (c) => {
 });
 
 /** 沒有被處理的錯誤：寫進錯誤紀錄（只有種類與代碼，見 errors.ts），回通用訊息。 */
+// API 的回應多半有個資：沒有自己指定快取方式的，一律不讓瀏覽器或中間的伺服器留下來
+app.use('/api/*', async (c, next) => {
+  await next();
+  if (c.res.status !== 101 && !c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'no-store');
+});
+
+/** 資料庫說文字編碼不對（22021）、JSON 裡有存不了的字元（22P05） */
+const BAD_TEXT = ['22021', '22P05'];
+
 app.onError((e, c) => {
   if (e instanceof HTTPException) return e.getResponse();
+  // 內容裡有資料庫存不了的字元（例如 NUL）：是送來的資料不對，不是系統錯誤
+  if (BAD_TEXT.includes((e as { code?: string }).code ?? '')) return err('內容含有系統不收的字元，請刪掉後再試一次。', 400, 'bad_data');
   // 路徑存路由樣板（例如 /api/events/:id/search），不存實際網址：網址裡可能有活動代碼或其他資料
   let where = 'unknown';
   try { where = routePath(c) || 'unknown'; } catch { /* 沒對到路由 */ }
@@ -305,6 +318,32 @@ function later(c: Context, work: Promise<unknown>): void {
   } catch {
     // 測試環境沒有 executionCtx：讓它自己跑完
   }
+}
+
+/** 重掃一次對帳。資料庫剛好忙（上鎖衝突、連線失敗）時隔一下再試；三次都不行才放棄並記錯誤：漏掉的話，重複中獎、名額超出不會列出來。 */
+function rescan(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string): void {
+  later(c, (async () => {
+    for (let n = 1; ; n++) {
+      try {
+        await queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]);
+        return;
+      } catch (e) {
+        if (n >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 150 * n));
+      }
+    }
+  })());
+}
+
+/** 對帳或補傳取消、作廢了這幾輪：舞台正停在其中一輪時跟著換（取消的收掉轉動畫面，作廢的更新名單）；停在別的畫面就不動。 */
+async function refreshStageDraws(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, draws: string[]): Promise<void> {
+  if (draws.length === 0) return;
+  const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
+  const showing = await stub.drawShowing(eventId) as string | null;
+  if (!showing || !draws.includes(showing)) return;
+  const [row] = await queryOnce<{ v: { seq: string | number; cancelled: boolean; view: RevealedRow | null } | null }>(c.env, 'select app.draw_view($1, $2) as v', [eventId, showing]);
+  if (row?.v?.cancelled) await stageDraw(c, eventId, null, Number(row.v.seq), showing);
+  else if (row?.v?.view) await stageDraw(c, eventId, revealedView(eventId, row.v.view), undefined, undefined, undefined, showing);
 }
 
 /** 通知這場活動的房間：報到人數變了；who 是當事人（他的手機會收到「你已報到」）。 */
@@ -597,13 +636,13 @@ const gate = (dev: number, ep: number) => `app.live_gate($1, $2, $${dev}, $${ep}
  * 把舞台上的抽獎換成這一份。舞台沒收到（或房間說沒換上）時回 false：資料庫已經寫好，控台可以重送。
  * base 只有「選獎項」「收起來」會帶：資料庫處理時這場活動最新一次抽獎的序號。
  */
-async function stageDraw(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, view: DrawView | null, base?: number, onlyIfSpinning?: string, epoch?: number): Promise<boolean> {
+async function stageDraw(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, view: DrawView | null, base?: number, onlyIfSpinning?: string, epoch?: number, onlyIfShowing?: string): Promise<boolean> {
   try {
     // 有名字的畫面（轉動、揭曉）帶上這場活動選了遮名沒有：房間送給舞台前遮好（drawFor）。問不到就當成要遮，寧可多遮
     if (view && view.phase !== 'ready') view = { ...view, mask: await winnerMask(c.env, eventId) };
     const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
     const applied = await Promise.race([
-      stub.drawSet(eventId, view, base, onlyIfSpinning, epoch),
+      stub.drawSet(eventId, view, base, onlyIfSpinning, epoch, onlyIfShowing),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('房間沒有回應')), 4000)),
     ]);
     return applied === true;
@@ -800,14 +839,17 @@ app.post('/api/stage/pair/status', async (c) => {
 });
 
 /** 控台輸入舞台畫面上的配對碼。 */
+/** 換掉或加上大螢幕會改變現場：要現在的主控才能做（AC-OFF-07）。離線進行時也可以，配對不影響抽獎紀錄。 */
+const STAGE_GATE = 'app.live_holder_lock($1, $2, $4) as e';
+
 app.post('/api/live/:eventId/stage/pair', async (c) => {
-  const user = await consoleUser(c);
-  if (user instanceof Response) return user;
+  const t = await consoleToken(c);
+  if (t instanceof Response) return t;
   const eventId = c.req.param('eventId');
   const body = await jsonBody(c, 1024);
   const code = typeof body.code === 'string' ? body.code.replace(/\s/g, '') : '';
   if (!/^[0-9]{6}$/.test(code)) return err('配對碼是 6 個數字，請看舞台畫面再輸入一次。', 400, 'bad_code');
-  const v = await liveCall<{ ok: boolean; id?: string }>(c, 'select app.stage_pair_confirm($1, $2, $3) as v', [eventId, user, code]);
+  const v = await liveCall<{ ok: boolean; id?: string }>(c, `with g as materialized (select ${STAGE_GATE}) select app.stage_pair_confirm($1, $2, $3) as v from g`, [eventId, t.user, code, t.device]);
   if (v instanceof Response) return v;
   if (!v.ok) return err('配對碼不對，或已經過期。請看舞台畫面上現在的配對碼再輸入一次。', 409, 'pair_mismatch');
   return noStore(c.json({ ok: true, id: v.id }));
@@ -824,13 +866,13 @@ app.post('/api/live/:eventId/stage/list', async (c) => {
 
 /** 解除配對：資料庫記下來之後通知房間切斷那台電腦的連線（通知沒送到時，房間定期確認也會切）。 */
 app.post('/api/live/:eventId/stage/unpair', async (c) => {
-  const user = await consoleUser(c);
-  if (user instanceof Response) return user;
+  const t = await consoleToken(c);
+  if (t instanceof Response) return t;
   const eventId = c.req.param('eventId');
   const body = await jsonBody(c, 1024);
   if (typeof body.id !== 'string' || !UUID.test(body.id)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const id = body.id;
-  const v = await liveCall<boolean>(c, 'select app.stage_pair_revoke($1, $2, $3) as v', [eventId, user, id]);
+  const v = await liveCall<boolean>(c, `with g as materialized (select ${STAGE_GATE}) select app.stage_pair_revoke($1, $2, $3) as v from g`, [eventId, t.user, id, t.device]);
   if (v instanceof Response) return v;
   // 已經解除過的也再通知一次房間（上一次的通知可能沒送到）；房間沒回應不算失敗，定期確認會補上
   const closed = await roomCall(c, eventId, (room) => room.unpairStage(id) as Promise<number>).then(() => true, () => false);
@@ -921,7 +963,7 @@ app.post('/api/live/:eventId/draw/reveal', async (c) => {
   if (v instanceof Response) return v;
   drawChanged(c, eventId, v.draw);
   // 這場有離線抽獎時，線上揭曉也可能造成名額超出、重複中獎：重掃一次對帳（沒有離線抽獎時很快就回來）
-  later(c, queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]).catch(() => undefined));
+  rescan(c, eventId);
   const view = revealedView(eventId, v);
   return noStore(c.json({ view, stage: await stageDraw(c, eventId, view) }));
 });
@@ -961,7 +1003,7 @@ app.post('/api/live/:eventId/draw/void', async (c) => {
   const v = await liveCall<RevealedRow>(c, `select app.winner_void($1, $2, $3, ${gate(7, 4)}, $5, $6) as v`, [eventId, user, body.winner, body.epoch, body.reason, body.returnToPool, held.device]);
   if (v instanceof Response) return v;
   drawChanged(c, eventId, v.draw);
-  later(c, queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]).catch(() => undefined));
+  rescan(c, eventId);
   const view = revealedView(eventId, v);
   return noStore(c.json({ view, vacant: v.prize.vacant, stage: await stageDraw(c, eventId, view) }));
 });
@@ -1461,7 +1503,10 @@ app.post('/api/station/claim/cancel', async (c) => {
   return v instanceof Response ? v : noStore(c.json(claimDone(c, v)));
 });
 
-/** 現場新增來賓：姓名、身分類別，桌次選填。新增後直接報到，回傳個人連結讓報到站顯示成 QR。 */
+/**
+ * 現場新增來賓：姓名、身分類別，桌次選填。新增後直接報到，回傳個人連結讓報到站顯示成 QR。
+ * same 是 ask：名單上已經有同名的人就先不新增，回 same_name 與那幾位，讓工作人員選。沒帶（舊版報到站）就直接新增。
+ */
 app.post('/api/station/walk-in', async (c) => {
   if (!stationToken(c)) return noStation();
   const body = await jsonBody(c, 4096);
@@ -1472,7 +1517,7 @@ app.post('/api/station/walk-in', async (c) => {
     category: str(body.category) ?? 'guest', lottery_eligible: false, hire_date: null, diet: null, tags: [], note: null,
   });
   if ('error' in checked) return err(checked.error === '沒有姓名，或姓名超過 100 個字。' ? '請輸入姓名（100 字以內）。' : checked.error, 400);
-  const row = { name: checked.row.name, category: checked.row.category, table_label: checked.row.table_label };
+  const row = { name: checked.row.name, category: checked.row.category, table_label: checked.row.table_label, ask: body.same === 'ask' };
   const v = await stationCall(c, 'station_walk_in', [body.id, JSON.stringify(row)], ['', '::jsonb']);
   if (v instanceof Response) {
     if (v.status === 409 && ((await v.clone().json()) as { code?: string }).code === 'roster_limit') {
@@ -1480,6 +1525,7 @@ app.post('/api/station/walk-in', async (c) => {
     }
     return v;
   }
+  if (v.result === 'same_name') return noStore(c.json(v));
   const { code, eventCode, ...rest } = stationDone(c, v) as { code: string; eventCode: string };
   return c.json({ ...rest, link: personalLink(new URL(c.req.url).origin, eventCode, code) }, 201);
 });
@@ -1510,7 +1556,7 @@ const SYNC_AT_MAX = Date.UTC(2100, 0, 1);
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 type SyncState = { seq: number; hash: string | null; open: number };
-type IngestResult = SyncState & { added: number; games: string[]; who: string[] };
+type IngestResult = SyncState & { added: number; games: string[]; who: string[]; draws: string[] };
 /** 一次上傳最多幾筆（控台會分批） */
 const CONTROL_BATCH = 500;
 
@@ -1537,6 +1583,8 @@ async function ingestControl(c: Context<{ Bindings: Env; Variables: Vars }>, eve
   }
   // 回線後補通知：離線期間中獎、作廢、領取的人，手機重讀一次
   prizeChanged(c, eventId, v.who);
+  // 補傳的取消、作廢如果是舞台正在顯示的那一輪，舞台跟著換
+  later(c, refreshStageDraws(c, eventId, v.draws));
   return v;
 }
 
@@ -1640,7 +1688,7 @@ app.post('/api/station/sync', async (c) => {
     // 同一輪通知：每一位當事人的手機，加上整場人數
     later(c, stub.checkinChangedMany(eventId, [...new Set(changed)]));
     // 補傳進來的現場新增可能和別站的重複：重掃一次對帳
-    later(c, queryOnce(c.env, 'select app.reconcile_rescan($1) as v', [eventId]));
+    rescan(c, eventId);
   }
   return noStore(c.json(rest));
 });
@@ -1649,7 +1697,15 @@ app.post('/api/station/sync', async (c) => {
 const auth = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 auth.use('*', async (c, next) => {
-  const user = await getUser(c.env, c.req.header('authorization'));
+  let user: AuthUser | null;
+  try {
+    user = await getUser(c.env, c.req.header('authorization'));
+  } catch (e) {
+    if (!(e instanceof AuthUnavailable)) throw e;
+    const p = recordError(c.env, 'api', 'auth/user', e);
+    try { c.executionCtx.waitUntil(p); } catch { void p; }
+    return Response.json({ error: '登入服務暫時沒有回應，請稍後再試。', code: 'auth_unavailable' }, { status: 503, headers: { 'retry-after': '3' } });
+  }
   if (!user) return err('請重新登入。', 401);
   c.set('user', user);
   c.set('startedAt', Math.floor(Date.now() / 1000));
@@ -1794,9 +1850,35 @@ function eventNameAndDate(body: { name?: unknown; date?: unknown }): { name: str
   return { name, date };
 }
 
+/** 新的一場（建立、複製）的日期：今天到兩年內。過去的日期名單會馬上到期被刪；太遠的多半是年份打錯。 */
+function newEventInput(body: { name?: unknown; date?: unknown }): { name: string; date: string } | Response {
+  const input = eventNameAndDate(body);
+  if (input instanceof Response) return input;
+  if (input.date < taipeiDay(0)) return err(RULE_ERRORS.date_past![0], 400, 'date_past');
+  if (input.date > twoYearsOn()) return err(DATE_FAR, 400, 'date_far');
+  return input;
+}
+/** 兩年後的同一天（2 月 29 日算到 2 月 28 日） */
+function twoYearsOn(): string {
+  const [y, md] = [Number(taipeiDay(0).slice(0, 4)) + 2, taipeiDay(0).slice(4)];
+  return `${y}${md === '-02-29' ? '-02-28' : md}`;
+}
+const DATE_FAR = '活動日期最多排到兩年內，請確認年份後重新選擇。';
+/** 台灣時間的今天，加幾天 */
+function taipeiDay(plus: number): string {
+  return new Date(clock.now() + 8 * 3600_000 + plus * 86_400_000).toISOString().slice(0, 10);
+}
+/** 帶時區的時間（例如 2027-01-22T18:00:00+08:00）換成 ISO；沒帶時區、沒有這一天或這個時間就回 null。 */
+function zonedTime(v: unknown): string | null {
+  const m = typeof v === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(v) : null;
+  if (!m || !isRealDate(m[1]!) || Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 59 || Number(m[5] ?? 0) > 14 || Number(m[6] ?? 0) > 59
+      || Number.isNaN(Date.parse(v as string))) return null;
+  return new Date(v as string).toISOString();
+}
+
 orgScoped.post('/events', async (c) => {
   const org = c.get('org');
-  const input = eventNameAndDate((await jsonBody(c)) as { name?: unknown; date?: unknown });
+  const input = newEventInput(await jsonBody(c));
   if (input instanceof Response) return input;
   const event = await withTx(c.env, dbCtx(c), async (q) => {
     const [row] = await q<{ id: string; code: string }>(
@@ -1860,25 +1942,24 @@ orgScoped.patch('/events/:id', async (c) => {
   if (input instanceof Response) return input;
   let startsAt: string | null = null;
   if (body.startsAt !== null && body.startsAt !== undefined && body.startsAt !== '') {
-    // 要帶時區（例如 2027-01-22T18:00:00+08:00），不然伺服器不知道是哪裡的 18:00
-    const m = typeof body.startsAt === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(body.startsAt) : null;
-    if (!m || !isRealDate(m[1]!) || Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 59 || Number(m[5] ?? 0) > 14 || Number(m[6] ?? 0) > 59
-        || Number.isNaN(Date.parse(body.startsAt as string))) {
-      return err('開始時間不正確，請重新選擇。', 400);
-    }
-    startsAt = new Date(body.startsAt as string).toISOString();
+    // 要帶時區，不然伺服器不知道是哪裡的 18:00
+    startsAt = zonedTime(body.startsAt);
+    if (!startsAt) return err('開始時間不正確，請重新選擇。', 400);
   }
   const result = await withTx(c.env, dbCtx(c), async (q) => {
-    const [found] = await q<{ status: string; rehearsal_of: string | null }>('select status, rehearsal_of from events where id = $1 for update', [id]);
+    const [found] = await q<{ status: string; rehearsal_of: string | null; trial: boolean }>('select status, rehearsal_of, activated_at is null as trial from events where id = $1 for update', [id]);
     if (!found) return 'missing' as const;
     if (found.rehearsal_of) return 'rehearsal' as const;
     if (found.status === 'ended' || found.status === 'readonly') return 'closed' as const;
+    // 開通後的上限（付款時的日期往後一年）由資料庫管；試用的和建立時一樣，最遠兩年
+    if (found.trial && input.date > twoYearsOn()) return 'far' as const;
     // 日期由資料庫的函式改：開通後能不能連使用期限一起延長（只有一次）、能不能改到那一天，都在那裡判斷
     const [date] = await q<{ v: { moved: boolean; opens: 'moved' | 'cancelled' | null } }>('select app.event_reschedule($1, $2, $3) as v', [id, input.date, body.confirmReschedule === true]);
     await q('update events set name = $2, starts_at = $3 where id = $1', [id, input.name, startsAt]);
     await q("select app.audit_write('event.update', $1, '{}')", [id]);
     return date!.v;
   });
+  if (result === 'far') return err(DATE_FAR, 400, 'date_far');
   if (result === 'missing') return err(NO_EVENT, 404);
   if (result === 'rehearsal') return err('彩排用的分身不能改名稱與日期，請到正式活動修改。', 409, 'is_rehearsal');
   if (result === 'closed') return err(RULE_ERRORS.event_closed![0], 409, 'event_closed');
@@ -1889,7 +1970,7 @@ orgScoped.patch('/events/:id', async (c) => {
 orgScoped.post('/events/:id/copy', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const input = eventNameAndDate((await jsonBody(c)) as { name?: unknown; date?: unknown });
+  const input = newEventInput(await jsonBody(c));
   if (input instanceof Response) return input;
   const row = await withTx(c.env, dbCtx(c), async (q) => {
     // 彩排用的分身不能複製成一場看起來正常的活動（要複製請從正式活動複製）
@@ -2666,7 +2747,7 @@ orgScoped.get('/events/:id/quiz-games', async (c) => {
   return noStore(c.json({ games: list }));
 });
 
-/** 對帳清單（AC-OFF-06）：回線後有六種情況不自動處理，列在這裡由主辦逐筆決定。 */
+/** 對帳清單（AC-OFF-06）：回線後有七種情況不自動處理，列在這裡由主辦逐筆決定。 */
 orgScoped.get('/events/:id/reconcile', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
@@ -2693,12 +2774,15 @@ orgScoped.post('/events/:id/reconcile/:item', async (c) => {
   const body = await jsonBody(c, 1024);
   if (typeof body.keep !== 'boolean') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const v = await withTx(c.env, dbCtx(c), async (q) =>
-    (await q<{ v: { status: string; who: string[]; checkin: boolean } }>('select app.reconcile_decide($1, $2, $3) as v', [id, item, body.keep]))[0]!.v);
+    (await q<{ v: { status: string; who: string[]; draws?: string[]; checkin: boolean } }>('select app.reconcile_decide($1, $2, $3, $4) as v', [id, item, body.keep, typeof body.sight === 'string' ? body.sight.slice(0, 64) : null]))[0]!.v);
   const who = [...new Set(v.who)];
   if (who.length > 0) {
     const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' });
     later(c, v.checkin ? stub.checkinChangedMany(id, who) : stub.prizeChanged(id, who));
   }
+  // 名額、重複中獎會跟著變：其他筆對帳重算一次；舞台正在顯示這一輪時更新
+  if (!body.keep) rescan(c, id);
+  later(c, refreshStageDraws(c, id, v.draws ?? []));
   return noStore(c.json({ status: v.status }));
 });
 
@@ -2841,9 +2925,8 @@ orgScoped.put('/events/:id/checkin-options', async (c) => {
   const body = await jsonBody(c);
   let opensAt: string | null = null;
   if (body.opensAt !== null && body.opensAt !== undefined) {
-    const d = typeof body.opensAt === 'string' ? new Date(body.opensAt) : new Date(NaN);
-    if (Number.isNaN(d.getTime())) return err(RULE_ERRORS.bad_open_time![0], 400, 'bad_open_time');
-    opensAt = d.toISOString();
+    opensAt = zonedTime(body.opensAt);
+    if (!opensAt) return err(RULE_ERRORS.bad_open_time![0], 400, 'bad_open_time');
   }
   if (typeof body.walkInLottery !== 'boolean') return err('請選擇現場新增的人能不能參加抽獎。', 400);
   await withTx(c.env, dbCtx(c), (q) => q('select app.set_checkin_options($1, $2, $3)', [id, opensAt, body.walkInLottery]));
@@ -2880,12 +2963,30 @@ orgScoped.delete('/events/:id/staff-links/:link', async (c) => {
   return c.json({ ok: true });
 });
 
+/** 通知每一片：個人碼版本比 floor 舊的手機斷開。全部通知到才回 true。 */
+async function resetPhones(env: Env, eventId: string, floor: number, shards: number): Promise<boolean> {
+  const one = async (i: number) => {
+    const stub = env.ROOM_SHARD.get(env.ROOM_SHARD.idFromName(`${eventId}:${i}`), { locationHint: 'apac' });
+    for (let attempt = 0; ; attempt++) {
+      try { await withTimeout(stub.codesReset(floor) as Promise<number>, 3000, '分片沒有回應'); return; } catch (e) { if (attempt >= 1) throw e; }
+    }
+  };
+  const res = await Promise.allSettled(Array.from({ length: Math.min(shards, 32) }, (_, i) => one(i)));
+  return res.every((r) => r.status === 'fulfilled');
+}
+
 /** 整場重新產生個人 QR：舊的全部失效。 */
 orgScoped.post('/events/:id/codes/regenerate', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ n: number }>('select app.regenerate_codes($1) as n', [id]));
-  return c.json({ ok: true, count: row!.n });
+  const row = await withTx(c.env, dbCtx(c), async (q) => {
+    const [made] = await q<{ n: number }>('select app.regenerate_codes($1) as n', [id]);
+    const [ev] = await q<{ floor: number; shards: number | null }>('select code_floor as floor, shard_count as shards from events where id = $1', [id]);
+    return { n: made!.n, floor: ev!.floor, shards: ev!.shards };
+  });
+  // 用舊 QR 進來、還開著的手機一起斷開；通知不到的，手上的憑證最長 10 分鐘到期
+  const closed = await resetPhones(c.env, id, row.floor, row.shards ?? shardCount(row.n));
+  return c.json({ ok: true, count: row.n, closed });
 });
 
 /** 座位卡一批最多幾張（AC-CHK-02）：一次畫太多 QR 會把瀏覽器拖垮。 */
@@ -3245,19 +3346,24 @@ async function closeRoomConnections(env: Env, eventIds: string[], userId: string
   return failed;
 }
 
+/** 還開著的入口（app.org_open_access）：哪一場、哪些報到站連結、幾台配對的舞台 */
+interface OpenAccess { event: string; name: string; links: string[]; stages: number }
+
 const NOTIFY_ROOMS = 30;
 const eventIdsSql = `select id from events order by abs(event_date - (now() at time zone 'Asia/Taipei')::date), created_at desc limit ${NOTIFY_ROOMS}`;
 
 orgScoped.delete('/members/:userId', async (c) => {
   const target = c.req.param('userId');
   if (!UUID.test(target)) return err(RULE_ERRORS.member_not_found![0], 404, 'member_not_found');
-  const eventIds = await withTx(c.env, dbCtx(c), async (q) => {
+  const { ids: eventIds, open } = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.remove_member($1)', [target]);
-    return (await q<{ id: string }>(eventIdsSql)).map((r) => r.id);
+    const [open] = await q<{ v: OpenAccess[] }>('select app.org_open_access() as v');
+    return { ids: (await q<{ id: string }>(eventIdsSql)).map((r) => r.id), open: open!.v };
   });
   // notClosed > 0：有幾場活動的房間暫時通知不到，他開著的控台最晚 1 分鐘內由房間自己切斷
   const notClosed = await closeRoomConnections(c.env, eventIds, target);
-  return c.json({ ok: true, notClosed });
+  // 報到站連結與配對的舞台不綁個人：列給擁有者，讓他決定要不要停用
+  return c.json({ ok: true, notClosed, open });
 });
 
 orgScoped.patch('/members/:userId', async (c) => {
@@ -3654,7 +3760,7 @@ orgScoped.post('/events/:id/delete', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (c.get('org').role !== 'owner') return err(RULE_ERRORS.not_owner![0], 403, 'not_owner');
-  const body = await c.req.json<{ confirmName?: unknown; whole?: unknown }>().catch(() => ({} as { confirmName?: unknown; whole?: unknown }));
+  const body = await jsonBody(c, 4096);
   const name = typeof body.confirmName === 'string' ? body.confirmName : null;
   // 主辦在畫面上看到、同意的範圍（整場刪除或只清個資）；和伺服器現在的判斷不同就不刪
   if (typeof body.whole !== 'boolean') return err('請重新看一次會刪什麼再確認。', 400, 'scope_changed');
@@ -3667,7 +3773,7 @@ orgScoped.post('/events/:id/delete', async (c) => {
 orgScoped.post('/events/:id/support', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = await c.req.json<{ hours?: unknown }>().catch(() => ({} as { hours?: unknown }));
+  const body = await jsonBody(c, 1024);
   const hours = body.hours === undefined ? 24 : body.hours;
   if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > 72) return err('支援模式的時間要是 1 到 72 小時，請重新選擇。', 400, 'bad_option');
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ until: string }>('select app.support_open($1, $2) as until', [id, hours]));
@@ -3772,7 +3878,8 @@ auth.post('/platform/tiers/:key', async (c) => {
   const key = c.req.param('key');
   if (!tierOf(key)) return err(RULE_ERRORS.bad_tier![0], 400, 'bad_tier');
   const body = await jsonBody(c, 2048);
-  const open = body.open === true;
+  if (typeof body.open !== 'boolean') return err('請選擇這個級距要開放還是停售。', 400, 'bad_option');
+  const open = body.open;
   const report = typeof body.report === 'string' ? body.report.trim() : '';
   const rehearsal = typeof body.rehearsalDate === 'string' ? body.rehearsalDate : '';
   if (open && (!report || report.length > 300 || !isRealDate(rehearsal))) return err(RULE_ERRORS.tier_evidence![0], 400, 'tier_evidence');

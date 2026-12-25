@@ -352,7 +352,7 @@ export function Console({ eventId }: { eventId: string }) {
   }
 
   // 離線資料：主控而且連著線時持續存到這台電腦
-  const data = useOfflineData(eventId, { holder: control?.holder ?? null, online: status === 'online', getToken: getToken.current });
+  const data = useOfflineData(eventId, { holder: control?.holder ?? null, online: status === 'online', getToken: getToken.current, draw: stageDraw });
   const off = useRef(data);
   off.current = data;
   // 沒有網路重開瀏覽器：伺服器問不到，用這台電腦上次存的（存的時候這台是主控）
@@ -698,7 +698,7 @@ export function Console({ eventId }: { eventId: string }) {
           <div className="stack">
             <h2 style={{ margin: 0 }}>大螢幕</h2>
             <p className="muted" style={{ margin: 0 }}>按「開啟舞台視窗」，把新分頁拖出來變成視窗，拖到投影機或 LED 的螢幕，按 F11 全螢幕（Mac 按 Control＋Command＋F）。</p>
-            {!fatal && <StagePairs eventId={eventId} online={status === 'online'} getToken={getToken.current} />}
+            {!fatal && <StagePairs eventId={eventId} online={status === 'online'} mine={mine} getToken={getToken.current} />}
           </div>
           {!fatal && <RescueCard rescue={rescue} where="console" />}
         </div>

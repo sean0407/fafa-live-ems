@@ -5,6 +5,7 @@ import type { Env } from './env.js';
 import { recordError } from './errors.js';
 import type { RoomSnapshot } from './room.js';
 import {
+  codeOutdated,
   allowMessage,
   canReceive,
   HELLO_TIMEOUT_MS,
@@ -113,6 +114,11 @@ export class RoomShard extends DurableObject<Env> {
         this.fail(ws, 'expired');
         return;
       }
+      // 用重新產生之前的個人 QR 換的憑證
+      if ((token.v ?? 0) < ((await this.ctx.storage.get<number>('codeFloor')) ?? 0)) {
+        this.fail(ws, 'expired');
+        return;
+      }
       // 憑證指定了這個人該連哪一片，不能自己挑（避免一個人開出很多分片）。
       if (token.s !== shard) {
         this.fail(ws, 'unauthorized');
@@ -142,7 +148,7 @@ export class RoomShard extends DurableObject<Env> {
           } else this.fail(other, 'elsewhere');
         }
       }
-      ws.serializeAttachment({ ...att, role: 'attendee', attendeeId: token.a, exp: token.x, ...(device ? { device } : {}) } satisfies Attachment);
+      ws.serializeAttachment({ ...att, role: 'attendee', attendeeId: token.a, codeVersion: token.v ?? 0, exp: token.x, ...(device ? { device } : {}) } satisfies Attachment);
       let snap: RoomSnapshot;
       try {
         snap = (await this.coreFor(eventId, shard).current()) as RoomSnapshot;
@@ -248,6 +254,14 @@ export class RoomShard extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     // 留下「已刪除」的標記：拿還沒過期的憑證再來連的手機進不來，這一片也不會被重新建起來
     await this.ctx.storage.put('wiped', true);
+  }
+
+  /** 整場重新產生了個人 QR：這一片拿舊版本憑證的手機斷開，也連不回來；已經用新 QR 進來的不動。重複通知沒有影響。回傳斷開幾支。 */
+  async codesReset(floor: number): Promise<number> {
+    await this.ctx.storage.put('codeFloor', Math.max(floor, (await this.ctx.storage.get<number>('codeFloor')) ?? 0));
+    const phones = this.ctx.getWebSockets().filter((ws) => codeOutdated(ws.deserializeAttachment() as Attachment | null, floor));
+    for (const ws of phones) this.fail(ws, 'expired');
+    return phones.length;
   }
 
   /** EventRoom 在問答結束、答案都寫進資料庫之後呼叫：暫存的作答紀錄清掉。 */

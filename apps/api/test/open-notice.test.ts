@@ -9,7 +9,7 @@ let owner: TestUser;
 let orgId: string;
 const admin = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
 const api = (method: string, path: string, body?: unknown) => call(method, path, { user: owner, org: orgId, body });
-const makeEvent = async (name: string) => ((await api('POST', '/api/events', { name, date: '2099-01-22' })).json.event as { id: string }).id;
+const makeEvent = async (name: string) => ((await api('POST', '/api/events', { name, date: '2028-01-22' })).json.event as { id: string }).id;
 const statusOf = async (id: string) => (await admin<{ status: string }>('select status from events where id = $1', [id]))[0]!.status;
 const times = (id: string) => openedRooms.filter((x) => x === id).length;
 
@@ -33,6 +33,27 @@ describe('開放報到的通知', () => {
     expect(await statusOf(other)).toBe('checkin_open');
   });
 
+  it('一場開放失敗：其他場照樣開放，失敗的記進錯誤紀錄，修好之後下一輪就開', async () => {
+    const [bad, good] = [await makeEvent('會失敗的'), await makeEvent('正常的')];
+    await admin("update events set checkin_opens_at = now() - interval '9 seconds' where id = $1", [bad]);
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [good]);
+    const name = `t_fail_${bad.replaceAll('-', '')}`;
+    await admin(`create function ${name}() returns trigger language plpgsql as $$ begin raise exception 'broken'; end $$`);
+    await admin(`create trigger ${name} before insert on audit_log for each row when (new.event_id = '${bad}' and new.action = 'event.open_checkin') execute function ${name}()`);
+    try {
+      await noticeOpened(env());
+      expect(await statusOf(good)).toBe('checkin_open');
+      expect(times(good)).toBe(1);
+      expect(await statusOf(bad)).toBe('draft');
+      expect(await admin("select source, path from error_events where event_id = $1", [bad])).toEqual([{ source: 'scheduled', path: 'scheduled/open_event' }]);
+    } finally {
+      await admin(`drop trigger ${name} on audit_log`);
+      await admin(`drop function ${name}()`);
+    }
+    await noticeOpened(env());
+    expect(await statusOf(bad)).toBe('checkin_open');
+  });
+
   it('定時開放：沒有人碰到這場活動，排程到時間也會開放並通知；還沒到的不動；開很久的不再通知', async () => {
     const [due, later, old] = [await makeEvent('到時間了'), await makeEvent('還沒到'), await makeEvent('早就開了')];
     await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [due]);
@@ -44,6 +65,22 @@ describe('開放報到的通知', () => {
     expect([await statusOf(due), await statusOf(later)]).toEqual(['checkin_open', 'draft']);
     expect([times(due), times(later), times(old)]).toEqual([1, 0, 0]);
     expect(await admin("select detail->>'auto' as auto from audit_log where event_id = $1 and action = 'event.open_checkin'", [due])).toEqual([{ auto: 'true' }]);
+  });
+
+  it('一場正被別的動作鎖著：其他場照樣準時開放，那一場下一次再開', async () => {
+    const [busy, next] = [await makeEvent('正在忙'), await makeEvent('下一場')];
+    await admin("update events set checkin_opens_at = now() - interval '9 seconds' where id = $1", [busy]);
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [next]);
+    await asAdmin(async (c) => {
+      await c.query('begin');
+      await c.query('select 1 from events where id = $1 for update', [busy]);
+      try {
+        await Promise.race([noticeOpened(env()), new Promise((_, no) => setTimeout(() => no(new Error('排程卡住了')), 5000))]);
+        expect([await statusOf(busy), await statusOf(next)]).toEqual(['draft', 'checkin_open']);
+      } finally { await c.query('rollback'); }
+    });
+    await noticeOpened(env());
+    expect(await statusOf(busy)).toBe('checkin_open');
   });
 
   it('先被別的請求打開的（例如報到站掃碼）、手動開放但第一次沒送到的，下一次排程都會通知', async () => {

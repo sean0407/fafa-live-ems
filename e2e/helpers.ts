@@ -5,6 +5,9 @@ import pg from 'pg';
 const status = JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as { MAILPIT_URL: string; DB_URL: string };
 const mailpit = status.MAILPIT_URL;
 
+/** 測試活動的日期：四週後（台灣時間） */
+export const EVENT_DATE = new Date(Date.now() + 28 * 86_400_000 + 8 * 3600_000).toISOString().slice(0, 10);
+
 /** 直接對本機資料庫下指令（管理者身分）：只用來模擬「API 沒經手」的情況。 */
 export async function dbAdmin(sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
   const c = new pg.Client({ connectionString: status.DB_URL });
@@ -87,7 +90,7 @@ export async function loginAndCreateOrg(page: Page, email = uniqueEmail()): Prom
 
 export async function createEvent(page: Page, name: string): Promise<string> {
   await page.getByLabel('活動名稱').fill(name);
-  await page.getByLabel('活動日期').fill('2027-01-22');
+  await page.getByLabel('活動日期').fill(EVENT_DATE);
   await page.getByRole('button', { name: '建立活動' }).click();
   // 機器忙時建立活動、轉到活動頁會超過 5 秒
   await expect(page.getByRole('heading', { name })).toBeVisible({ timeout: 15_000 });

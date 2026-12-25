@@ -4,7 +4,7 @@
  */
 import { containsTwId, isTwId } from './idnumber.js';
 import type { Table } from './tablefile.js';
-import { normalizeForMatch } from './text.js';
+import { hasVisibleText, normalizeForMatch } from './text.js';
 
 export const ROSTER_MAX_ROWS = 5000;
 export const ROSTER_BATCH = 500;
@@ -65,6 +65,8 @@ export const VERIFY_CODE_CLEAR = '清除';
 const VERIFY_CODE = /^[A-Z0-9]{6,20}$/;
 
 const clean = (s: string | undefined): string => (s ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+/** 標籤：頭尾空白去掉，中間連續的空白變成一個 */
+const tidyTag = (s: string): string => clean(s).replace(/\s+/g, ' ');
 const key = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/[\s_\-./()（）:：*＊]+/g, '');
 
 /** 員工編號的存法：全形轉半形、去掉空白、英文轉大寫；空的當成沒有。開頭的 0 原樣保留。 */
@@ -113,6 +115,55 @@ export function guessMapping(header: string[]): Mapping {
     }
   }
   return mapping;
+}
+
+/** 正好是欄名的寫法（不含「包含」的那種） */
+const HEADER_WORDS = new Set(Object.values(HEADER_SYNONYMS).flat().map(key));
+const NAME_WORDS = new Set(HEADER_SYNONYMS.name.map(key));
+/** 欄名列最多往下找幾列 */
+const HEADER_SCAN = 10;
+const blank = (row: readonly (string | undefined)[]): boolean => !row.some((v) => hasVisibleText(v ?? ''));
+
+/**
+ * 欄名在哪一列（從 0 算起）：前幾列中認得出最多欄名的那一列。前面常有大標題或說明。
+ * 要換掉第一列，那一列一定要有「姓名」這一欄：參加者的資料裡剛好有「單位」這種字，不會被當成欄名。
+ */
+export function findHeaderRow(table: Table): number {
+  // 正好是欄名的優先，「員工編號(必填)」這種包含的次之
+  const score = (row: string[]): number => {
+    const keys = row.map((v) => key(v ?? ''));
+    const exact = ROSTER_FIELDS.filter((f) => HEADER_SYNONYMS[f].some((w) => keys.includes(key(w)))).length;
+    return exact * 100 + Object.values(guessMapping(row)).filter((c) => c !== null).length;
+  };
+  let best = 0;
+  let top = score(table[0] ?? []);
+  /** 目前選的那一列到這一列之間都是空白：兩列一樣好（兩層欄名、大標題裡剛好有「參加者」）就用下面那一列 */
+  let next = true;
+  for (let r = 1; r < Math.min(table.length, HEADER_SCAN); r++) {
+    const row = table[r] ?? [];
+    if (blank(row)) continue;
+    const named = row.some((v) => { const k = key(v ?? ''); return NAME_WORDS.has(k) || k.includes('姓名'); });
+    const s = named ? score(row) : 0;
+    if (named && (s > top || (s === top && next))) { best = r; top = s; next = true; } else next = false;
+  }
+  return best;
+}
+
+/**
+ * 整列都是欄名（印成好幾頁的名單常重複出現）：每一格都正好是欄名，或和欄名列的同一欄一樣。
+ * 和欄名列一樣的那種，至少要有一格是認得出來的欄名。
+ */
+function isHeaderRow(row: string[], header: string[], known: Set<number>): boolean {
+  let sure = false;
+  for (let c = 0; c < row.length; c++) {
+    const k = key(row[c] ?? '');
+    if (k === '') continue;
+    const word = HEADER_WORDS.has(k);
+    const same = k === key(header[c] ?? '');
+    if (!word && !same) return false;
+    if (word || known.has(c)) sure = true;
+  }
+  return sure;
 }
 
 /** 標題看起來是驗證碼或密碼的欄（可能不只一欄）。內容不顯示在畫面上，也不能當成別的欄位匯入。 */
@@ -164,8 +215,8 @@ export function columnName(index: number): string {
  * 哪些欄看起來是身分證字號或居留證號：標題這樣寫，或這一欄有兩格以上（或兩成以上）是檢查碼正確的證號。
  * 不管這一欄有沒有被對應到，只要檔案裡有就擋下，請主辦移除後再匯入。
  */
-export function findIdNumberColumns(table: Table): { column: number; label: string }[] {
-  const header = table[0] ?? [];
+export function findIdNumberColumns(table: Table, headerRow = 0): { column: number; label: string }[] {
+  const header = table[headerRow] ?? [];
   const width = table.reduce((w, r) => Math.max(w, r.length), 0);
   const found: { column: number; label: string }[] = [];
   for (let c = 0; c < width; c++) {
@@ -173,7 +224,8 @@ export function findIdNumberColumns(table: Table): { column: number; label: stri
     const byTitle = /身[分份]證|居留證|統一證號|國民身分|national\s*id|id\s*card|identity\s*(no|number|card)/i.test(title);
     let filled = 0;
     let hits = 0;
-    for (let r = 1; r < table.length; r++) {
+    for (let r = 0; r < table.length; r++) {
+      if (r === headerRow) continue;
       const v = clean(table[r]?.[c]).replace(/\s+/g, '');
       if (v === '') continue;
       filled += 1;
@@ -201,37 +253,74 @@ export interface RosterBuild {
   /** rows[i] 在檔案裡的列號 */
   lines: number[];
   problems: RowProblem[];
+  /** 要主辦看一眼的提醒，不擋匯入 */
+  notices: RowProblem[];
+  /** 整列正好是欄名、所以略過的列 */
+  repeated: number[];
+  /** 在 Excel 是隱藏的、有內容的列（要不要匯入看 withHidden） */
+  hidden: number[];
 }
+
+export interface RosterOptions {
+  /** 欄名在哪一列（從 0 算起，見 findHeaderRow）。這一列與它上面的都不是參加者 */
+  header?: number;
+  /** 在 Excel 是隱藏的列（列號）：不選 withHidden 就不匯入 */
+  hidden?: readonly number[];
+  withHidden?: boolean;
+  /** 由合併儲存格帶下來的格子（Sheet.carried） */
+  carried?: readonly string[];
+}
+
+/** 造字（私用區）或亂碼（U+FFFD）：別台電腦與大螢幕顯示不出來 */
+const UNSHOWABLE = /[\p{Co}\uFFFD]/u;
 
 const LIMITS = { employee_no: 40, name: 100, department: 60, table_label: 20, diet: 20, note: 200 } as const;
 
 /**
- * 把表格照欄位對應轉成名單，並逐列檢查。第一列是標題。
+ * 把表格照欄位對應轉成名單，並逐列檢查。欄名列與它上面的不算人。
  * 整列空白的跳過；touched 是在畫面上改過的列，改成空白時要說出來，不能讓那個人悄悄消失。
  */
-export function buildRoster(table: Table, mapping: Mapping, touched: readonly number[] = []): RosterBuild {
+export function buildRoster(table: Table, mapping: Mapping, touched: readonly number[] = [], options: RosterOptions = {}): RosterBuild {
   const rows: RosterRow[] = [];
   const lines: number[] = [];
   const problems: RowProblem[] = [];
-  const conflict = verifyCodeConflict(mapping, table[0]);
-  if (conflict) return { rows, lines, problems: [{ line: 0, message: conflict }] };
+  const notices: RowProblem[] = [];
+  const repeated: number[] = [];
+  const hidden: number[] = [];
+  const headerRow = options.header ?? 0;
+  const header = table[headerRow] ?? [];
+  const conflict = verifyCodeConflict(mapping, header);
+  if (conflict) return { rows, lines, problems: [{ line: 0, message: conflict }], notices, repeated, hidden };
+  const known = new Set(Object.values(guessMapping(header)).filter((c) => c !== null));
+  const hiddenLines = new Set(options.hidden);
+  const carried = new Set(options.carried);
+  /** 標籤第一次出現的寫法：抽獎條件比對標籤時大小寫要一樣 */
+  const tagForms = new Map<string, string>();
   const kept = new Set(touched);
   const seen = new Map<string, number>();
   const seenCodes = new Map<string, number>();
   const cell = (r: string[], f: RosterField) => (mapping[f] === null ? '' : clean(r[mapping[f]!]));
 
-  for (let i = 1; i < table.length; i++) {
+  for (let i = headerRow + 1; i < table.length; i++) {
     const raw = table[i] ?? [];
     const line = i + 1;
     const bad = (message: string, field?: RosterField, other?: number) => problems.push({ line, message, ...(field ? { field } : {}), ...(other ? { other } : {}) });
-    if (raw.every((v) => clean(v) === '')) {
+    if (blank(raw)) {
       if (kept.has(line)) bad('沒有姓名。不要匯入這一列的話，按「不要」。', 'name');
       continue;
     }
+    if (isHeaderRow(raw, header, known)) { repeated.push(line); continue; }
+    if (hiddenLines.has(line)) {
+      hidden.push(line);
+      if (!options.withHidden) continue;
+    }
 
-    const name = cell(raw, 'name');
+    const typed = cell(raw, 'name');
+    const name = hasVisibleText(typed) ? typed : '';
     if (name === '') bad('沒有姓名。', 'name');
     else if (name.length > LIMITS.name) bad('姓名超過 100 個字。', 'name');
+    // 一個人佔好幾列（例如一列一位眷屬）時，照樣匯入會變成好幾個同名的人
+    else if (carried.has(`${line}:${mapping.name}`)) bad('姓名和上面的列合併成一格，會多出一個同名的人。改成這一列的人的姓名，或按「不要」。', 'name');
 
     const employeeNo = normalizeEmployeeNo(cell(raw, 'employeeNo'));
     if (employeeNo && employeeNo.length > LIMITS.employee_no) bad('員工編號超過 40 個字。', 'employeeNo');
@@ -263,7 +352,15 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
     if (diet.length > LIMITS.diet) bad('葷素超過 20 個字。', 'diet');
     if (note.length > LIMITS.note) bad('備註超過 200 個字。', 'note');
 
-    const tags = [...new Set(cell(raw, 'tags').split(/[,，、;；|]/).map((t) => t.trim()).filter(Boolean))];
+    for (const [field, text] of [['name', name], ['department', department]] as const) {
+      if (UNSHOWABLE.test(text)) notices.push({ line, field, message: `${ROSTER_FIELD_LABELS[field]}有顯示不出來的字。` });
+    }
+
+    const tags = [...new Set(cell(raw, 'tags').split(/[,，、;；|]/).map(tidyTag).filter(Boolean).map((t) => {
+      const k = t.toLowerCase();
+      if (!tagForms.has(k)) tagForms.set(k, t);
+      return tagForms.get(k)!;
+    }))];
     if (tags.length > 10 || tags.join(',').length > 200) bad('標籤太多（最多 10 個，合計 200 個字以內）。', 'tags');
 
     if (containsTwId([employeeNo, name, department, tableLabel, diet, note, ...tags].filter(Boolean).join(' | '))) {
@@ -307,7 +404,7 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
     }
   }
   if (rows.length > ROSTER_MAX_ROWS) problems.unshift({ line: 0, message: `名單有 ${rows.length} 人，超過一次匯入的上限 ${ROSTER_MAX_ROWS} 人。` });
-  return { rows, lines, problems };
+  return { rows, lines, problems, notices, repeated, hidden };
 }
 
 /**
@@ -326,7 +423,7 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
   };
   if (!Number.isInteger(o.row_no) || (o.row_no as number) < 1 || (o.row_no as number) > ROSTER_MAX_ROWS) return { error: '列號不正確。' };
   const name = text(o.name, LIMITS.name);
-  if (!name) return { error: '沒有姓名，或姓名超過 100 個字。' };
+  if (!name || !hasVisibleText(name)) return { error: '沒有姓名，或姓名超過 100 個字。' };
   const employeeRaw = text(o.employee_no, 80);
   if (employeeRaw === undefined) return { error: '員工編號格式不正確。' };
   const employeeNo = normalizeEmployeeNo(employeeRaw);
@@ -346,7 +443,7 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
     hireDate = parsed;
   }
   if (!Array.isArray(o.tags) || o.tags.length > 10 || o.tags.some((t) => typeof t !== 'string')) return { error: '標籤不正確。' };
-  const tags = [...new Set((o.tags as string[]).map((t) => clean(t)).filter(Boolean))];
+  const tags = [...new Set((o.tags as string[]).map(tidyTag).filter(Boolean))];
   if (tags.join(',').length > 200 || tags.some((t) => /[,{}"\\]/.test(t))) return { error: '標籤不正確。' };
   const verifyRaw = text(o.verify_code, 80);
   const verifyCode = normalizeVerifyCode(verifyRaw);

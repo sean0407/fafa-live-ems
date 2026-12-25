@@ -11,6 +11,8 @@ export interface Attachment {
   /** 連線網址上的活動編號；hello 的憑證必須是同一場活動 */
   eventId?: string;
   attendeeId?: string;
+  /** 參加者的個人碼版本（整場重新產生個人碼時，比較舊的斷開） */
+  codeVersion?: number;
   /** 參加者這一次開啟頁面的裝置編號（hello 的 d） */
   device?: string;
   /** 主辦的使用者編號（控台、舞台的連線有） */
@@ -173,6 +175,10 @@ export const stampDraw = (view: DrawView | null, nowMs: number): DrawView | null
 export const stuckSpinning = (current: DrawView | null | undefined, drawId: string): boolean =>
   current?.phase === 'spinning' && current.id === drawId;
 
+/** 舞台停在哪一輪抽獎：轉動中或已揭曉的那一輪；選好還沒抽、沒有抽獎時沒有。 */
+export const drawOnStage = (current: DrawView | null | undefined): string | null =>
+  current && current.phase !== 'ready' ? current.id : null;
+
 /** 抽獎的內容（動畫用的名字、得獎者）只給控台與舞台；報到站、參加者的連線不送。 */
 export const DRAW_ROLES: RoomRole[] = ['console', 'stage'];
 export const seesDraw = (role: RoomRole | null): boolean => role !== null && DRAW_ROLES.includes(role);
@@ -204,4 +210,9 @@ export function drawFor(role: RoomRole | null, view: DrawView | null): DrawView 
   return rest.phase === 'spinning'
     ? { ...rest, sample: rest.sample.map(maskName) }
     : { ...rest, winners: rest.winners.map((w) => ({ ...w, n: maskName(w.n) })) };
+}
+
+/** 這支手機是用比較舊的個人碼進來的（整場重新產生個人碼後要斷開） */
+export function codeOutdated(att: Attachment | null, floor: number): boolean {
+  return att?.role === 'attendee' && (att.codeVersion ?? 0) < floor;
 }

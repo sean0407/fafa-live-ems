@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SYNC_CODE_MAX_CHARS, containsTwId, encodeSyncCode, hereKey, makeSyncFile, normalizeForMatch, parsePersonalCode, personalCodeFromScan,
+  SYNC_CODE_MAX_CHARS, containsTwId, encodeSyncCode, hasVisibleText, hereKey, makeSyncFile, normalizeForMatch, parsePersonalCode, personalCodeFromScan,
   sha256Hex, syncKeyBytes, type Category, type StationRecord,
 } from '@fafa/core';
 import { keepForever, localExpired } from './offline-store';
@@ -49,6 +49,24 @@ export function sigHash(eventId: string, shortId: number, sig: string): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').slice(0, 22);
 }
 const toAttendee = (r: StationRow): Attendee => ({ id: r.i, name: r.n, employeeNo: r.e, department: r.d, table: r.t, diet: r.f });
+/** 清單上的一列：名單裡的人、這台記的現場新增 */
+const rosterRow = (r: StationRow, here: Map<string, number>): SearchRow => ({
+  ...toAttendee(r), checkedInAt: here.has(String(r.s)) ? iso(here.get(String(r.s))!) : null, ...(r.a === undefined ? {} : { addedAt: iso(r.a) }),
+});
+const walkInRow = (w: ReturnType<typeof localWalkIns>[number], here: Map<string, number>): SearchRow => ({
+  id: `w:${w.id}`, name: w.name, employeeNo: null, department: null, table: w.table, diet: null, category: w.category as Category, source: 'walk_in',
+  checkedInAt: w.here ? iso(here.get(`w:${w.id}`)!) : null, addedAt: w.at,
+});
+/** 這台的名單上（加上這台剛記的現場新增）同名的人，最多列 20 位。 */
+function sameName(name: string, local: StationLocal, records: LoggedRecord[]): { rows: SearchRow[]; more: boolean } {
+  const key = normalizeForMatch(name);
+  const here = hereNow(local, records);
+  const rows = [
+    ...local.pack.roster.filter((r) => normalizeForMatch(r.n) === key).map((r) => rosterRow(r, here)),
+    ...localWalkIns(records, here).filter((w) => normalizeForMatch(w.name) === key).map((w) => walkInRow(w, here)),
+  ];
+  return { rows: rows.slice(0, 20), more: rows.length > 20 };
+}
 const wire = ({ code: _code, sent: _sent, result: _result, ...r }: LoggedRecord): StationRecord => r;
 
 /** 活動現在能不能報到（照這台最後知道的狀態）。 */
@@ -183,8 +201,9 @@ export function useStationOffline(code: string, call: Call): StationOffline {
       if (err.code === 'pack_expired') {
         // 活動日過了好幾天：這台的也清掉
         gen.current += 1;
-        await clearStation(code).catch(() => undefined);
-        forgetPin(code);
+        // 還有沒上傳的紀錄：只清名單，紀錄留著補傳或匯出
+        if (!(await sweepStations().catch(() => [] as string[])).includes(code) && !(await readStation(code)).records.some((r) => !r.sent)) await clearStation(code).catch(() => undefined);
+        if (!(await readStation(code)).local) forgetPin(code);
         tellTabs(code, { t: 'cleared' });
       } else if (err.code === 'event_closed') {
         // 活動結束了：不再報到，但這台還沒上傳的紀錄要留著（繼續補傳，或匯出同步檔）
@@ -234,7 +253,7 @@ export function useStationOffline(code: string, call: Call): StationOffline {
       const d = await reload();
       if (alive.current) { setNet('online'); setError(''); }
       // 名單或個人碼換過了：這台的名單要重新下載（不然掃到新的人、新的 QR 會查不到）
-      if (d.local && state.status !== 'ended' && state.status !== 'readonly' && (d.local.pack.event.rosterVersion !== state.rosterVersion || d.local.pack.event.codeFloor !== state.codeFloor)) void download();
+      if (d.local && !localExpired(d.local) && state.status !== 'ended' && state.status !== 'readonly' && (d.local.pack.event.rosterVersion !== state.rosterVersion || d.local.pack.event.codeFloor !== state.codeFloor)) void download();
       return true;
     } catch (e) {
       const err = e as StationError;
@@ -288,10 +307,15 @@ export function useStationOffline(code: string, call: Call): StationOffline {
     try {
       if (path === '/walk-in') {
         const name = String(body.name ?? '').normalize('NFKC').trim();
-        if (!name || name.length > 100) return { kind: 'error', message: '請輸入姓名（100 字以內）。' };
+        if (!hasVisibleText(name) || name.length > 100) return { kind: 'error', message: '請輸入姓名（100 字以內）。' };
         if (containsTwId(name) || containsTwId(String(body.table ?? ''))) return { kind: 'error', message: '姓名與桌次不能填身分證字號。' };
         const table = String(body.table ?? '').trim().slice(0, 20) || null;
         const category = CATEGORIES.has(String(body.category)) ? String(body.category) : 'guest';
+        // 和線上一樣先問；這個編號已經記過的是重送，不再問
+        if (body.same === 'ask' && !dataRef.current.records.some((r) => r.id === id)) {
+          const same = sameName(name, local, dataRef.current.records);
+          if (same.rows.length > 0) return { kind: 'same_name', ...same };
+        }
         const { record } = await appendRecord(code, id, (ctx) => ({ kind: 'walk_in', method: 'walk_in', ...stamp(ctx.local), walkIn: { name, category, table } }));
         await reload();
         if (!record?.walkIn) return { kind: 'error', message: '沒有記下來，請再試一次。' };
@@ -349,10 +373,10 @@ export function useStationOffline(code: string, call: Call): StationOffline {
       .filter((r) => normalizeForMatch(r.n).includes(key) || normalizeForMatch(r.e ?? '').includes(key) || normalizeForMatch(r.d ?? '').includes(key))
       .map((r) => ({ r, rank: normalizeForMatch(r.e ?? '') === key ? 0 : normalizeForMatch(r.n) === key ? 1 : 2 }))
       .sort((a, b) => a.rank - b.rank || a.r.s - b.r.s);
-    const rows: SearchRow[] = hits.map(({ r }) => ({ ...toAttendee(r), checkedInAt: nowHere.has(String(r.s)) ? iso(nowHere.get(String(r.s))!) : null }));
+    const rows: SearchRow[] = hits.map(({ r }) => rosterRow(r, nowHere));
     for (const w of localWalkIns(dataRef.current.records, nowHere)) {
       if (!normalizeForMatch(w.name).includes(key)) continue;
-      rows.push({ id: `w:${w.id}`, name: w.name, employeeNo: null, department: null, table: w.table, diet: null, category: w.category as Category, source: 'walk_in', checkedInAt: w.here ? iso(nowHere.get(`w:${w.id}`)!) : null });
+      rows.push(walkInRow(w, nowHere));
     }
     return { rows: rows.slice(0, 20), more: rows.length > 20 };
   }, []);
@@ -486,12 +510,14 @@ export function StationOfflineCard({ off, eventCode, online }: { off: StationOff
           </div>
         </div>
       )}
-      {local && (
+      {local && !expired && (
         <p style={{ margin: 0 }} data-testid="station-saved">
           這台存的名單：{local.pack.roster.length} 人，報到狀態更新於 <strong>{savedLabel(local.hereAt)}</strong>。
         </p>
       )}
-      {expired && <p className="warn" role="status" style={{ margin: 0 }}>活動日已經過了，這份名單不能再用，下次開啟會自動清除。</p>}
+      {expired && <p className="warn" role="status" style={{ margin: 0 }}>{off.pending > 0
+        ? `活動日已經過了，名單不能再用。還有 ${off.pending} 筆報到沒上傳：請連上網路讓它自動上傳，或匯出同步檔交給主辦；最多再留 7 天。`
+        : '活動日已經過了，這份名單不能再用，下次開啟會自動清除。'}</p>}
       {local && off.kept === false && (
         <p className="warn" role="status" style={{ margin: 0 }} data-testid="station-not-kept">這個瀏覽器不保證長期保存資料（空間不夠時可能自己清掉）。請不要用無痕模式；還沒上傳的紀錄請盡快連上網路，或匯出同步檔。</p>
       )}

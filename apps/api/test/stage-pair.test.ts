@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { secretFromString, signRoomToken, verifyRoomToken } from '@fafa/core';
-import { call, limiter, room, TEST_DEVICE, unpaired } from './api-client';
+import { call, holdControl, limiter, room, TEST_DEVICE, unpaired } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T14：舞台配對（AC-LIV-02）。另一台電腦（沒有登入）顯示 6 碼配對碼，控台輸入後換到只能顯示的憑證；可解除。
@@ -22,7 +22,9 @@ beforeEach(() => { unpaired.length = 0; room.down = false; limiter.allows = true
 
 async function makeEvent() {
   const res = await api('POST', '/api/events', { name: '配對測試', date: '2027-01-22' });
-  return (res.json.event as { id: string; code: string });
+  const ev = res.json.event as { id: string; code: string };
+  await holdControl(ev.id);
+  return ev;
 }
 const secretOf = (n: number) => `stage-secret-${String(n).padStart(4, '0')}-abcdefghijklmnopqrstuvwxyz`;
 let n = 0;
@@ -115,6 +117,41 @@ describe('舞台配對（AC-LIV-02）', () => {
     expect(await admin("select count(*)::int as n from audit_log where event_id = $1 and action = 'stage.unpair'", [ev.id])).toEqual([{ n: 1 }]);
   });
 
+  it('按下配對的同時主控被別台接手：等接手完成再確認，不會配對成功', async () => {
+    const ev = await makeEvent();
+    const a = await begin(ev.id);
+    await asAdmin(async (c) => {
+      await c.query('begin');
+      await c.query("update events set control_device_hash = app.device_hash('another-device-00000002') where id = $1", [ev.id]);
+      const late = live(ev.id, 'stage/pair', { code: a.code });
+      await new Promise((r) => setTimeout(r, 400));
+      await c.query('commit');
+      expect((await late).json).toMatchObject({ code: 'not_holder' });
+    });
+    expect((await state(a.id, a.secret)).json).toMatchObject({ state: 'pending' });
+  });
+
+  it('不是主控的控台只能看配對清單：不能配對、不能解除；主控不受影響；離線進行時主控照樣可以', async () => {
+    const ev = await makeEvent();
+    const a = await begin(ev.id);
+    await live(ev.id, 'stage/pair', { code: a.code });
+    const b = await begin(ev.id);
+    // 換另一台主控，這台的憑證照樣有效
+    await holdControl(ev.id, 'another-device-00000001');
+    for (const [path, body] of [['stage/unpair', { id: a.id }], ['stage/pair', { code: b.code }]] as const) {
+      const res = await live(ev.id, path, body);
+      expect([res.status, res.json.code], path).toEqual([409, 'not_holder']);
+    }
+    expect(unpaired).toEqual([]);
+    expect((await state(a.id, a.secret)).json).toMatchObject({ state: 'paired' });
+    expect((await state(b.id, b.secret)).json).toMatchObject({ state: 'pending' });
+    expect((await live(ev.id, 'stage/list')).json.stages).toMatchObject([{ id: a.id }]);
+    await holdControl(ev.id);
+    await admin("update events set offline_since = now(), offline_source = 'synced' where id = $1", [ev.id]);
+    expect((await live(ev.id, 'stage/pair', { code: b.code })).status).toBe(200);
+    expect((await live(ev.id, 'stage/unpair', { id: a.id })).status).toBe(200);
+  });
+
   it('輸錯 5 次：這場活動等待中的配對碼都作廢，舞台要換一組；之前配對好的不受影響', async () => {
     const ev = await makeEvent();
     const done = await begin(ev.id);
@@ -168,15 +205,29 @@ describe('舞台配對（AC-LIV-02）', () => {
     expect((await state(a.id, a.secret)).json).toMatchObject({ state: 'paired' });
   });
 
-  it('同一個來源最多 5 組等待中的配對碼、一場活動最多 20 組；不存在或已結束的活動拿不到；被限流時回 429', async () => {
+  it('等待中的配對碼滿了換掉最舊的，後面的舞台一定要得到；不存在或已結束的活動拿不到；被限流時回 429', async () => {
     const ev = await makeEvent();
-    for (let i = 0; i < 5; i++) expect((await begin(ev.id, '198.51.100.1')).res.status).toBe(200);
-    const sixth = await begin(ev.id, '198.51.100.1');
-    expect([sixth.res.status, sixth.res.json.code]).toEqual([409, 'too_many_pairings']);
-    for (let i = 0; i < 15; i++) expect((await begin(ev.id, `198.51.100.${10 + i}`)).res.status).toBe(200);
-    expect((await begin(ev.id, '198.51.100.99')).res.json.code).toBe('too_many_pairings');
-    // 20 組配對碼都不一樣
-    expect(await admin('select count(distinct code_hash)::int as n from stage_pairings where event_id = $1', [ev.id])).toEqual([{ n: 20 }]);
+    const waiting = async () => (await admin<{ source: string; n: number }>(
+      `select source_hash as source, count(*)::int as n from stage_pairings
+        where event_id = $1 and paired_at is null and revoked_at is null and expires_at > now() group by 1`, [ev.id])).map((r) => r.n).sort((a, b) => a - b);
+    // 同一個來源：第 11 組換掉它最舊的，新的這組能用
+    const first = await begin(ev.id, '198.51.100.1');
+    for (let i = 0; i < 9; i++) expect((await begin(ev.id, '198.51.100.1')).res.status).toBe(200);
+    expect(await waiting()).toEqual([10]);
+    const newest = await begin(ev.id, '198.51.100.1');
+    expect(newest.res.status).toBe(200);
+    expect(await waiting()).toEqual([10]);
+    expect((await live(ev.id, 'stage/pair', { code: first.code })).json.code).toBe('pair_mismatch');
+    // 整場滿 30 組：換掉佔最多的來源，只有一組的來源不受影響
+    const lone = await begin(ev.id, '198.51.100.50');
+    for (const ip of ['198.51.100.2', '198.51.100.3']) for (let i = 0; i < 10; i++) expect((await begin(ev.id, ip)).res.status).toBe(200);
+    const late = await begin(ev.id, '198.51.100.99');
+    expect(late.res.status).toBe(200);
+    expect((await waiting()).reduce((a, b) => a + b, 0)).toBe(30);
+    expect((await live(ev.id, 'stage/pair', { code: lone.code })).status).toBe(200);
+    expect((await live(ev.id, 'stage/pair', { code: late.code })).status).toBe(200);
+    // 配對碼都不一樣
+    expect(await admin('select count(*) - count(distinct code_hash) as n from stage_pairings where event_id = $1', [ev.id])).toEqual([{ n: '0' }]);
 
     expect((await begin('00000000-0000-4000-8000-000000000000')).res.status).toBe(404);
     expect((await call('POST', '/api/stage/pair', { body: { event: ev.id, secret: 'short' } })).status).toBe(400);

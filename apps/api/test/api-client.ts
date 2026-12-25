@@ -1,3 +1,4 @@
+import { clock } from '../src/clock.js';
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
 import { queryOnce } from '../src/db.js';
@@ -18,10 +19,13 @@ export const revoked: { eventId: string; userId: string }[] = [];
 /** 房間物件的假替身收到的「報到人數變了」通知。 */
 export const notified: { eventId: string; who?: string }[] = [];
 /** 房間物件的假替身收到的「舞台上的抽獎換成這一份」；fails 設成 true 可以模擬房間沒有回應。 */
-export const staged: { eventId: string; view: unknown; base?: number; only?: string }[] = [];
+export const staged: { eventId: string; view: unknown; base?: number; only?: string; showing?: string }[] = [];
 /** 房間物件的假替身收到的「這幾位的得獎狀態變了」。 */
 export const prized: { eventId: string; who: string[] }[] = [];
-export const stage = { fails: false, refuses: false };
+/** showing：每場活動的舞台停在哪一輪抽獎（沒設就是沒有停在抽獎） */
+/** 分片房間的替身：記下誰收到「個人碼重新產生了」 */
+export const shards: { down: boolean; resets: { shard: string; floor: number }[] } = { down: false, resets: [] };
+export const stage = { fails: false, refuses: false, showing: {} as Record<string, string> };
 /** 房間物件的假替身收到的問答：開始的場次、控台的指令。quizRoom 可以設定房間的回應。 */
 export const quizzes: {
   started: { eventId: string; request: string; game: { id: string; name: string; questions: unknown[]; mode: string; teams: string[] | null; top: number } }[];
@@ -61,6 +65,9 @@ export const alerts = { webhook: undefined as string | undefined, down: false, s
 const desk = () => new AlertDesk(
   { get: async () => structuredClone(alerts.state), put: async (s) => { alerts.state = structuredClone(s); } },
   { webhook: alerts.webhook, deployEnv: 'staging' }, () => alerts.now());
+
+// 測試的活動日期寫死在 2027-01-22、2028-01-20 等：API 的「今天」最晚停在 2026-12-31，日子過了測試也不會壞
+clock.now = () => Math.min(Date.now(), Date.parse('2026-12-31T12:00:00+08:00'));
 
 export function env(): Env {
   const db = new URL(local.dbUrl);
@@ -148,15 +155,25 @@ export function env(): Env {
           quizzes.teamCommands.push({ eventId, game, command: structuredClone(command), step });
           return quizRoom.reply;
         },
-        drawSet: async (eventId: string, view: unknown, base?: number, only?: string) => {
+        drawShowing: async (eventId: string) => stage.showing[eventId] ?? null,
+        drawSet: async (eventId: string, view: unknown, base?: number, only?: string, _epoch?: number, showing?: string) => {
           if (stage.fails) throw new Error('房間沒有回應');
           if (stage.refuses) return false;
-          staged.push({ eventId, view: structuredClone(view), base, ...(only === undefined ? {} : { only }) });
+          staged.push({ eventId, view: structuredClone(view), base, ...(only === undefined ? {} : { only }), ...(showing === undefined ? {} : { showing }) });
           return true;
         },
       }),
     } as unknown as Env['EVENT_ROOM'],
-    ROOM_SHARD: {} as Env['ROOM_SHARD'],
+    ROOM_SHARD: {
+      idFromName: (name: string) => name,
+      get: (name: string) => ({
+        codesReset: async (floor: number) => {
+          if (shards.down) throw new Error('分片沒有回應');
+          shards.resets.push({ shard: name, floor });
+          return 0;
+        },
+      }),
+    } as unknown as Env['ROOM_SHARD'],
     ALERT_BOX: {
       idFromName: (name: string) => name,
       get: () => {

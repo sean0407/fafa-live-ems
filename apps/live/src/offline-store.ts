@@ -3,7 +3,7 @@ import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { MusicSettings, MusicState } from '@fafa/core/music';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
-import type { OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
+import type { DrawView, OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
 
 /**
  * 這台電腦上的離線資料（AC-OFF-01）：主控的控台把現場要用的資料存在瀏覽器的 IndexedDB，圖片存在快取。
@@ -51,9 +51,16 @@ export interface LocalOffline {
   epoch?: number;
 }
 
+/** 線上已經公布的一輪（控台畫面收到的樣子） */
+export type ShownDraw = Extract<DrawView, { phase: 'revealed' }>;
+
 export interface LocalEvent {
   eventId: string;
   pack: OfflinePack;
+  /** 線上公布了、這份資料還沒更新到的幾輪：公布完馬上斷線時，離線抽獎靠它知道誰已經得獎 */
+  shown?: ShownDraw[];
+  /** 線上剛開始、這份資料還沒更新到的一輪（還沒公布，得獎者只有伺服器知道） */
+  spin?: BasePending | null;
   /** 這台電腦存好的時間 */
   savedAt: number;
   /** 存的時候這台是主控，世代編號是這個 */
@@ -277,4 +284,18 @@ export async function keepForever(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** 控台畫面上的抽獎走到哪一步（空字串：還不知道） */
+export const drawStep = (view: DrawView | null | undefined): string => (view === undefined ? '' : view === null || view.phase === 'ready' ? 'idle'
+  : `${view.phase}:${view.id}:${view.phase === 'revealed' ? view.winners.map((w) => (w.v ? 1 : 0)).join('') : ''}`);
+
+/**
+ * 線上抽獎走了一步，這台要記下什麼。剛公布的每一輪都留著，直到資料包裡有了那一輪（下載時才拿掉）：
+ * 下載一直沒成功時，少記一輪就會多抽一次。
+ */
+export function noteDraw(prev: Pick<LocalEvent, 'shown'>, view: DrawView | null): Pick<LocalEvent, 'shown' | 'spin'> {
+  if (view?.phase === 'revealed') return { spin: null, shown: [...(prev.shown ?? []).filter((d) => d.id !== view.id), view] };
+  if (view?.phase !== 'spinning') return { spin: null };
+  return { spin: { id: view.id, p: view.prize.id, seq: view.seq, round: view.round, count: view.count, kind: view.redraw ? 'redraw' : 'draw', name: view.prize.name } };
 }

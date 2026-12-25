@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, secretFromString, signRoomToken, STAGE_IMAGE_LIMIT, STAGE_IMAGE_NAME_MAX } from '@fafa/core';
 import { isStageImageRef, type StageImage } from '@fafa/protocol';
-import { call, imaged, room, TEST_DEVICE } from './api-client';
+import { call, holdControl, imaged, room, TEST_DEVICE } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { solidPng } from './png';
 
@@ -237,6 +237,7 @@ describe('現場讀舞台圖片', () => {
 
     // 用配對碼接上的舞台
     const secret = 'stage-secret-0001-abcdefghijklmnopqrstuvwxyz';
+    await holdControl(ev.id);
     const pair = await call('POST', '/api/stage/pair', { body: { event: ev.id, secret } });
     const paired = await token(ev.id, { r: 'stage', p: pair.json.id });
     expect((await read(paired)).status, '還沒在控台輸入配對碼').toBe(401);

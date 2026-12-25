@@ -95,7 +95,7 @@ export interface BasePrize {
   /** 開始後幾秒自動揭曉；null 或沒有（舊版的資料包）是手動 */
   autoReveal?: number | null;
 }
-export interface BaseWinner { id: string; a: string; n: string | null; d: string | null; e: string | null; v: { r: string; ret: boolean } | null; c: string | null }
+export interface BaseWinner { id: string; a: string; n: string | null; d: string | null; e: string | null; v: { r: string; ret: boolean } | null; c: string | null; /** 對不出是哪一位時：可能的那幾位（都先不進獎池） */ m?: readonly string[] }
 export interface BaseDraw {
   id: string; p: string; seq: number; round: number; count: number; kind: string;
   pz: { name: string | null; animation: string | null; kind: string | null; provider: string | null };
@@ -120,6 +120,8 @@ export interface OfflineBase {
 export type DrawKind = 'draw' | 'redraw' | 'assigned';
 export interface OffWinner {
   id: string; attendee: string; n: string; d: string; e: string | null;
+  /** 對不出是哪一位時：可能的那幾位（都先不進獎池） */
+  maybe?: readonly string[];
   voided: { reason: string; returnToPool: boolean; offline: boolean } | null;
   /** 現在這一筆領取的編號（沒領是 null） */
   claim: string | null;
@@ -187,7 +189,7 @@ function initialState(base: OfflineBase): OfflineState {
     snap: { name: d.pz.name ?? '', animation: asAnimation(d.pz.animation), kind: asKind(d.pz.kind), provider: d.pz.provider ?? null, image: image(d.p) },
     winners: d.w.map((w) => ({
       id: w.id, attendee: w.a, n: (w.n ?? '').slice(0, NAME_MAX), d: (w.d ?? '').slice(0, DEPT_MAX), e: w.e,
-      voided: w.v ? { reason: w.v.r, returnToPool: w.v.ret === true, offline: false } : null, claim: w.c ?? null, claimOffline: false,
+      voided: w.v ? { reason: w.v.r, returnToPool: w.v.ret === true, offline: false } : null, claim: w.c ?? null, claimOffline: false, ...(w.m && w.m.length > 0 ? { maybe: w.m } : {}),
     })),
   }));
   const pd = base.pendingDraw;
@@ -355,7 +357,7 @@ export function offlinePool(base: OfflineBase, s: OfflineState, prize: OffPrize)
     for (const w of d.winners) {
       const no = normalizeEmployeeNo(w.e);
       const returned = w.voided?.returnToPool === true;
-      if (!returned) { takenIds.add(w.attendee); if (no) takenNos.add(no); }
+      if (!returned) { takenIds.add(w.attendee); if (no) takenNos.add(no); for (const id of w.maybe ?? []) takenIds.add(id); }
       if (d.prize === prize.id && w.voided && !(returned && w.voided.reason === 'mistake')) { barredIds.add(w.attendee); if (no) barredNos.add(no); }
     }
   }

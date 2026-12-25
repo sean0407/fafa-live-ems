@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ASSET_MAX_BYTES, INTRO_LIMIT, INTRO_MAX, secretFromString, signRoomToken } from '@fafa/core';
 import type { StageIntro } from '@fafa/protocol';
-import { call, imaged, room, TEST_DEVICE } from './api-client';
+import { call, holdControl, imaged, room, TEST_DEVICE } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { solidPng } from './png';
 
@@ -210,6 +210,7 @@ describe('現場讀出場頁', () => {
     const read = (tk: string) => live(ev.id, 'stage/images', tk);
     expect((await read(await token(ev.id))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
     expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
+    await holdControl(ev.id);
     const pair = await call('POST', '/api/stage/pair', { body: { event: ev.id, secret: 'stage-secret-0001-abcdefghijklmnopqrstuvwxyz' } });
     const paired = await token(ev.id, { r: 'stage', p: pair.json.id });
     expect((await read(paired)).status, '還沒在控台輸入配對碼').toBe(401);

@@ -5,6 +5,15 @@
 
 export type Table = string[][];
 
+/** 一張工作表。列號從 1 算起，和 Excel 左邊看到的一樣。 */
+export interface Sheet {
+  table: Table;
+  /** 在 Excel 裡隱藏（或被篩選掉）而且有內容的列 */
+  hidden: number[];
+  /** 由合併儲存格帶下來的格子：「列號:第幾欄」，欄從 0 算起 */
+  carried: string[];
+}
+
 /** 判斷編碼並轉成文字：UTF-8（有沒有 BOM 都可以）、UTF-16（Excel 的「Unicode 文字」）、Big5（舊版 Excel 存的 CSV）。 */
 export function decodeText(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'big5' } {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
@@ -19,8 +28,9 @@ export function decodeText(bytes: Uint8Array): { text: string; encoding: 'utf-8'
   }
 }
 
+/** 看第一行；第一行沒有任何分隔符號（大標題）就往下看，最多看 10 行。 */
 function guessDelimiter(text: string): string {
-  const firstLine = text.slice(0, text.search(/\r|\n|$/));
+  const firstLine = text.slice(0, 20_000).split(/\r\n?|\n/, 10).find((l) => /[\t,;]/.test(l)) ?? '';
   const count = (ch: string) => firstLine.split(ch).length - 1;
   const tab = count('\t');
   const comma = count(',');
