@@ -1,3 +1,4 @@
+import { withTimeout } from './shard-core.js';
 import { NEAR, askNear, fromFront } from './near.js';
 import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
@@ -182,6 +183,12 @@ app.get('/api/ops/deploy-check', async (c) => {
 });
 
 /** 沒有被處理的錯誤：寫進錯誤紀錄（只有種類與代碼，見 errors.ts），回通用訊息。 */
+// API 的回應多半有個資：沒有自己指定快取方式的，一律不讓瀏覽器或中間的伺服器留下來
+app.use('/api/*', async (c, next) => {
+  await next();
+  if (c.res.status !== 101 && !c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'no-store');
+});
+
 /** 資料庫說文字編碼不對（22021）、JSON 裡有存不了的字元（22P05） */
 const BAD_TEXT = ['22021', '22P05'];
 
@@ -2948,12 +2955,30 @@ orgScoped.delete('/events/:id/staff-links/:link', async (c) => {
   return c.json({ ok: true });
 });
 
+/** 通知每一片：個人碼版本比 floor 舊的手機斷開。全部通知到才回 true。 */
+async function resetPhones(env: Env, eventId: string, floor: number, shards: number): Promise<boolean> {
+  const one = async (i: number) => {
+    const stub = env.ROOM_SHARD.get(env.ROOM_SHARD.idFromName(`${eventId}:${i}`), { locationHint: 'apac' });
+    for (let attempt = 0; ; attempt++) {
+      try { await withTimeout(stub.codesReset(floor) as Promise<number>, 3000, '分片沒有回應'); return; } catch (e) { if (attempt >= 1) throw e; }
+    }
+  };
+  const res = await Promise.allSettled(Array.from({ length: Math.min(shards, 32) }, (_, i) => one(i)));
+  return res.every((r) => r.status === 'fulfilled');
+}
+
 /** 整場重新產生個人 QR：舊的全部失效。 */
 orgScoped.post('/events/:id/codes/regenerate', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ n: number }>('select app.regenerate_codes($1) as n', [id]));
-  return c.json({ ok: true, count: row!.n });
+  const row = await withTx(c.env, dbCtx(c), async (q) => {
+    const [made] = await q<{ n: number }>('select app.regenerate_codes($1) as n', [id]);
+    const [ev] = await q<{ floor: number; shards: number | null }>('select code_floor as floor, shard_count as shards from events where id = $1', [id]);
+    return { n: made!.n, floor: ev!.floor, shards: ev!.shards };
+  });
+  // 用舊 QR 進來、還開著的手機一起斷開；通知不到的，手上的憑證最長 10 分鐘到期
+  const closed = await resetPhones(c.env, id, row.floor, row.shards ?? 0);
+  return c.json({ ok: true, count: row.n, closed });
 });
 
 /** 座位卡一批最多幾張（AC-CHK-02）：一次畫太多 QR 會把瀏覽器拖垮。 */
@@ -3311,19 +3336,24 @@ async function closeRoomConnections(env: Env, eventIds: string[], userId: string
   return failed;
 }
 
+/** 還開著的入口（app.org_open_access）：哪一場、哪些報到站連結、幾台配對的舞台 */
+interface OpenAccess { event: string; name: string; links: string[]; stages: number }
+
 const NOTIFY_ROOMS = 30;
 const eventIdsSql = `select id from events order by abs(event_date - (now() at time zone 'Asia/Taipei')::date), created_at desc limit ${NOTIFY_ROOMS}`;
 
 orgScoped.delete('/members/:userId', async (c) => {
   const target = c.req.param('userId');
   if (!UUID.test(target)) return err(RULE_ERRORS.member_not_found![0], 404, 'member_not_found');
-  const eventIds = await withTx(c.env, dbCtx(c), async (q) => {
+  const { ids: eventIds, open } = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.remove_member($1)', [target]);
-    return (await q<{ id: string }>(eventIdsSql)).map((r) => r.id);
+    const [open] = await q<{ v: OpenAccess[] }>('select app.org_open_access() as v');
+    return { ids: (await q<{ id: string }>(eventIdsSql)).map((r) => r.id), open: open!.v };
   });
   // notClosed > 0：有幾場活動的房間暫時通知不到，他開著的控台最晚 1 分鐘內由房間自己切斷
   const notClosed = await closeRoomConnections(c.env, eventIds, target);
-  return c.json({ ok: true, notClosed });
+  // 報到站連結與配對的舞台不綁個人：列給擁有者，讓他決定要不要停用
+  return c.json({ ok: true, notClosed, open });
 });
 
 orgScoped.patch('/members/:userId', async (c) => {

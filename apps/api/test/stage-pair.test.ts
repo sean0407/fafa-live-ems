@@ -191,15 +191,29 @@ describe('舞台配對（AC-LIV-02）', () => {
     expect((await state(a.id, a.secret)).json).toMatchObject({ state: 'paired' });
   });
 
-  it('同一個來源最多 5 組等待中的配對碼、一場活動最多 20 組；不存在或已結束的活動拿不到；被限流時回 429', async () => {
+  it('等待中的配對碼滿了換掉最舊的，後面的舞台一定要得到；不存在或已結束的活動拿不到；被限流時回 429', async () => {
     const ev = await makeEvent();
-    for (let i = 0; i < 5; i++) expect((await begin(ev.id, '198.51.100.1')).res.status).toBe(200);
-    const sixth = await begin(ev.id, '198.51.100.1');
-    expect([sixth.res.status, sixth.res.json.code]).toEqual([409, 'too_many_pairings']);
-    for (let i = 0; i < 15; i++) expect((await begin(ev.id, `198.51.100.${10 + i}`)).res.status).toBe(200);
-    expect((await begin(ev.id, '198.51.100.99')).res.json.code).toBe('too_many_pairings');
-    // 20 組配對碼都不一樣
-    expect(await admin('select count(distinct code_hash)::int as n from stage_pairings where event_id = $1', [ev.id])).toEqual([{ n: 20 }]);
+    const waiting = async () => (await admin<{ source: string; n: number }>(
+      `select source_hash as source, count(*)::int as n from stage_pairings
+        where event_id = $1 and paired_at is null and revoked_at is null and expires_at > now() group by 1`, [ev.id])).map((r) => r.n).sort((a, b) => a - b);
+    // 同一個來源：第 11 組換掉它最舊的，新的這組能用
+    const first = await begin(ev.id, '198.51.100.1');
+    for (let i = 0; i < 9; i++) expect((await begin(ev.id, '198.51.100.1')).res.status).toBe(200);
+    expect(await waiting()).toEqual([10]);
+    const newest = await begin(ev.id, '198.51.100.1');
+    expect(newest.res.status).toBe(200);
+    expect(await waiting()).toEqual([10]);
+    expect((await live(ev.id, 'stage/pair', { code: first.code })).json.code).toBe('pair_mismatch');
+    // 整場滿 30 組：換掉佔最多的來源，只有一組的來源不受影響
+    const lone = await begin(ev.id, '198.51.100.50');
+    for (const ip of ['198.51.100.2', '198.51.100.3']) for (let i = 0; i < 10; i++) expect((await begin(ev.id, ip)).res.status).toBe(200);
+    const late = await begin(ev.id, '198.51.100.99');
+    expect(late.res.status).toBe(200);
+    expect((await waiting()).reduce((a, b) => a + b, 0)).toBe(30);
+    expect((await live(ev.id, 'stage/pair', { code: lone.code })).status).toBe(200);
+    expect((await live(ev.id, 'stage/pair', { code: late.code })).status).toBe(200);
+    // 配對碼都不一樣
+    expect(await admin('select count(*) - count(distinct code_hash) as n from stage_pairings where event_id = $1', [ev.id])).toEqual([{ n: '0' }]);
 
     expect((await begin('00000000-0000-4000-8000-000000000000')).res.status).toBe(404);
     expect((await call('POST', '/api/stage/pair', { body: { event: ev.id, secret: 'short' } })).status).toBe(400);

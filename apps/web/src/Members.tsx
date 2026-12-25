@@ -7,6 +7,8 @@ type Role = 'owner' | 'member';
 interface Member { userId: string; email: string | null; role: Role; joinedAt: string; you: boolean }
 interface Invite { id: string; email: string; expiresAt: string }
 interface Data { role: Role; members: Member[]; invites: Invite[] }
+/** 還開著的入口：不綁個人的報到站連結、配對好的舞台 */
+interface OpenAccess { event: string; name: string; links: string[]; stages: number }
 
 const ROLE_LABEL: Record<Role, string> = { owner: '擁有者', member: '成員' };
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
@@ -17,6 +19,7 @@ export function Members({ onLeft }: { onLeft: () => void }) {
   const [email, setEmail] = useState('');
   const [confirming, setConfirming] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [open, setOpen] = useState<OpenAccess[]>([]);
   const { error, busy, run } = useAsync();
   const load = useCallback(() => run(async () => setData(await api<Data>('/members'))), [run]);
   useEffect(() => { void load(); }, [load]);
@@ -34,10 +37,20 @@ export function Members({ onLeft }: { onLeft: () => void }) {
 
   function remove(m: Member) {
     void act(async () => {
-      const r = await api<{ notClosed: number }>(`/members/${m.userId}`, { method: 'DELETE' });
+      const r = await api<{ notClosed: number; open?: OpenAccess[] }>(`/members/${m.userId}`, { method: 'DELETE' });
       setNotice(r.notClosed > 0
         ? `已移除 ${m.email ?? '這位成員'}。有 ${r.notClosed} 場活動的控台暫時通知不到，他開著的控台最晚 1 分鐘內會被切斷。`
         : `已移除 ${m.email ?? '這位成員'}。他開著的後台與控台最晚 1 分鐘內會失效。`);
+      setOpen(r.open ?? []);
+    });
+  }
+
+  /** 停用這些活動的報到站連結與配對的舞台 */
+  function closeOpen() {
+    void act(async () => {
+      for (const ev of open) for (const link of ev.links) await api(`/events/${ev.event}/staff-links/${link}`, { method: 'DELETE' });
+      setOpen([]);
+      setNotice('報到站連結都停用了。要繼續報到，請到各活動的報到頁建立新的連結。');
     });
   }
 
@@ -58,6 +71,21 @@ export function Members({ onLeft }: { onLeft: () => void }) {
     <>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
+      {open.length > 0 && (
+        <div className="warn stack" role="region" aria-label="還開著的入口" data-testid="open-access">
+          <strong>他如果記得報到站的連結和 PIN，還是進得去</strong>
+          <ul style={{ margin: 0, paddingInlineStart: '1.2em' }}>
+            {open.map((ev) => (
+              <li key={ev.event} style={{ overflowWrap: 'anywhere' }}>{ev.name}：{[ev.links.length > 0 ? `${ev.links.length} 個報到站連結` : '', ev.stages > 0 ? `${ev.stages} 台配對的舞台（在控台解除）` : ''].filter(Boolean).join('、')}</li>
+            ))}
+          </ul>
+          <div className="row">
+            {open.some((ev) => ev.links.length > 0) && <button className="danger" disabled={busy} onClick={closeOpen}>停用全部報到站連結</button>}
+            <button disabled={busy} onClick={() => setOpen([])}>先不用</button>
+          </div>
+          {open.some((ev) => ev.links.length > 0) && <span className="muted">停用後，正在用的報到站也會登出。</span>}
+        </div>
+      )}
       <section className="card stack">
         <h2 style={{ margin: 0 }}>成員（{data.members.length} 人） <Help label="成員權限說明">擁有者可以邀請與移除成員、查看操作紀錄；成員可以管理活動。</Help></h2>
         <ul className="list">

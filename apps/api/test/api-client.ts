@@ -23,6 +23,8 @@ export const staged: { eventId: string; view: unknown; base?: number; only?: str
 /** 房間物件的假替身收到的「這幾位的得獎狀態變了」。 */
 export const prized: { eventId: string; who: string[] }[] = [];
 /** showing：每場活動的舞台停在哪一輪抽獎（沒設就是沒有停在抽獎） */
+/** 分片房間的替身：記下誰收到「個人碼重新產生了」 */
+export const shards: { down: boolean; resets: { shard: string; floor: number }[] } = { down: false, resets: [] };
 export const stage = { fails: false, refuses: false, showing: {} as Record<string, string> };
 /** 房間物件的假替身收到的問答：開始的場次、控台的指令。quizRoom 可以設定房間的回應。 */
 export const quizzes: {
@@ -162,7 +164,16 @@ export function env(): Env {
         },
       }),
     } as unknown as Env['EVENT_ROOM'],
-    ROOM_SHARD: {} as Env['ROOM_SHARD'],
+    ROOM_SHARD: {
+      idFromName: (name: string) => name,
+      get: (name: string) => ({
+        codesReset: async (floor: number) => {
+          if (shards.down) throw new Error('分片沒有回應');
+          shards.resets.push({ shard: name, floor });
+          return 0;
+        },
+      }),
+    } as unknown as Env['ROOM_SHARD'],
     ALERT_BOX: {
       idFromName: (name: string) => name,
       get: () => {

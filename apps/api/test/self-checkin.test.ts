@@ -152,6 +152,18 @@ describe('自助報到：員工編號＋姓名（AC-CHK-04）', () => {
     expect((await self(ev.code, { employeeNo: 'E001', name: '王小明' })).json.result).toBe('ok');
   });
 
+  it('同一個姓名換手機、換員工編號連續 10 次對不上就暫停；同名的人各自打錯幾次不會互相卡住', async () => {
+    const ev = await makeEvent(PEOPLE);
+    for (let i = 0; i < 8; i++) expect((await self(ev.code, { employeeNo: `X${i}`, name: '王小明' })).status).toBe(401);
+    expect((await self(ev.code, { employeeNo: 'X8', name: '王小明' })).json).toMatchObject({ code: 'mismatch', left: 1 });
+    expect((await self(ev.code, { employeeNo: 'X9', name: ' 王小明 ' })).status).toBe(429);
+    expect((await self(ev.code, { employeeNo: 'E001', name: '王小明' })).status).toBe(429);
+    // 不連累別人
+    expect((await self(ev.code, { employeeNo: 'E002', name: '李小華' })).json.result).toBe('ok');
+    await admin("update self_checkin_failures set locked_until = now() - interval '1 second' where event_id = $1", [ev.id]);
+    expect((await self(ev.code, { employeeNo: 'E001', name: '王小明' })).json.result).toBe('ok');
+  });
+
   it('同時送 20 個錯的猜測：次數一個都不少算，第 5 個之後全部被擋', async () => {
     const ev = await makeEvent(PEOPLE);
     const results = await Promise.all(Array.from({ length: 20 }, (_, i) => self(ev.code, { employeeNo: 'E001', name: `猜${i}` })));
