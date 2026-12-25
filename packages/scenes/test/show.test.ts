@@ -92,8 +92,10 @@ describe('出場', () => {
     expect(introMood('host', false).sweep).toBe(false);
   });
   it('審查回歸：同一位改了名稱、照片晚到，不算換一位', () => {
-    const a = { id: 'a', kind: 'show', big: '勁舞社' } as const;
-    expect(introWho({ id: a.id, kind: a.kind })).toBe(introWho(a));
-    expect(introWho({ ...a, id: 'b' })).not.toBe(introWho(a));
+    const at = (id: string, big: string | null) => introWho({ view: 'intro', intro: { id, kind: 'show', big } });
+    expect(at('a', null)).toBe(at('a', '勁舞社'));
+    expect(at('b', '勁舞社')).not.toBe(at('a', '勁舞社'));
+    // 中間去抽獎再回來：要再進場
+    expect(introWho({ view: 'draw', intro: null })).toBe('');
   });
 });

@@ -45,7 +45,12 @@ test('控台選影片，同一台電腦的舞台馬上有；重新整理後照�
   const c = await openConsole(context, { report: true });
   const s = await openStage(context);
   await expect((await choose(c.page, 1, { name: '壞掉的.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') } as never)).getByRole('alert')).toContainText('播不出這支影片');
+  // 審查回歸：檢查時讀屏聽得到，做完焦點回到同一列
+  const said = c.page.evaluate(() => new Promise<string>((ok) => { const el = document.querySelector('[data-testid="clip-card"] [role="status"]'); if (!el) { ok('沒有播報'); return; } new MutationObserver(() => { if (el.textContent) ok(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true }); }));
+  await c.page.getByRole('button', { name: '選 勁舞社 的影片' }).focus();
   const row = await choose(c.page, 1, CLIP);
+  expect(await said).toBe('正在檢查影片');
+  await expect(c.page.getByRole('button', { name: '換掉 勁舞社 的影片' })).toBeFocused();
   await expect(row).toContainText('clip.mp4・0:06');
   await expect(c.page.getByTestId('scene-intro').nth(1)).toContainText('有影片');
   await expect(c.page.getByTestId('clip-more').locator('summary')).toHaveText('出場影片（1／3）');
@@ -56,8 +61,25 @@ test('控台選影片，同一台電腦的舞台馬上有；重新整理後照�
   // 下一位的影片先載好
   await expect(s.clip(1)).toHaveCount(1);
   await expect(s.clip(1)).not.toHaveAttribute('data-on');
+  // 審查回歸：換過去的第一格就蓋著，不會先閃一下介紹頁
+  const flash = s.page.evaluate((id) => new Promise<number>((done) => {
+    let bare = 0, seen = 0;
+    const look = () => {
+      if (document.querySelector('[data-testid="stage-intro"]')?.textContent?.includes('勁舞社')) {
+        seen += 1;
+        const clip = document.querySelector(`[data-intro="${id}"]`);
+        if (!clip || Number(getComputedStyle(clip).opacity) < 1 || getComputedStyle(clip).visibility !== 'visible') bare += 1;
+      }
+      if (seen < 30) requestAnimationFrame(look); else done(bare);
+    };
+    look();
+  }), fakeIntro(1));
   s.fake.say({ t: 'scene', s: 'intro', i: fakeIntro(1) });
   await expect(s.clip(1)).toHaveAttribute('data-on', 'true', { timeout: 2000 });
+  expect(await flash, '沒蓋住的格數').toBe(0);
+  // 審查回歸：鍵盤的媒體鍵按停，會自己接著播
+  await s.clip(1).evaluate((v: HTMLVideoElement) => v.pause());
+  await expect.poll(() => s.clip(1).evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
   await expect(s.bgm).toHaveAttribute('data-bgm', '');
   await shot(s.page, 'stage-clip');
   const report = s.fake.shown.at(-1) as { s: string; i: string; video: number };
@@ -68,6 +90,15 @@ test('控台選影片，同一台電腦的舞台馬上有；重新整理後照�
   c.fake.say({ t: 'stages', v: [report] });
   await expect(c.page.getByTestId('stage-mini-clip')).toHaveText('影片播放中');
   await expect(c.page.locator('.stage-live video')).toHaveAttribute('src', /^blob:/);
+  // 審查回歸：音樂分頁說得出為什麼沒聲音
+  await openTab(c.page, 'music');
+  await expect(c.page.getByTestId('music-filming')).toHaveText('影片播放中，音樂先停，播完就接回來。');
+  for (const width of [320, 375, 1366]) {
+    await c.page.setViewportSize({ width, height: width < 768 ? 700 : 768 });
+    await expectMobileLayoutOk(c.page);
+    await shot(c.page, `console-${width}-filming`);
+  }
+  await openTab(c.page, 'intro');
   // 播完：停在介紹頁，音樂接回來，不會自己重播
   await expect(s.clip(1)).not.toHaveAttribute('data-on', 'true', { timeout: 10_000 });
   await expect(s.panel).toContainText('勁舞社');

@@ -71,9 +71,9 @@ export function toOwnSongs(v: unknown): OwnSong[] | null {
   }
   return out;
 }
-/** 這台放不出來的自己的音樂（不在這台、檔案壞了）當作沒選過：照原本該放的放，不會變成沒聲音 */
+/** 這台放不出來的自己的音樂（不在這台、檔案壞了）當作沒選過：照原本該放的放。手動時沒有「原本該放的」，改放待機推薦的，不會變成沒聲音 */
 export const withoutLost = (state: MusicState, has: (id: string) => boolean): MusicState =>
-  Object.values(state.picks).every((t) => !isOwnTrack(t) || has(t)) ? state : { ...state, picks: Object.fromEntries(Object.entries(state.picks).filter(([, t]) => !isOwnTrack(t) || has(t))) };
+  Object.values(state.picks).every((t) => !isOwnTrack(t) || has(t)) ? state : { ...state, picks: Object.fromEntries(Object.entries(state.picks).flatMap(([k, t]) => (!isOwnTrack(t) || has(t) ? [[k, t]] : k === 'manual' ? [[k, RECOMMENDED.standby[0]]] : []))) };
 /** 後台能選的：內建的曲子或不放音樂 */
 export const isBuiltIn = (v: unknown): v is string => v === NO_MUSIC || TRACKS.some((t) => t.id === v);
 export const trackOf = (id: string | null | undefined): Track | null => TRACKS.find((t) => t.id === id) ?? null;

@@ -71,5 +71,8 @@ describe('自己的音樂（AC-BGM-08）', () => {
     expect(withoutLost(state, () => true)).toBe(state);
     expect(withoutLost(state, () => false).picks).toEqual({ quiz: 'triumph' });
     expect(musicNow(toMusicSettings(null), withoutLost(state, () => false), { scene: 'draw' })).toBe(RECOMMENDED.draw[0]);
+    // 審查回歸：手動時也不會變成沒聲音
+    const manual = { on: true, vol: 70, picks: { manual: id } };
+    expect(musicNow(toMusicSettings({ mode: 'manual' }), withoutLost(manual, () => false), { scene: 'draw' })).toBe(RECOMMENDED.standby[0]);
   });
 });

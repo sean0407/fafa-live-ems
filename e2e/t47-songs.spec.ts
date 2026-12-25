@@ -80,6 +80,9 @@ test('在舞台那台加 → 控台看得到、選得到 → 舞台放、循環�
   s.fake.say({ t: 'music', v: picked });
   await expect(s.bgm).toHaveAttribute('data-bgm', a);
   await expect.poll(async () => (await playing(s.page))[0] ?? 0).toBeGreaterThan(1);
+  // 審查回歸：鍵盤的媒體鍵按停，會自己接著放
+  await s.page.evaluate(() => (window as unknown as { songs: HTMLAudioElement[] }).songs.forEach((x) => x.pause()));
+  await expect.poll(async () => (await playing(s.page)).length).toBe(1);
   s.fake.say({ t: 'scene', s: 'blackout' });
   await expect(s.bgm).toHaveAttribute('data-bgm', '');
   await expect.poll(() => playing(s.page), { timeout: 2000 }).toEqual([]);
@@ -161,6 +164,18 @@ test('最多 20 首；最長的曲名在 320、375 與桌機都排得好；控�
     await shot(c.page, `console-${width}-card`);
     await c.card.getByRole('button', { name: /^試聽/ }).first().click();
     await expect(c.card.getByRole('button', { name: /^停止試聽/ })).toHaveCount(1);
+    // 審查回歸：和上面的曲目列共用，一次只響一個
+    await c.page.getByRole('button', { name: '試聽 星光' }).click();
+    await expect(c.page.getByRole('button', { name: '停止試聽 星光' })).toBeVisible();
+    // 不重試：等下去短歌自己會放完，就看不出兩首曾經一起響
+    expect(await c.page.getByRole('button', { name: /^停止試聽/ }).count()).toBe(1);
+    // 審查回歸：舞台視窗還沒開，說得出為什麼選不到
+    await expect(c.page.getByTestId('song-hidden')).toHaveCount(0);
+    c.fake.say({ t: 'songs', v: [] });
+    await expect(c.page.getByTestId('song-hidden')).toContainText('開啟舞台視窗');
+    await expectMobileLayoutOk(c.page);
+    await c.page.getByTestId('song-hidden').scrollIntoViewIfNeeded();
+    await shot(c.page, `console-${width}-hidden`);
     await c.page.close();
   }
 });

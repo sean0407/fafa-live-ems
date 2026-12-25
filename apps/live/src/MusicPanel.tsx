@@ -46,7 +46,8 @@ function Volume({ vol, disabled, put }: { vol: number; disabled: boolean; put: (
 }
 
 /** 控台的「音樂」分頁（AC-BGM-04、06、07、09）：大按鈕播放或暫停，右邊是氣氛音效與換首。 */
-export function MusicPanel({ songs, shelf, show, settings, state, at, playing, trouble, disabled, put, sfx }: {
+export function MusicPanel({ filming, songs, shelf, show, settings, state, at, playing, trouble, disabled, put, sfx }: {
+  /** 舞台正在播有聲音的出場影片，音樂先停 */ filming: boolean;
   /** 舞台放得到的自己的音樂；還不知道是 null */ songs: OwnSong[] | null; /** 存在這台電腦的 */ shelf: MediaShelf;
   show: boolean; settings: MusicSettings; state: MusicState; at: MusicAt; /** 舞台回報正在放的；undefined 是不知道 */ playing: string | null | undefined; trouble: string; disabled: boolean; put: (v: MusicState) => void; sfx: (k: SfxId) => void;
 }) {
@@ -69,7 +70,8 @@ export function MusicPanel({ songs, shelf, show, settings, state, at, playing, t
         </button>
         <Volume vol={state.vol} disabled={disabled} put={(vol) => put({ ...state, vol })} />
         {trouble && <p className="warn next-note" role="status" data-testid="music-trouble">{trouble}</p>}
-        {!trouble && lost && <p className="warn next-note" role="status" data-testid="music-lost">舞台那台電腦放不出這首{settings.mode === 'manual' ? '，現在沒有音樂' : '，先放推薦的'}。換一首，或到那台重新加。</p>}
+        {!trouble && lost && <p className="warn next-note" role="status" data-testid="music-lost">舞台那台電腦放不出這首，先放推薦的。換一首，或到那台重新加。</p>}
+        {!trouble && filming && state.on && <p className="muted next-note" role="status" data-testid="music-filming">影片播放中，音樂先停，播完就接回來。</p>}
         {!trouble && stopped && state.on && <p className="muted next-note">{at.scene === 'hold' ? '救場' : '全黑'}時音樂先停，換畫面就接回來。</p>}
       </div>
       <div className="side stack">
@@ -90,7 +92,8 @@ export function MusicPanel({ songs, shelf, show, settings, state, at, playing, t
         </ul>
         <details className="clip-more" data-testid="song-more">
           <summary>自己的音樂{mine > 0 && `（${mine}）`}</summary>
-          <SongCard shelf={shelf} where="console" />
+          {songs !== null && shelf.items && shelf.items.length > 0 && !shelf.items.some((s) => songs.some((x) => x.id === s.id)) && <p className="warn" role="status" style={{ margin: 0 }} data-testid="song-hidden">在這台電腦開啟舞台視窗，上面的清單才選得到這些。</p>}
+          <SongCard shelf={shelf} listen={listen} />
         </details>
       </div>
     </WorkPanel>

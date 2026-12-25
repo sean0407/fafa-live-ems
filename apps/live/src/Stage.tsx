@@ -211,7 +211,7 @@ export function Stage({ eventId }: { eventId: string }) {
         setPairing(e instanceof NeedPairingError ? e.reason : 'none');
       },
       onMessage: (m) => {
-        if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); setSongAsks((n) => (m.music ? n + 1 : 0)); }
+        if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); setSongAsks((n) => (m.songs ? n + 1 : 0)); }
         if (m.t === 'offline') setRoomOffline(m.on);
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
@@ -357,7 +357,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
         {view === 'image' && now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
         {/* 換一頁就整個重來，進場動畫才會再演；影片播完也演一次 */}
-        {view === 'intro' && now.intro && <StageIntro key={`${now.intro.id}${clipOn ? ':under' : ''}`} intro={now.intro} photo={now.photo ?? null} />}
+        {view === 'intro' && now.intro && <StageIntro key={`${now.intro.id}${clip ? ':under' : ''}`} intro={now.intro} photo={now.photo ?? null} />}
         {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
       </StageView>

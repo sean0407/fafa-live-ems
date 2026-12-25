@@ -49,7 +49,7 @@ export type ClientMessage =
   | { t: 'scene'; s: Scene; i?: string }
   /** 舞台換了畫面：回報現在真的在放什麼，給控台的縮圖用。welcome 帶 report 的房間才收 */
   | { t: 'shown'; on: StageShown }
-  /** 舞台這台電腦上有哪些自己的音樂：[代號, 名稱]。welcome 帶 music 的房間才收 */
+  /** 舞台這台電腦上有哪些自己的音樂：[代號, 名稱]。welcome 帶 songs 的房間才收 */
   | { t: 'songs'; v: [string, string][] }
   /** 主控調背景音樂（整份送） */
   | { t: 'music'; v: MusicState }
@@ -194,7 +194,7 @@ export type ServerMessage =
   | { t: 'sfx'; k: SfxId }
   /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
   | { t: 'stages'; v: (StageShown | null)[] }
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 同 songs 訊息（只給控台） */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */

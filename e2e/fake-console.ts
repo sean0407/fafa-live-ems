@@ -66,7 +66,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
-  const welcome = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
+  const welcome = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
   // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
   await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let cut = false;

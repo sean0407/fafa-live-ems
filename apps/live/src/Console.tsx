@@ -684,7 +684,7 @@ export function Console({ eventId }: { eventId: string }) {
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <Board eventId={eventId} feed={feed} />}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!mine || (status !== 'online' && !offline)} pick={(id) => pickScene('intro', id)}
         clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)} />
-      <MusicPanel songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
+      <MusicPanel filming={!!sounding && !sounding.bgm && sounding.s === 'intro' && sounding.video !== undefined} songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備">
         <div className="side stack">

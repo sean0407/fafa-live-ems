@@ -108,6 +108,8 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   /** 正在台上的那一位 */
   let entered = '';
   const apply = () => {
+    const who = introWho(show), again = who === entered;
+    entered = who;
     const d = show.view === 'draw' ? show.draw : null;
     if (d) {
       const key = drawKey(d), watched = d.phase === 'revealed' && was === `${d.id}:spinning`;
@@ -128,7 +130,6 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       return;
     }
     was = '';
-    if (show.view !== 'intro') entered = '';
     if (show.view === 'welcome') { light(show.total > 0); wall.play('crowd', show.total > 0 ? crowd : field(false, null, false)); return; }
     if (show.view === 'intro' && show.intro) {
       const { id, kind, big: name } = show.intro, brand = litColor(show.brand);
@@ -138,8 +139,6 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       const body = !lines ? field(kind === 'show', null, false)
         : kind === 'host' ? lit(lines, () => WHITE, tone(show.brand, 0.32)) : kind === 'guest' ? lit(lines, sweep(AMBER), '#241005') : field(true, lines, false);
       // 同一位改了字、照片晚到：換內容就好，不再進場一次
-      const who = introWho({ id, kind }), again = entered === who;
-      entered = who;
       wall.play(`intro${who}${name}${brand}`, again ? body : enter(kind, body), true);
       return;
     }

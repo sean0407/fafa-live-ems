@@ -5,7 +5,7 @@ import { lengthLabel, sizeLabel } from './rescue-store';
 import { useSound } from './sound';
 
 /** 多久還播不出來就放棄，改放介紹頁 */
-const START_MS = 4_000;
+const START_MS = 3_000;
 
 /**
  * 出場影片（AC-ENT-06）：那一頁放上大螢幕時從頭播一次，播完停在介紹頁。播不出來就直接是介紹頁。
@@ -45,12 +45,28 @@ export function ClipPlayer({ clip, on, cue, onState }: {
     const give = () => { if (!stop) setDone(true); };
     v.muted = silent.current;
     // 瀏覽器還不讓出聲：先靜音播，有人在這個視窗點過之後就有聲音
+    const from = v.currentTime;
     v.play().catch((e: Error) => { if (stop) return; if (e.name !== 'NotAllowedError') { give(); return; } v.muted = true; v.play().catch(give); });
-    const timer = setTimeout(() => { if (v.paused || v.readyState < 3) give(); }, START_MS);
-    return () => { stop = true; clearTimeout(timer); };
+    const timer = setTimeout(() => { if (v.currentTime === from) give(); }, START_MS);
+    // 鍵盤的媒體鍵按停了：接著播，只有控台能換畫面
+    const again = () => { if (!stop && !v.ended) v.play().catch(() => undefined); };
+    v.addEventListener('pause', again);
+    return () => { stop = true; clearTimeout(timer); v.removeEventListener('pause', again); };
   }, [run]);
-  return <video ref={ref} className="stage-rescue" data-on={state === 'play' || undefined} data-testid="stage-clip" data-intro={clip.id} src={clip.url} playsInline muted preload="auto" tabIndex={-1} aria-hidden="true"
+  return <video ref={ref} className="stage-rescue" data-on={state === 'play' || undefined} data-wait={state === 'wait' || undefined} data-testid="stage-clip" data-intro={clip.id} src={clip.url} playsInline muted preload="auto" tabIndex={-1} aria-hidden="true"
     onPlaying={() => setPlaying(true)} onEnded={() => setDone(true)} onError={() => setDone(true)} />;
+}
+
+/** 處理時按鈕會停用、焦點會掉：處理完還給同一列的按鈕（data-back） */
+export function useFocusBack(busy: string | null) {
+  const box = useRef<HTMLDivElement>(null);
+  const was = useRef<string | null>(null);
+  useEffect(() => {
+    const id = was.current;
+    was.current = busy;
+    if (busy === null && id !== null && document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-back="${id}"], [data-back=""]`)?.focus({ preventScroll: true });
+  }, [busy]);
+  return box;
 }
 
 /** 每一位的影片：控台的「出場」與舞台右下角用同一塊。 */
@@ -58,9 +74,11 @@ export function ClipCard({ intros, shelf, where }: { intros: StageIntro[]; shelf
   const input = useRef<HTMLInputElement>(null);
   const target = useRef('');
   const { items, busy, error } = shelf;
+  const box = useFocusBack(busy);
   return (
-    <div className="stack clip-card" data-testid="clip-card">
+    <div ref={box} className="stack clip-card" data-testid="clip-card">
       <input ref={input} type="file" accept="video/*" hidden data-testid="clip-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void shelf.put(target.current, f); }} />
+      <p className="sr-only" role="status">{busy !== null ? '正在檢查影片' : ''}</p>
       <ul className="clip-list">
         {intros.map((i) => {
           const clip = items?.find((c) => c.id === i.id);
@@ -71,7 +89,7 @@ export function ClipCard({ intros, shelf, where }: { intros: StageIntro[]; shelf
                 <span className="muted">{clip ? `${clip.name}・${lengthLabel(clip.seconds)}・${sizeLabel(clip.size)}` : '沒有影片'}</span>
               </div>
               <div className="row">
-                <button type="button" disabled={busy !== null || !items} aria-label={`${clip ? '換掉' : '選'} ${i.name} 的影片`} onClick={() => { target.current = i.id; input.current?.click(); }}>{busy === i.id ? '處理中…' : clip ? '換一支…' : '選影片…'}</button>
+                <button type="button" data-back={i.id} disabled={busy !== null || !items} aria-label={`${clip ? '換掉' : '選'} ${i.name} 的影片`} onClick={() => { target.current = i.id; input.current?.click(); }}>{busy === i.id ? '處理中…' : clip ? '換一支…' : '選影片…'}</button>
                 {clip && <button type="button" disabled={busy !== null} aria-label={`移除 ${i.name} 的影片`} onClick={() => void shelf.remove(i.id)}>移除</button>}
               </div>
               {error?.id === i.id && <p className="error" role="alert" style={{ margin: 0 }}>{error.text}</p>}

@@ -105,7 +105,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
     const until = Date.now() + 10_000;
     const seen: string[] = [];
     const look = () => {
-      const box = document.querySelector('[data-testid="stage-panel"]');
+      const box = document.querySelector('[data-testid="stage-intro"]');
       const photo = document.querySelector('.stage-frame .intro-photo');
       const img = photo?.matches('img') ? photo as HTMLImageElement : photo?.querySelector('img');
       const now = box?.textContent?.includes('林美華') ? (img?.complete && img.naturalWidth > 0 ? '新的' : '新的，照片還沒好') : box?.textContent?.includes('勁舞社') ? '上一頁' : `別的（${document.querySelector('[data-testid="stage-scene"]')?.getAttribute('data-scene')}）`;

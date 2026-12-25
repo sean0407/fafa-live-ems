@@ -94,7 +94,9 @@ function playOwn(ctx: AudioContext, id: string, url: string, from: number, gain:
   // 瀏覽器還沒讓這台出聲：等有人點過再開始
   const go = () => { if (!over && ctx.state === 'running' && el.paused) el.play().catch((e: Error) => { if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') broke(); }); };
   el.onerror = broke;
-  ctx.addEventListener('statechange', go);
+  // 瀏覽器這次不讓出聲、鍵盤的媒體鍵按停了：有人點一下就再試，被按停的馬上接著放
+  const events: [EventTarget, string][] = [[ctx, 'statechange'], [window, 'pointerdown'], [window, 'keydown'], [el, 'pause']];
+  for (const [who, what] of events) who.addEventListener(what, go);
   go();
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
@@ -102,7 +104,7 @@ function playOwn(ctx: AudioContext, id: string, url: string, from: number, gain:
     end: (secs, done) => {
       over = true;
       clearTimeout(timer);
-      timer = setTimeout(() => { ctx.removeEventListener('statechange', go); el.onerror = null; el.pause(); el.removeAttribute('src'); src.disconnect(); done(); }, secs * 1000);
+      timer = setTimeout(() => { for (const [who, what] of events) who.removeEventListener(what, go); el.onerror = null; el.pause(); el.removeAttribute('src'); src.disconnect(); done(); }, secs * 1000);
     },
   };
 }

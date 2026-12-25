@@ -147,5 +147,5 @@ export function pinTo(w: number, h: number, [a, b, c, d]: readonly [number, numb
 /** 宴會廳配合出場的燈與掌聲（秒）。減少動態時都沒有，直接是最後的樣子。 */
 export const introMood = (kind: ShowIntro['kind'], still: boolean): { sweep: boolean; cheer: number } =>
   still ? { sweep: false, cheer: 0 } : { sweep: kind === 'show', cheer: kind === 'host' ? 2.5 : 4.5 };
-/** 是不是換了一位上台：同一位改了字、照片晚到，換內容就好，不再進場一次。before 是上一次的回傳值，中間換過畫面就給空字串。 */
-export const introWho = (i: Pick<ShowIntro, 'id' | 'kind'>): string => `${i.id}:${i.kind}`;
+/** 是不是換了一位上台：同一位改了字、照片晚到，換內容就好，不再進場一次；中間換過別的畫面（空字串）就再進場。before 是上一次的回傳值，中間換過畫面就給空字串。 */
+export const introWho = (s: Pick<Show, 'view' | 'intro'>): string => (s.view === 'intro' && s.intro ? `${s.intro.id}:${s.intro.kind}` : '');

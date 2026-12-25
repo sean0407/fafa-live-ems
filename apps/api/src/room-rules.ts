@@ -29,6 +29,8 @@ export interface Attachment {
   shown?: StageShown;
   /** 舞台最後一次說話（打招呼、回報）的時間（epoch 毫秒） */
   saidAt?: number;
+  /** 這台舞台自己的音樂清單在房間的狀態裡是哪一份（清單太長，放不進這裡） */
+  songsBy?: string;
   /** 分片房間的編號（只有 RoomShard 的連線有） */
   shard?: number;
   /** 連線憑證到期時間（epoch 秒） */

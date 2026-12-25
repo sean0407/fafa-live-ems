@@ -216,7 +216,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await consolePage.getByTestId('intro-next').click();
   await expect(stage.getByTestId('stage-clip')).toHaveAttribute('data-on', 'true');
   await expect(stage.getByTestId('stage-clip')).not.toHaveAttribute('data-on', 'true', { timeout: 15_000 });
-  await expect(stage.getByTestId('stage-panel')).toContainText('主持人甲');
+  await expect(stage.getByTestId('stage-intro')).toContainText('主持人甲');
   await openTab(consolePage, 'gear');
   await consolePage.getByRole('button', { name: '全黑', exact: true }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'blackout');

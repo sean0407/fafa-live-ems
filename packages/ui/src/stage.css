@@ -187,7 +187,9 @@
 
 /* 救場影片：蓋住整個畫框，只留標示在上面。沒真的播出來之前是透明的，底下是「稍候片刻」 */
 .stage-rescue { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
-.stage-rescue[data-on] { opacity: 1; visibility: visible; }
+.stage-rescue[data-on], .stage-rescue[data-wait] { opacity: 1; visibility: visible; }
+/* 出場影片馬上要播：先是黑的，不讓介紹頁閃一下 */
+.stage-rescue[data-wait] { transition: none; }
 /* 稍候片刻後面一直跳的三個點 */
 .hold-dots { display: inline-flex; gap: .5em; margin-left: .7em; vertical-align: middle; }
 .hold-dots i { width: .42em; height: .42em; border-radius: 50%; background: currentColor; animation: hold-dot 1.4s infinite ease-in-out; }

@@ -52,8 +52,8 @@ interface RoomState {
   introLast?: IntroLast;
   /** 背景音樂（AC-BGM-04）：控台調過才有 */
   music?: MusicState;
-  /** 舞台那台電腦上自己的音樂（AC-BGM-08）：只有代號和名稱 */
-  songs?: OwnSong[];
+  /** 每一台舞台上自己的音樂（AC-BGM-08）：只有代號和名稱 */
+  songs?: { by: string; v: OwnSong[] }[];
   /** 已經開放報到；openTold：每一個分片都送到了 */
   open?: true;
   openTold?: true;
@@ -268,15 +268,16 @@ export class EventRoom extends DurableObject<Env> {
       }
       if (ws.readyState !== WebSocket.OPEN) return;
       // 換憑證時再打一次招呼：這台回報過的畫面還是它的（上面等資料庫時可能又回報過，拿最新的）
-      const was = (ws.deserializeAttachment() as Attachment).shown;
-      if (was && next.role === 'stage') next.shown = was;
+      const was = ws.deserializeAttachment() as Attachment;
+      if (was.shown && next.role === 'stage') next.shown = was.shown;
+      if (was.songsBy && next.role === 'stage') next.songsBy = was.songsBy;
       if (next.role === 'stage') next.saidAt = Date.now();
       ws.serializeAttachment(next);
       const { s: scene, ...which } = sceneOf(state, next.role);
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const } : next.role === 'console' ? { stages: this.stagesNow(), ...(state.songs ? { songs: state.songs } : {}), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const, songs: [] } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -308,13 +309,14 @@ export class EventRoom extends DurableObject<Env> {
 
     if (msg.t === 'songs') {
       if (att.role !== 'stage') { this.fail(ws, 'forbidden'); return; }
-      const songs = toOwnSongs(msg.v) ?? [];
-      // 有兩台舞台時，沒放音樂的那一台不會把另一台的清單清掉
-      if (songs.length === 0 && this.stagesNow(ws).length > 0) return;
-      if (JSON.stringify(state.songs ?? []) === JSON.stringify(songs)) return;
-      state.songs = songs;
-      await this.ctx.storage.put('state', state);
-      this.broadcastLocal({ t: 'songs', v: songs }, ['console']);
+      const now = ws.deserializeAttachment() as Attachment;
+      const by = now.songsBy ?? crypto.randomUUID().slice(0, 8);
+      ws.serializeAttachment({ ...now, songsBy: by, saidAt: Date.now() });
+      // 不在了的舞台那一份順便丟掉
+      const here = this.liveStages(ws).map((a) => a.songsBy);
+      const next = [...(state.songs ?? []).filter((s) => s.by !== by && here.includes(s.by)), { by, v: toOwnSongs(msg.v) ?? [] }];
+      if (JSON.stringify(next) !== JSON.stringify(state.songs)) { state.songs = next; await this.ctx.storage.put('state', state); }
+      this.tellSongs();
       return;
     }
 
@@ -1268,22 +1270,39 @@ export class EventRoom extends DurableObject<Env> {
     return mergeDevices(live, (await this.ctx.storage.get<RoomDevice[]>('left')) ?? [], Date.now());
   }
 
-  /** 連著的每一台舞台現在在放什麼。太久沒回應的（睡著了、拔網路）不算連著。 */
-  private stagesNow(gone?: WebSocket): (StageShown | null)[] {
+  /** 連著的舞台。太久沒回應的（睡著了、拔網路）不算連著。 */
+  private liveStages(gone?: WebSocket): Attachment[] {
     const now = Date.now();
-    const out: (StageShown | null)[] = [];
+    const out: Attachment[] = [];
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === gone || ws.readyState !== WebSocket.OPEN) continue;
       const att = ws.deserializeAttachment() as Attachment | null;
       if (att?.role !== 'stage' || !canReceive(att, Math.floor(now / 1000))) continue;
       if (now - Math.max(att.openedAt, att.saidAt ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0) > HOST_QUIET_MS) continue;
-      out.push(att.shown ?? null);
+      out.push(att);
     }
     return out;
+  }
+  /** 連著的每一台舞台現在在放什麼 */
+  private stagesNow(gone?: WebSocket): (StageShown | null)[] { return this.liveStages(gone).map((a) => a.shown ?? null); }
+  /** 連著的舞台上自己的音樂，合在一起。都斷線時照最後知道的：閃斷一下不會整份不見 */
+  private songsNow(state: RoomState | null, gone?: WebSocket): OwnSong[] {
+    const here = this.liveStages(gone).flatMap((a) => a.songsBy ?? []);
+    const all = (state?.songs ?? []).filter((s) => here.length === 0 || here.includes(s.by)).flatMap((s) => s.v);
+    return all.filter((s, i) => all.findIndex((x) => x.id === s.id) === i);
+  }
+  private songsTold = '';
+  private tellSongs(gone?: WebSocket): void {
+    const v = this.songsNow(this.state, gone);
+    const key = JSON.stringify(v);
+    if (key === this.songsTold) return;
+    this.songsTold = key;
+    this.broadcastLocal({ t: 'songs', v }, ['console']);
   }
   /** 有變才告訴控台 */
   private stagesTold = '';
   private tellStages(gone?: WebSocket): void {
+    if (this.state?.songs) this.tellSongs(gone);
     const v = this.stagesNow(gone);
     const key = JSON.stringify(v);
     if (key === this.stagesTold) return;
