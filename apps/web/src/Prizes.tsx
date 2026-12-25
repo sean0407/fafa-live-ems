@@ -3,7 +3,7 @@ import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
-import { IMAGE_ACCEPT, makePrizeImage } from './image';
+import { IMAGE_ACCEPT, makePrizeImage } from '@fafa/ui/image';
 import { Help } from './Help';
 import { PrizePreview, useEligible, useReorder } from './Previews';
 

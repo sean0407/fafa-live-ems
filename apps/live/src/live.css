@@ -98,7 +98,13 @@
 
 /* 出場的清單：一位一列，照後台的順序 */
 .con-intros { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-.con-intros li { min-width: 0; }
+.con-intros li { min-width: 0; display: flex; gap: 8px; }
+.intro-edit { flex: none; padding-inline: 12px; }
+.side .intro-kinds { display: flex; gap: 8px; }
+.side .intro-kinds button { flex: 1 1 0; min-width: 0; padding-inline: 4px; font-weight: 700; white-space: nowrap; }
+.side .intro-kinds button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+.side .prize-form input { width: 100%; min-width: 0; box-sizing: border-box; }
+.intro-thumb { width: 96px; height: 64px; object-fit: cover; border-radius: 6px; }
 .scene-intro { width: 100%; min-width: 0; min-height: 48px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 8px; padding: 6px 14px; text-align: left; line-height: 1.3; }
 .scene-intro-n { min-width: 1.4em; font-family: var(--f-num); font-weight: 700; }
 .scene-intro > :is(.scene-intro-name, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

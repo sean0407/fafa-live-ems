@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
+import { INTRO_LIMIT } from '@fafa/core';
 import type { IntroLast, StageIntro } from '@fafa/protocol';
+import type { IntroDraft, IntroForm } from '@fafa/ui/intro-form';
 import { INTRO_LABELS } from '@fafa/ui/stage-intro';
+import { hostPost } from './token';
 import { WorkPanel } from './Work';
 
 /** 上一位放過的是誰、排在第幾（那一頁後來被刪掉時，從那個位置接下去）、什麼時候放的 */
@@ -43,9 +46,27 @@ export function useIntroSeen(eventId: string, list: StageIntro[], on: string | n
   return latestSeen(list, seen, room);
 }
 
-/** 控台的「出場」分頁（AC-ENT-01、03）：大按鈕是下一位，右邊照後台排的順序，也可以直接點要放的那一位。 */
-export function IntroPanel({ show, list, on, seen, disabled, pick }: { show: boolean; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void }) {
+/**
+ * 控台的「出場」分頁（AC-ENT-01、03）：大按鈕是下一位，右邊照後台排的順序，也可以直接點要放的那一位。
+ * 臨時多一位、名字要改：這裡就能新增、修改（AC-ENT-02）；沒拿到主控的控台也可以，但放不放上大螢幕由主控決定。
+ */
+export function IntroPanel({ show, list, on, seen, disabled, pick, eventId, online, changed }: { show: boolean; eventId: string; /** 連著房間才能新增、修改 */ online: boolean; /** 存好了：重新讀清單 */ changed: () => void; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void }) {
   const next = nextIntro(list, seen);
+  const [open, setOpen] = useState<{ start: IntroDraft; Form: ComponentType<Parameters<typeof IntroForm>[0]> } | null>(null);
+  const [trouble, setTrouble] = useState('');
+  // 表單用到才下載：多數場次在後台就填好了
+  const begin = async (i: StageIntro | null) => {
+    setTrouble('');
+    try {
+      const m = await import('@fafa/ui/intro-form');
+      setOpen({ start: i ? m.introDraft(i) : m.NEW_INTRO, Form: m.IntroForm });
+    } catch { setTrouble('表單沒有載入成功。請重新整理這一頁再試一次。'); }
+  };
+  const save = async (id: string | null, body: FormData) => {
+    await hostPost(`/events/${eventId}/intros${id ? `/${id}` : ''}`, body, id ? 'PUT' : 'POST');
+    setOpen(null);
+    changed();
+  };
   return (
     <WorkPanel show={show} label="出場" testid="intro-panel">
       <div className="next">
@@ -55,7 +76,13 @@ export function IntroPanel({ show, list, on, seen, disabled, pick }: { show: boo
       </div>
       <div className="side stack">
         <h2 style={{ margin: 0 }}>出場</h2>
-        {list.length === 0 && <p className="muted" style={{ margin: 0 }}>在後台「節目」的「出場」新增，這裡馬上看得到。</p>}
+        {open && <open.Form start={open.start} save={save} cancel={() => setOpen(null)} />}
+        {!open && (!online
+          ? <p className="muted" style={{ margin: 0 }}>連上網路後才能新增或修改。</p>
+          : list.length < INTRO_LIMIT
+            ? <div className="row"><button data-testid="intro-add" onClick={() => void begin(null)}>新增出場</button></div>
+            : <p className="muted" style={{ margin: 0 }}>已經 {INTRO_LIMIT} 頁了。要加請先到後台刪除一頁。</p>)}
+        {trouble && <p className="error" role="alert" style={{ margin: 0 }}>{trouble}</p>}
         <ol className="con-intros" data-testid="con-intros">
           {list.map((i, n) => (
             <li key={i.id}>
@@ -64,6 +91,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick }: { show: boo
                 <span className="scene-intro-name">{i.name}</span>
                 <small>{[INTRO_LABELS[i.kind], i.title].filter(Boolean).join('・')}</small>
               </button>
+              {!open && online && <button className="intro-edit" onClick={() => void begin(i)} aria-label={`修改 ${i.name}`}>修改</button>}
             </li>
           ))}
         </ol>

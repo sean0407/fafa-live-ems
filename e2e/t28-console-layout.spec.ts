@@ -144,6 +144,8 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
     await expect(box.getByTestId('intro-next')).toHaveText('都出場過了');
     await expect(box.getByTestId('intro-next')).toBeDisabled();
     expect(fake.heard).toEqual(['intro', 'intro', 'intro']);
+    // 進場動畫演完再量（名稱是從放大的樣子縮到定位）
+    await page.getByTestId('stage-mini').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((x) => (x as CSSAnimation).animationName?.startsWith('intro-')).map((x) => x.finished)));
     await expectMobileLayoutOk(page);
     await shot(page, `intro-last-${width}`, true);
     // 別人把那一頁刪掉（房間回待機）：控台不再標著它
@@ -249,11 +251,76 @@ test('音樂：只能看的控台按不動，試聽還可以', async ({ page }) 
   await expect(box.locator('.listen').first()).toBeEnabled();
 });
 
-test('出場：沒有出場頁時說得出去哪裡新增；別人放上大螢幕時說得出是誰，操作區不跟著跑', async ({ page }) => {
+for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
+  test(`出場（${width} 寬）：控台當場加一位，只填名稱也行，馬上放得上大螢幕；沒存成時字還在；也能改（AC-ENT-02）`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const fake = await open(page, { intros: 2 });
+    await page.getByTestId('work-intro').click();
+    const box = page.getByTestId('intro-panel');
+    await box.getByTestId('intro-add').click();
+    const form = box.getByTestId('intro-form');
+    await form.getByRole('button', { name: '貴賓', exact: true }).click();
+    await form.getByLabel('名稱').fill('臨時嘉賓');
+    await expectMobileLayoutOk(page);
+    for (const b of await form.locator('.intro-kinds button').all()) expect((await b.boundingBox())!.height).toBeLessThan(60);
+    await shot(page, `intro-add-${width}`, true);
+    fake.room.introError = '這場活動已經結束，不能再改。';
+    await form.getByRole('button', { name: '新增', exact: true }).click();
+    await expect(form.getByRole('alert')).toHaveText('這場活動已經結束，不能再改。');
+    await expect(form.getByLabel('名稱')).toHaveValue('臨時嘉賓');
+    // 換分頁再回來，填到一半的還在
+    await page.getByTestId('work-draw').click();
+    await page.getByTestId('work-intro').click();
+    fake.room.introError = '';
+    await form.getByRole('button', { name: '新增', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(box.locator('.scene-intro-name')).toHaveText(['王小明', '勁舞社', '臨時嘉賓']);
+    await box.getByTestId('scene-intro').nth(2).click();
+    await expect(page.getByTestId('console-scene')).toHaveText('臨時嘉賓');
+    await expect(page.getByTestId('stage-mini')).toContainText('臨時嘉賓');
+    // 大螢幕正放著也能改；照片縮好才送
+    await box.getByRole('button', { name: '修改 臨時嘉賓' }).click();
+    await form.getByLabel('職稱（選填）').fill('執行長');
+    await form.getByLabel(/^照片/).setInputFiles({ name: '照片.png', mimeType: 'image/png', buffer: Buffer.from(makePng(600, 800, () => [230, 190, 90])) });
+    await expect(form.getByAltText('選好的照片')).toBeVisible();
+    await expectMobileLayoutOk(page);
+    await shot(page, `intro-edit-${width}`, true);
+    await form.getByRole('button', { name: '儲存' }).click();
+    await expect(page.getByTestId('stage-mini')).toContainText('執行長');
+    expect(fake.introForms).toEqual([['kind', 'name', 'title', 'line'], ['kind', 'name', 'title', 'line'], ['kind', 'name', 'title', 'line', 'photo']]);
+    expect(fake.heard).toEqual(['intro']);
+    await expectMobileLayoutOk(page);
+    await shot(page, `intro-edited-${width}`, true);
+  });
+}
+
+test('出場：只能看的控台也能新增，放不放由主控決定；斷線時說要連上網路，回來後照樣能加；滿 20 頁說得出怎麼辦', async ({ page, context }) => {
+  const fake = await open(page, { holder: 'other', intros: 1 });
+  await page.getByTestId('work-intro').click();
+  const box = page.getByTestId('intro-panel');
+  await box.getByTestId('intro-add').click();
+  await box.getByLabel('名稱').fill('臨時嘉賓');
+  await box.getByRole('button', { name: '新增', exact: true }).click();
+  await expect(box.getByTestId('scene-intro')).toHaveCount(2);
+  await expect(box.getByTestId('scene-intro').nth(1)).toBeDisabled();
+  await expect(box.getByTestId('intro-add')).toBeEnabled();
+  fake.drop();
+  await expect(box).toContainText('連上網路後才能新增或修改。');
+  await expect(box.getByRole('button', { name: /^修改/ })).toHaveCount(0);
+  fake.back();
+  await expect(box.getByTestId('intro-add')).toBeVisible({ timeout: 20_000 });
+  const full = await context.newPage();
+  await open(full, { intros: 20 });
+  await full.getByTestId('work-intro').click();
+  await expect(full.getByTestId('intro-panel')).toContainText('已經 20 頁了。要加請先到後台刪除一頁。');
+});
+
+test('出場：沒有出場頁時就在這裡新增；別人放上大螢幕時說得出是誰，操作區不跟著跑', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page, { intros: 0 });
   await page.getByTestId('work-intro').click();
-  await expect(page.getByTestId('intro-panel')).toContainText('在後台「節目」的「出場」新增');
+  await expect(page.getByTestId('intro-next')).toHaveText('還沒有出場頁');
+  await expect(page.getByTestId('intro-add')).toBeEnabled();
   const next = await page.context().newPage();
   await next.setViewportSize({ width: 1366, height: 768 });
   const fake = await open(next, { intros: 3, images: 2 });

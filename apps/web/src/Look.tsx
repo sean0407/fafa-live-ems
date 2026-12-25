@@ -3,7 +3,7 @@ import { claimWebFont, defaultPrimary, lookColors, normalizeHex, popColor, SCENE
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
-import { IMAGE_ACCEPT, makeBackground, makeLogo } from './image';
+import { IMAGE_ACCEPT, makeBackground, makeLogo } from '@fafa/ui/image';
 import { Help } from './Help';
 import { StageHall } from '@fafa/ui/stage-hall';
 import { StandbySheet } from '@fafa/ui/stage-box';

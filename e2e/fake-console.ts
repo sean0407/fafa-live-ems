@@ -31,7 +31,7 @@ interface FakePrize { id: string; name: string; kind: string; animation: string;
 export interface FakeOptions { /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; shown: unknown[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -77,7 +77,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   /** 舞台回報過的畫面 */
   const shown: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
-  const room = { deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const introForms: string[][] = [];
+  const room = { /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -158,6 +159,19 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (path.endsWith('/room-token')) return json({ token: `${b64({ x: Math.floor(Date.now() / 1000) + 600 })}.sig` });
     if (path.startsWith('/api/look/')) return json({ name, look });
     if (path.endsWith('/checkin/board')) return json({ total: people, checkedIn: Math.round(people * 0.8), missingTotal: 57, departments: [...new Set(['業務部', '研發一處', '財務部', person(0).d])].map((d) => ({ name: d, total: 60, checkedIn: 41 })), missing: Array.from({ length: 57 }, (_, i) => ({ name: person(i).n, employeeNo: `A${1000 + i}`, department: person(i).d, table: `第 ${(i % 24) + 1} 桌` })) });
+    // 控台當場新增、修改出場頁：存進清單，房間通知大家重新讀
+    const intro = /^\/api\/events\/[^/]+\/intros(?:\/([0-9a-f-]{36}))?$/.exec(path);
+    if (intro && ['POST', 'PUT'].includes(route.request().method())) {
+      const form = await new Response(new Uint8Array(route.request().postDataBuffer()!), { headers: { 'content-type': route.request().headers()['content-type']! } }).formData();
+      introForms.push([...form.keys()]);
+      if (room.introError) return json({ error: room.introError }, 400);
+      const text = (k: string) => String(form.get(k) ?? '');
+      const v = { kind: text('kind') as 'host', name: text('name'), title: text('title'), line: text('line'), ...(form.has('photo') ? { photo: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' } : {}) };
+      const old = intros.find((x) => x.id === intro[1]);
+      if (old) Object.assign(old, v); else intros.push({ id: fakeIntro(intros.length), photo: null, ...v });
+      send({ t: 'images' });
+      return json({ intros });
+    }
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
     return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);
@@ -168,5 +182,5 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const say = (m: unknown) => { const v = m as { t: string; s: string; i?: string }; if (v.t === 'scene') { scene = v.s; image = v.i; } send(m); };
   /** 網路回來：下次重連就連得上 */
   const back = () => { cut = false; };
-  return { welcome, drop, back, say, heard, lastMusic, shown, room };
+  return { welcome, drop, back, say, heard, lastMusic, introForms, shown, room };
 }

@@ -149,15 +149,17 @@ test('舞台按救場時回報是哪一輪；還沒開始轉的不算', async ({
   await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
   await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   const press = async () => { await page.mouse.move(600, 300); await page.mouse.move(640, 340); await page.getByTestId('stage-rescue-toggle').click(); };
+  // 有沒有聲音看那台電腦，這裡只看畫面
+  const last = () => ({ ...(fake.shown.at(-1) as object), snd: undefined, bgm: undefined });
   const prize = { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
   fake.say({ t: 'scene', s: 'draw' });
   fake.say({ t: 'draw', d: { phase: 'ready', prize, count: 1, eligible: 9 } });
   await press();
-  await expect.poll(() => fake.shown.at(-1)).toEqual({ s: 'hold' });
+  await expect.poll(() => last()).toEqual({ s: 'hold' });
   fake.say({ t: 'draw', d: { phase: 'spinning', prize, count: 1, id: 'd1', seq: 1, round: 1, sample: ['王小明'] } });
-  await expect.poll(() => fake.shown.at(-1)).toEqual({ s: 'draw' });
+  await expect.poll(() => last()).toEqual({ s: 'draw' });
   await press();
-  await expect.poll(() => fake.shown.at(-1)).toEqual({ s: 'hold', held: 'd1' });
+  await expect.poll(() => last()).toEqual({ s: 'hold', held: 'd1' });
 });
 
 test('審查回歸：名稱很長時紅字提醒還是看得到；舞台還停在上一張圖片也會說', async ({ context }) => {

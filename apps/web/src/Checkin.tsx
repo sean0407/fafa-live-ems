@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, download, upload } from './supabase';
-import { IMAGE_ACCEPT, makeSeatmap } from './image';
+import { IMAGE_ACCEPT, makeSeatmap } from '@fafa/ui/image';
 import type { Look } from '@fafa/core';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';

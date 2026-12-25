@@ -47,15 +47,16 @@ export async function fetchRoomToken(eventId: string, role: 'console' | 'stage')
   return body.token;
 }
 
-/** 用主辦的登入呼叫後台 API（控台的報到看板）。 */
-export async function hostPost<T>(path: string, body: unknown): Promise<T> {
+/** 用主辦的登入呼叫後台 API（控台的報到看板、出場頁）。FormData 照原樣送（照片）。 */
+export async function hostPost<T>(path: string, body: unknown, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   const { data, error } = await (await supabase()).auth.getSession();
   if (!data.session && (error || !navigator.onLine)) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' });
   if (!data.session) throw new Error('請先在後台登入，再重新整理這一頁。');
+  const form = body instanceof FormData;
   const res = await netFetch(`/api${path}`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${data.session.access_token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+    method,
+    headers: { authorization: `Bearer ${data.session.access_token}`, ...(form ? {} : { 'content-type': 'application/json' }) },
+    body: form ? body : JSON.stringify(body),
   });
   const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!res.ok || !json) throw Object.assign(new Error(json?.error ?? '讀取失敗，請稍後再試。'), { status: res.status });

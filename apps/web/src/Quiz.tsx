@@ -7,7 +7,7 @@ import {
 import { ApiError, api, download, upload } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
-import { IMAGE_ACCEPT, makePrizeImage } from './image';
+import { IMAGE_ACCEPT, makePrizeImage } from '@fafa/ui/image';
 import { readTable } from './RosterImport';
 import { Help } from './Help';
 import { QuestionPreview, useReorder } from './Previews';

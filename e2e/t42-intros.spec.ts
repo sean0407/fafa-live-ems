@@ -37,6 +37,8 @@ async function openLive(context: BrowserContext, page: Page) {
 const panel = (stage: Page) => stage.locator('.stage-panel');
 /** 舞台正在放哪一首背景音樂（曲子的代號；安靜時是空的） */
 const playing = (stage: Page) => expect(stage.locator('[data-bgm]'));
+/** 控台上的一首曲子（推薦的後面多了「推薦」兩個字） */
+const track = (page: Page, name: string) => page.locator('.con-track').filter({ hasText: new RegExp(`^${name}(推薦)?$`) });
 const photoReady = (stage: Page) => stage.locator('.stage-frame .intro-photo').evaluate((el) => { const i = (el.matches('img') ? el : el.querySelector('img')) as HTMLImageElement; return i.complete && i.naturalWidth > 0; });
 
 test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 → 手機只說請看大螢幕 → 刪掉正在放的那一頁回待機（AC-ENT-01、02、03）', async ({ browser }) => {
@@ -83,7 +85,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await playing(stage).toHaveAttribute('data-bgm', '');
   await consolePage.getByTestId('music-play').click();
   await playing(stage).toHaveAttribute('data-bgm', 'spotlight');
-  await consolePage.getByTestId('con-tracks').getByRole('button', { name: '搶答', exact: true }).click();
+  await track(consolePage, '搶答').click();
   await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   // 後台指定下一位的曲子：開著的控台與舞台馬上照新的
   await openAdmin(page, 'music');
@@ -121,6 +123,22 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(panel(stage)).toContainText('感謝大家這一年的努力');
   await expect(next).toHaveText('都出場過了');
 
+  // 臨時多一位：在控台加一頁、放上大螢幕，再放回剛剛那一頁（AC-ENT-02）
+  await consolePage.getByTestId('intro-add').click();
+  const quick = consolePage.getByTestId('intro-form');
+  await quick.getByLabel('名稱').fill('臨時嘉賓');
+  await quick.getByLabel(/^照片/).setInputFiles(portrait(120, 200, 160));
+  await expect(quick.getByAltText('選好的照片')).toBeVisible();
+  await quick.getByRole('button', { name: '新增', exact: true }).click();
+  await expect(names).toHaveText(['陳大文', '勁舞社', '林美華', '臨時嘉賓']);
+  await expect(next).toHaveText('下一位臨時嘉賓');
+  await next.click();
+  await expect(panel(stage)).toContainText('臨時嘉賓');
+  await expect.poll(() => photoReady(stage)).toBe(true);
+  await consolePage.getByTestId('scene-intro').nth(2).click();
+  await expect(panel(stage)).toContainText('林美華');
+  await expect(next).toHaveText('下一位臨時嘉賓');
+
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'intro');
   await expect(phonePage.getByTestId('attendee-scene')).toHaveText('請看大螢幕。');
   await expectMobileLayoutOk(phonePage);
@@ -133,7 +151,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await consolePage.reload();
   await expect(consolePage.getByTestId('console-scene')).toHaveText('林美華');
   await openTab(consolePage, 'intro');
-  await expect(consolePage.getByTestId('intro-next')).toHaveText('都出場過了');
+  await expect(consolePage.getByTestId('intro-next')).toHaveText('下一位臨時嘉賓');
 
   // 只有主控能換；舞台的憑證、不存在的、格式不對的都不行
   const ids = (await dbAdmin('select id from intros where event_id = $1 order by position', [eventId])).map((r) => r.id as string);
@@ -160,7 +178,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await expect(panel(stage)).toContainText(eventName);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('待機');
-  await expect(names).toHaveText(['陳大文', '勁舞社']);
+  await expect(names).toHaveText(['陳大文', '勁舞社', '臨時嘉賓']);
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'standby');
   for (const c of [organizer, phone]) await c.close();
 });
@@ -204,7 +222,7 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   await expect.poll(() => photoReady(stage)).toBe(true);
   await playing(stage).toHaveAttribute('data-bgm', 'triumph');
   await openTab(consolePage, 'music');
-  await consolePage.getByTestId('con-tracks').getByRole('button', { name: '搶答', exact: true }).click();
+  await track(consolePage, '搶答').click();
   await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   // 兩個視窗都重開：現在是哪一頁還在
   await consolePage.reload();

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { STAGE_IMAGE_LIMIT, STAGE_IMAGE_NAME_MAX } from '@fafa/core';
 import { api } from './supabase';
 import { useAsync } from './hooks';
-import { IMAGE_ACCEPT, makeStageImage } from './image';
+import { IMAGE_ACCEPT, makeStageImage } from '@fafa/ui/image';
 import { Help } from './Help';
 
 interface StageImage { id: string; name: string; image: string }
