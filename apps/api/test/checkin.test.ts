@@ -103,7 +103,7 @@ describe('個人碼（AC-CHK-02）', () => {
     expect((await call('POST', `/api/a/${ev.code}/session`, { body: { code: personalCodeFromScan(old) } })).status).toBe(200);
 
     const res = await api('POST', `/api/events/${ev.id}/codes/regenerate`);
-    expect(res.json).toEqual({ ok: true, count: 1 });
+    expect(res.json).toEqual({ ok: true, count: 1, closed: true });
     expect((await call('POST', `/api/a/${ev.code}/session`, { body: { code: personalCodeFromScan(old) } })).status).toBe(404);
     expect((await scan(token, old)).json).toEqual({ result: 'not_found' });
 
