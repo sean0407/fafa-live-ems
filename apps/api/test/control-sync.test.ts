@@ -50,6 +50,8 @@ class Offline {
   constructor(readonly ev: string, readonly base: OfflineBase, public epoch: number, readonly quizzes: BaseQuiz[] = [], device = A) {
     this.tag = controlDeviceTag(ev, device);
   }
+  /** 這台電腦的時鐘差多少毫秒 */
+  shift(ms: number) { this.clock += ms; }
   state() { return replayControl(this.base, this.records, this.quizzes); }
   add(kind: ControlKind, data: Record<string, unknown>) {
     this.clock += 1;
@@ -564,6 +566,70 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     await reportOffline(ev);
     expect((await admin<{ v: number }>('select app.reconcile_rescan($1) as v', [ev]))[0]!.v).toBe(0);
     expect((await items(ev))[0]).toMatchObject({ kind: 'offline_check', status: 'cleared' });
+  }, 60_000);
+
+  it('控台電腦的時鐘差很多：補報離線與上傳時照當下的差換算，不會列成沒有切換離線；先後照實際的時間', async () => {
+    for (const diff of [-2 * 3600_000, 2 * 3600_000]) {
+      const { ev, epoch } = await makeEvent(`時鐘差 ${diff}`, 4);
+      // 活動早就建立了（時間會被收在活動建立之後，不能靠它蓋掉時鐘的差）
+      await admin("update events set created_at = now() - interval '3 days' where id = $1", [ev]);
+      const p = await prize(ev, '頭獎', 1);
+      const { off } = await offlineOf(ev);
+      await admin("delete from audit_log where event_id = $1 and action = 'offline.enter'", [ev]).catch(() => admin("update audit_log set action = 'test.hidden' where event_id = $1 and action = 'offline.enter'", [ev]));
+      const deviceNow = () => Date.now() + diff;
+      const since = new Date(deviceNow() - 60_000).toISOString();
+      const set = await live(ev, 'offline/set', { on: true, source: 'synced', epoch, since, now: deviceNow() });
+      expect(set.status, JSON.stringify(set.json)).toBe(200);
+      const at = Date.parse((set.json.offline as { since: string }).since);
+      expect(Math.abs(Date.now() - 60_000 - at)).toBeLessThan(10_000);
+      off.shift(diff);
+      off.round(p);
+      const r = await live(ev, 'offline/upload', { records: off.records, now: deviceNow() });
+      expect(r.json).toMatchObject({ added: 2, open: 0 });
+      const [d] = await admin<{ off: number }>('select extract(epoch from (now() - started_at))::float as off from draws where event_id = $1', [ev]);
+      expect(Math.abs(d!.off)).toBeLessThan(30);
+    }
+  }, 60_000);
+
+  it('時鐘只快幾秒就補報離線：收在現在，不會被退回', async () => {
+    const { ev, epoch } = await makeEvent('時鐘快幾秒', 2);
+    const since = new Date(Date.now() + 20_000).toISOString();
+    const set = await live(ev, 'offline/set', { on: true, source: 'synced', epoch, since, now: Date.now() + 25_000 });
+    expect(set.status, JSON.stringify(set.json)).toBe(200);
+  }, 60_000);
+
+  it('主控被接手之後才上傳：同一輪只列「被接手」，不再多列一筆沒有切換離線', async () => {
+    const { ev } = await makeEvent('接手後只列一筆', 4);
+    const p = await prize(ev, '頭獎', 1);
+    const { off } = await offlineOf(ev);
+    await admin("update audit_log set action = 'test.hidden' where event_id = $1 and action = 'offline.enter'", [ev]);
+    off.round(p);
+    await ok(ev, 'control/take', { expect: off.epoch }, B);
+    await upload(ev, off.records);
+    expect((await items(ev)).filter((i) => i.status === 'open').map((i) => i.kind)).toEqual(['stale_epoch']);
+  }, 60_000);
+
+  it('得獎者被移出名單又補回（同一個員工編號與姓名）：自動結案；編號換了人就照樣列', async () => {
+    const { ev, ids } = await makeEvent('移除又補回', 1);
+    const p = await prize(ev, '頭獎', 1);
+    const { off } = await offlineOf(ev);
+    off.round(p);
+    expect((await upload(ev, off.records)).json).toMatchObject({ added: 2, open: 0 });
+    // 沒有報到紀錄的人才能移除
+    await admin('delete from checkin_events where event_id = $1', [ev]);
+    await admin('delete from attendees where id = $1', [ids[0]]);
+    const rescan = async () => (await admin<{ v: number }>('select app.reconcile_rescan($1) as v', [ev]))[0]!.v;
+    expect(await rescan()).toBe(1);
+    const [item] = await items(ev);
+    expect(item).toMatchObject({ kind: 'removed_winner', status: 'open' });
+    const back = (name: string) => admin<{ id: string }>("select app.attendee_insert($1, $2, jsonb_build_object('name', $4::text, 'employee_no', 's1', 'category', 'employee', 'lottery_eligible', true), 'manual', $3, null) as id", [orgId, ev, owner.id, name]);
+    const [other] = await back('另一位');
+    expect(await rescan()).toBe(1);
+    await admin('delete from attendees where id = $1', [other!.id]);
+    await back('來賓1');
+    // 畫面還是舊的就按作廢：先重算，已經解決的不作廢人
+    expect((await decide(ev, item!.id, false)).json).toEqual({ status: 'cleared' });
+    expect(await admin('select count(*)::int as n from winners where event_id = $1 and not app.winner_voided(id)', [ev])).toEqual([{ n: 1 }]);
   }, 60_000);
 
   it('線上開始、還沒揭曉就斷線，離線時整輪取消：回線後那一輪是取消，不能再揭曉，舞台跟著收掉', async () => {
