@@ -20,7 +20,7 @@ import type { QuizCommandResult, QuizShowResult, QuizStartResult, TeamCommandRes
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
-import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
+import type { AssetKind, EventSummary, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
@@ -2075,6 +2075,15 @@ orgScoped.get('/events/:id/ready', async (c) => {
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.event_ready($1) as v', [id]));
   if (!row?.v) return err(NO_EVENT, 404);
   return c.json(row.v);
+});
+
+/** 活動成果與抽獎說明（給老闆、給員工看的一頁）：只有統計與規則，沒有姓名、員工編號。看得到名單的人都看得到。 */
+orgScoped.get('/events/:id/summary', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: EventSummary | null }>('select app.event_summary($1) as v', [id]));
+  if (!row?.v) return err(NO_EVENT, 404);
+  return noStore(c.json(row.v));
 });
 
 /** 顧場畫面：每一台控台、舞台、報到站現在怎麼樣，最近的錯誤。房間問不到時照樣回報到站與錯誤（room: false）。 */
