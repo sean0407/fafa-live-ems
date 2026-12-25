@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
 import { fakeAdmin, serveAdmin } from './fake-admin';
 import { expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
-import { drawAnyway, SCENE_ON } from './scene-on';
+import { drawAnyway, neverSlow, SCENE_ON } from './scene-on';
 import { measure } from './stage-measure';
 
 // 現場大螢幕的立體場景（宴會廳、摸彩箱、LED 牆）：每一種畫面的版面、揭曉前不露出得獎者、畫不動時退回平面版。
@@ -114,7 +114,9 @@ for (const [theme, kind] of [...KINDS, ['roundtable', 'flat']] as const) test(`�
 
 // 線上走流程回歸：牌有高度上限，寬度跟著縮，整排停在格子左邊
 for (const [theme, kind, solid] of [...KINDS.map(([t, k]) => [t, k, '1'] as const), ...['roundtable', 'newspaper', 'broadcast', 'ticket'].map((t) => [t, `flat-${t}`, '0'] as const)]) test(`翻牌牆 ${kind}：轉動時整排牌置中，不貼著獎項名稱，也不蓋到下面的字 @layout`, async ({ page }) => {
+  test.setTimeout(240_000);
   await drawAnyway(page);
+  await neverSlow(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   for (const state of ['cards-spin-2', 'cards-spin-3', 'cards-spin-50']) {
     const errors = await open(page, theme, state, { solid });
@@ -134,6 +136,8 @@ for (const [theme, kind, solid] of [...KINDS.map(([t, k]) => [t, k, '1'] as cons
     // 宴會廳的大螢幕有透視，量到的比例會差一點點
     expect.soft(Math.abs(m.shape - (kind === 'flat-roundtable' ? 1 : 2.5)), `${where}：牌沒有被壓扁`).toBeLessThan(0.2);
     expect.soft(m.foot, `${where}：沒有蓋到下面的字`).toBeGreaterThanOrEqual(0);
+    // 量的時候要真的還在演立體版，不能是退回去的平面版
+    if (solid === '1') await expect.soft(frame(page), where).toHaveAttribute('data-live', kind, { timeout: 1 });
     expect.soft(errors, where).toEqual([]);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${kind}-${state}.png` });
   }
