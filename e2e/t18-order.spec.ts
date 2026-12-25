@@ -1,10 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, uniqueEmail, openAdmin } from './helpers';
+import { createEvent, dayAfterEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, uniqueEmail, openAdmin } from './helpers';
 
 // T18：試用 → 選級距與加購下單 → 回報匯款末五碼 → 平台後台確認收款 → 開通（AC-PLT-03、04、12、14）。
 // 金額的每種組合、期限到期轉唯讀由 API 測試（apps/api/test/orders.test.ts）負責；這裡測主辦與平台管理員看到的畫面。
 
 const LONG_ORG = '歐陽國際整合行銷活動策劃股份有限公司台北分公司第二事業部';
+
+/** 畫面上的使用期限：活動日（或改期後的日期）後 7 天的最後一分鐘 */
+const until = (n: number) => `${dayAfterEvent(n + 7).split('-').map(Number).join('/')} 23:59`;
+const MOVED = 42;
 
 /** 重新整理後回到活動列表，再打開這場活動 */
 async function reopen(page: Page, name: string): Promise<void> {
@@ -128,7 +132,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   await reopen(page, name);
   await openAdmin(page, 'settings');
   await expect(page.getByTestId('order-activated')).toContainText('101 ～ 300 人，名單上限 300 人');
-  await expect(page.getByTestId('order-until')).toContainText('可以使用到 2027/1/29 23:59（台北時間）');
+  await expect(page.getByTestId('order-until')).toContainText(`可以使用到 ${until(0)}（台北時間）`);
   await expect(page.getByTestId('trial-tag')).toHaveCount(0);
   await openAdmin(page, 'roster');
   await expect(page.getByTestId('usage')).toContainText('上限 300 人');
@@ -138,10 +142,10 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   await page.getByRole('button', { name: '修改活動' }).click();
   const form = page.getByRole('form', { name: '修改活動' });
   await expect(form).toContainText('可以免費往後改期一次');
-  await form.getByLabel('修改活動的日期').fill('2027-03-05');
+  await form.getByLabel('修改活動的日期').fill(dayAfterEvent(MOVED));
   await form.getByRole('button', { name: '儲存', exact: true }).click();
   const ask = form.getByRole('alertdialog', { name: '確認改期' });
-  await expect(ask).toContainText('改期只有一次。改到 2027-03-05 之後，可以使用到 2027/3/12 23:59（台北時間）');
+  await expect(ask).toContainText(`改期只有一次。改到 ${dayAfterEvent(MOVED)} 之後，可以使用到 ${until(MOVED)}（台北時間）`);
   await expect(ask.getByRole('button', { name: '先不要' })).toBeFocused();
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 640 });
@@ -150,10 +154,10 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   await openAdmin(page, 'settings');
   if (process.env.FAFA_SHOT) await form.screenshot({ path: `${process.env.FAFA_SHOT}/t18-reschedule-375.png` });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.getByTestId('order-until')).toContainText('2027/1/29 23:59');
+  await expect(page.getByTestId('order-until')).toContainText(until(0));
   await ask.getByRole('button', { name: '確定改期' }).click();
   await expect(page.getByText('已改期，使用期限也一起延長了。')).toBeVisible();
-  await expect(page.getByTestId('order-until')).toContainText('可以使用到 2027/3/12 23:59（台北時間）');
+  await expect(page.getByTestId('order-until')).toContainText(`可以使用到 ${until(MOVED)}（台北時間）`);
   await page.getByRole('button', { name: '修改活動' }).click();
   await expect(form).toContainText('不能再改期了');
   await form.getByLabel('修改活動的日期').fill('2027-06-30');

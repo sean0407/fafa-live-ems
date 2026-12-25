@@ -25,6 +25,8 @@ export interface SummaryDraw {
   absent: number | null; gone: number | null;
   /** 補傳後發現與資格不符、主辦決定保留的幾位；還沒揭曉是 null */
   accepted: number | null;
+  /** 補傳後發現超出名額、主辦決定保留的幾位；還沒揭曉是 null */
+  over: number | null;
   /** 這一輪開始時，獎池用到了哪些另外的規則；不是抽獎的頒獎是 null */
   basis: PoolBasis | null;
   /** skipped：前幾名裡沒有頒的，各是第幾名（同名次好幾位就重複） */
@@ -120,6 +122,7 @@ export function roundNotes(d: SummaryDraw): string[] {
     notes.push(`作廢 ${sum(d.voids)} 位：${voided.length === 1 ? label(voided[0]![0]) : voided.map(([r, n]) => `${label(r)} ${n} 位`).join('、')}`);
   }
   if (d.accepted) notes.push(`有 ${d.accepted} 位與資格不符，主辦決定保留`);
+  if (d.over) notes.push(`有 ${d.over} 位超出名額，主辦決定保留`);
   if (d.absent) notes.push(`${d.absent} 位得獎者沒有報到紀錄`);
   if (d.gone) notes.push(`${d.gone} 位得獎者已不在名單上，查不到有沒有報到`);
   return notes;
