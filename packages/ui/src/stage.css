@@ -323,8 +323,9 @@
 .flip-wall[data-cols="3"] { --cols: 3; }
 .flip-wall[data-cols="8"] { --cols: 8; }
 .flip-wall[data-cols="10"] { --cols: 10; gap: .6cqw; }
-.flip-wall li { aspect-ratio: 5 / 2; max-height: 9cqw; border-radius: .6cqw; background: var(--brand); box-shadow: inset 0 0 0 .15cqw var(--brand-edge), inset 0 0 0 .5cqw var(--brand), inset 0 0 0 .62cqw var(--on-brand); }
-.flip-wall[data-cols="1"] li, .flip-wall[data-cols="2"] li { max-height: 12cqw; }
+/* 寬度直接算好（高度上限的 2.5 倍），牌才會待在格子正中間 */
+.flip-wall li { justify-self: center; width: min(100%, var(--card-w, 22.5cqw)); aspect-ratio: 5 / 2; border-radius: .6cqw; background: var(--brand); box-shadow: inset 0 0 0 .15cqw var(--brand-edge), inset 0 0 0 .5cqw var(--brand), inset 0 0 0 .62cqw var(--on-brand); }
+.flip-wall:is([data-cols="1"], [data-cols="2"]) { --card-w: 30cqw; }
 :where(.stage-frame)[data-theme="newspaper"] .flip-wall li { border-radius: 0; background: var(--on-ground); box-shadow: inset 0 0 0 .5cqw var(--on-ground), inset 0 0 0 .6cqw var(--ground); }
 /* 彩球機：圓形的機器裡球在滾；揭曉時得獎者一位接一位掉下來 */
 .ball-drum { position: relative; width: min(30cqw, 100%); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; overflow: hidden; background: var(--card); box-shadow: inset 0 0 0 .5cqw var(--card-line), inset 0 -2cqw 4cqw rgb(0 0 0 / .12); }
@@ -595,7 +596,7 @@
 
 /* 翻牌牆是一個個倒扣的盤子；彩球機是一張圓桌 */
 :where(.stage-frame)[data-theme="roundtable"] .flip-wall { width: auto; grid-template-columns: repeat(var(--cols, 1), auto); justify-content: center; gap: 1.4cqw; }
-:where(.stage-frame)[data-theme="roundtable"] .flip-wall li { aspect-ratio: 1; width: min(20cqw, calc(84cqw / var(--cols, 1) - 1.4cqw)); max-height: none; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 .5cqw var(--card), inset 0 0 0 .75cqw var(--floor); }
+:where(.stage-frame)[data-theme="roundtable"] .flip-wall li { aspect-ratio: 1; width: min(20cqw, calc(84cqw / var(--cols, 1) - 1.4cqw)); border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 .5cqw var(--card), inset 0 0 0 .75cqw var(--floor); }
 :where(.stage-frame)[data-theme="roundtable"] .flip-wall:is([data-cols="8"], [data-cols="10"]) { gap: 1cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .flip-wall:is([data-cols="8"], [data-cols="10"]) li { width: 5cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .flip-wall[data-cols="5"] li { width: 8.4cqw; }

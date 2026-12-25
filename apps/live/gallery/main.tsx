@@ -153,6 +153,7 @@ export const STATES: Record<string, Shot> = {
   'winners-x-20': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, list: withNo(xPeople(20)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
   'winners-empty': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [] }} display={{ show: 'name_dept', mask: false }} /> },
   'cards-spin-50': draw(anim('cards', 50).spin),
+  'cards-spin-2': draw(anim('cards', 2).spin),
   'cards-spin-3': draw(anim('cards', 3).spin),
   'balls-spin-10': draw(anim('balls', 10).spin),
   'cards-50': draw(anim('cards', 50).reveal),

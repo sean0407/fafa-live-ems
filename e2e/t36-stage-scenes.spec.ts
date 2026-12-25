@@ -112,6 +112,33 @@ for (const [theme, kind] of [...KINDS, ['roundtable', 'flat']] as const) test(`�
   expect(await moves()).toBe('');
 });
 
+// 線上走流程回歸：牌有高度上限，寬度跟著縮，整排停在格子左邊
+for (const [theme, kind, solid] of [...KINDS.map(([t, k]) => [t, k, '1'] as const), ...['roundtable', 'newspaper', 'broadcast', 'ticket'].map((t) => [t, `flat-${t}`, '0'] as const)]) test(`翻牌牆 ${kind}：轉動時整排牌置中，不貼著獎項名稱，也不蓋到下面的字 @layout`, async ({ page }) => {
+  await drawAnyway(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const state of ['cards-spin-2', 'cards-spin-3', 'cards-spin-50']) {
+    const errors = await open(page, theme, state, { solid });
+    if (solid === '1') await expect(frame(page)).toHaveAttribute('data-live', kind, { timeout: 30_000 });
+    await expect(page.getByTestId('flip-wall').locator('li').first()).toBeVisible();
+    await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
+    await page.waitForTimeout(250);
+    const m = await page.evaluate(() => {
+      const box = (q: string) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect());
+      const cards = box('.flip-wall li'), wall = box('.flip-wall')[0]!, title = box('.draw-prize')[0]!, foot = box('.stage-foot')[0]!;
+      const top = Math.min(...cards.map((c) => c.top)), row = cards.filter((c) => Math.abs(c.top - top) < 2);
+      return { left: Math.min(...row.map((c) => c.left)) - wall.left, right: wall.right - Math.max(...row.map((c) => c.right)), under: top - title.bottom, beside: Math.min(...cards.map((c) => c.left)) - title.right, foot: foot.top - Math.max(...cards.map((c) => c.bottom)), shape: cards[0]!.width / cards[0]!.height };
+    });
+    const where = `${kind} ${state}`;
+    expect.soft(Math.abs(m.left - m.right), `${where}：左右留白一樣`).toBeLessThanOrEqual(2);
+    expect.soft(Math.max(m.under, m.beside), `${where}：和獎項名稱有間隔`).toBeGreaterThanOrEqual(state === 'cards-spin-50' ? 12 : 20);
+    // 宴會廳的大螢幕有透視，量到的比例會差一點點
+    expect.soft(Math.abs(m.shape - (kind === 'flat-roundtable' ? 1 : 2.5)), `${where}：牌沒有被壓扁`).toBeLessThan(0.2);
+    expect.soft(m.foot, `${where}：沒有蓋到下面的字`).toBeGreaterThanOrEqual(0);
+    expect.soft(errors, where).toEqual([]);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${kind}-${state}.png` });
+  }
+});
+
 for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：轉動時頁面上找不到得獎者，揭曉後才出現`, async ({ page }) => {
   await drawAnyway(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });

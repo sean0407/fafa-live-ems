@@ -58,6 +58,9 @@ const OFFLINE_TRY_MS = 3_000;
 const within = <T,>(work: Promise<T>, ms: number) => Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(Object.assign(new Error('連不上伺服器。'), { code: 'network' })), ms))]);
 const unreachable = (e: unknown) => (e as { code?: string }).code === 'network' || ((e as { status?: number }).status === undefined && !(e as { fatal?: boolean }).fatal);
 
+/** 瀏覽器不讓開新視窗時（彈出式視窗被擋） */
+const STAGE_BLOCKED = '瀏覽器擋住了舞台視窗。請在網址列旁允許這個網站的彈出式視窗，再按一次。';
+
 export function Console({ eventId }: { eventId: string }) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [control, setControl] = useState<Control | null>(null);
@@ -336,13 +339,15 @@ export function Console({ eventId }: { eventId: string }) {
 
   async function openStage() {
     const w = window.open('', '_blank');
+    if (!w) { setError(STAGE_BLOCKED); return; }
+    setError((e) => (e === STAGE_BLOCKED ? '' : e));
     try {
       const token = await fetchRoomToken(eventId, 'stage');
-      if (w) w.location.href = `/live/stage/${eventId}#tk=${encodeURIComponent(token)}`;
+      w.location.href = `/live/stage/${eventId}#tk=${encodeURIComponent(token)}`;
     } catch (e) {
       // 沒有網路：照樣開，舞台視窗會跟著這台電腦的控台顯示
-      if (unreachable(e) && w) w.location.href = `/live/stage/${eventId}`;
-      else { w?.close(); setError((e as Error).message); }
+      if (unreachable(e)) w.location.href = `/live/stage/${eventId}`;
+      else { w.close(); setError((e as Error).message); }
     }
   }
 

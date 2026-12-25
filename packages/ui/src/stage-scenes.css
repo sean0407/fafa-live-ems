@@ -94,6 +94,7 @@
 .stage-frame[data-theme="hall"] .stage-panel.draw[data-wide] .stage-card { display: grid; justify-content: stretch; }
 .stage-frame[data-theme="hall"] .stage-panel.draw[data-wide][data-phase] .card-stub { --stub-bg: var(--brand); height: 4.4cqw; }
 .stage-frame[data-theme="hall"] .stage-panel.draw[data-wide] { padding-inline: 3cqw; padding-block: 1.4cqw 1.2cqw; }
+.stage-frame[data-theme="hall"] .flip-wall { margin-top: 1.2cqw; }
 .stage-frame[data-theme="hall"] .flip-wall li { background: var(--on-brand); box-shadow: inset 0 0 0 .4cqw var(--on-brand), inset 0 0 0 .55cqw var(--brand); }
 .stage-frame[data-theme="hall"] .ball-drum { width: 24cqw; }
 .stage-frame[data-theme="hall"] :is(.stage-panel.rules, .stage-panel.board-winners) .stage-card { justify-content: center; }
