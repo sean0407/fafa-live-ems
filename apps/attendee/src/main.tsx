@@ -7,6 +7,7 @@ import type { ClientMessage, QuizResult, QuizView, Scene } from '@fafa/protocol'
 import { connectRoom, ElsewhereError, FatalConnectError, shardUrl, tokenAttendee, type ConnectionStatus } from '@fafa/protocol/client';
 import { normalizeTheme, type PublicLook } from '@fafa/core/color';
 import { showVars } from '@fafa/core/theme';
+import { prizeSource } from '@fafa/core/winner';
 import { retryDelayMs } from './retry';
 import { tableUnits } from './fit';
 import { QuizCard, useClockSync, type AnswerAck, type Restored } from './quiz';
@@ -17,8 +18,8 @@ interface Session {
   token: string; eventId: string; shard: number; eventName: string; you: { name: string; table: string | null }; look?: PublicLook;
   checkedIn?: boolean; selfCheckin?: SelfMode; checkin?: Phase; prizes?: Prize[];
 }
-/** 我得的獎。won：還沒領（code 是兌獎碼）；claimed：已領取；void：主辦作廢了。 */
-interface Prize { id: string; prize: string; state: 'won' | 'claimed' | 'void'; claimedAt: string | null; code: string | null }
+/** 我得的獎。won：還沒領（code 是兌獎碼）；claimed：已領取；void：主辦作廢了。kind：不是一般抽獎時才有，會標出怎麼得的。 */
+interface Prize { id: string; prize: string; kind?: string; state: 'won' | 'claimed' | 'void'; claimedAt: string | null; code: string | null }
 interface Gate { eventName: string; mode: SelfMode; checkin: Phase; look?: PublicLook; pass?: string; /** 這場有人設了驗證碼 */ verify?: boolean }
 
 const eventCode = /^\/a\/([a-z0-9]{6,12})\/?$/.exec(location.pathname)?.[1] ?? null;
@@ -170,6 +171,12 @@ function RedeemQr({ text, note }: { text: string; note: boolean }) {
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false });
 
+/** 加碼、指定頒獎、問答頒獎標出來；一般抽獎抽中的不標。 */
+function Source({ kind }: { kind?: string }) {
+  const tag = prizeSource(kind);
+  return tag ? <span class="prize-source" data-testid="prize-source">{tag}</span> : null;
+}
+
 /**
  * 還沒領的獎：獎項名稱與兌獎 QR。正在作答時（compact）收成一條，點了才展開，不擋到答案鈕。
  * 展開與收起是同一顆按鈕（按了之後焦點還在它身上）；展開過的，下一題開始時還是展開的（可能正拿著 QR 給工作人員掃）。
@@ -179,6 +186,7 @@ function WonPrize({ p, claim, compact, open, onToggle }: { p: Prize; claim: stri
   const card = (
     <section class="card stack prize-won" id={`prize-${p.id}`} data-testid={compact ? 'prize-card' : 'attendee-prize'} data-state="won" role="status">
       <p class="prize-hello">恭喜中獎</p>
+      <Source kind={p.kind} />
       <p class="big prize-name">{p.prize}</p>
       {p.code ? <RedeemQr text={p.code} note={claim !== null} /> : <p style="margin:0">{claim ? '領獎時請報上姓名。' : '請到領獎處報上姓名領獎。'}</p>}
       {claim && <p class="prize-claim" data-testid="prize-claim">{claim}</p>}
@@ -206,6 +214,7 @@ function Prizes({ list, claim, compact, open = null, onToggle }: { list: Prize[]
       {sorted.map((p) => p.state === 'won' ? <WonPrize key={p.id} p={p} claim={claim} compact={compact} open={open === p.id} onToggle={(on) => onToggle?.(on ? p.id : null)} /> : (
         <section key={p.id} class="card" data-testid="attendee-prize" data-state={p.state}>
           <p style="margin:0" class="prize-line">
+            <Source kind={p.kind} />
             <strong class="prize-name">{p.prize}</strong>
             {p.state === 'claimed'
               ? <span class="checked-small"><span aria-hidden="true">✓ </span>已領取{p.claimedAt ? `（${clock(p.claimedAt)}）` : ''}</span>
