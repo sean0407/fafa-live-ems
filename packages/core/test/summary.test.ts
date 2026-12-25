@@ -5,7 +5,7 @@ import { commonRules, DEFAULT_RULES, drawGroups, drawTotals, drawTotalsText, per
 
 const draw = (p: Partial<SummaryDraw> = {}): SummaryDraw => ({
   n: 1, at: '2027-01-22T11:32:00Z', prize: '頭獎', prizeId: 'a', type: 'normal', round: 1, redraw: false, count: 1, pool: 80, offline: false,
-  rules: DEFAULT_RULES, attendance: null, state: 'revealed', cancelReason: null, voids: {}, absent: 0, gone: 0, accepted: 0, basis: null, quiz: null, ...p,
+  rules: DEFAULT_RULES, attendance: null, state: 'revealed', cancelReason: null, voids: {}, absent: 0, gone: 0, accepted: 0, over: 0, basis: null, quiz: null, ...p,
 });
 
 describe('百分比', () => {
@@ -84,6 +84,7 @@ describe('獎池另外的規則', () => {
   });
   it('主辦保留了與資格不符的離線得獎者：寫明幾位', () => {
     expect(roundNotes(draw({ offline: true, accepted: 2 }))).toEqual(['這輪用離線模式，由主控電腦抽出', '有 2 位與資格不符，主辦決定保留']);
+    expect(roundNotes(draw({ over: 1 }))).toEqual(['有 1 位超出名額，主辦決定保留']);
   });
 });
 

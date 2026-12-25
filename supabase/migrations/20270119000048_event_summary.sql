@@ -182,10 +182,11 @@ begin
       select w.prize_id, v.at, v.return_to_pool as returned, v.return_to_pool and v.reason = 'mistake' as again
       from public.winner_actions v join public.winners w on w.id = v.winner_id join public.draws d on d.id = w.draw_id
       where v.event_id = p_event and v.action = 'void' and d.kind <> 'assigned'),
-    -- 離線補傳後發現與資格不符（含不可重複中獎的重複中獎）、主辦決定保留、現在還有效的
+    -- 離線補傳後發現與資格不符（含不可重複中獎的重複中獎）、超出名額，主辦決定保留、現在還有效的
     accepted as materialized (
-      select w.draw_id, count(distinct w.id) as n from public.reconcile_items i join public.winners w on w.id = i.winner_id
-      where i.event_id = p_event and i.status = 'kept' and i.kind in ('offline_check', 'double_win') and not app.winner_voided(w.id) group by 1),
+      select w.draw_id, count(distinct w.id) filter (where i.kind <> 'over_quota') as n, count(distinct w.id) filter (where i.kind = 'over_quota') as over
+      from public.reconcile_items i join public.winners w on w.id = i.winner_id
+      where i.event_id = p_event and i.status = 'kept' and i.kind in ('offline_check', 'double_win', 'over_quota') and not app.winner_voided(w.id) group by 1),
     rounds as (
       select no.n, jsonb_build_object(
           'n', no.n, 'at', d.started_at, 'prize', coalesce(d.rules->'prize'->>'name', p.name), 'prizeId', d.prize_id, 'type', p.kind,
@@ -198,6 +199,7 @@ begin
           'absent', case when x.action = 'reveal' and e.purged_at is null then coalesce(u.absent, 0) end,
           'gone', case when x.action = 'reveal' and e.purged_at is null then coalesce(u.gone, 0) end,
           'accepted', case when x.action = 'reveal' then coalesce(k.n, 0) end,
+          'over', case when x.action = 'reveal' then coalesce(k.over, 0) end,
           'basis', case when d.kind <> 'assigned' then (
             select jsonb_build_object(
               'assigned', o.once and exists (select 1 from public.draws a join public.prizes ap on ap.id = a.prize_id

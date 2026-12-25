@@ -185,7 +185,7 @@ describe('得獎與抽獎的經過', () => {
     expect((await basis())[6]).toEqual(none);
   });
 
-  it('與資格不符、主辦決定保留的得獎者：那一輪有幾位；還沒決定、已作廢、名額超出的不算', async () => {
+  it('與資格不符、主辦決定保留的得獎者：那一輪有幾位；還沒決定、已作廢的不算，超出名額的另外算', async () => {
     const ev = await makeEvent(5);
     await checkin(ev.id, ev.ids, '2027-01-22T18:05:00+08:00');
     const won = await reveal(ev.id, await start(ev.id, await addPrize(ev.id, '離線獎', 5, 5)));
@@ -198,7 +198,7 @@ describe('得獎與抽獎的經過', () => {
     await item('over_quota', won[3]!, 'kept');
     await item('offline_check', won[4]!, 'kept');
     await live(ev.id, 'draw/void', { winner: won[4]!, epoch: 0, reason: 'mistake', returnToPool: false });
-    expect(await summary(ev.id)).toMatchObject({ reconcile: 1, draws: [{ accepted: 2 }] });
+    expect(await summary(ev.id)).toMatchObject({ reconcile: 1, draws: [{ accepted: 2, over: 1 }] });
   });
 
   it('離線抽的與「名單上的人都算已到」照實標', async () => {
