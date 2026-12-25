@@ -742,9 +742,10 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     const { ev, epoch } = await makeEvent('轉動中的重複', 1);
     const p = await prize(ev, '頭獎', 1);
     const q = await prize(ev, '二獎', 1);
-    const { off } = await offlineOf(ev);
+    const { off: before } = await offlineOf(ev);
     const online = await start(ev, p, epoch);
     await new Promise((r) => setTimeout(r, 20));
+    const off = new Offline(ev, before.base, before.epoch);
     off.round(q);
     expect((await upload(ev, off.records)).json).toMatchObject({ added: 2, open: 0 });
     expect(await items(ev)).toEqual([]);
