@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dayAfterEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
 
 // T14：離線就緒（AC-OFF-01）與切換離線（AC-OFF-02）。
 
@@ -370,7 +370,7 @@ test('瀏覽器不肯長期保存資料：控台明白警告，不顯示離線�
 
   // 活動日過了 24 小時再開：這台電腦上的資料自動清掉
   expect(await localData(otherConsole, eventId)).not.toBeNull();
-  await other.clock.install({ time: new Date('2027-01-24T00:30:00+08:00') });
+  await other.clock.install({ time: new Date(`${dayAfterEvent(2)}T00:30:00+08:00`) });
   await other.setOffline(true);
   await otherConsole.reload();
   await expect(otherConsole.getByRole('heading', { name: '控台' })).toBeVisible();

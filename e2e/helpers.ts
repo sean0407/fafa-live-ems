@@ -8,6 +8,9 @@ const mailpit = status.MAILPIT_URL;
 /** 測試活動的日期：四週後（台灣時間） */
 export const EVENT_DATE = new Date(Date.now() + 28 * 86_400_000 + 8 * 3600_000).toISOString().slice(0, 10);
 
+/** 測試活動日之後的第 n 天，例如 2027-01-22 */
+export const dayAfterEvent = (n: number): string => new Date(Date.parse(EVENT_DATE) + n * 86_400_000).toISOString().slice(0, 10);
+
 /** 直接對本機資料庫下指令（管理者身分）：只用來模擬「API 沒經手」的情況。 */
 export async function dbAdmin(sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
   const c = new pg.Client({ connectionString: status.DB_URL });
