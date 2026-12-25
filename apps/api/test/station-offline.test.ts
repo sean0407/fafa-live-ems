@@ -271,11 +271,12 @@ describe('補傳離線紀錄（AC-OFF-03）', () => {
       d.add({ kind: 'checkin', s: ev.shorts[0] }),
       d.add({ kind: 'checkin', s: 999_999 }),
       d.add({ kind: 'walk_in', walkIn: { name: 'A123456789', category: 'guest', table: null } }),
+      d.add({ kind: 'walk_in', walkIn: { name: '\u3164\u200b', category: 'guest', table: null } }),
       d.add({ kind: 'checkin', s: ev.shorts[1] }),
     ]);
-    expect(results(res)).toEqual(['ok', 'roster_limit', 'ok', 'not_found', 'bad_row', 'ok']);
+    expect(results(res)).toEqual(['ok', 'roster_limit', 'ok', 'not_found', 'bad_row', 'bad_row', 'ok']);
     expect((res.json.state as { counts: unknown }).counts).toEqual({ checkedIn: 3, total: 3 });
-    expect((await admin<{ result: string }>('select result from offline_records where event_id = $1 order by seq', [ev.id])).map((r) => r.result)).toEqual(['ok', 'roster_limit', 'ok', 'not_found', 'bad_row', 'ok']);
+    expect((await admin<{ result: string }>('select result from offline_records where event_id = $1 order by seq', [ev.id])).map((r) => r.result)).toEqual(['ok', 'roster_limit', 'ok', 'not_found', 'bad_row', 'bad_row', 'ok']);
   });
 
   it('裝置的時鐘不準：未來的時間算現在，比活動建立還早的算活動建立的時間', async () => {
