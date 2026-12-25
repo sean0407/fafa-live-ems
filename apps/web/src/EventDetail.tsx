@@ -16,7 +16,7 @@ import { StageImagesPanel } from './StageImages';
 import { CheckinPanel } from './Checkin';
 import { PrizesPanel } from './Prizes';
 import { WatchPanel } from './Watch';
-import { WinnersPanel } from './Winners';
+import { ReportPanel, WinnersPanel } from './Winners';
 import { ControlImport, ReconcilePanel } from './Reconcile';
 import { QuizPanel } from './Quiz';
 import { lastMinute, OrderPanel } from './Order';
@@ -430,6 +430,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           </div>
           <div hidden={livePart !== 'watch'}>{has('watch') && <WatchPanel eventId={id} active={view === 'live' && livePart === 'watch'} />}</div>
           <div hidden={livePart !== 'results'}>{has('results') && <>
+            <ReportPanel eventId={id} />
             <WinnersPanel key={`winners-${purges}`} eventId={id} />
             <ControlImport eventId={id} closed={event.status === 'readonly'} onDone={() => setImported((n) => n + 1)} />
           </>}</div>

@@ -29,6 +29,7 @@
 .adm-tools .quiet { margin-left: -8px; }
 [data-mode] .adm .adm-tools button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
 a.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: var(--radius); font-weight: 700; text-decoration: none; }
+a.btn:not(.primary) { background: var(--surface); color: var(--text); border: var(--field-w, 1px) solid var(--field, var(--border)); }
 a.btn.primary { background: var(--primary); color: var(--primary-text); border: var(--field-w, 1px) solid var(--primary-edge, var(--primary)); }
 .adm-head > a.btn { min-height: 52px; font-size: 18px; }
 [data-theme="roundtable"] a.btn { border-radius: 26px; }

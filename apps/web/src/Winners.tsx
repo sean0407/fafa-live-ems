@@ -11,6 +11,19 @@ const PAGE = 50;
 const STATES: [Winner['state'] | null, string][] = [[null, '全部'], ['won', '未領取'], ['claimed', '已領取'], ['void', '已作廢']];
 const time = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
+/** 活動成果（給老闆）與抽獎說明（給員工）：另開一頁，直接列印或存成 PDF。 */
+export function ReportPanel({ eventId }: { eventId: string }) {
+  return (
+    <section className="card stack" data-testid="report-panel">
+      <h2 style={{ margin: 0 }}>活動成果 <Help label="活動成果說明">活動成果是報到、得獎、問答的統計，可以直接給主管看。抽獎說明列出每一次抽獎的時間、人數、資格與作廢、重抽，可以給同仁看。兩份都沒有姓名，能列印或存成 PDF。</Help></h2>
+      <div className="row">
+        <a className="btn" href={`/app/summary/${eventId}`} target="_blank" rel="noopener">看活動成果</a>
+        <a className="btn" href={`/app/summary/${eventId}?view=draws`} target="_blank" rel="noopener">看抽獎說明</a>
+      </div>
+    </section>
+  );
+}
+
 /**
  * 得獎清冊（AC-DRW-09、10）：已經揭曉的每一筆得獎與領取狀態；匯出中獎清冊與抽獎稽核紀錄。
  * 活動結束後也看得到、匯得出來。
