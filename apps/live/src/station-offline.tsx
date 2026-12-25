@@ -67,7 +67,7 @@ function sameName(name: string, local: StationLocal, records: LoggedRecord[]): {
   ];
   return { rows: rows.slice(0, 20), more: rows.length > 20 };
 }
-const wire = ({ code: _code, sent: _sent, result: _result, ...r }: LoggedRecord): StationRecord => r;
+const wire = ({ code: _code, sent: _sent, result: _result, short: _short, ...r }: LoggedRecord): StationRecord => r;
 
 const stamp = (local: StationLocal) => ({
   at: new Date(Date.now() + (local.clock?.offset ?? 0)).toISOString(),
@@ -108,7 +108,7 @@ async function stationSnapshot(code: string) {
   const gone = new Set<number>();
   for (const r of records) {
     if (r.kind !== 'cancel') continue;
-    const short = r.s ?? (r.w !== undefined ? shorts.get(r.w) : undefined);
+    const short = r.s ?? (r.w !== undefined ? shorts.get(r.w) ?? r.short : undefined);
     if (short !== undefined && !nowHere.has(String(short))) gone.add(short);
   }
   return {

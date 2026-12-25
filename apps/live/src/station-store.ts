@@ -70,7 +70,7 @@ export interface StationMeta {
   /** 這台清除過幾次名單。下載名單之前先記下來，寫入時不一樣了（下載到一半被清除、登出、停用）就不寫 */
   wipes?: number;
 }
-/** short：這筆現場新增上傳後，伺服器給這位來賓的短編號 */
+/** short：這筆現場新增上傳後，伺服器給這位來賓的短編號。新增那筆先刪掉時，抄在同一位還沒上傳的紀錄上 */
 export type LoggedRecord = StationRecord & { code: string; sent: boolean; result?: string; short?: number };
 const newMeta = (code: string): StationMeta => ({ code, device: newDevice(), seq: 0, head: CHAIN_START, n: 0, wipes: 0 });
 
@@ -256,7 +256,7 @@ export function applySynced(code: string, results: { id: string; result: string;
       all.onsuccess = () => {
         if (spent) {
           if (all.result.every((r) => r.sent || byId.has(r.id))) { wipe(s, code, () => done(null)); return; }
-          for (const r of all.result) if (r.sent || byId.has(r.id)) s.log.delete([code, r.seq]);
+          dropDone(s, code, all.result.map((r) => { const got = byId.get(r.id); return got ? { ...r, sent: true, ...(typeof got.s === 'number' ? { short: got.s } : {}) } : r; }));
           done(next);
           return;
         }
@@ -312,9 +312,18 @@ function countWipe(s: Stores, code: string, done: () => void): void {
 
 /** 名單到期或連結停用了、這台還有沒上傳的紀錄：最多再留這麼久，等它上傳或匯出 */
 const UNSENT_KEEP_MS = 7 * 24 * 3_600_000;
+/** 刪掉上傳過的紀錄。現場新增的那筆刪掉後就查不到短編號，先抄給同一位還沒上傳的紀錄（例如之後的取消） */
+function dropDone(s: Stores, code: string, records: LoggedRecord[]): void {
+  const shorts = new Map(records.filter((r) => r.kind === 'walk_in' && r.sent && r.short !== undefined).map((r) => [r.id, r.short!]));
+  for (const r of records) {
+    if (r.sent) { s.log.delete([code, r.seq]); continue; }
+    const short = r.w !== undefined ? shorts.get(r.w) : undefined;
+    if (short !== undefined) s.log.put({ ...r, short });
+  }
+}
 /** 只留還沒上傳的紀錄：名單、誰已報到、上傳過的紀錄都刪掉。 */
 function keepUnsent(s: Stores, local: StationLocal, records: LoggedRecord[]): void {
-  for (const r of records) if (r.sent) s.log.delete([local.code, r.seq]);
+  dropDone(s, local.code, records);
   s.packs.put({ ...local, pack: { ...local.pack, roster: [], here: [] }, rev: (local.rev ?? 0) + 1 });
 }
 /** 這一份多留的時間也到了嗎 */
@@ -375,7 +384,7 @@ export function hereNow(local: StationLocal, records: LoggedRecord[]): Map<strin
   // 現場新增的來賓上傳之後，伺服器的狀態裡用的是短編號：這台還沒上傳、指著那筆新增紀錄的動作（例如取消）要換成短編號才對得上
   const shorts = new Map(records.filter((r) => r.kind === 'walk_in' && r.sent && r.short !== undefined).map((r) => [r.id, r.short!]));
   const pending = records.filter((r) => !r.sent).map((r) => {
-    const short = r.w !== undefined ? shorts.get(r.w) : undefined;
+    const short = r.w !== undefined ? shorts.get(r.w) ?? r.short : undefined;
     if (short === undefined) return r;
     const { w: _w, ...rest } = r;
     return { ...rest, s: short };

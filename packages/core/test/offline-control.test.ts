@@ -152,6 +152,23 @@ describe('離線抽獎', () => {
     expect(offlinePool(open, replayControl(open, []), replayControl(open, []).prizes[0]!)).toHaveLength(4);
   });
 
+  it('對不出是哪一位的得獎者作廢並放回：可能的那幾位都不再進同一個獎項，別的獎項可以', () => {
+    const lost = (reason: string): BaseDraw => ({
+      id: uid(701), p: uid(501), seq: 1, round: 1, count: 1, kind: 'draw', pz: { name: '獎項1', animation: 'slot', kind: 'normal', provider: null },
+      w: [{ id: uid(711), a: '', n: '來賓1', d: '業務部', e: null, m: [uid(1), uid(2)], v: { r: reason, ret: true }, c: null }],
+    } as BaseDraw);
+    const pool = (reason: string, n: number) => {
+      const b = base({ prizes: [prize(1), prize(2)], draws: [lost(reason)], lastSeq: 1 });
+      const s = replayControl(b, []);
+      return offlinePool(b, s, s.prizes[n]!);
+    };
+    expect(pool('absent', 0)).toHaveLength(8);
+    expect(pool('absent', 0)).not.toContain(uid(1));
+    expect(pool('absent', 1)).toHaveLength(10);
+    // 操作錯誤：線上規則允許同獎再抽
+    expect(pool('mistake', 0)).toHaveLength(10);
+  });
+
   it('報到資料來源：只算已報到的，或全部名單都算已到', () => {
     const here = new Set([uid(1), uid(2), uid(3)]);
     const b = base({ here });

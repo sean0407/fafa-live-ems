@@ -358,7 +358,7 @@ export function offlinePool(base: OfflineBase, s: OfflineState, prize: OffPrize)
       const no = normalizeEmployeeNo(w.e);
       const returned = w.voided?.returnToPool === true;
       if (!returned) { takenIds.add(w.attendee); if (no) takenNos.add(no); for (const id of w.maybe ?? []) takenIds.add(id); }
-      if (d.prize === prize.id && w.voided && !(returned && w.voided.reason === 'mistake')) { barredIds.add(w.attendee); if (no) barredNos.add(no); }
+      if (d.prize === prize.id && w.voided && !(returned && w.voided.reason === 'mistake')) { barredIds.add(w.attendee); if (no) barredNos.add(no); for (const id of w.maybe ?? []) barredIds.add(id); }
     }
   }
   const out: string[] = [];

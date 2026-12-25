@@ -239,6 +239,18 @@ describe('只剩沒上傳的紀錄時匯出同步檔', () => {
     // 再匯出一次：取代同一份，不會越疊越多
     expect(Object.keys(placeSnapshot(stations, (await read()).snap)!)).toHaveLength(2);
   });
+  it('上傳過的現場新增、之後離線取消，再停用：匯出的同步檔仍寫明這位沒報到', async () => {
+    const code = await saved();
+    const added = await addWalkIn(code, uuid(), { name: '陳來賓', same: 'ask' });
+    if (added.kind !== 'ok') throw new Error(added.kind);
+    const walk = (await readStation(code)).records[0]!;
+    await applySynced(code, [{ id: walk.id, result: 'ok', s: 9 }], { here: [[3, 100], [9, 50]], status: 'live', opensAt: null }, null);
+    await appendRecord(code, uuid(), () => ({ kind: 'cancel', method: 'search', at: new Date().toISOString(), since: 0, w: walk.id }));
+    expect(await closeStation(code)).toBe(1);
+    const text = (await stationFile(code))!.text;
+    expect(JSON.parse(text)).toMatchObject({ ids: [], gone: [9] });
+    expect((JSON.parse(text) as { records: object[] }).records[0]).not.toHaveProperty('short');
+  });
   it('到期、還沒整理過：上傳過的取消不會被當成現在沒報到', async () => {
     const code = await saved();
     const gone = (await record(code, 3, 'cancel')).record!;
