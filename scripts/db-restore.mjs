@@ -71,7 +71,7 @@ export async function dbRestore(argv, { io = realIo, load = loadConfig, database
         throw e;
       }
       io.log(`資料已經寫進資料庫：${Object.keys(r.digests).length} 張表的筆數與雜湊都和備份相同，${r.links} 個外鍵都對得起來，結構相同，權限檢查 ${r.checks.length} 項都通過。`);
-      io.log(`補刪：整場 ${r.replayed.whole} 場、名單等個資 ${r.replayed.personal} 場、中獎清冊姓名 ${r.replayed.winners} 場。`);
+      io.log(`補刪：整場 ${r.replayed.whole} 場、名單等個資 ${r.replayed.personal} 場、中獎清冊姓名 ${r.replayed.winners} 場、出場頁與舞台圖片 ${r.replayed.items} 個。`);
       io.log(`保存期限到期刪除：名單等個資 ${r.retention.events} 場、中獎清冊姓名 ${r.retention.winners} 場。刪除之後的結果也核對過了。`);
       io.log(`這個資料庫現在是「等人確認」，還不能部署。要先做完：\n${r.todo.map((t, i) => `  ${i + 1}. ${t}`).join('\n')}`);
       try {

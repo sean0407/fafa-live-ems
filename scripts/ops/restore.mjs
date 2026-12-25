@@ -187,7 +187,7 @@ async function runRetention(query) {
 /** 開放使用之前要人處理的事（白話，不含編號；編號在 detail） */
 export function todoList({ list, held, expired, reactivate, review, strangers }) {
   const todo = [list
-    ? `刪除清單匯出的時間（${list.exportedAt.slice(0, 16).replace('T', ' ')} UTC）之後，到原本的資料庫停用之前，主辦提早刪除過的活動要再刪一次；那段時間有沒有人付款，也要對帳。`
+    ? `刪除清單匯出的時間（${list.exportedAt.slice(0, 16).replace('T', ' ')} UTC）之後，到原本的資料庫停用之前，主辦提早刪除過的活動、刪掉的出場頁與舞台圖片要再刪一次；那段時間有沒有人付款，也要對帳。`
     : '沒有刪除清單：備份之後主辦提早刪除、或試用到期刪掉的活動，已經跟著回來，要逐一確認並補刪。'];
   if (held.trials.length) todo.push(`${held.trials.length} 場沒開通的試用活動不確定後來有沒有付款，先保留 ${HOLD_DAYS} 天（名單也留著），要逐一確認。`);
   if (expired.length) todo.push(`其中 ${expired.length} 場試用已經到期：原本可能已經刪掉，又跟著備份回來。確認沒有付款的，開放使用之前就要整場刪掉，不要等保留期滿。`);
@@ -198,6 +198,7 @@ export function todoList({ list, held, expired, reactivate, review, strangers })
     const n = review.filter((x) => x.action === action).length;
     if (n) todo.push(`備份之後有 ${n} 次「${name}」，要再做一次。`);
   }
+  if (!list) todo.push('沒有刪除清單：備份之後刪掉的出場頁與舞台圖片（姓名、照片）也跟著回來，要向各組織確認並補刪。');
   if (!list) todo.push('沒有刪除清單：備份之後移除的成員、停用的報到站連結、重新產生的個人 QR，都恢復成舊的狀態，要向各組織確認。');
   if (strangers) todo.push(`${strangers} 筆成員資料找不到登入帳號，要確認是不是已經刪掉的帳號。`);
   return todo;
