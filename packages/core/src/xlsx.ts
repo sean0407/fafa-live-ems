@@ -6,7 +6,7 @@
  *（防止故意做得很小、解開卻很大的檔案把瀏覽器塞爆）。
  */
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { MAX_COLUMNS, MAX_FILE_BYTES, TableFileError, type Table } from './tablefile.js';
+import { MAX_COLUMNS, MAX_FILE_BYTES, TableFileError, type Sheet, type Table } from './tablefile.js';
 
 const MAX_PART_BYTES = 40 * 1024 * 1024;
 /** 一次解開的檔案合計上限、壓縮檔裡最多幾個檔 */
@@ -149,12 +149,51 @@ function part(files: Record<string, Uint8Array>, name: string): string | undefin
 }
 
 /**
+ * 合併儲存格：檔案裡只有左上那一格有值。直的合併把值帶到範圍內的每一列；橫的合併只留在第一欄（不把姓名帶到別的欄）。
+ * 沒有別的內容的列不帶（合併常常往下拉過頭）；本來就有值的格子不蓋掉。回傳帶下來的是哪幾格。
+ */
+function fillMerged(table: Table, merges: string[]): string[] {
+  const used = table.map((row) => row.some((c) => c.trim() !== ''));
+  const carried: string[] = [];
+  // 正常的檔案裡合併範圍不會重疊，合計不會超過表格的格數；超過的是壞檔，不再往下算
+  let budget = table.length * MAX_COLUMNS;
+  for (const ref of merges) {
+    const m = /^([A-Z]{1,3})([1-9]\d{0,6}):([A-Z]{1,3})([1-9]\d{0,6})$/.exec(ref);
+    if (!m) continue;
+    const col = columnIndex(m[1]!);
+    const top = Number(m[2]) - 1;
+    const value = table[top]?.[col] ?? '';
+    if (col >= MAX_COLUMNS || value === '') continue;
+    for (let r = top + 1; r < Math.min(Number(m[4]), table.length); r++) {
+      if (budget-- <= 0) return carried;
+      const row = table[r]!;
+      if (!used[r] || (row[col] ?? '') !== '') continue;
+      while (row.length < col) row.push('');
+      row[col] = value;
+      carried.push(`${r + 1}:${col}`);
+    }
+  }
+  return carried;
+}
+
+/** 讀第一張工作表給名單匯入用：合併儲存格帶到每一列，並說出哪幾列在 Excel 是隱藏的。 */
+export function readSheet(bytes: Uint8Array, maxRows?: number): Sheet {
+  const { table, hidden, merges } = readFirstSheet(bytes, maxRows);
+  return { table, hidden, carried: fillMerged(table, merges) };
+}
+
+/** 讀第一張工作表，只要儲存格本身的內容。 */
+export function readXlsx(bytes: Uint8Array, maxRows?: number): Table {
+  return readFirstSheet(bytes, maxRows).table;
+}
+
+/**
  * 讀第一張工作表，回傳文字表格。
  * - 文字格式的儲存格原樣保留（員工編號開頭的 0 不會消失）。
  * - 數字儲存格如果格式是「00000」這種補零格式，照格式補零。
  * - 日期儲存格轉成 YYYY-MM-DD。
  */
-export function readXlsx(bytes: Uint8Array, maxRows = 6000): Table {
+function readFirstSheet(bytes: Uint8Array, maxRows = 6000): { table: Table; hidden: number[]; merges: string[] } {
   // 舊版 .xls 與加密的 .xlsx 開頭是 D0 CF 11 E0，不是壓縮檔
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new TableFileError('old_or_locked');
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new TableFileError('not_xlsx');
@@ -212,6 +251,7 @@ export function readXlsx(bytes: Uint8Array, maxRows = 6000): Table {
   const styles = readStyles(part(files, 'xl/styles.xml'));
 
   const rows: Table = [];
+  const hidden: number[] = [];
   for (const [rowAttrs, cells] of elements(sheet, 'row')) {
     const rowNo = Number(attr(rowAttrs, 'r'));
     const index = Number.isFinite(rowNo) && rowNo >= 1 ? rowNo - 1 : rows.length;
@@ -252,8 +292,11 @@ export function readXlsx(bytes: Uint8Array, maxRows = 6000): Table {
     if (index >= maxRows) throw new TableFileError('too_many_rows');
     while (rows.length < index) rows.push([]);
     rows[index] = row;
+    if (/^(?:1|true)$/.test(attr(rowAttrs, 'hidden') ?? '')) hidden.push(index + 1);
   }
-  return rows;
+  const merges: string[] = [];
+  for (const [merge] of elements(sheet, 'mergeCell')) merges.push(attr(merge, 'ref') ?? '');
+  return { table: rows, hidden, merges };
 }
 
 export interface SheetSpec {

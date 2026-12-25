@@ -1,8 +1,8 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import {
-  buildRoster, CATEGORY_LABELS, columnName, decodeText, findIdNumberColumns, guessMapping, parseCsv,
+  buildRoster, CATEGORY_LABELS, columnName, decodeText, findHeaderRow, findIdNumberColumns, guessMapping, parseCsv,
   MAX_FILE_BYTES, secretColumns, tableWidth, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, setColumn, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
-  type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Table,
+  type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Sheet, type Table,
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
 import { useAsync } from './hooks';
@@ -18,12 +18,16 @@ interface Preview {
   /** 匯入後姓名和驗證碼都一樣的人：檔案裡的列、會留在名單上的人數、要不要移除還沒決定的人數 */
   codeClashes: { rows: number[]; kept: number; removable: number }[];
   added: number; updated: number; unchanged: number; removable: number; removableSample: string[]; kept: number;
+  /** 檔案裡沒有的人當中，已經得獎（揭曉了、沒有作廢）的人數。這幾位排在 removableSample 的最前面 */ removableWinners?: number;
   ask: Ask[]; askTotal: number; trial: boolean; limit: number; totalLimit: number; currentTotal: number; walkIns: number;
 }
 interface Summary { added: number; updated: number; removed: number; total: number }
 
 /** touched：改過的列（檔案裡的列號），修好了也留在畫面上，不會打到一半就消失 */
 type MapStep = { at: 'map'; fileName: string; table: Table; mapping: Mapping; touched: number[];
+  /** 欄名在第幾列（從 0 算起） */ header: number;
+  /** 在 Excel 是隱藏的列；要不要一起匯入 */ hidden: number[]; withHidden: boolean;
+  /** 由合併儲存格帶下來、還沒改過的格子 */ carried: string[];
   /** 選過「驗證碼」的欄：改成不匯入之後內容也不顯示 */ masked: number[];
   /** 上傳後伺服器說分不出是誰的列（檔案本身沒有錯，畫面要自己列出來） */ flagged: number[];
   /** 選檔案之後在這裡改過（格子、不要的列、每一欄是什麼）：離開就要重做 */ edited: boolean };
@@ -32,19 +36,21 @@ type Step =
   | { at: 'blocked'; fileName: string; columns: string[] }
   | MapStep
   | { at: 'uploading'; fileName: string; sent: number; total: number }
-  | { at: 'preview'; /** 回去改用的 */ from: MapStep; fileName: string; batch: string; rows: RosterRow[]; lines: number[]; preview: Preview; choices: Record<string, string>; remove: boolean | null; stale: boolean };
+  | { at: 'preview'; /** 回去改用的 */ from: MapStep; fileName: string; batch: string; rows: RosterRow[]; lines: number[]; /** Excel 裡隱藏、沒有匯入的列數 */ hiddenOut: number; preview: Preview; choices: Record<string, string>; remove: boolean | null; stale: boolean };
 
 /** 把選到的檔案讀成表格。檔案只在這台電腦上解析，還沒送出去。 */
-export async function readTable(file: File): Promise<Table> {
+export const readTable = async (file: File): Promise<Table> =>
+  openFile(file, async (bytes) => (await import('@fafa/core/xlsx')).readXlsx(bytes), (table) => table);
+/** 名單用：另外帶著 Excel 的合併儲存格與隱藏的列。 */
+const readRoster = (file: File): Promise<Sheet> =>
+  openFile(file, async (bytes) => (await import('@fafa/core/xlsx')).readSheet(bytes), (table) => ({ table, hidden: [], carried: [] }));
+async function openFile<T>(file: File, excel: (bytes: Uint8Array) => Promise<T>, csv: (table: Table) => T): Promise<T> {
   if (file.size > MAX_FILE_BYTES) throw new TableFileError('too_large');
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    const { readXlsx } = await import('@fafa/core/xlsx');
-    return readXlsx(bytes);
-  }
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return excel(bytes);
   // 舊版 .xls 或加了密碼的檔案（開頭是 D0 CF）
   if ((bytes[0] === 0xd0 && bytes[1] === 0xcf) || /\.xlsx?$/i.test(file.name)) throw new TableFileError('old_or_locked');
-  return parseCsv(decodeText(bytes).text);
+  return csv(parseCsv(decodeText(bytes).text));
 }
 
 export async function downloadTemplate(): Promise<void> {
@@ -85,22 +91,27 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
     if (!file) return;
     setFileError('');
     void run(async () => {
-      let table: Table;
+      let sheet: Sheet;
       try {
-        table = await readTable(file);
+        sheet = await readRoster(file);
       } catch (e) {
         setFileError(e instanceof TableFileError ? tableFileMessage(e) : TABLE_FILE_MESSAGES.not_xlsx);
         return;
       }
-      if (table.length < 2) { setFileError('這個檔案裡沒有名單。第一列要是標題，第二列開始才是人。'); return; }
-      const idColumns = findIdNumberColumns(table);
-      if (idColumns.length > 0) { setStep({ at: 'blocked', fileName: file.name, columns: idColumns.map((c) => c.label) }); return; }
-      setStep({ at: 'map', fileName: file.name, table, mapping: guessMapping(table[0] ?? []), touched: [], masked: [], flagged: [], edited: false });
+      if (sheet.table.length < 2) { setFileError('這個檔案裡沒有名單。第一列要是標題，第二列開始才是人。'); return; }
+      openAt(file.name, sheet, findHeaderRow(sheet.table), false);
     });
   }
 
+  /** 用這一列當欄名打開對應畫面；證號的標題也看這一列 */
+  function openAt(fileName: string, sheet: Sheet, header: number, edited: boolean) {
+    const idColumns = findIdNumberColumns(sheet.table, header);
+    if (idColumns.length > 0) { setStep({ at: 'blocked', fileName, columns: idColumns.map((c) => c.label) }); return; }
+    setStep({ at: 'map', fileName, ...sheet, header, withHidden: false, mapping: guessMapping(sheet.table[header] ?? []), touched: [], masked: [], flagged: [], edited });
+  }
+
   function check(s: MapStep) {
-    const built = buildRoster(s.table, s.mapping, s.touched);
+    const built = buildRoster(s.table, s.mapping, s.touched, s);
     if (built.rows.length === 0 || built.problems.length > 0) return; // 畫面上已經標出來，按鈕也按不下去
     void run(async () => {
       setStep({ at: 'uploading', fileName: s.fileName, sent: 0, total: built.rows.length });
@@ -111,7 +122,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
           setStep({ at: 'uploading', fileName: s.fileName, sent: Math.min(i + ROSTER_BATCH, built.rows.length), total: built.rows.length });
         }
         const { preview } = await api<{ preview: Preview }>(`/events/${eventId}/imports/${batch}/preview`, { method: 'POST', body: JSON.stringify({ choices: {} }) });
-        setStep({ at: 'preview', from: s, fileName: s.fileName, batch, rows: built.rows, lines: built.lines, preview, choices: {}, remove: null, stale: false });
+        setStep({ at: 'preview', from: s, fileName: s.fileName, batch, rows: built.rows, lines: built.lines, hiddenOut: s.withHidden ? 0 : built.hidden.length, preview, choices: {}, remove: null, stale: false });
       } catch (e) {
         setStep(s);
         throw e;
@@ -192,7 +203,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
         </>
       )}
 
-      {step.at === 'map' && <MapPane s={step} busy={busy} onChange={setStep} onGo={() => check(step)} onBack={reset} />}
+      {step.at === 'map' && <MapPane s={step} busy={busy} onChange={setStep} onGo={() => check(step)} onBack={reset} onFirstRow={() => openAt(step.fileName, step, 0, true)} />}
 
       {step.at === 'uploading' && (
         <>
@@ -210,15 +221,17 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
 
 /** 還沒有問題時先給看幾列，確認欄位對對了 */
 const PEEK = 5;
+/** 列號太多時只寫前面幾個 */
+const some = (lines: number[], max = 10): string => `${lines.slice(0, max).join('、')}${lines.length > max ? ` …等 ${lines.length}` : ''}`;
 /** 一次最多列幾列有問題的，修好會接著出現 */
 const SHOW = 100;
 
 /**
  * 檔案的內容直接攤成表格：每一欄上面選「這是什麼」，有問題的格子標紅、原地改。改的是這次匯入的內容，不會動到原本的檔案。
  */
-function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolean; onChange: (s: MapStep) => void; onGo: () => void; onBack: () => void }) {
-  const built = useMemo(() => buildRoster(s.table, s.mapping, s.touched), [s.table, s.mapping, s.touched]);
-  const header = s.table[0] ?? [];
+function MapPane({ s, busy, onChange, onGo, onBack, onFirstRow }: { s: MapStep; busy: boolean; onChange: (s: MapStep) => void; onGo: () => void; onBack: () => void; onFirstRow: () => void }) {
+  const built = useMemo(() => buildRoster(s.table, s.mapping, s.touched, s), [s.table, s.mapping, s.touched, s.header, s.hidden, s.withHidden, s.carried]);
+  const header = s.table[s.header] ?? [];
   const conflict = verifyCodeConflict(s.mapping, header);
   const width = useMemo(() => tableWidth(s.table), [s.table]);
   const columns = Array.from({ length: width }, (_, c) => ({ c, field: ROSTER_FIELDS.find((f) => s.mapping[f] === c) ?? null }));
@@ -230,17 +243,39 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
   for (const p of built.problems) if (p.line > 0) byLine.set(p.line, [...(byLine.get(p.line) ?? []), p]);
   const whole = built.problems.filter((p) => p.line === 0);
   const bad = [...byLine.keys()].slice(0, SHOW);
-  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...bad.flatMap((l) => byLine.get(l)!.flatMap((p) => p.other ?? [])), ...s.touched, ...s.flagged])].sort((a, b) => a - b);
+  const asks = [...new Set(built.notices.map((p) => p.line))];
+  // 不匯入的列（隱藏的、欄名）就算先前改過也不列出來
+  const out = new Set([...built.repeated, ...(s.withHidden ? [] : built.hidden)]);
+  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...bad.flatMap((l) => byLine.get(l)!.flatMap((p) => p.other ?? [])), ...asks.slice(0, SHOW), ...s.touched, ...s.flagged])].filter((l) => !out.has(l)).sort((a, b) => a - b);
   const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && s.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
 
-  const write = (line: number, cells: (row: string[]) => string[], keep: boolean) => onChange({
-    ...s, edited: true, table: s.table.map((r, i) => (i === line - 1 ? cells(Array.from({ length: width }, (_, c) => r[c] ?? '')) : r)),
+  /** col：改的是哪一格（沒有就是整列不要）。改過的格子就不算是合併儲存格帶下來的 */
+  const write = (line: number, cells: (row: string[]) => string[], keep: boolean, col?: number) => onChange({
+    ...s, edited: true, carried: s.carried.filter((k) => k !== `${line}:${col}`), table: s.table.map((r, i) => (i === line - 1 ? cells(Array.from({ length: width }, (_, c) => r[c] ?? '')) : r)),
     touched: keep ? [...new Set([...s.touched, line])] : s.touched.filter((l) => l !== line),
     flagged: keep ? s.flagged : s.flagged.filter((l) => l !== line),
   });
   return (
     <>
       <p style={{ margin: 0 }}>「{s.fileName}」共 {built.rows.length} 人。每一欄是什麼，不對就改：</p>
+      {s.header > 0 && (
+        <div className="notice row" data-testid="header-row">
+          <span>第 {s.header + 1} 列是欄名，上面的不匯入。</span>
+          <button type="button" onClick={onFirstRow}>改用第 1 列</button>
+        </div>
+      )}
+      {built.repeated.length > 0 && <p className="muted" style={{ margin: 0 }} data-testid="repeated-headers">第 {some(built.repeated)} 列也是欄名，沒有匯入。</p>}
+      {built.hidden.length > 0 && (
+        <div className="warn" data-testid="hidden-rows">
+          <span>有 {built.hidden.length} 列在 Excel 是隱藏的{s.withHidden ? '' : '，沒有匯入'}。<Help label="隱藏的列說明">在 Excel 裡隱藏或篩選掉的列：第 {some(built.hidden)} 列。常見的是已經離職或不參加的人。</Help></span>
+          <label className="check"><input type="checkbox" checked={s.withHidden} onChange={(e) => onChange({ ...s, edited: true, withHidden: e.target.checked })} />也要匯入</label>
+        </div>
+      )}
+      {asks.length > 0 && (
+        <p className="warn" style={{ margin: 0 }} data-testid="row-notices">
+          第 {some(asks)} 列有顯示不出來的字，請確認。<Help label="顯示不出來的字說明">可能是造字或亂碼，大螢幕上會變成方框或空白。可以直接改成別的字；不改也能匯入。</Help>
+        </p>
+      )}
       {s.mapping.name === null && <p className="error" style={{ margin: 0 }}>請選擇「姓名」在哪一欄。</p>}
       {conflict && <p className="error" role="alert" data-testid="verify-conflict">{conflict}</p>}
       {!conflict && whole.map((p) => <p key={p.message} className="error" role="alert" style={{ margin: 0 }}>{p.message}</p>)}
@@ -280,7 +315,7 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
                           <td key={c}>
                             <input data-cell={`${line}:${c}`} type={isSecret(c) ? 'password' : 'text'} autoComplete={isSecret(c) ? 'new-password' : 'off'} maxLength={300} value={row[c] ?? ''}
                               aria-label={`第 ${line} 列${ROSTER_FIELD_LABELS[field]}`} aria-invalid={wrong || undefined} aria-describedby={wrong ? `why-${line}` : undefined}
-                              onChange={(e) => { const v = e.target.value; write(line, (r) => r.map((x, i) => (i === c ? v : x)), true); }} />
+                              onChange={(e) => { const v = e.target.value; write(line, (r) => r.map((x, i) => (i === c ? v : x)), true, c); }} />
                           </td>
                         );
                       })}
@@ -289,6 +324,8 @@ function MapPane({ s, busy, onChange, onGo, onBack }: { s: MapStep; busy: boolea
                     {why.length > 0 && <tr className="why"><td colSpan={width + 2}><span id={`why-${line}`}>{why.map((p) => (p.field && s.mapping[p.field] !== null
                       ? <button key={p.message} type="button" onClick={(e) => e.currentTarget.closest('table')!.querySelector<HTMLInputElement>(`[data-cell="${line}:${s.mapping[p.field!]}"]`)?.focus()}>第 {line} 列：{p.message}</button>
                       : <span key={p.message}>第 {line} 列：{p.message}</span>))}</span></td></tr>}
+                    {built.notices.some((p) => p.line === line) && <tr className="why" data-ask="true"><td colSpan={width + 2}><span>{built.notices.filter((p) => p.line === line).map((p) => (
+                      <button key={p.message} type="button" onClick={(e) => e.currentTarget.closest('table')!.querySelector<HTMLInputElement>(`[data-cell="${line}:${s.mapping[p.field!]}"]`)?.focus()}>第 {line} 列：{p.message}</button>))}</span></td></tr>}
                   </Fragment>
                 );
               })}
@@ -329,6 +366,7 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onFix, o
   const lineOf = (rowNo: number) => s.lines[rowNo - 1] ?? rowNo;
   // 不在檔案裡的人選了移除，就不算會撞到的
   const clashes = p.codeClashes.filter((c) => c.rows.length + c.kept + (s.remove === true ? 0 : c.removable) > 1);
+  const winners = p.removableWinners ?? 0;
   const nothing = p.added === 0 && p.updated === 0 && removed === 0;
 
   return (
@@ -340,6 +378,8 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onFix, o
         <div><dt>沒有變動</dt><dd>{p.unchanged}</dd></div>
         <div><dt>檔案裡沒有的人</dt><dd data-testid="preview-removable">{p.removable}</dd></div>
       </dl>
+
+      {s.hiddenOut > 0 && <p className="muted" style={{ margin: 0 }} data-testid="hidden-out">Excel 裡隱藏的 {s.hiddenOut} 列沒有匯入。</p>}
 
       {p.duplicates.length > 0 && (
         <div className="warn" role="alert">
@@ -365,7 +405,10 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onFix, o
       {p.removable > 0 && (
         <fieldset className="stack" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', margin: 0 }}>
           <legend>名單上有 {p.removable} 位先前匯入的人不在這個檔案裡</legend>
-          <p className="muted" style={{ margin: 0 }}>{p.removableSample.join('、')}{p.removable > p.removableSample.length ? ` …等 ${p.removable} 位` : ''}</p>
+          {winners > 0 && (
+            <p className="warn" style={{ margin: 0 }} data-testid="removable-winners">其中 {winners} 位已經得獎。<Help label="得獎的人說明">移除後，他的手機看不到得獎、也沒有領獎 QR。得獎清冊會留著，報到站用姓名還查得到。</Help></p>
+          )}
+          <p className="muted" style={{ margin: 0 }} data-testid="removable-names">{p.removableSample.map((n, i) => (i < winners ? `${n}（已得獎）` : n)).join('、')}{p.removable > p.removableSample.length ? ` …等 ${p.removable} 位` : ''}</p>
           <label className="check"><input type="radio" name="remove" disabled={busy} checked={s.remove === false} onChange={() => onRemove(false)} />留在名單上</label>
           <label className="check"><input type="radio" name="remove" disabled={busy} checked={s.remove === true} onChange={() => onRemove(true)} />從名單移除（他們的個人 QR 會失效）</label>
         </fieldset>
