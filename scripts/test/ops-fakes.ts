@@ -136,6 +136,8 @@ export function world() {
     out: [] as string[], asked: [] as string[], calls: [] as string[], methods: [] as string[],
     runs: [] as { cmd: string; args: string[]; opts: { env?: Record<string, string>; bare?: boolean } }[],
     wranglerRan: false, configSeen: '',
+    /** 緊急放行的紀錄檔：寫進去的每一行；寫不進去的情況（第幾次開始） */
+    logged: [] as Record<string, unknown>[], logFailsFrom: Infinity,
     /** 這台電腦有沒有正式環境設定檔 */
     hasProduction: true,
     load(this: void, _environment: string, _opts?: { optional?: boolean }): unknown { return undefined; },
@@ -147,7 +149,7 @@ export function fakeIo(w: World) {
   w.load = (environment, opts) => {
     if (environment === 'production' && !w.hasProduction) { if (opts?.optional) return null; throw new Error('找不到正式環境設定檔'); }
     const [config, secrets] = environment === 'production' ? [w.production, w.secrets] : [w.staging, stagingSecrets];
-    return { ...config, caPath: environment === 'production' ? '/ca.pem' : null, secret: (n: string) => (secrets as Record<string, string>)[n] };
+    return { ...config, caPath: environment === 'production' ? '/ca.pem' : null, logPath: `/config/${environment}-emergency.jsonl`, secret: (n: string) => (secrets as Record<string, string>)[n] };
   };
   const ok = (out = '') => ({ status: 0, out, err: '', missing: false });
   const bad = (err = '', status = 1) => ({ status, out: '', err, missing: false });
@@ -244,6 +246,11 @@ export function fakeIo(w: World) {
 
   return {
     run, fetch: fetchFake,
+    append: (path: string, line: string) => {
+      if (path !== '/config/production-emergency.jsonl') throw new Error(`沒有準備這個檔案：${path}`);
+      if (w.logged.length >= w.logFailsFrom) throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+      w.logged.push(JSON.parse(line)); w.calls.push('寫緊急放行紀錄');
+    },
     ask: async (q: string) => { w.asked.push(q); const a = w.answers.shift() ?? ''; w.onAsk(); return a; },
     sleep: async (ms: number) => { w.slept.push(ms); w.onSleep(ms); }, now: () => w.now, log: (line = '') => { w.out.push(line); }, interactive: () => w.interactive,
   };

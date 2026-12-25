@@ -152,6 +152,23 @@ describe('離線抽獎', () => {
     expect(offlinePool(open, replayControl(open, []), replayControl(open, []).prizes[0]!)).toHaveLength(4);
   });
 
+  it('對不出是哪一位的得獎者作廢並放回：可能的那幾位都不再進同一個獎項，別的獎項可以', () => {
+    const lost = (reason: string): BaseDraw => ({
+      id: uid(701), p: uid(501), seq: 1, round: 1, count: 1, kind: 'draw', pz: { name: '獎項1', animation: 'slot', kind: 'normal', provider: null },
+      w: [{ id: uid(711), a: '', n: '來賓1', d: '業務部', e: null, m: [uid(1), uid(2)], v: { r: reason, ret: true }, c: null }],
+    } as BaseDraw);
+    const pool = (reason: string, n: number) => {
+      const b = base({ prizes: [prize(1), prize(2)], draws: [lost(reason)], lastSeq: 1 });
+      const s = replayControl(b, []);
+      return offlinePool(b, s, s.prizes[n]!);
+    };
+    expect(pool('absent', 0)).toHaveLength(8);
+    expect(pool('absent', 0)).not.toContain(uid(1));
+    expect(pool('absent', 1)).toHaveLength(10);
+    // 操作錯誤：線上規則允許同獎再抽
+    expect(pool('mistake', 0)).toHaveLength(10);
+  });
+
   it('報到資料來源：只算已報到的，或全部名單都算已到', () => {
     const here = new Set([uid(1), uid(2), uid(3)]);
     const b = base({ here });
@@ -665,6 +682,10 @@ describe('離線時舞台的規則與得獎者總覽（T11c）', () => {
     for (const w of board.winners.flatMap((g) => g.list)) expect(w.e).toMatch(/^\d{3}$/);
     expect(board.rules[0]).toBe('「獎項1」要報到、人在現場才抽得到；其他獎項不在現場也可能中獎。');
     expect(offlineStageBoard(log.state, '自己寫的').rules).toEqual(['自己寫的']);
+    // 一般抽獎不標；加碼、指定、問答頒獎和線上一樣帶 kind，舞台才標得出來
+    expect(board.winners.some((g) => 'kind' in g)).toBe(false);
+    const state = { ...log.state, prizes: log.state.prizes.map((p) => (p.id === uid(502) ? { ...p, kind: 'contest' as const } : p)) };
+    expect(offlineStageBoard(state, null).winners.map((g) => g.kind)).toEqual([undefined, 'contest']);
     // 主辦寫的領獎說明和線上一樣換掉最後一條；整段自己寫的規則不受影響
     expect(offlineStageBoard(log.state, null, '到服務台領獎').rules).toEqual([...board.rules.slice(0, -1), '到服務台領獎']);
     expect(offlineStageBoard(log.state, '自己寫的', '到服務台領獎').rules).toEqual(['自己寫的']);

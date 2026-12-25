@@ -4,7 +4,8 @@ import { localExpired } from './offline-store';
 
 /**
  * 報到站存在這台裝置上的資料（AC-OFF-03）：最小的名單、這台在沒有網路時記的報到紀錄。
- * 都在瀏覽器的 IndexedDB 裡，沒有加密（PIN 只擋畫面）。活動日過了、連結被停用、或按「清除」就刪掉。
+ * 都在瀏覽器的 IndexedDB 裡，沒有加密（PIN 只擋畫面）。活動日過了、連結被停用、或按「清除」就刪掉；
+ * 前兩種如果還有沒上傳的紀錄，只留那幾筆（最多 7 天），名單一樣馬上刪。
  *
  * 三個存放區：
  *   packs：每場活動一份名單與伺服器最後回報的報到狀態。
@@ -57,14 +58,19 @@ export interface StationLocal {
    * 比較舊的回應不會把比較新的狀態蓋掉（另一個分頁的也算）。
    */
   rev?: number;
+  /** 主辦停用這台的連結的時間：名單已經清掉，只留還沒上傳的紀錄 */
+  closedAt?: number;
 }
+
+/** 這一份只剩還沒上傳的紀錄了（活動日過了，或連結被停用）：不能再報到，只等補傳或匯出。 */
+export const onlyUnsent = (local: StationLocal, now = Date.now()) => local.closedAt !== undefined || localExpired(local, now);
 
 export interface StationMeta {
   code: string; device: string; seq: number; head: string; n: number;
   /** 這台清除過幾次名單。下載名單之前先記下來，寫入時不一樣了（下載到一半被清除、登出、停用）就不寫 */
   wipes?: number;
 }
-/** short：這筆現場新增上傳後，伺服器給這位來賓的短編號 */
+/** short：這筆現場新增上傳後，伺服器給這位來賓的短編號。新增那筆先刪掉時，抄在同一位還沒上傳的紀錄上 */
 export type LoggedRecord = StationRecord & { code: string; sent: boolean; result?: string; short?: number };
 const newMeta = (code: string): StationMeta => ({ code, device: newDevice(), seq: 0, head: CHAIN_START, n: 0, wipes: 0 });
 
@@ -192,10 +198,11 @@ export function updateStation(code: string, change: (prev: StationLocal | null) 
 
 /**
  * 記一筆動作：序號、前一筆的雜湊、這一筆的雜湊都在同一筆交易裡決定並寫入（兩個分頁同時記也不會撞號）。
- * build 拿到這台的名單與「這一刻這一站認定誰已報到」，回傳要記的內容；回傳 null 表示不記（例如這個人其實已經報到了）。
+ * build 拿到這台的名單、全部紀錄與「這一刻這一站認定誰已報到」，回傳要記的內容；回傳 null 表示不記（例如這個人其實已經報到了）。
+ * 要先看有沒有同名、有沒有報到過的判斷都放在 build 裡：在外面先看的話，另一個分頁可能在中間記了一筆。
  * 同一個動作編號已經記過就回傳先前那一筆，不再多記。
  */
-export function appendRecord(code: string, id: string, build: (ctx: { local: StationLocal; here: Map<string, number> }) => Omit<StationRecordBody, 'seq' | 'id'> | null): Promise<{ record: LoggedRecord | null; repeat: boolean }> {
+export function appendRecord(code: string, id: string, build: (ctx: { local: StationLocal; records: LoggedRecord[]; here: Map<string, number> }) => Omit<StationRecordBody, 'seq' | 'id'> | null): Promise<{ record: LoggedRecord | null; repeat: boolean }> {
   return tx<{ record: LoggedRecord | null; repeat: boolean }>('readwrite', (s, done) => {
     let local: StationLocal | null = null;
     (s.packs.get(code) as IDBRequest<StationLocal | undefined>).onsuccess = (e) => { local = (e.target as IDBRequest<StationLocal | undefined>).result ?? null; };
@@ -206,8 +213,8 @@ export function appendRecord(code: string, id: string, build: (ctx: { local: Sta
       all.onsuccess = () => {
         const seen = all.result.find((r) => r.id === id);
         if (seen) { done({ record: seen, repeat: true }); return; }
-        // 名單已經被清掉了（另一個分頁按了清除、或剛好到期）：不記
-        const body = local ? build({ local, here: hereNow(local, all.result) }) : null;
+        // 名單已經被清掉了（另一個分頁按了清除、連結被停用、或剛好到期）：不記
+        const body = local && !onlyUnsent(local) ? build({ local, records: all.result, here: hereNow(local, all.result) }) : null;
         if (!body) { done({ record: null, repeat: false }); return; }
         const seq = meta.seq + 1;
         const record: LoggedRecord = { ...chainRecord(meta.device, meta.head, { ...body, seq, id }), code, sent: false };
@@ -227,6 +234,7 @@ export interface ServerHere { here: [number, number][]; status: string; opensAt:
  * - state：伺服器回報的最新報到狀態。補傳的回應一定寫（它包含剛補傳的那幾筆）；
  *   單純詢問的回應要帶 ifRev（送出之前讀到的號碼），這段時間狀態被改過就不寫。
  * 伺服器說活動還沒開放：工作人員先前按的「主辦已經開放」作廢。
+ * 只剩還沒上傳的紀錄時（到期、停用）：整場的報到狀態不寫回來，處理過的紀錄直接刪，最後一筆處理完就整份清掉（回傳 null）。
  */
 export function applySynced(code: string, results: { id: string; result: string; s?: number }[], state: ServerHere | null, clock: StationLocal['clock'], ifRev?: number): Promise<StationLocal | null> {
   const byId = new Map(results.map((r) => [r.id, r]));
@@ -234,8 +242,9 @@ export function applySynced(code: string, results: { id: string; result: string;
     const get = s.packs.get(code) as IDBRequest<StationLocal | undefined>;
     get.onsuccess = () => {
       const prev = get.result;
+      const spent = prev !== undefined && onlyUnsent(prev);
       let next: StationLocal | null = prev ?? null;
-      if (prev && state && (ifRev === undefined || (prev.rev ?? 0) === ifRev)) {
+      if (prev && !spent && state && (ifRev === undefined || (prev.rev ?? 0) === ifRev)) {
         const { opened: _opened, ...rest } = prev;
         next = {
           ...(state.status === 'draft' ? rest : prev), hereAt: Date.now(), clock: clock ?? prev.clock, rev: (prev.rev ?? 0) + 1,
@@ -245,6 +254,12 @@ export function applySynced(code: string, results: { id: string; result: string;
       }
       const all = s.log.getAll(range(code)) as IDBRequest<LoggedRecord[]>;
       all.onsuccess = () => {
+        if (spent) {
+          if (all.result.every((r) => r.sent || byId.has(r.id))) { wipe(s, code, () => done(null)); return; }
+          dropDone(s, code, all.result.map((r) => { const got = byId.get(r.id); return got ? { ...r, sent: true, ...(typeof got.s === 'number' ? { short: got.s } : {}) } : r; }));
+          done(next);
+          return;
+        }
         for (const r of all.result) {
           const got = byId.get(r.id);
           if (got !== undefined && !r.sent) s.log.put({ ...r, sent: true, result: got.result, ...(typeof got.s === 'number' ? { short: got.s } : {}) });
@@ -283,7 +298,10 @@ export function clearStation(code: string): Promise<void> {
 function wipe(s: Stores, code: string, done: () => void): void {
   s.packs.delete(code);
   s.log.delete(range(code));
-  // 記下「清過一次」：清除之前送出的下載就算晚一點回來也不會再寫進去
+  countWipe(s, code, done);
+}
+/** 記下「清過一次」：清除之前送出的下載就算晚一點回來也不會再寫進去 */
+function countWipe(s: Stores, code: string, done: () => void): void {
   const metaReq = s.meta.get(code) as IDBRequest<StationMeta | undefined>;
   metaReq.onsuccess = () => {
     const meta = metaReq.result ?? newMeta(code);
@@ -292,8 +310,43 @@ function wipe(s: Stores, code: string, done: () => void): void {
   };
 }
 
-/** 名單到期了、這台還有沒上傳的紀錄：最多再留這麼久，等它上傳或匯出 */
+/** 名單到期或連結停用了、這台還有沒上傳的紀錄：最多再留這麼久，等它上傳或匯出 */
 const UNSENT_KEEP_MS = 7 * 24 * 3_600_000;
+/** 刪掉上傳過的紀錄。現場新增的那筆刪掉後就查不到短編號，先抄給同一位還沒上傳的紀錄（例如之後的取消） */
+function dropDone(s: Stores, code: string, records: LoggedRecord[]): void {
+  const shorts = new Map(records.filter((r) => r.kind === 'walk_in' && r.sent && r.short !== undefined).map((r) => [r.id, r.short!]));
+  for (const r of records) {
+    if (r.sent) { s.log.delete([code, r.seq]); continue; }
+    const short = r.w !== undefined ? shorts.get(r.w) : undefined;
+    if (short !== undefined) s.log.put({ ...r, short });
+  }
+}
+/** 只留還沒上傳的紀錄：名單、誰已報到、上傳過的紀錄都刪掉。 */
+function keepUnsent(s: Stores, local: StationLocal, records: LoggedRecord[]): void {
+  dropDone(s, local.code, records);
+  s.packs.put({ ...local, pack: { ...local.pack, roster: [], here: [] }, rev: (local.rev ?? 0) + 1 });
+}
+/** 這一份多留的時間也到了嗎 */
+const keptEnough = (local: StationLocal, now: number) => localExpired(local, now - UNSENT_KEEP_MS) || (local.closedAt !== undefined && now > local.closedAt + UNSENT_KEEP_MS);
+
+/**
+ * 主辦停用了這台的連結：名單、誰已報到、上傳過的紀錄馬上清掉，還沒上傳的留著（從停用起最多 7 天），一筆都沒有就整份清掉。
+ * 看有沒有上傳和清除在同一筆交易裡做；停用之前送出的下載晚回來也不會再寫進去。回傳留下幾筆。
+ */
+export function closeStation(code: string, now = Date.now()): Promise<number> {
+  return tx<number>('readwrite', (s, done) => {
+    (s.packs.get(code) as IDBRequest<StationLocal | undefined>).onsuccess = (p) => {
+      const local = (p.target as IDBRequest<StationLocal | undefined>).result;
+      (s.log.getAll(range(code)) as IDBRequest<LoggedRecord[]>).onsuccess = (e) => {
+        const records = (e.target as IDBRequest<LoggedRecord[]>).result;
+        const left = records.filter((r) => !r.sent).length;
+        if (!local || left === 0 || keptEnough(local, now)) { wipe(s, code, () => done(0)); return; }
+        keepUnsent(s, { ...local, closedAt: local.closedAt ?? now }, records);
+        countWipe(s, code, () => done(left));
+      };
+    };
+  });
+}
 
 /**
  * 到期了：名單、誰已報到、上傳過的紀錄都清掉；還沒上傳的紀錄留著（連上網路會自動補傳，也可以匯出同步檔）。
@@ -304,28 +357,25 @@ function expireStation(code: string, now: number): Promise<boolean> {
     (s.packs.get(code) as IDBRequest<StationLocal | undefined>).onsuccess = (p) => {
       const local = (p.target as IDBRequest<StationLocal | undefined>).result;
       if (!local) { done(true); return; }
+      // 掃的時候讀到的可能是舊的：這段時間換了新連結、重新下載過名單，就不動它
+      if (!onlyUnsent(local, now)) { done(false); return; }
       (s.log.getAll(range(code)) as IDBRequest<LoggedRecord[]>).onsuccess = (e) => {
         const records = (e.target as IDBRequest<LoggedRecord[]>).result;
-        if (!records.some((r) => !r.sent) || localExpired(local, now - UNSENT_KEEP_MS)) { wipe(s, code, () => done(true)); return; }
-        for (const r of records) if (r.sent) s.log.delete([code, r.seq]);
-        if (local.pack.roster.length > 0 || local.pack.here.length > 0) s.packs.put({ ...local, pack: { ...local.pack, roster: [], here: [] }, rev: (local.rev ?? 0) + 1 });
+        if (!records.some((r) => !r.sent) || keptEnough(local, now)) { wipe(s, code, () => done(true)); return; }
+        if (local.pack.roster.length > 0 || local.pack.here.length > 0 || records.some((r) => r.sent)) keepUnsent(s, local, records);
         done(false);
       };
     };
   });
 }
 
-/** 把過期的名單清掉（活動日過了；彩排的放了一天）。還有沒上傳的紀錄時只清名單。回傳整份清掉了哪幾場。 */
+/** 把過期的名單清掉（活動日過了；彩排的放了一天；連結停用後多留的也到了）。還有沒上傳的紀錄時只清名單。回傳整份清掉了哪幾場。 */
 export async function sweepStations(now = Date.now()): Promise<string[]> {
   const all = await tx<StationLocal[]>('readonly', (s, done) => {
     (s.packs.getAll() as IDBRequest<StationLocal[]>).onsuccess = (e) => done((e.target as IDBRequest<StationLocal[]>).result);
   });
   const gone: string[] = [];
-  for (const r of all) {
-    if (localExpired(r, now)) {
-      if (await expireStation(r.code, now)) gone.push(r.code);
-    }
-  }
+  for (const r of all) if (onlyUnsent(r, now) && await expireStation(r.code, now)) gone.push(r.code);
   return gone;
 }
 
@@ -334,7 +384,7 @@ export function hereNow(local: StationLocal, records: LoggedRecord[]): Map<strin
   // 現場新增的來賓上傳之後，伺服器的狀態裡用的是短編號：這台還沒上傳、指著那筆新增紀錄的動作（例如取消）要換成短編號才對得上
   const shorts = new Map(records.filter((r) => r.kind === 'walk_in' && r.sent && r.short !== undefined).map((r) => [r.id, r.short!]));
   const pending = records.filter((r) => !r.sent).map((r) => {
-    const short = r.w !== undefined ? shorts.get(r.w) : undefined;
+    const short = r.w !== undefined ? shorts.get(r.w) ?? r.short : undefined;
     if (short === undefined) return r;
     const { w: _w, ...rest } = r;
     return { ...rest, s: short };

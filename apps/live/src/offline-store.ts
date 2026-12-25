@@ -215,14 +215,17 @@ export const LOCAL_OFFLINE_MAX_MS = 23 * 3_600_000;
 /**
  * 沒有網路時在這台切的離線（還沒報給伺服器），連上後還能不能自動補報。
  * 不能（回傳 true）的情況：這台已經不是主控、主控世代和切的時候不一樣（中間換過主控）、放太久了。
+ * 時間在未來：切的時候這台的時鐘快了、後來校正好。世代還一樣就是同一次離線，照樣補報（見 reportSince）。
  * 沒記世代的舊紀錄只看是不是主控與時間。
  */
 export function staleLocalOffline(off: Pick<LocalOffline, 'since' | 'epoch'>, control: { holder: string; epoch: number }, now = Date.now()): boolean {
   if (control.holder !== 'me') return true;
   if (off.epoch !== undefined && off.epoch !== control.epoch) return true;
   const since = Date.parse(off.since);
-  return Number.isNaN(since) || now - since > LOCAL_OFFLINE_MAX_MS || since > now + 60_000;
+  return Number.isNaN(since) || now - since > LOCAL_OFFLINE_MAX_MS || (off.epoch === undefined && since > now + 60_000);
 }
+/** 補報離線時送的開始時間：時鐘校正後變成未來的，算現在 */
+export const reportSince = (since: string, now = Date.now()): string => (Date.parse(since) > now ? new Date(now).toISOString() : since);
 
 /** 彩排分身的資料最多留多久（彩排結束時分身就刪了，這台沒開著控台的話收不到通知） */
 const REHEARSAL_KEEP_MS = 24 * 3_600_000;

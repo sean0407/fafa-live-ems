@@ -53,7 +53,7 @@ export async function syncControl(eventId: string, post: <T>(path: string, body:
   let sent = 0;
   // 沒有要送的也送一次空的：伺服器會補做問答分數重算與手機通知（上一次可能沒做完）
   for (const part of todo.length > 0 ? syncBatches(todo) : [[]]) {
-    server = await post<SyncState & { added: number }>('offline/upload', { records: part });
+    server = await post<SyncState & { added: number }>('offline/upload', { records: part, now: Date.now() });
     sent += part.length;
     if (todo.length > 0) onProgress(sent, todo.length);
   }

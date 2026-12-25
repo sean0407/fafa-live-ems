@@ -19,7 +19,7 @@ const LONG_PRIZE = '董事長臨時加碼：雙人來回機票與五星級飯店
 const OPTS = ['花蓮', '墾丁', '日月潭', '澎湖'];
 const OPTS_40 = ['甲', '乙', '丙', '丁'].map((k) => `${k}：大約十年，從第一間辦公室開始算起的年資，創辦人常常提到那段日子，至今仍然難忘`.slice(0, 40));
 
-interface Prize { id: string; prize: string; state: 'won' | 'claimed' | 'void'; claimedAt: string | null; code: string | null }
+interface Prize { id: string; prize: string; kind?: string; state: 'won' | 'claimed' | 'void'; claimedAt: string | null; code: string | null }
 interface Setup {
   theme: Theme; primary?: string; name?: string; table?: string | null; checkedIn?: boolean; checkin?: 'before' | 'open' | 'closed';
   selfCheckin?: 'off' | 'static' | 'dynamic'; prizes?: Prize[]; scene?: string; quiz?: Record<string, unknown> | null; offline?: boolean;
@@ -290,6 +290,32 @@ for (const width of [320, 375]) {
     });
   }
 }
+
+test('作答中收合的中獎條也標出獎怎麼來的：加碼、指定頒獎、問答頒獎；四種寬度都不擠扁 @layout', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const won = (id: string, kind?: string): Prize => ({ id, prize: LONG_PRIZE, state: 'won', claimedAt: null, code: `FAFA-${id}`, ...(kind ? { kind } : {}) });
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 780 } });
+  for (const theme of THEMES) {
+    const page = await ctx.newPage();
+    await openPhone(page, { theme, scene: 'quiz', prizes: [won('p1', 'bonus'), won('p2', 'assigned'), won('p3', 'contest'), won('p4')], quiz: openQuestion(OPTS) });
+    const strips = page.getByTestId('prize-strip');
+    await expect(strips).toHaveCount(4);
+    for (const [i, tag] of ['加碼', '指定頒獎', '問答頒獎'].entries()) await expect(strips.nth(i).getByTestId('prize-source')).toHaveText(tag);
+    await expect(strips.nth(3).getByTestId('prize-source')).toHaveCount(0);
+    for (const width of [320, 375, 390, 1366]) {
+      await page.setViewportSize({ width, height: width < 500 ? 780 : 860 });
+      await check(page, `${theme} ${width} 中獎條`);
+      for (let i = 0; i < 4; i++) {
+        expect((await strips.nth(i).boundingBox())!.height, '收起來只有一條').toBeLessThanOrEqual(64);
+        // 有標示的，獎項名稱自己一行，至少看得到前面幾個字
+        if (i < 3) expect((await strips.nth(i).locator('.prize-name').boundingBox())!.width, `${theme} ${width}`).toBeGreaterThanOrEqual(130);
+      }
+      if (process.env.STRIP_SHOTS) await page.screenshot({ path: `${process.env.STRIP_SHOTS}/strip-${theme}-${width}.png` });
+    }
+    await page.close();
+  }
+  await ctx.close();
+});
 
 test('主辦主色換成各種顏色：四種主題的手機頁每個畫面字都看得清楚', async ({ browser }) => {
   test.setTimeout(180_000);

@@ -164,7 +164,7 @@ export const STATES: Record<string, Shot> = {
   'winners-200': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '頭獎 雙人來回機票', list: withNo(people(1)) }, { prize: X_PRIZE, list: withNo(people(120)) }, { prize: '三獎', list: withNo(xPeople(79)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
   'winners-3': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: '二獎 雙人來回機票', list: people(3) }] }} display={{ show: 'name_dept', mask: true }} /> },
   'winners-x-20': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, list: withNo(xPeople(20)) }] }} display={{ show: 'name_dept_no', mask: false }} /> },
-  'winners-long': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, list: longPeople(25) }] }} display={{ show: 'name_dept', mask: false }} /> },
+  'winners-long': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [{ prize: X_PRIZE, kind: 'bonus', list: longPeople(25) }] }} display={{ show: 'name_dept', mask: false }} /> },
   'winners-empty': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [] }} display={{ show: 'name_dept', mask: false }} /> },
   'cards-spin-50': draw(anim('cards', 50).spin),
   'cards-spin-2': draw(anim('cards', 2).spin),

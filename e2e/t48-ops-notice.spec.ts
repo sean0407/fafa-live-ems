@@ -191,3 +191,27 @@ test('登出：這台電腦存的名單與圖片一起清掉；還沒上傳或�
   now = await left(page);
   expect(now).toEqual({ events: [], records: [], media: [] });
 });
+
+test('登出：讀不到或沒清掉時不會當成清好了，先說名單可能還在，並可以再清一次', async ({ page }) => {
+  const logout = page.getByRole('button', { name: '登出', exact: true });
+  const warn = page.getByRole('alertdialog', { name: '名單可能還在這台電腦' });
+  await loginAndCreateOrg(page);
+  await seed(page, [{ id: crypto.randomUUID(), name: '辦完的活動' }]);
+  // 讀不到
+  await page.evaluate(() => { (window as unknown as { real: unknown }).real = IDBFactory.prototype.open; IDBFactory.prototype.open = () => { throw new DOMException('x', 'UnknownError'); }; });
+  await logout.click();
+  await expect(warn).toContainText('讀不到這台電腦存的資料');
+  await shot(page, 'logout-unsure');
+  await page.evaluate(() => { IDBFactory.prototype.open = (window as unknown as { real: typeof IDBFactory.prototype.open }).real; });
+  // 讀得到、清不掉
+  await page.evaluate(() => { (window as unknown as { del: unknown }).del = IDBCursor.prototype.delete; IDBCursor.prototype.delete = () => { throw new DOMException('x', 'UnknownError'); }; });
+  await warn.getByRole('button', { name: '再清一次' }).click();
+  await expect(warn).toContainText('剛才沒有清掉');
+  await expect(warn.getByRole('button', { name: '不清了，直接登出' })).toBeEnabled();
+  await shot(page, 'logout-failed');
+  expect((await left(page)).events).toHaveLength(1);
+  await page.evaluate(() => { IDBCursor.prototype.delete = (window as unknown as { del: typeof IDBCursor.prototype.delete }).del; });
+  await warn.getByRole('button', { name: '再清一次' }).click();
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(await left(page)).toEqual({ events: [], records: [], media: [] });
+});

@@ -577,6 +577,51 @@ test('載不到互動程式：每一段都還有文字和圖片，價格看得�
   }
 });
 
+test('宴會廳 1280：從「斷網」慢慢捲到「價格」，直接寫在場景上的字後面都看得清楚 @layout', async ({ page }) => {
+  test.setTimeout(150_000);
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, 1280, 800, 'hall');
+  await expect(page.locator('html')).toHaveAttribute('data-stage', '', { timeout: 30_000 });
+  const [from, to] = await page.evaluate(() => ['offline', 'price'].map((s, i) => {
+    const b = document.querySelector(`main>[data-scene=${s}]`)!.getBoundingClientRect();
+    return Math.round((i ? b.bottom - innerHeight : b.top - innerHeight / 2) + scrollY);
+  })) as [number, number];
+  const bad: string[] = [];
+  for (let y = from; y <= to; y += 100) {
+    await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), y);
+    await page.waitForTimeout(1_000); // 底色要 0.8 秒換完
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/hall-scroll-${y - from}.png` });
+    // 字先藏起來，拍後面的底，再拿字的顏色去比
+    const hide = await page.addStyleTag({ content: 'main>[data-scene] .wrap{opacity:0!important}' });
+    const png = (await page.screenshot()).toString('base64');
+    await hide.evaluate((el) => (el as Element).remove());
+    bad.push(...await page.evaluate(async ({ b64, y }) => {
+      const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+      const c = document.createElement('canvas'); c.width = innerWidth; c.height = innerHeight;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0, c.width, c.height);
+      const light = (r: number, gr: number, b: number) => { const [x, y2, z] = [r, gr, b].map((v) => { const n = v / 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; }) as [number, number, number]; return 0.2126 * x + 0.7152 * y2 + 0.0722 * z; };
+      const out: string[] = [];
+      // 只看直接寫在場景上的字；卡片裡的字有自己的底
+      for (const el of document.querySelectorAll<HTMLElement>('main>[data-scene=offline] :is(h2 span,.intro p),main>[data-scene=price] :is(h2,.terms p,summary)')) {
+        const range = document.createRange(); range.selectNodeContents(el);
+        const ink = light(...(getComputedStyle(el).color.match(/[\d.]+/g)!.slice(0, 3).map(Number) as [number, number, number]));
+        for (const r of range.getClientRects()) {
+          const [x0, y0, x1, y1] = [Math.max(0, r.left), Math.max(0, r.top), Math.min(innerWidth, r.right), Math.min(innerHeight, r.bottom)].map(Math.round) as [number, number, number, number];
+          if (x1 - x0 < 8 || y1 - y0 < 8) continue;
+          const d = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+          let low = 0;
+          for (let i = 0; i < d.length; i += 4) { const b = light(d[i]!, d[i + 1]!, d[i + 2]!); if ((Math.max(b, ink) + 0.05) / (Math.min(b, ink) + 0.05) < 3) low += 1; }
+          const share = Math.round(low / (d.length / 4) * 100);
+          if (share > 2) out.push(`捲到 ${y}：「${el.textContent!.trim().slice(0, 12)}」後面 ${share}% 看不清楚`);
+        }
+      }
+      return out;
+    }, { b64: png, y }));
+  }
+  expect(bad).toEqual([]);
+});
+
 for (const style of STYLES) test(`場景 ${style}：畫得出來，抽獎、斷網、換人數、捲到最後都不出錯；減少動態時也有畫面；場景擋不到按鈕 @layout`, async ({ page }) => {
   test.setTimeout(90_000);
   await drawAnyway(page);

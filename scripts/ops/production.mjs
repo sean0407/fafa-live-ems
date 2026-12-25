@@ -1,4 +1,5 @@
 // 正式環境的關卡：部署（scripts/deploy-production.mjs）與撤回（scripts/rollback-production.mjs）共用。
+import { randomUUID } from 'node:crypto';
 import { deployWindow } from '../deploy-guard.mjs';
 import { assertClean, assertPushed } from './deploy.mjs';
 import { workerName } from './env-checks.mjs';
@@ -107,7 +108,7 @@ async function customerData(query) {
 const WAIT = '請等活動結束；現場已經壞掉、只能靠這次部署修好時，才用緊急放行（--emergency "<原因>"，見 docs/runbook/production.md）。';
 
 /**
- * 緊急放行的原因：一句話。會印出來，也寫進 Cloudflare 的部署紀錄；那個欄位有長度上限，所以限 25 個字。
+ * 緊急放行的原因：一句話。會印出來，也寫進這台電腦的紀錄檔與 Cloudflare 的部署紀錄；那個欄位有長度上限，所以限 25 個字。
  * 不可以寫活動名稱、人名或金鑰。沒有帶這個參數回 null。
  */
 export function emergencyReason(flags) {
@@ -123,7 +124,7 @@ export function emergencyReason(flags) {
  *   first          第一次部署：Cloudflare 明確說沒有這個 Worker、資料庫沒有任何應用資料，兩個都成立才算；
  *                  連不上網址只是「還沒設定網域」的樣子，本身不能證明什麼
  *   after-restore  資料庫剛還原、人已經確認過：線上接的還是舊資料庫，答不出來不算問題，看還原好的資料庫
- * emergency：緊急放行，只放行「有活動」這一關，其他照擋。回傳擋著的活動代碼，和線上端點有沒有說有活動。
+ * emergency：緊急放行，只放行「有活動」這一關，其他照擋。回傳擋著的活動代碼 codes，和 mismatch：線上端點說有活動、資料庫卻一場也列不出來。
  */
 export async function guardEvents(io, config, query, mode = 'normal', { takeover = false, emergency = false } = {}) {
   assertUsable(await restoreState(query), { afterRestore: mode === 'after-restore', takeover });
@@ -139,7 +140,7 @@ export async function guardEvents(io, config, query, mode = 'normal', { takeover
   if (mode === 'normal' && web.state !== 'ok' && web.state !== 'blocked') throw new Error(`問不到線上現在有沒有活動（${web.state === 'missing' ? '找不到檢查端點' : web.state === 'error' ? web.reason : '連不上'}），為了安全不部署。`);
   const codes = await blockingEvents(query, io.now(), { fresh: mode === 'first' });
   if (codes.length && !emergency) throw new Error(`有 ${codes.length} 場活動正在進行或 3 小時內開始，不能部署。${WAIT}`);
-  return { codes, blocked: web.state === 'blocked' };
+  return { codes, mismatch: web.state === 'blocked' && codes.length === 0 };
 }
 
 /** 還原後的部署模式：--after-restore，可以再加 --takeover 接手沒做完的那一次 */
@@ -168,6 +169,28 @@ export async function confirmTakeover(io, config, query) {
   const after = await look();
   if (after.claim !== before.claim || after.version !== before.version || after.latest !== before.latest) throw new Error('確認的時候線上或部署資格變了，代表還有別的部署在進行，停止。');
   return before.claim;
+}
+
+/** 線上說有活動、資料庫卻列不出是哪幾場：沒有代碼可以逐一確認，要先說清楚為什麼會不一樣，再由人另外確認。 */
+export async function confirmMismatch(io) {
+  io.log(['兩邊說的不一樣：線上的檢查說有活動正在進行或 3 小時內開始，資料庫裡卻查不到是哪一場。可能是：',
+    '  - 線上還是舊版，把試用或示範活動也算進去了。',
+    '  - 資料庫剛還原，或線上連的是另一個資料庫：查不到的那一場可能是真的。',
+    '先問現場與主辦，確定沒有人正在辦活動，或已經切到離線，再繼續。'].join('\n'));
+  await confirmText(io, '線上說有活動，資料庫查不到，確定要部署');
+}
+
+/**
+ * 緊急放行的紀錄：一行一筆，寫在這台電腦（位置見 docs/runbook/production.md）。start 在第一個會改到正式環境的步驟之前寫，寫不進去就停；
+ * 回傳的函式在做完或失敗時加上結果。只有 start、沒有 end 的，就是中途斷掉、結果不明。只記原因、時間、版本、活動代碼，不記錯誤原文。
+ */
+export function recordEmergency(io, config, { action = 'deploy', reason, commit, scope, migrations }) {
+  const id = randomUUID();
+  const write = (entry) => io.append(config.logPath, JSON.stringify({ at: io.now().toISOString(), action, id, ...entry }));
+  try { write({ step: 'start', commit, reason, scope, migrations }); } catch { throw new Error('緊急放行的紀錄寫不進去，正式環境沒有任何改動。先確認設定檔的資料夾可以寫入。'); }
+  return (result) => {
+    try { write({ step: 'end', commit, ...result }); } catch { io.log(`注意：這次的結果沒有記進緊急放行的紀錄（${result.result === 'ok' ? '成功' : '失敗'}），請自己補記。`); }
+  };
 }
 
 /** 緊急撤回與緊急放行：逐一輸入每一場活動的代碼。不列出代碼，要自己去查，確定知道會中斷哪一場。 */

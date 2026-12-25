@@ -89,13 +89,32 @@ async function held(): Promise<HeldEvent[]> {
   })).filter((e) => e.records > 0 || e.offline);
 }
 
-/** 讀不到（瀏覽器不給用）當成沒有：那種瀏覽器本來也存不了。 */
-export const heldEvents = (): Promise<HeldEvent[]> => held().catch(() => []);
+/** 瀏覽器的儲存空間偶爾會一直不回應：等這麼久就當成讀不到，不能讓人登出不了 */
+const WAIT_MS = 5000;
+const inTime = <T>(work: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([work, new Promise<T>((_, no) => { timer = setTimeout(() => no(new Error('儲存空間沒有回應')), WAIT_MS); })]).finally(() => clearTimeout(timer));
+};
+/** 這個瀏覽器根本沒有這種儲存空間：確定沒有存過 */
+const noStore = () => typeof indexedDB === 'undefined';
 
-/** 登出前清掉這台電腦存的名單與圖片。還有沒上傳的離線紀錄、或正在離線進行的留著；all 是使用者選了全部清掉。 */
-export async function clearRosters(all = false): Promise<void> {
+/** 登出時還不能清的活動。空的是確定沒有；null 是讀不到，不知道有沒有，不能當成沒有。 */
+export const heldEvents = async (): Promise<HeldEvent[] | null> => (noStore() ? [] : inTime(held()).catch(() => null));
+
+/**
+ * 登出前清掉這台電腦存的名單與圖片。還有沒上傳的離線紀錄、或正在離線進行的留著；all 是使用者選了全部清掉。
+ * 回傳有沒有清好；false 是沒清掉或不確定，要告訴使用者名單可能還在。
+ */
+export async function clearRosters(all = false): Promise<boolean> {
   try {
-    const ids = new Set(all ? [] : (await held()).map((e) => e.id));
+    await inTime(clearAll(all));
+    return true;
+  } catch { return false; }
+}
+async function clearAll(all: boolean): Promise<void> {
+  const ids = new Set<string>();
+  if (!noStore()) {
+    if (!all) for (const e of await held()) ids.add(e.id);
     await once<void>(openRoster(), [STORE], 'readwrite', (tx) => {
       const cur = tx.objectStore(STORE).openCursor();
       cur.onsuccess = () => {
@@ -121,9 +140,9 @@ export async function clearRosters(all = false): Promise<void> {
         };
       });
     }
-    if ('caches' in window) {
-      const cache = await caches.open(MEDIA);
-      await Promise.all((await cache.keys()).filter((r) => !ids.has(new URL(r.url).pathname.split('/')[3] ?? '')).map((r) => cache.delete(r)));
-    }
-  } catch { /* 清不到不擋登出 */ }
+  }
+  if ('caches' in window) {
+    const cache = await caches.open(MEDIA);
+    await Promise.all((await cache.keys()).filter((r) => !ids.has(new URL(r.url).pathname.split('/')[3] ?? '')).map((r) => cache.delete(r)));
+  }
 }

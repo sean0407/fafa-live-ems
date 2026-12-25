@@ -358,7 +358,7 @@ export function offlinePool(base: OfflineBase, s: OfflineState, prize: OffPrize)
       const no = normalizeEmployeeNo(w.e);
       const returned = w.voided?.returnToPool === true;
       if (!returned) { takenIds.add(w.attendee); if (no) takenNos.add(no); for (const id of w.maybe ?? []) takenIds.add(id); }
-      if (d.prize === prize.id && w.voided && !(returned && w.voided.reason === 'mistake')) { barredIds.add(w.attendee); if (no) barredNos.add(no); }
+      if (d.prize === prize.id && w.voided && !(returned && w.voided.reason === 'mistake')) { barredIds.add(w.attendee); if (no) barredNos.add(no); for (const id of w.maybe ?? []) barredIds.add(id); }
     }
   }
   const out: string[] = [];
@@ -822,7 +822,7 @@ export function reconcileTarget(hash: string): string | null {
  * 離線時舞台的「抽獎規則」與「得獎者總覽」（AC-DRW-13）：這台的紀錄算出來的，和線上給舞台的 StageBoard 同一個樣子。
  * 規則只看後台設定的一般獎項；得獎者是已揭曉、沒作廢的，獎項照後台的順序。末三碼一律帶（舞台照活動設定決定顯示不顯示）。
  */
-export interface BoardView { rules: string[]; winners: { prize: string; list: { id: string; n: string; d: string; e?: string }[] }[] }
+export interface BoardView { rules: string[]; winners: { prize: string; kind?: string; list: { id: string; n: string; d: string; e?: string }[] }[] }
 export function offlineStageBoard(s: OfflineState, custom: string | null, claim: string | null = null): BoardView {
   const normal = s.prizes.filter((p) => p.kind === 'normal');
   const rules = drawRulesLines(normal.map((p) => ({ name: p.name, here: p.rules.requireCheckedIn, once: p.rules.excludeWinners })), custom, claim);
@@ -839,7 +839,7 @@ export function offlineStageBoard(s: OfflineState, custom: string | null, claim:
   }
   const winners = s.prizes.flatMap((p) => {
     const list = lists.get(p.id);
-    return list && list.length > 0 ? [{ prize: p.name, list }] : [];
+    return list && list.length > 0 ? [{ prize: p.name, ...(p.kind !== 'normal' ? { kind: p.kind } : {}), list }] : [];
   });
   return { rules, winners };
 }

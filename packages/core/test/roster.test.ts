@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoster, checkRosterRow, findHeaderRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, secretColumns, setColumn, tableWidth, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
+import { buildRoster, checkRosterRow, findHeaderRow, findIdNumberColumns, guessMapping, normalizeEmployeeNo, parseDate, ROSTER_FIELD_LABELS, ROSTER_FIELDS, ROSTER_TEMPLATE, secretColumns, secretColumnsInFile, setColumn, tableWidth, VERIFY_CODE_CLEAR, verifyCodeConflict } from '../src/roster';
 import { hasVisibleText } from '../src/text';
 
 const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別', '抽獎資格', '到職日', '葷素', '標籤', '備註'];
@@ -265,6 +265,24 @@ describe('檔案的一欄只有一個意思', () => {
     expect(buildRoster(table, setColumn(m, 2, 'verifyCode')).problems).toEqual([]);
     expect(secretColumns(['姓名', 'PIN', 'Opinion', '桌次'])).toEqual([1]);
   });
+  it('審查回歸：換了欄名列，檔案裡標成驗證碼或密碼的那一欄還是不能當成別的欄位', () => {
+    const table = [['活動名單', ''], ['姓名', '驗證碼'], ['甲', 'TREE88']];
+    const secret = secretColumnsInFile(table);
+    expect(secret).toEqual([1]);
+    const m = setColumn(setColumn(guessMapping(table[0]!), 0, 'name'), 1, 'note');
+    const r = buildRoster(table, m, [], { header: 0, secret });
+    expect(r.rows).toEqual([]);
+    expect(r.problems).toEqual([{ line: 0, message: expect.stringContaining('不能當成「備註」') }]);
+    expect(JSON.stringify(r)).not.toContain('TREE88');
+    // 不匯入、或當成驗證碼可以
+    expect(buildRoster(table, setColumn(m, 1, null), [], { header: 0, secret }).problems).toEqual([]);
+    expect(buildRoster(table, setColumn(m, 1, 'verifyCode'), [], { header: 0, secret }).rows.at(-1)).toMatchObject({ name: '甲', verify_code: 'TREE88' });
+  });
+  it('大標題、參加者的資料裡剛好有「驗證碼」這幾個字，不會把那一欄當成驗證碼', () => {
+    expect(secretColumnsInFile([['尾牙名單（姓名與驗證碼）', ''], ['姓名', '備註'], ['甲', '忘記密碼請洽櫃台']])).toEqual([]);
+    // 重複的欄名、只寫在第二層的欄名都算
+    expect(secretColumnsInFile([['姓名', '資料', ''], ['', '桌次', '驗證碼'], ['甲', '1', 'TREE88']])).toEqual([2]);
+  });
   it('審查回歸：尾端的空白欄不算；改過的列清成空白會說出來，不會悄悄少一個人', () => {
     const wide = [['姓名', '桌次'], ['甲', '1', ...Array<string>(100_000).fill(' ')], ['乙']];
     expect(tableWidth(wide)).toBe(2);
@@ -364,14 +382,21 @@ describe('看不見的字、顯示不出來的字', () => {
 });
 
 describe('標籤的寫法', () => {
-  it('頭尾與連續空白整理好；只差大小寫的沿用名單裡先出現的寫法；同一個人不會有兩個一樣的', () => {
-    const got = open([['姓名', '標籤'], ['甲', ' VIP ,資深  主管'], ['乙', 'vip'], ['丙', 'Vip、VIP、資深\u3000主管'], ['丁', 'v i p']]);
+  it('頭尾與連續空白整理好；大小寫照檔案原樣，不看誰排在前面；同一個人不會有兩個一樣的', () => {
+    const got = open([['姓名', '標籤'], ['甲', ' vip ,資深  主管'], ['乙', 'VIP'], ['丙', 'VIP、VIP、資深\u3000主管'], ['丁', 'v i p']]);
     expect(got.problems).toEqual([]);
-    expect(got.rows.map((r) => r.tags)).toEqual([['VIP', '資深 主管'], ['VIP'], ['VIP', '資深 主管'], ['v i p']]);
+    expect(got.rows.map((r) => r.tags)).toEqual([['vip', '資深 主管'], ['VIP'], ['VIP', '資深 主管'], ['v i p']]);
   });
-  it('沒有匯入的隱藏列不影響寫法', () => {
-    const t = [['姓名', '標籤'], ['甲', 'vip'], ['乙', 'VIP'], ['丙', 'vip']];
-    expect(open(t, { hidden: [2] }).rows.map((r) => r.tags)).toEqual([['VIP'], ['VIP']]);
+  it('只差大小寫的標籤列出來給主辦看（各在哪幾列），不擋匯入', () => {
+    const got = open([['姓名', '標籤'], ['甲', 'vip'], ['乙', 'VIP'], ['丙', 'VIP,主管'], ['丁', 'Vip'], ['戊', '主管']]);
+    expect(got.problems).toEqual([]);
+    expect(got.tagCases).toEqual([[{ form: 'VIP', lines: [3, 4] }, { form: 'vip', lines: [2] }, { form: 'Vip', lines: [5] }]]);
+    expect(open([['姓名', '標籤'], ['甲', 'VIP'], ['乙', 'VIP']]).tagCases).toEqual([]);
+  });
+  it('沒有匯入的隱藏列不算', () => {
+    const t = [['姓名', '標籤'], ['甲', 'vip'], ['乙', 'VIP'], ['丙', 'VIP']];
+    expect(open(t, { hidden: [2] }).tagCases).toEqual([]);
+    expect(open(t, { hidden: [2], withHidden: true }).tagCases).toHaveLength(1);
   });
   it('伺服器收資料時也把標籤的空白整理好', () => {
     expect(checkRosterRow({ row_no: 1, name: '甲', category: 'guest', lottery_eligible: true, tags: [' 資深  主管 ', '資深 主管'] })).toMatchObject({ row: { tags: ['資深 主管'] } });

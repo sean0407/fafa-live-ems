@@ -39,7 +39,7 @@ export const HSTS = 'max-age=31536000';
  * /a/:code 不能寫在這裡：對應比真的檔案優先，/a/license.md 會變成賓客頁（線上實測，另外寫一條也擋不住）。
  */
 const PAGES: [string, string][] = [
-  ['/app/platform', '/app/'], ['/app/cards/*', '/app/'],
+  ['/app/platform', '/app/'], ['/app/cards/*', '/app/'], ['/app/summary/*', '/app/'],
   ['/live/console/*', '/live/'], ['/live/stage/*', '/live/'], ['/live/station/*', '/live/'],
 ];
 

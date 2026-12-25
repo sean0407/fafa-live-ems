@@ -1,8 +1,8 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import {
   buildRoster, CATEGORY_LABELS, columnName, decodeText, findHeaderRow, findIdNumberColumns, guessMapping, parseCsv,
-  MAX_FILE_BYTES, secretColumns, tableWidth, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, setColumn, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
-  type Category, type Mapping, type RosterField, type RosterRow, type RowProblem, type Sheet, type Table,
+  MAX_FILE_BYTES, secretColumns, secretColumnsInFile, tableWidth, ROSTER_BATCH, ROSTER_FIELDS, ROSTER_FIELD_LABELS, ROSTER_TEMPLATE, setColumn, TABLE_FILE_MESSAGES, TableFileError, tableFileMessage, VERIFY_CODE_CLEAR, verifyCodeConflict,
+  type Category, type Mapping, type RosterField, type RosterRow, type RowNotice, type RowProblem, type Sheet, type Table,
 } from '@fafa/core';
 import { api, ApiError } from './supabase';
 import { useAsync } from './hooks';
@@ -28,7 +28,9 @@ type MapStep = { at: 'map'; fileName: string; table: Table; mapping: Mapping; to
   /** 欄名在第幾列（從 0 算起） */ header: number;
   /** 在 Excel 是隱藏的列；要不要一起匯入 */ hidden: number[]; withHidden: boolean;
   /** 由合併儲存格帶下來、還沒改過的格子 */ carried: string[];
+  /** 舊系統的造字被解成的字 */ replaced?: string[] | undefined;
   /** 選過「驗證碼」的欄：改成不匯入之後內容也不顯示 */ masked: number[];
+  /** 檔案裡任何一個欄名列標過驗證碼或密碼的欄：換欄名列也不解除 */ secret: number[];
   /** 上傳後伺服器說分不出是誰的列（檔案本身沒有錯，畫面要自己列出來） */ flagged: number[];
   /** 選檔案之後在這裡改過（格子、不要的列、每一欄是什麼）：離開就要重做 */ edited: boolean };
 type Step =
@@ -40,17 +42,18 @@ type Step =
 
 /** 把選到的檔案讀成表格。檔案只在這台電腦上解析，還沒送出去。 */
 export const readTable = async (file: File): Promise<Table> =>
-  openFile(file, async (bytes) => (await import('@fafa/core/xlsx')).readXlsx(bytes), (table) => table);
+  openFile(file, async (bytes) => (await import('@fafa/core/xlsx')).readXlsx(bytes), ({ table }) => table);
 /** 名單用：另外帶著 Excel 的合併儲存格與隱藏的列。 */
 const readRoster = (file: File): Promise<Sheet> =>
-  openFile(file, async (bytes) => (await import('@fafa/core/xlsx')).readSheet(bytes), (table) => ({ table, hidden: [], carried: [] }));
-async function openFile<T>(file: File, excel: (bytes: Uint8Array) => Promise<T>, csv: (table: Table) => T): Promise<T> {
+  openFile(file, async (bytes) => (await import('@fafa/core/xlsx')).readSheet(bytes), ({ table, replaced }) => ({ table, hidden: [], carried: [], replaced }));
+async function openFile<T>(file: File, excel: (bytes: Uint8Array) => Promise<T>, csv: (sheet: { table: Table; replaced: string[] }) => T): Promise<T> {
   if (file.size > MAX_FILE_BYTES) throw new TableFileError('too_large');
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) return excel(bytes);
   // 舊版 .xls 或加了密碼的檔案（開頭是 D0 CF）
   if ((bytes[0] === 0xd0 && bytes[1] === 0xcf) || /\.xlsx?$/i.test(file.name)) throw new TableFileError('old_or_locked');
-  return csv(parseCsv(decodeText(bytes).text));
+  const { text, replaced } = decodeText(bytes);
+  return csv({ table: parseCsv(text), replaced });
 }
 
 export async function downloadTemplate(): Promise<void> {
@@ -99,15 +102,17 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
         return;
       }
       if (sheet.table.length < 2) { setFileError('這個檔案裡沒有名單。第一列要是標題，第二列開始才是人。'); return; }
-      openAt(file.name, sheet, findHeaderRow(sheet.table), false);
+      openAt(file.name, { ...sheet, secret: secretColumnsInFile(sheet.table), masked: [] }, findHeaderRow(sheet.table), false);
     });
   }
 
-  /** 用這一列當欄名打開對應畫面；證號的標題也看這一列 */
-  function openAt(fileName: string, sheet: Sheet, header: number, edited: boolean) {
-    const idColumns = findIdNumberColumns(sheet.table, header);
+  /** 用這一列當欄名打開對應畫面；證號的標題也看這一列。先前遮住的欄繼續遮，也不自動對應成別的 */
+  function openAt(fileName: string, { table, hidden, carried, replaced, secret, masked }: Sheet & Pick<MapStep, 'secret' | 'masked'>, header: number, edited: boolean) {
+    const idColumns = findIdNumberColumns(table, header);
     if (idColumns.length > 0) { setStep({ at: 'blocked', fileName, columns: idColumns.map((c) => c.label) }); return; }
-    setStep({ at: 'map', fileName, ...sheet, header, withHidden: false, mapping: guessMapping(sheet.table[header] ?? []), touched: [], masked: [], flagged: [], edited });
+    const guess = guessMapping(table[header] ?? []);
+    const mapping = Object.fromEntries(ROSTER_FIELDS.map((f) => [f, f !== 'verifyCode' && guess[f] !== null && (masked.includes(guess[f]) || secret.includes(guess[f])) ? null : guess[f]])) as Mapping;
+    setStep({ at: 'map', fileName, table, hidden, carried, replaced, header, withHidden: false, mapping, touched: [], masked, secret, flagged: [], edited });
   }
 
   function check(s: MapStep) {
@@ -203,7 +208,7 @@ export function RosterImport({ eventId, onDone }: { eventId: string; onDone: (me
         </>
       )}
 
-      {step.at === 'map' && <MapPane s={step} busy={busy} onChange={setStep} onGo={() => check(step)} onBack={reset} onFirstRow={() => openAt(step.fileName, step, 0, true)} />}
+      {step.at === 'map' && <MapPane s={step} busy={busy} onChange={setStep} onGo={() => check(step)} onBack={reset} onFirstRow={() => openAt(step.fileName, { ...step, masked: [...step.masked, ...(step.mapping.verifyCode === null ? [] : [step.mapping.verifyCode])] }, 0, true)} />}
 
       {step.at === 'uploading' && (
         <>
@@ -230,13 +235,13 @@ const SHOW = 100;
  * 檔案的內容直接攤成表格：每一欄上面選「這是什麼」，有問題的格子標紅、原地改。改的是這次匯入的內容，不會動到原本的檔案。
  */
 function MapPane({ s, busy, onChange, onGo, onBack, onFirstRow }: { s: MapStep; busy: boolean; onChange: (s: MapStep) => void; onGo: () => void; onBack: () => void; onFirstRow: () => void }) {
-  const built = useMemo(() => buildRoster(s.table, s.mapping, s.touched, s), [s.table, s.mapping, s.touched, s.header, s.hidden, s.withHidden, s.carried]);
+  const built = useMemo(() => buildRoster(s.table, s.mapping, s.touched, s), [s.table, s.mapping, s.touched, s.header, s.hidden, s.withHidden, s.carried, s.secret, s.replaced]);
   const header = s.table[s.header] ?? [];
-  const conflict = verifyCodeConflict(s.mapping, header);
+  const conflict = verifyCodeConflict(s.mapping, header, s.secret);
   const width = useMemo(() => tableWidth(s.table), [s.table]);
   const columns = Array.from({ length: width }, (_, c) => ({ c, field: ROSTER_FIELDS.find((f) => s.mapping[f] === c) ?? null }));
   // 標題寫著驗證碼或密碼的欄（可能不只一欄）、選過驗證碼的欄，改成不匯入也不把內容顯示出來
-  const secret = useMemo(() => secretColumns(header), [header]);
+  const secret = useMemo(() => [...secretColumns(header), ...s.secret], [header, s.secret]);
   const isSecret = (c: number) => secret.includes(c) || c === s.mapping.verifyCode || (s.masked.includes(c) && !ROSTER_FIELDS.some((f) => s.mapping[f] === c));
 
   const byLine = new Map<number, RowProblem[]>();
@@ -244,9 +249,13 @@ function MapPane({ s, busy, onChange, onGo, onBack, onFirstRow }: { s: MapStep; 
   const whole = built.problems.filter((p) => p.line === 0);
   const bad = [...byLine.keys()].slice(0, SHOW);
   const asks = [...new Set(built.notices.map((p) => p.line))];
+  const linesOf = (kind: RowNotice['kind']) => [...new Set(built.notices.filter((p) => p.kind === kind).map((p) => p.line))];
+  const [unshowable, replaced] = [linesOf('unshowable'), linesOf('replaced')];
   // 不匯入的列（隱藏的、欄名）就算先前改過也不列出來
   const out = new Set([...built.repeated, ...(s.withHidden ? [] : built.hidden)]);
-  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...bad.flatMap((l) => byLine.get(l)!.flatMap((p) => p.other ?? [])), ...asks.slice(0, SHOW), ...s.touched, ...s.flagged])].filter((l) => !out.has(l)).sort((a, b) => a - b);
+  // 大小寫不同的標籤：比較少人用的那幾種寫法列出來，可以直接改
+  const odd = built.tagCases.flatMap((forms) => forms.slice(1).flatMap((f) => f.lines));
+  const lines = [...new Set([...(bad.length > 0 ? bad : built.lines.slice(0, PEEK)), ...bad.flatMap((l) => byLine.get(l)!.flatMap((p) => p.other ?? [])), ...asks.slice(0, SHOW), ...odd.slice(0, SHOW), ...s.touched, ...s.flagged])].filter((l) => !out.has(l)).sort((a, b) => a - b);
   const missing = ROSTER_FIELDS.filter((f) => f !== 'name' && f !== 'verifyCode' && s.mapping[f] === null).map((f) => ROSTER_FIELD_LABELS[f]);
 
   /** col：改的是哪一格（沒有就是整列不要）。改過的格子就不算是合併儲存格帶下來的 */
@@ -271,9 +280,19 @@ function MapPane({ s, busy, onChange, onGo, onBack, onFirstRow }: { s: MapStep; 
           <label className="check"><input type="checkbox" checked={s.withHidden} onChange={(e) => onChange({ ...s, edited: true, withHidden: e.target.checked })} />也要匯入</label>
         </div>
       )}
-      {asks.length > 0 && (
+      {unshowable.length > 0 && (
         <p className="warn" style={{ margin: 0 }} data-testid="row-notices">
-          第 {some(asks)} 列有顯示不出來的字，請確認。<Help label="顯示不出來的字說明">可能是造字或亂碼，大螢幕上會變成方框或空白。可以直接改成別的字；不改也能匯入。</Help>
+          第 {some(unshowable)} 列有顯示不出來的字，請確認。<Help label="顯示不出來的字說明">可能是造字或亂碼，大螢幕上會變成方框或空白。可以直接改成別的字；不改也能匯入。</Help>
+        </p>
+      )}
+      {replaced.length > 0 && (
+        <p className="warn" style={{ margin: 0 }} data-testid="replaced-chars">
+          第 {some(replaced)} 列有舊系統的造字，可能變成別的字，請對照原檔確認。<Help label="舊系統造字說明">這個檔案是舊版 CSV（Big5）。公司自己造的字，在別的電腦上會變成另一個字，看起來正常但不是原本那個。不對就直接改；沒錯的話不用改，可以照常匯入。</Help>
+        </p>
+      )}
+      {built.tagCases.length > 0 && (
+        <p className="warn" style={{ margin: 0 }} data-testid="tag-cases">
+          標籤大小寫不同，會當成不同的標籤：{built.tagCases.slice(0, 3).map((forms) => forms.map((f) => `「${f.form}」`).join('')).join('、')}{built.tagCases.length > 3 && ` …等 ${built.tagCases.length} 組`}。<Help label="標籤大小寫說明">抽獎條件比對標籤時，大小寫也要一樣。要當成同一個，就改成同一種寫法；不改也能匯入。{built.tagCases.slice(0, 3).flatMap((forms) => forms.slice(1).map((f) => `「${f.form}」在第 ${some(f.lines)} 列。`)).join('')}</Help>
         </p>
       )}
       {s.mapping.name === null && <p className="error" style={{ margin: 0 }}>請選擇「姓名」在哪一欄。</p>}
@@ -453,8 +472,8 @@ function PreviewPane({ s, busy, onChoices, onRemove, onApply, onCancel, onFix, o
           {p.trial
             ? `試用活動最多 ${p.limit} 人，匯入後會有 ${totalAfter} 人。請減少名單，或先開通活動。`
             : rosterAfter > p.limit
-              ? `這場活動購買的人數是 ${p.limit} 人，匯入後名單會有 ${rosterAfter} 人。請減少名單，或升級人數級距。`
-              : `這場活動連同現場新增最多 ${p.totalLimit} 人，匯入後加上現場新增的 ${p.walkIns} 人會有 ${totalAfter} 人。請減少名單，或升級人數級距。`}
+              ? `這場活動購買的人數是 ${p.limit} 人，匯入後名單會有 ${rosterAfter} 人。請減少名單；要提高上限，請與我們聯絡。`
+              : `這場活動連同現場新增最多 ${p.totalLimit} 人，匯入後加上現場新增的 ${p.walkIns} 人會有 ${totalAfter} 人。請減少名單；要提高上限，請與我們聯絡。`}
         </div>
       )}
       {s.stale && <div className="warn" role="alert">預覽之後名單或選擇有變動，要重新預覽才能匯入。<button type="button" disabled={busy} onClick={onRefresh}>重新預覽</button></div>}

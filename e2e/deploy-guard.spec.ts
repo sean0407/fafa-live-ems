@@ -26,7 +26,7 @@ test('今天有活動時部署指令會拒絕，輸入確認字串才放行', as
   await page.getByRole('button', { name: '建立活動' }).click();
   await expect(page.getByRole('heading', { name })).toBeVisible();
 
-  const url = 'http://127.0.0.1:8787';
+  const url = process.env.FAFA_E2E_BASE ?? 'http://127.0.0.1:8787';
   // 真的要辦的活動（已開通）才擋；檢查端點的答案會暫存 15 秒，等它更新
   await dbAdmin('update events set activated_at = now(), attendee_limit = 100 where name = $1', [name]);
   let blocked = { code: 0, out: '' };

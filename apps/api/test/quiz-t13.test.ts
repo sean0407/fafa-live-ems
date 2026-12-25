@@ -251,6 +251,21 @@ describe('問答紀錄與匯出（AC-QUZ-07、08）', () => {
     expect(await admin("select (detail->>'rows')::int as rows from audit_log where event_id = $1 and action = 'quiz.export'", [ev.id])).toEqual([{ rows: 3 }]);
   });
 
+  it('不計分的題目：答對與秒數不影響匯出的名次，和頒獎名單一致；選了什麼照樣列出', async () => {
+    const ev = await makeEvent([null, null, null]);
+    const [a, b, c] = ev.ids as [string, string, string];
+    const quiz = await makeQuiz(ev.id);
+    await admin("update questions set points = 'none' where quiz_id = $1 and position = (select min(position) from questions where quiz_id = $1)", [quiz]);
+    const game = (await live(ev.id, 'quiz/start', { quiz, epoch: 0, request: uuid() })).json.game as string;
+    await one({}, 'select app.quiz_record($1, $2, 0, $3::jsonb)', [ev.id, game, JSON.stringify([ans(a, 0, 2000, false, 0), ans(b, 1, 1000, true, 0)])]);
+    await one({}, 'select app.quiz_record($1, $2, 1, $3::jsonb)', [ev.id, game, JSON.stringify([ans(a, 0, 500, true, 2000), ans(b, 0, 500, true, 2000), ans(c, 0, 500, true, 2000)])]);
+    await one({}, 'select app.quiz_game_end($1, $2)', [ev.id, game]);
+    const res = await api('GET', `/api/events/${ev.id}/quiz-games/${game}/export`);
+    const rows = res.text.replace(/^﻿/, '').trim().split(/\r?\n/).slice(1).map((l) => l.split(','));
+    expect(rows.map((r) => [r[0], r[5], r[6], r[7]])).toEqual([['1', '2000', '1', '0.5'], ['1', '2000', '1', '0.5'], ['1', '2000', '1', '0.5']]);
+    expect(rows.find((r) => r[1] === '參加者2')!.slice(8)).toEqual(['B', '不計分', 'A', '2000']);
+  });
+
   it('舞台模式：每隊總分、加減分、每題得分，依總分排名', async () => {
     const ev = await makeEvent();
     const quiz = await makeQuiz(ev.id);

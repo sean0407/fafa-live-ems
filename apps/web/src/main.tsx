@@ -18,12 +18,16 @@ import { LOGIN_FAILED, takeReturn } from './after-login';
 
 // 座位卡是另外開的分頁（要列印），用自己的網址
 const cards = /^\/app\/cards\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
+// 活動成果與抽獎說明也是（要列印）
+const summary = /^\/app\/summary\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
 // 平台後台（只有平台管理員能讀到資料，伺服器每個請求都檢查）
 const platform = /^\/app\/platform\/?$/.test(location.pathname);
 
 const Cards = later(() => import('./Cards').then((m) => m.Cards));
+const Summary = later(() => import('./Summary').then((m) => m.Summary));
 const Platform = later(() => import('./Platform').then((m) => m.Platform));
 if (cards) Cards.preload();
+if (summary) Summary.preload();
 if (platform) Platform.preload();
 
 // 從 Google 或登入信回來：畫任何東西之前先把網址上的憑證或原因拿走
@@ -70,11 +74,12 @@ function App() {
   if (!session) return <Login problem={problem} />;
   // 換了登入帳號就整個重來，不沿用前一個帳號的活動、名單或平台資料
   if (platform) return <Platform key={session.user.id} />;
+  if (summary) return <Summary key={session.user.id} eventId={summary} />;
   return cards ? <Cards key={session.user.id} eventId={cards} /> : <Dashboard key={session.user.id} email={session.user.email ?? ''} />;
 }
 
-// 後台的外觀（這台裝置選的）：畫第一個畫面之前就套上，不會先閃一下預設的樣子。座位卡要列印，不套
-if (!cards) applyAdminTheme();
+// 後台的外觀（這台裝置選的）：畫第一個畫面之前就套上，不會先閃一下預設的樣子。要列印的頁面不套
+if (!cards && !summary) applyAdminTheme();
 // 正在換登入憑證、或要說明登入為什麼沒成功時，不能被重新載入打斷
 startShell(!!(back.code || back.tokens || back.problem));
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

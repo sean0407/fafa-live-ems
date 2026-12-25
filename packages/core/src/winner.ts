@@ -52,3 +52,7 @@ export function lastThree(no: string | null | undefined): string | null {
   const t = (no ?? '').trim();
   return t ? [...t].slice(-3).join('') : null;
 }
+
+/** 不是一般抽獎抽中的獎要標明怎麼來的（手機的得獎卡、舞台的得獎者總覽）；一般抽獎不標。 */
+const SOURCE_TAGS: Record<string, string> = { bonus: '加碼', assigned: '指定頒獎', contest: '問答頒獎' };
+export const prizeSource = (kind: string | null | undefined): string | null => (kind && Object.hasOwn(SOURCE_TAGS, kind) ? SOURCE_TAGS[kind]! : null);

@@ -20,7 +20,7 @@ import type { QuizCommandResult, QuizShowResult, QuizStartResult, TeamCommandRes
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
-import type { AssetKind, RosterRow, RulePrize } from '@fafa/core';
+import type { AssetKind, EventSummary, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
@@ -766,6 +766,16 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
 });
 
 /**
+ * 控台電腦的時鐘和伺服器差多少毫秒（控台送出時附上它現在的時間）。離線的紀錄照這個差換算，先後與「有沒有切換離線」才不會因為時鐘不準而判錯。
+ * 兩分鐘以內當作準（網路來回也要時間，換算反而會讓分批上傳的先後亂掉）；沒附上的（舊版的控台、備份檔）不換算。
+ */
+function clockSkew(now: unknown): number {
+  if (typeof now !== 'number' || !Number.isFinite(now)) return 0;
+  const diff = Date.now() - now;
+  return Math.abs(diff) < 120_000 || Math.abs(diff) > SYNC_AT_MAX ? 0 : Math.round(diff);
+}
+
+/**
  * 切換離線／回到線上（只有主控）。資料庫記下來之後通知房間：手機顯示「現場改為離線進行」，舞台與其他控台標示離線。
  * 房間沒回應時回 503（資料庫已經記了，再按一次只會重新通知）。
  */
@@ -781,7 +791,7 @@ app.post('/api/live/:eventId/offline/set', async (c) => {
   const on = body.on;
   if (!INT4(body.epoch) || (on && body.source !== 'synced' && body.source !== 'all')) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   if (body.since !== undefined && body.since !== null && (typeof body.since !== 'string' || Number.isNaN(Date.parse(body.since)))) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
-  const since = on && typeof body.since === 'string' ? new Date(body.since).toISOString() : null;
+  const since = on && typeof body.since === 'string' ? new Date(Math.min(Math.max(Date.parse(body.since) + clockSkew(body.now), SYNC_AT_MIN), SYNC_AT_MAX)).toISOString() : null;
   const v = await liveCall<{ offline: boolean; since: string | null; source: 'synced' | 'all' | null; epoch: number }>(c,
     'select app.live_offline_set($1, $2, $3, $4, $5, $6, $7) as v', [eventId, t.user, t.device, body.epoch, on, on ? body.source : null, since]);
   if (v instanceof Response) return v;
@@ -1561,12 +1571,12 @@ type IngestResult = SyncState & { added: number; games: string[]; who: string[];
 const CONTROL_BATCH = 500;
 
 /** 把控台的離線紀錄交給資料庫入帳，再重算離線問答的分數、通知當事人的手機。 */
-async function ingestControl(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, user: string, tag: string, records: ControlRecord[]): Promise<IngestResult | Response> {
+async function ingestControl(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, user: string, tag: string, records: ControlRecord[], skew = 0): Promise<IngestResult | Response> {
   const rows = records.map((r) => {
     let data: unknown = null;
     try { data = JSON.parse(r.data); } catch { /* 內容不是 JSON：當成對不上，不入帳 */ }
     const ok = controlIntact(r) && data !== null && typeof data === 'object' && !Array.isArray(data);
-    const at = new Date(Math.min(Math.max(Date.parse(r.at), SYNC_AT_MIN), SYNC_AT_MAX)).toISOString();
+    const at = new Date(Math.min(Math.max(Date.parse(r.at) + skew, SYNC_AT_MIN), SYNC_AT_MAX)).toISOString();
     return { seq: r.seq, id: r.id, kind: r.kind, epoch: r.epoch, at, since: Math.max(-1, Math.min(r.since, 2_000_000_000)), prev: r.prev, hash: r.hash, hashOk: ok, data: ok ? data : {} };
   });
   const v = await liveCall<IngestResult>(c, 'select app.control_ingest($1, $2, $3, $4::jsonb) as v', [eventId, user, tag, JSON.stringify(rows)]);
@@ -1621,7 +1631,7 @@ app.post('/api/live/:eventId/offline/upload', async (c) => {
     last = r.seq;
     records.push(r);
   }
-  const v = await ingestControl(c, eventId, t.user, tag, records);
+  const v = await ingestControl(c, eventId, t.user, tag, records, clockSkew(body.now));
   if (v instanceof Response) return v;
   return noStore(c.json({ seq: v.seq, hash: v.hash, open: v.open, added: v.added }));
 });
@@ -2075,6 +2085,15 @@ orgScoped.get('/events/:id/ready', async (c) => {
   const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.event_ready($1) as v', [id]));
   if (!row?.v) return err(NO_EVENT, 404);
   return c.json(row.v);
+});
+
+/** 活動成果與抽獎說明（給老闆、給員工看的一頁）：只有統計與規則，沒有姓名、員工編號。看得到名單的人都看得到。 */
+orgScoped.get('/events/:id/summary', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: EventSummary | null }>('select app.event_summary($1) as v', [id]));
+  if (!row?.v) return err(NO_EVENT, 404);
+  return noStore(c.json(row.v));
 });
 
 /** 顧場畫面：每一台控台、舞台、報到站現在怎麼樣，最近的錯誤。房間問不到時照樣回報到站與錯誤（room: false）。 */
@@ -3228,6 +3247,7 @@ orgScoped.post('/events/:id/imports/:batch/apply', async (c) => {
     });
     if (!summary) return err('這次匯入已經失效，請重新選擇檔案。', 404, 'import_not_found');
     checkinChanged(c, id);   // 名單人數變了：歡迎牆與控台的總人數跟著更新
+    rescan(c, id);   // 得獎者被移除或補回來：對帳跟著更新
     return c.json({ summary });
   } catch (e) {
     const known = checkedInError(e, '不在檔案裡的人當中，有人已經有報到紀錄，不能移除。請取消勾選「移除不在檔案裡的人」再匯入。')

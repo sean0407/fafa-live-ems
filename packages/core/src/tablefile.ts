@@ -12,19 +12,44 @@ export interface Sheet {
   hidden: number[];
   /** 由合併儲存格帶下來的格子：「列號:第幾欄」，欄從 0 算起 */
   carried: string[];
+  /** 舊系統的造字被解成的別的字（見 decodeText）。只有 Big5 的 CSV 會有 */
+  replaced?: string[];
 }
 
-/** 判斷編碼並轉成文字：UTF-8（有沒有 BOM 都可以）、UTF-16（Excel 的「Unicode 文字」）、Big5（舊版 Excel 存的 CSV）。 */
-export function decodeText(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'big5' } {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-    return { text: new TextDecoder('utf-8').decode(bytes.subarray(3)), encoding: 'utf-8' };
+/**
+ * Big5 的造字區：前一個位元組 81–A0、FA–FE，以及 C6A3–C8FE。各公司自己造的字放在這裡，
+ * 瀏覽器會照後來的香港字集等解成另一個看起來正常的字。F9D6–F9FE（恒、裏、墻…）是固定的字，不算。
+ */
+const isPrivateBig5 = (lead: number, trail: number) => lead <= 0xa0 || lead >= 0xfa || lead === 0xc7 || lead === 0xc8 || (lead === 0xc6 && trail >= 0xa3);
+/** 檔案裡放在造字區的字，瀏覽器把它們解成了哪些字（不重複）。解成私用區或亂碼的，名單檢查本來就會列出來，這裡不算。 */
+function replacedBig5(bytes: Uint8Array): string[] {
+  const pairs = new Set<number>();
+  for (let i = 0; i < bytes.length; i++) {
+    const lead = bytes[i]!;
+    const trail = bytes[i + 1] ?? 0;
+    // 兩個位元組一個字；第二個不合規定的話，這個位元組自己算一個（解出來是亂碼）
+    if (lead <= 0x80 || lead === 0xff || trail < 0x40 || (trail > 0x7e && trail < 0xa1) || trail === 0xff) continue;
+    if (isPrivateBig5(lead, trail)) pairs.add(lead * 256 + trail);
+    i += 1;
   }
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return { text: new TextDecoder('utf-16le').decode(bytes.subarray(2)), encoding: 'utf-16le' };
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), encoding: 'utf-16be' };
+  const chars = [...pairs].map((p) => new TextDecoder('big5').decode(new Uint8Array([p >> 8, p & 255])));
+  return [...new Set(chars.filter((c) => !/[\p{Co}\uFFFD]/u.test(c)))];
+}
+
+/**
+ * 判斷編碼並轉成文字：UTF-8（有沒有 BOM 都可以）、UTF-16（Excel 的「Unicode 文字」）、Big5（舊版 Excel 存的 CSV）。
+ * replaced：Big5 檔案裡的造字被解成的字，可能已經不是原本那個字，要請主辦確認。
+ */
+export function decodeText(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'big5'; replaced: string[] } {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return { text: new TextDecoder('utf-8').decode(bytes.subarray(3)), encoding: 'utf-8', replaced: [] };
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return { text: new TextDecoder('utf-16le').decode(bytes.subarray(2)), encoding: 'utf-16le', replaced: [] };
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), encoding: 'utf-16be', replaced: [] };
   try {
-    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes), encoding: 'utf-8' };
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes), encoding: 'utf-8', replaced: [] };
   } catch {
-    return { text: new TextDecoder('big5').decode(bytes), encoding: 'big5' };
+    return { text: new TextDecoder('big5').decode(bytes), encoding: 'big5', replaced: replacedBig5(bytes) };
   }
 }
 

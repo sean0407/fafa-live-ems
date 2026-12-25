@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCAL_OFFLINE_MAX_MS, localExpired, offlineReady, staleLocalOffline, type OfflinePack } from '../src/offline-store';
+import { LOCAL_OFFLINE_MAX_MS, localExpired, offlineReady, reportSince, staleLocalOffline, type OfflinePack } from '../src/offline-store';
 
 const HOUR = 3_600_000;
 const pack = (date: string, rehearsal = false) => ({ event: { date }, look: { rehearsal } }) as unknown as OfflinePack;
@@ -54,13 +54,21 @@ describe('審查回歸：沒有網路時在這台切的離線，連上後能不�
     expect(staleLocalOffline({ since, epoch: 3 }, { holder: 'none', epoch: 3 }, now)).toBe(true);
   });
 
-  it('放太久的（例如前一天彩排留下的）、時間在未來或讀不出來的：不補報', () => {
+  it('放太久的（例如前一天彩排留下的）、讀不出來的：不補報', () => {
     expect(staleLocalOffline({ since: new Date(now - LOCAL_OFFLINE_MAX_MS - 60_000).toISOString(), epoch: 3 }, { holder: 'me', epoch: 3 }, now)).toBe(true);
-    expect(staleLocalOffline({ since: new Date(now + HOUR).toISOString(), epoch: 3 }, { holder: 'me', epoch: 3 }, now)).toBe(true);
     expect(staleLocalOffline({ since: '亂寫', epoch: 3 }, { holder: 'me', epoch: 3 }, now)).toBe(true);
+  });
+
+  it('切的時候時鐘快了、後來校正好：同一個世代照樣補報，開始時間算現在', () => {
+    const later = new Date(now + 2 * HOUR).toISOString();
+    expect(staleLocalOffline({ since: later, epoch: 3 }, { holder: 'me', epoch: 3 }, now)).toBe(false);
+    expect(staleLocalOffline({ since: later, epoch: 3 }, { holder: 'me', epoch: 5 }, now)).toBe(true);
+    expect(reportSince(later, now)).toBe(new Date(now).toISOString());
+    expect(reportSince(since, now)).toBe(since);
   });
 
   it('沒有記世代的舊紀錄：只看是不是主控與時間', () => {
     expect(staleLocalOffline({ since }, { holder: 'me', epoch: 9 }, now)).toBe(false);
+    expect(staleLocalOffline({ since: new Date(now + HOUR).toISOString() }, { holder: 'me', epoch: 9 }, now)).toBe(true);
   });
 });

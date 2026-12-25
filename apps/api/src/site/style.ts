@@ -268,6 +268,9 @@ html[data-stage=""][data-drawn][data-at=hero] .pitch>:is(h1,.lead){opacity:0}
 .band[data-scene] .wrap>*{width:40%}
 .band[data-scene] h2{font-size:min(5.4vw,76px)}
 html[data-stage=""] .band[data-scene=draw]{background-image:linear-gradient(90deg,#23060df0 24%,#23060d00 44%)}
+/* 兩段之間鏡頭還在移動時，桌子會跑到字後面：字的那一側墊上和底色一樣的顏色 */
+html[data-stage=""] .band:is([data-scene=offline],[data-scene=price])::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(var(--to),var(--g) 42%,#0000 var(--end));mask-image:linear-gradient(#0000,#000 8%,#000 92%,#0000)}
+.net{--to:270deg;--end:58%}.cost{--to:90deg;--end:47%}
 .net .wrap>*{margin-left:58%}
 .net .works{grid-template-columns:minmax(0,1fr)}
 .cost .price-box{grid-template-columns:minmax(0,1fr);gap:24px}

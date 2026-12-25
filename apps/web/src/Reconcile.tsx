@@ -46,7 +46,7 @@ const CHECKS: Record<string, string> = {
   rules: '離線抽的時候用的抽獎規則，和獎項現在的設定不一樣',
   name: '得獎者的姓名或員工編號，和名單上的不一樣',
   prize_deleted: '這個獎項在離線期間被刪除，已經照當時的內容補回來',
-  no_offline: '那段時間沒有切換離線的紀錄',
+  no_offline: '那段時間沒有切換離線的紀錄（控台電腦的時間不準也會這樣）',
 };
 const RECORD_KINDS: Record<string, string> = {
   draw: '抽獎', reveal: '揭曉', cancel: '整輪取消', void: '作廢', bonus: '加碼獎項', claim: '領取', unclaim: '取消領取', team_start: '問答開始', team: '問答計分',
