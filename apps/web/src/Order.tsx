@@ -228,6 +228,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
             </div>
           )}
           {!anyOpen && <p className="muted" style={{ margin: 0 }}>目前還沒有開放自助下單的級距，請與我們聯絡。</p>}
+          <p style={{ margin: 0 }} data-testid="order-reschedule">{info.status === 'draft' ? '想保留「免費改期一次」，請先付款開通，再開放報到。' : '這場已經開放報到，付款後不能免費改期。'}</p>
           <div className="row">
             <button className="primary" disabled={busy || !picked} data-testid="order-submit" onClick={() => void act(async () => {
               const total = preview!.total;

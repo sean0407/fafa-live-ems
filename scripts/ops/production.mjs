@@ -86,8 +86,10 @@ export async function blockingEvents(query, now, { fresh = false } = {}) {
   }
   let rule;
   try { rule = (await import('../../packages/core/src/deploy.ts')).deployBlockReason; } catch { throw new Error('這個工具要用 Node 22.18 以上執行。'); }
+  // 只算真的要辦的（已開通、不是彩排分身）。函式也有同樣的條件；這裡再寫一次，還沒套用那個 migration 的資料庫也適用
   const rows = await query(`select distinct e.code, e.status, e.event_date::text as date, e.starts_at from public.events e
-    join app.deploy_window_events() w on w.status = e.status and w.event_date = e.event_date and w.starts_at is not distinct from e.starts_at order by e.code`);
+    join app.deploy_window_events() w on w.status = e.status and w.event_date = e.event_date and w.starts_at is not distinct from e.starts_at
+    where e.activated_at is not null and e.rehearsal_of is null order by e.code`);
   return rows.filter((r) => rule([{ status: r.status, eventDate: r.date, startsAt: r.starts_at ? new Date(r.starts_at) : null }], now) !== null).map((r) => r.code);
 }
 
@@ -102,14 +104,28 @@ async function customerData(query) {
   return used ? filled : filled.filter((t) => t !== 'public.deletion_log');
 }
 
+const WAIT = '請等活動結束；現場已經壞掉、只能靠這次部署修好時，才用緊急放行（--emergency "<原因>"，見 docs/runbook/production.md）。';
+
 /**
- * 部署保護。有活動一律擋，沒有放行的方法。mode：
+ * 緊急放行的原因：一句話。會印出來，也寫進 Cloudflare 的部署紀錄；那個欄位有長度上限，所以限 25 個字。
+ * 不可以寫活動名稱、人名或金鑰。沒有帶這個參數回 null。
+ */
+export function emergencyReason(flags) {
+  if (flags.emergency === undefined) return null;
+  const why = flags.emergency.trim();
+  if (why.length < 4 || why.length > 25 || /[\r\n]/.test(why)) throw new Error('--emergency 後面要寫原因：一句話，4 到 25 個字。');
+  return why;
+}
+
+/**
+ * 部署保護。真的要辦的活動正在進行或 3 小時內開始就擋。mode：
  *   normal         線上端點與資料庫都要說沒有活動
  *   first          第一次部署：Cloudflare 明確說沒有這個 Worker、資料庫沒有任何應用資料，兩個都成立才算；
  *                  連不上網址只是「還沒設定網域」的樣子，本身不能證明什麼
  *   after-restore  資料庫剛還原、人已經確認過：線上接的還是舊資料庫，答不出來不算問題，看還原好的資料庫
+ * emergency：緊急放行，只放行「有活動」這一關，其他照擋。回傳擋著的活動代碼，和線上端點有沒有說有活動。
  */
-export async function guardEvents(io, config, query, mode = 'normal', { takeover = false } = {}) {
+export async function guardEvents(io, config, query, mode = 'normal', { takeover = false, emergency = false } = {}) {
   assertUsable(await restoreState(query), { afterRestore: mode === 'after-restore', takeover });
   if (mode === 'first') {
     if ((await deployments(io, config)).exists) throw new Error('Cloudflare 上已經有這個 Worker，不是第一次，請拿掉 --first。');
@@ -117,12 +133,13 @@ export async function guardEvents(io, config, query, mode = 'normal', { takeover
     if (filled.length) throw new Error(`資料庫已經有資料（${filled.length} 張表），不是第一次部署，請拿掉 --first。`);
   }
   const web = await deployWindow(config.url, io.fetch);
-  if (web.state === 'blocked') throw new Error('線上有活動正在進行或 3 小時內開始，不能部署。請等活動結束。');
+  if (web.state === 'blocked' && !emergency) throw new Error(`線上有活動正在進行或 3 小時內開始，不能部署。${WAIT}`);
   if (mode === 'first' && web.state === 'ok') throw new Error('這個網址上已經有系統在跑，不是第一次部署，請拿掉 --first。');
   if (mode === 'first' && web.state === 'error') throw new Error(`這個網址有東西回應，但不對（${web.reason}），不能當成第一次部署。先弄清楚是什麼。`);
-  if (mode === 'normal' && web.state !== 'ok') throw new Error(`問不到線上現在有沒有活動（${web.state === 'missing' ? '找不到檢查端點' : web.state === 'error' ? web.reason : '連不上'}），為了安全不部署。`);
+  if (mode === 'normal' && web.state !== 'ok' && web.state !== 'blocked') throw new Error(`問不到線上現在有沒有活動（${web.state === 'missing' ? '找不到檢查端點' : web.state === 'error' ? web.reason : '連不上'}），為了安全不部署。`);
   const codes = await blockingEvents(query, io.now(), { fresh: mode === 'first' });
-  if (codes.length) throw new Error(`有 ${codes.length} 場活動正在進行或 3 小時內開始，不能部署。請等活動結束。`);
+  if (codes.length && !emergency) throw new Error(`有 ${codes.length} 場活動正在進行或 3 小時內開始，不能部署。${WAIT}`);
+  return { codes, blocked: web.state === 'blocked' };
 }
 
 /** 還原後的部署模式：--after-restore，可以再加 --takeover 接手沒做完的那一次 */
@@ -153,9 +170,9 @@ export async function confirmTakeover(io, config, query) {
   return before.claim;
 }
 
-/** 緊急撤回：逐一輸入每一場活動的代碼。不列出代碼，要自己去查，確定知道會中斷哪一場。 */
-export async function confirmEvents(io, codes) {
-  io.log(`有 ${codes.length} 場活動正在進行或 3 小時內開始，撤回會切斷現場連線。請輸入這 ${codes.length} 場的活動代碼（在各活動的報到連結裡），用空格分開。`);
+/** 緊急撤回與緊急放行：逐一輸入每一場活動的代碼。不列出代碼，要自己去查，確定知道會中斷哪一場。 */
+export async function confirmEvents(io, codes, action = '撤回') {
+  io.log(`有 ${codes.length} 場活動正在進行或 3 小時內開始，${action}會切斷現場連線。請輸入這 ${codes.length} 場的活動代碼（在各活動的報到連結裡），用空格分開。`);
   const typed = (await io.ask('活動代碼：')).split(/[\s,、]+/).filter(Boolean);
   if (new Set(typed).size !== codes.length || !codes.every((c) => typed.includes(c))) throw new Error('輸入的活動代碼不對，停止。');
 }

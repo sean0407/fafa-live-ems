@@ -121,3 +121,21 @@ describe('錯誤紀錄與今日活動（AC-OPS-04）', () => {
     await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select * from error_events'))).rejects.toThrow(/permission denied/);
   });
 });
+
+describe('擋部署的活動（app.deploy_window_events）', () => {
+  it('只算真的要辦的：試用、示範、彩排分身不擋；開通了才擋', async () => {
+    // 用別的測試不會用到的開始時間認出這一場
+    const start = new Date(Date.now() + 3600_000 + Math.floor(Math.random() * 3600_000));
+    const listed = async () => (await asApp({}, async (c) => (await c.query('select starts_at from app.deploy_window_events()')).rows as { starts_at: Date | null }[]))
+      .filter((r) => r.starts_at?.getTime() === start.getTime()).length;
+    const ev = await newEvent('擋部署測試');
+    await admin('update events set starts_at = $2 where id = $1', [ev.id, start]);
+    expect(await listed(), '還沒開通的試用').toBe(0);
+    await admin('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]);
+    expect(await listed(), '已開通').toBe(1);
+    // 彩排分身會帶著原本活動的開通時間
+    const real = await newEvent('彩排的本尊');
+    await admin('update events set rehearsal_of = $2 where id = $1', [ev.id, real.id]);
+    expect(await listed(), '彩排分身').toBe(0);
+  });
+});

@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { api, MEMBERSHIP_EVENT, setCurrentOrg, supabase, warm } from './supabase';
 import { useAsync } from './hooks';
 import { okToLeave } from './unsaved';
+import { clearRosters, heldEvents, type HeldEvent } from './local-data';
 import { forgetPlace, rememberedPlace } from './after-login';
 import './admin.css';
 import { Members } from './Members';
@@ -131,6 +132,17 @@ export function Dashboard({ email }: { email: string }) {
   /** 活動建立完成要打開它：如果這期間已經換了組織，就不要動現在的畫面。 */
   const openIn = (gen: number) => (id: string, to: AdminTab = 'home') => { if (gen === generation.current) visit({ id, tab: to }); };
 
+  /** 登出時先清掉這台電腦存的名單；有還不能清的（沒上傳、正在離線）先問 */
+  const [kept, setKept] = useState<HeldEvent[] | null>(null);
+  async function signOut(all = false) {
+    await clearRosters(all);
+    await (await supabase()).auth.signOut();
+  }
+  async function askSignOut() {
+    const list = await heldEvents();
+    if (list.length > 0) setKept(list); else await signOut();
+  }
+
   const org = me?.org ?? null;
   // 打開一場活動時：整頁給這場活動用（自己的選單與標題），帳號、組織、成員那些在活動列表
   // 直接打開活動網址、身分還在讀的時候也算：不要先閃一下活動列表的頂列。讀不到時要留著（才有登出）
@@ -143,9 +155,23 @@ export function Dashboard({ email }: { email: string }) {
           <AdminLook />
           <span className="muted">{email}</span>
           {me?.platformAdmin && <a href="/app/platform" className="tap" data-testid="platform-link">平台後台</a>}
-          <button onClick={() => void supabase().then((sb) => sb.auth.signOut())}>登出</button>
+          <button onClick={() => void askSignOut()}>登出</button>
         </div>
       </header>}
+      {kept && (
+        <div className="warn stack" role="alertdialog" aria-label="登出前確認" style={{ marginBlock: 12 }}>
+          <strong>這台電腦還有離線資料（含名單）沒處理完</strong>
+          <ul style={{ margin: 0, paddingInlineStart: '1.2em' }}>
+            {kept.map((e) => <li key={e.id}>{e.name}：{[e.records > 0 && `${e.records} 筆離線紀錄還沒上傳`, e.offline && '正在離線進行'].filter(Boolean).join('、')}</li>)}
+          </ul>
+          <span>留著的話，之後在這台登入、開啟控台就能接著上傳。清掉就找不回來。</span>
+          <div className="row">
+            <button className="primary" autoFocus onClick={() => void signOut()}>留著並登出</button>
+            <button onClick={() => setKept(null)}>先不要登出</button>
+            <button className="danger" onClick={() => void signOut(true)}>全部清掉並登出</button>
+          </div>
+        </div>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
       {me === undefined && !error && <p className="muted">載入中…</p>}

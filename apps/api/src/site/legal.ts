@@ -5,8 +5,8 @@ import type { Site } from './seo.js';
 // 法務頁草稿（AC-PLT-10）。內容照系統實際的做法寫；用詞與條款要等法務審閱（LEGAL_DRAFT）。
 // 保存天數、支援模式時間要和程式一致，改了程式要一起改這裡（測試會比對天數）。
 
-/** 刪除後，備份最多再保留幾天。依規格寫 7 天；正式環境的方案還沒決定，確認前頁面上標「待確認」。 */
-export const BACKUP_DAYS = 7;
+/** 刪除後，備份最多再保留幾天：和備份工具（scripts/ops/backup.mjs 的 MAX_AGE_DAYS）、手冊（production.md 第四節）一樣，測試會比對。 */
+export const BACKUP_DAYS = 30;
 
 const draft = () => (LEGAL_DRAFT ? html`<p class="draft" data-testid="legal-draft">草稿，待法務確認。這份內容還沒有生效，正式開放前會更新。</p>` : '');
 const operator = '營運方（登記名稱、統一編號與地址待補）';
@@ -46,7 +46,7 @@ ${draft()}
 <tr><th scope="row">沒有開通的試用活動</th><td>建立後 30 天，整場刪除；已回報匯款或已付款的不刪</td></tr>
 <tr><th scope="row">訂單、操作紀錄</th><td>系統不會把名單寫進去，為了對帳與查核會繼續保留</td></tr>
 </tbody></table>
-<p>主辦方組織的擁有者可以提早刪除。刪除後，資料庫的備份最多還會保留 ${String(BACKUP_DAYS)} 天，之後才會完全消失。<strong>備份天數待正式環境確認。</strong></p>
+<p>主辦方組織的擁有者可以提早刪除。刪除後，資料庫的備份最多還會保留 ${String(BACKUP_DAYS)} 天，之後才會完全消失。</p>
 
 <h2>現場裝置上的資料</h2>
 <p>為了在沒有網路時繼續活動，控台電腦和報到站的瀏覽器會存一份活動資料。報到站存的是姓名、員工編號、部門、桌次與葷素；控台另外存抽獎資格、到職日、身分類別、標籤、獎項與題庫。<strong>這些資料沒有加密；報到站的 PIN 只擋住畫面，不是加密。</strong>我們建議主辦方使用公司的裝置，活動結束後清除。</p>

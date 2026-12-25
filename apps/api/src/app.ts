@@ -3047,6 +3047,8 @@ orgScoped.get('/events/:id/cards', async (c) => {
     if (!ev) return null;
     // 多拿一筆，才知道後面還有沒有
     const rows = await q<CardRow>('select * from app.event_cards($1, $2, $3, $4, $5)', [id, by, key, CARD_BATCH + 1, page * CARD_BATCH]);
+    // 卡片上有每個人的 QR：和匯出個人連結一樣留下紀錄（資料庫會擋掉短時間的重複）
+    if (rows.length) await q("select app.audit_write('roster.cards', $1, '{}')", [id]);
     return { ev, rows };
   });
   if (!result) return err(NO_EVENT, 404);

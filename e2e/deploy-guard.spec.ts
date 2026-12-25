@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { loginAndCreateOrg } from './helpers';
+import { dbAdmin, loginAndCreateOrg } from './helpers';
 
 const run = promisify(execFile);
 
@@ -20,14 +20,17 @@ async function guard(env: Record<string, string>) {
 test('今天有活動時部署指令會拒絕，輸入確認字串才放行', async ({ page }) => {
   await loginAndCreateOrg(page);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
-  await page.getByLabel('活動名稱').fill('今天的活動');
+  const name = `今天的活動 ${Date.now()}`;
+  await page.getByLabel('活動名稱').fill(name);
   await page.getByLabel('活動日期').fill(today);
   await page.getByRole('button', { name: '建立活動' }).click();
-  await expect(page.getByRole('heading', { name: '今天的活動' })).toBeVisible();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
 
   const url = 'http://127.0.0.1:8787';
-  const blocked = await guard({ FAFA_DEPLOY_URL: url });
-  expect(blocked.code).toBe(1);
+  // 真的要辦的活動（已開通）才擋；檢查端點的答案會暫存 15 秒，等它更新
+  await dbAdmin('update events set activated_at = now(), attendee_limit = 100 where name = $1', [name]);
+  let blocked = { code: 0, out: '' };
+  await expect.poll(async () => { blocked = await guard({ FAFA_DEPLOY_URL: url }); return blocked.code; }, { timeout: 30_000, intervals: [1000] }).toBe(1);
   expect(blocked.out).toContain('拒絕部署');
 
   const forced = await guard({ FAFA_DEPLOY_URL: url, FAFA_DEPLOY_CONFIRM: '我確認現在部署會中斷進行中的活動' });

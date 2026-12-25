@@ -1,5 +1,6 @@
 import { html, raw } from 'hono/html';
 import { DEFAULT_SITE_STYLE, type SiteStyle } from '@fafa/core/site-style';
+import { CONTACT } from './contact.js';
 import { GUIDE_LINKS, LEGAL_DRAFT, type Site } from './seo.js';
 import { SHARE, SHOTS } from './shots.js';
 import { SITE_CSS, STYLES } from './style.js';
@@ -8,9 +9,7 @@ import { SITE_CSS, STYLES } from './style.js';
 // 首頁與指南（play）多載一支自己的程式，把示範換成能操作的。
 // 只用 hono/html 的樣板：帶進去的值都會跳脫。
 
-/** 對外的聯絡方式還沒決定時是 null，畫面照實說「還沒公布」。 */
-export const CONTACT: { label: string; href: string } | null = null;
-export { LEGAL_DRAFT };
+export { CONTACT, LEGAL_DRAFT };
 
 export type Html = ReturnType<typeof html>;
 

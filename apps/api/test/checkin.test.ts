@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { MAX_SHARDS, parsePersonalCode, personalCodeFromScan, shardCount, signPersonalCode } from '@fafa/core';
+import { auditActionLabel, MAX_SHARDS, parsePersonalCode, personalCodeFromScan, shardCount, signPersonalCode } from '@fafa/core';
 import { call } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
@@ -166,6 +166,25 @@ describe('座位卡與連結匯出（AC-CHK-02）', () => {
     const none = await api('GET', `/api/events/${ev.id}/cards?by=department&none=1`);
     expect((none.json.cards as unknown[]).length).toBe(5);
     expect((await api('GET', `/api/events/${ev.id}/cards?by=table&key=A1&page=-1`)).status).toBe(400);
+  });
+
+  it('看座位卡會留下操作紀錄：同一個人 10 分鐘內重看、翻頁不重複記；別人看、空的一批另外算', async () => {
+    const ev = await makeEvent([{ name: '王小明', table_label: 'A1' }, { name: '李小華', table_label: 'A2' }], { open: false });
+    const logs = () => admin<{ actor_user_id: string; detail: unknown }>("select actor_user_id, detail from audit_log where event_id = $1 and action = 'roster.cards' order by id", [ev.id]);
+    // 沒有人的那一批看不到任何 QR，不記
+    expect((await api('GET', `/api/events/${ev.id}/cards?by=table&key=Z9`)).json.cards).toEqual([]);
+    expect(await logs()).toEqual([]);
+    for (const q of ['by=table&key=A1', 'by=table&key=A2', 'by=table&key=A1&page=0']) expect((await api('GET', `/api/events/${ev.id}/cards?${q}`)).status).toBe(200);
+    // 內容不帶姓名、桌次
+    expect(await logs()).toEqual([{ actor_user_id: owner.id, detail: {} }]);
+    const mate = await createUser('checkin-mate');
+    await admin("insert into org_members (org_id, user_id, role) values ($1, $2, 'member')", [ctx.orgId, mate.id]);
+    expect((await call('GET', `/api/events/${ev.id}/cards?by=table&key=A1`, { user: mate, org: ctx.orgId })).status).toBe(200);
+    expect((await logs()).map((l) => l.actor_user_id)).toEqual([owner.id, mate.id]);
+    await admin("update audit_log set created_at = now() - interval '11 minutes' where event_id = $1 and action = 'roster.cards'", [ev.id]);
+    await api('GET', `/api/events/${ev.id}/cards?by=table&key=A1`);
+    expect(await logs()).toHaveLength(3);
+    expect(auditActionLabel('roster.cards')).toBe('查看座位卡');
   });
 
   it('匯出每人連結：一人一列，連結和座位卡上的一樣；會留下操作紀錄', async () => {

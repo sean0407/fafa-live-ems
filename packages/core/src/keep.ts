@@ -10,3 +10,6 @@ export function keepDates(date: string): KeepDates | null {
   if (date < '2000' || date >= '2100') return null;
   return { event: date, usable: add(date, 7), roster: add(date, 90), winners: `${Number(date.slice(0, 4)) + 1}-03-31` };
 }
+
+/** 第一次輸入個人資料的地方（自助報到、報到站登入、現場新增）放的一行告知；後面接「隱私權說明」連結。天數照上面的規則，細節在隱私權頁。 */
+export const PRIVACY_NOTICE = '資料由主辦單位用於報到與活動進行，保存到活動後 90 天（中獎資料較久）。';

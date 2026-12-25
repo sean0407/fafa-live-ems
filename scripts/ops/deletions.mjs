@@ -1,4 +1,4 @@
-// 刪除清單：從原本的資料庫匯出「刪過哪些活動、哪些活動還在、哪些操作要由人補」，還原舊備份時用（scripts/ops/restore.mjs）。
+// 刪除清單：從原本的資料庫匯出「刪過哪些活動、出場頁與舞台圖片，哪些活動還在，哪些操作要由人補」，還原舊備份時用（scripts/ops/restore.mjs）。
 // 只有編號、日期、時間與角色，沒有姓名、Email、名稱、連結內容或 PIN。
 //
 // 這份清單決定還原後刪掉哪些活動，所以讀進來時一筆一筆核對；有任何看不懂、互相矛盾、和備份對不起來的地方就整份不用。
@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { assertSettled, restoreState } from './restore-state.mjs';
 
-export const DELETIONS_FORMAT = 'fafa-deletions-3';
+export const DELETIONS_FORMAT = 'fafa-deletions-4';
 const WHOLE = ['trial', 'host_delete'];
 const KINDS = [...WHOLE, 'event_data', 'host_purge', 'winners'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -29,6 +29,11 @@ export const REVIEW = {
   'roster.import': { name: '匯入名單（可能刪過人）', keep: {} },
   'roster.import_undo': { name: '復原匯入', keep: {} },
 };
+/** 活動還在、只刪掉其中一個的東西（姓名、照片）：操作紀錄的動作、編號記在哪個欄位、資料在哪張表。還原時程式自己再刪一次 */
+const ITEMS = {
+  intro: { action: 'intro.delete', key: 'intro', table: 'public.intros' },
+  stage_image: { action: 'stage_image.delete', key: 'image', table: 'public.stage_images' },
+};
 const UTC = `at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
 const digest = (body) => createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
@@ -45,11 +50,14 @@ export async function exportDeletions(query, { environment, source }) {
       from public.events e where e.rehearsal_of is null order by e.id`);
     // 平台取消過的訂單：活動整場刪掉後訂單也跟著不見，只有平台紀錄留著
     const cancelled = await query("select distinct target as id from public.platform_audit where action = 'order.cancel' and target is not null order by 1");
-    const review = (await query(`select id::text, action, org_id, event_id, detail, to_char(created_at ${UTC}) as at
-      from public.audit_log where action = any($1::text[]) order by audit_log.id`, [Object.keys(REVIEW)]))
+    const kindOf = Object.fromEntries(Object.entries(ITEMS).map(([kind, x]) => [x.action, kind]));
+    const logged = await query(`select id::text, action, org_id, event_id, detail, to_char(created_at ${UTC}) as at
+      from public.audit_log where action = any($1::text[]) order by audit_log.id`, [[...Object.keys(REVIEW), ...Object.keys(kindOf)]]);
+    const items = logged.filter((r) => kindOf[r.action]).map((r) => ({ id: r.id, kind: kindOf[r.action], item: r.detail?.[ITEMS[kindOf[r.action]].key] ?? null, at: r.at }));
+    const review = logged.filter((r) => !kindOf[r.action])
       .map(({ detail, ...row }) => ({ ...row, detail: Object.fromEntries(Object.keys(REVIEW[row.action].keep).map((k) => [k, detail?.[k] ?? null])) }));
     await query('commit');
-    const body = { format: DELETIONS_FORMAT, environment, source, exportedAt: at, deletions, events, cancelled, review };
+    const body = { format: DELETIONS_FORMAT, environment, source, exportedAt: at, deletions, events, cancelled, items, review };
     const list = { ...body, sha256: digest(body) };
     // 馬上用還原時的同一套規則讀一次：看不懂或自相矛盾的清單，要現在就知道，不是出事那天才發現
     try { parseDeletions(JSON.stringify(list), { environment, source, createdAt: at }); } catch (e) { throw new Error(`匯出的清單沒有通過檢查，還原時會用不了，請通知開發人員：${e.message}`); }
@@ -69,6 +77,7 @@ const FIELDS = {
   deletions: { id: number, event_id: uuid, kind: (v) => KINDS.includes(v), at: time },
   events: { id: uuid, date: day, active: (v) => typeof v === 'boolean', purged_at: maybe(time), winners_purged_at: maybe(time) },
   cancelled: { id: uuid },
+  items: { id: number, kind: (v) => typeof v === 'string' && Object.hasOwn(ITEMS, v), item: uuid, at: time },
   review: { id: number, action: (v) => typeof v === 'string' && Object.hasOwn(REVIEW, v), org_id: uuid, event_id: maybe(uuid), detail: isObject, at: time },
 };
 /** 欄位剛好是這幾個、每個都合格 */
@@ -89,7 +98,7 @@ export function parseDeletions(raw, header) {
     if (!Array.isArray(v[name])) throw new Error('刪除清單少了內容。');
     const bad = v[name].findIndex((row) => !fits(row, shape) || (name === 'review' && !fits(row.detail, Object.fromEntries(Object.entries(REVIEW[row.action].keep).map(([k, ok]) => [k, maybe(ok)])))));
     if (bad !== -1) throw new Error(`刪除清單的 ${name} 第 ${bad + 1} 筆看不懂（欄位不對，或是不認得的種類），停止。`);
-    if ((name === 'deletions' || name === 'review') && v[name].some((row, i) => row.at > v.exportedAt || (i > 0 && BigInt(row.id) <= BigInt(v[name][i - 1].id)))) throw new Error(`刪除清單的 ${name} 順序或時間不對，停止。`);
+    if (['deletions', 'items', 'review'].includes(name) && v[name].some((row, i) => row.at > v.exportedAt || (i > 0 && BigInt(row.id) <= BigInt(v[name][i - 1].id)))) throw new Error(`刪除清單的 ${name} 順序或時間不對，停止。`);
   }
   const alive = new Set(v.events.map((e) => e.id));
   if (alive.size !== v.events.length) throw new Error('刪除清單裡有重複的活動，停止。');
@@ -138,7 +147,7 @@ export const listedDeletions = (list) => {
  */
 export async function replayDeletions(query, list) {
   const cancelled = (list?.cancelled ?? []).map((o) => o.id);
-  let whole = 0; let personal = 0; let winners = 0;
+  let whole = 0; let personal = 0; let winners = 0; let items = 0;
   for (const d of list?.deletions ?? []) {
     if (!KINDS.includes(d.kind)) throw new Error('刪除清單有不認得的種類，停止。');
     const [e] = await query(`select e.id, e.purged_at is not null as purged, e.winners_purged_at is not null as winners_purged, e.activated_at is not null
@@ -154,5 +163,9 @@ export async function replayDeletions(query, list) {
     if ((d.kind === 'event_data' || d.kind === 'host_purge') && !e.purged) { await query('select app.purge_event($1, $2, null)', [e.id, d.kind]); personal += 1; }
     if ((d.kind === 'winners' || d.kind === 'host_purge') && !e.winners_purged) { await query('select app.purge_winners($1, $2, null)', [e.id, d.kind]); winners += 1; }
   }
-  return { whole, personal, winners };
+  // 出場頁與舞台圖片：照編號刪。備份裡沒有的（備份之前就刪掉、或備份之後才新增又刪掉）就是零筆
+  for (const [kind, { table }] of Object.entries(ITEMS)) {
+    items += (await query(`delete from ${table} where id = any($1::uuid[]) returning id`, [(list?.items ?? []).filter((x) => x.kind === kind).map((x) => x.item)])).length;
+  }
+  return { whole, personal, winners, items };
 }

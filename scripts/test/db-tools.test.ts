@@ -270,7 +270,7 @@ describe('還原的關卡', () => {
     const r = await run(dbRestore, argv, { database: database(db), read: from(opts.environment ?? 'production'), ...opts.deps });
     return { ...r, db, writes: db.writes, pushed: w.calls.filter((c) => c.startsWith('supabase db push')), reports: readdirSync(dir).filter((f) => f.endsWith('.restore.json')) };
   };
-  const done = { digests: { 'public.events': {} }, links: 3, checks: [1], replayed: { whole: 0, personal: 0, winners: 0 }, retention: { trials: 0, events: 0, winners: 0 }, todo: ['要做的事'], detail: { reactivate: [E(1)] } };
+  const done = { digests: { 'public.events': {} }, links: 3, checks: [1], replayed: { whole: 0, personal: 0, winners: 0, items: 0 }, retention: { trials: 0, events: 0, winners: 0 }, todo: ['要做的事'], detail: { reactivate: [E(1)] } };
 
   it.each<[string, string, { db?: Partial<Db>; environment?: string }, RegExp]>([
     ['目標已經有資料', 'production', { db: { filled: true } }, /目標資料庫不是空的/],
@@ -458,10 +458,11 @@ describe('還原後的確認', () => {
 
 describe('刪除清單', () => {
   const body = () => ({
-    format: 'fafa-deletions-3', environment: 'production', source: SOURCE, exportedAt: AT,
+    format: 'fafa-deletions-4', environment: 'production', source: SOURCE, exportedAt: AT,
     deletions: [{ id: '3', event_id: E(1), kind: 'event_data', at: '2027-01-19T05:00:00.000000Z' }, { id: '5', event_id: E(2), kind: 'trial', at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
     events: [{ id: E(1), date: '2027-01-22', active: true, purged_at: '2027-01-19T05:00:00.000000Z', winners_purged_at: null }] as Record<string, unknown>[],
     cancelled: [{ id: E(8) }] as Record<string, unknown>[],
+    items: [{ id: '4', kind: 'intro', item: E(6), at: '2027-01-19T05:00:00.000000Z' }, { id: '7', kind: 'stage_image', item: E(7), at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
     review: [
       { id: '9', action: 'member.role', org_id: E(3), event_id: null, detail: { user_id: E(4), to: 'member' }, at: '2027-01-19T06:00:00.000000Z' },
       { id: '10', action: 'station.link_revoke', org_id: E(3), event_id: E(1), detail: { link: E(5) }, at: '2027-01-19T06:00:00.000000Z' },
@@ -528,6 +529,11 @@ describe('刪除清單', () => {
     ['補做的操作多帶了別的內容', (b) => { b.review[1]!.detail = { link: E(5), label: '入口' }; }, /review 第 2 筆看不懂/],
     ['識別碼格式不對', (b) => { b.review[1]!.detail = { link: 'https://example.test/x' }; }, /review 第 2 筆看不懂/],
     ['角色不認得', (b) => { b.review[0]!.detail = { user_id: E(4), to: 'admin' }; }, /review 第 1 筆看不懂/],
+    ['出場頁或舞台圖片少了編號', (b) => { b.items[0]!.item = null; }, /items 第 1 筆看不懂/],
+    ['出場頁或舞台圖片多帶了名稱', (b) => { b.items[0]!.name = '高層致詞'; }, /items 第 1 筆看不懂/],
+    ['不認得的項目', (b) => { b.items[1]!.kind = 'prize'; }, /items 第 2 筆看不懂/],
+    ['項目的順序亂掉', (b) => { b.items.reverse(); }, /items 順序或時間不對/],
+    ['沒有項目那一段（舊版清單）', (b) => { (b as Partial<Body>).items = undefined; }, /少了內容/],
     ['活動重複', (b) => { b.events.push({ ...b.events[0]! }); }, /重複的活動/],
   ])('擋下：%s', (_name, change, message) => {
     const b = body();
