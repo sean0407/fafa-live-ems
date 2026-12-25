@@ -2,6 +2,7 @@ import { reportAsStation } from './report';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { CATEGORY_LABELS, type Category } from '@fafa/core';
 import type { PublicLook } from '@fafa/core/color';
+import { PRIVACY_NOTICE } from '@fafa/core/keep';
 import { Qr } from './Qr';
 import { Scanner } from './Scanner';
 import { applyStationLook } from './station-theme';
@@ -276,10 +277,14 @@ function Login({ eventCode, linkKey, notice, stored, onDone }: { eventCode: stri
         </label>
         <button className="primary" disabled={busy || pin.length !== 6}>進入報到站</button>
         {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+        <PrivacyNotice />
       </form>
     </main>
   );
 }
+
+/** 要輸入個人資料的地方都放這一行；另開一頁，填到一半的不會不見 */
+const PrivacyNotice = () => <p className="muted" style={{ margin: 0 }} data-testid="privacy-notice">{PRIVACY_NOTICE}<a href="/privacy" target="_blank" rel="noopener" style={{ whiteSpace: 'nowrap' }}>隱私權說明</a></p>;
 
 type Call = (path: string, body?: unknown) => Promise<Record<string, unknown>>;
 /** 送出一個會改資料的動作。id 是這個動作的編號：同一個編號重送，伺服器只會做一次。 */
@@ -868,6 +873,7 @@ function WalkIn({ act, busy, result, done, onDone }: { act: Act; busy: boolean; 
         </label>
         <label>桌次（選填）<input maxLength={20} value={v.table} onChange={(e) => setV({ ...v, table: e.target.value })} /></label>
         <button className="primary" disabled={busy || !v.name.trim()}>新增並報到</button>
+        <PrivacyNotice />
       </form>
       {result && <ResultCard result={result} />}
       {result?.kind === 'error' && <p className="muted" style={{ margin: 0 }}>不確定有沒有新增成功時，直接再按一次「新增並報到」：同一位來賓不會被新增兩次。</p>}

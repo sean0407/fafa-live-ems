@@ -1,7 +1,7 @@
 /**
  * 這個瀏覽器替某一場活動存的現場資料（控台的離線名單、圖片、主視覺、舞台配對）。
  * 後台和現場頁面是同一個網站，所以後台結束彩排時可以直接把分身的這些資料清掉；
- * 名稱要和 apps/live/src/offline-store.ts、look.ts、pairing.tsx 一致。
+ * 名稱與格式要和 apps/live/src/offline-store.ts、control-store.ts、look.ts、pairing.tsx 一致。
  */
 const DB = 'fafa-live';
 const STORE = 'events';
@@ -34,4 +34,96 @@ export async function forgetLocalEvent(eventId: string): Promise<void> {
       await Promise.all((await cache.keys()).filter((r) => new URL(r.url).pathname.startsWith(prefix)).map((r) => cache.delete(r)));
     })().catch(() => undefined),
   ]);
+}
+
+/** 登出時還不能清的一場：records 是還沒上傳的離線紀錄筆數，offline 是正在離線進行。 */
+export interface HeldEvent { id: string; name: string; records: number; offline: boolean }
+interface LocalRow { eventId: string; offline?: unknown; pack?: { event?: { name?: string } } }
+interface ControlMeta { eventId: string; code?: string; backedUp?: number; syncedSeq?: number; syncedHash?: string }
+
+const RECORDS = 'records';
+const META = 'meta';
+const openDb = (name: string, create: (db: IDBDatabase) => void) => new Promise<IDBDatabase>((resolve, reject) => {
+  const req = indexedDB.open(name, 1);
+  // 還沒有的時候照現場頁面的格式建，不留一個空殼讓它之後打不開
+  req.onupgradeneeded = () => create(req.result);
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => reject(req.error);
+});
+const openRoster = () => openDb(DB, (db) => { db.createObjectStore(STORE, { keyPath: 'eventId' }); });
+const openControl = () => openDb('fafa-control', (db) => { db.createObjectStore(RECORDS, { keyPath: ['eventId', 'seq'] }); db.createObjectStore(META, { keyPath: 'eventId' }); });
+/** 開資料庫做完一筆交易就關掉。 */
+async function once<T>(open: Promise<IDBDatabase>, stores: string[], mode: IDBTransactionMode, work: (tx: IDBTransaction, done: (v: T) => void) => void): Promise<T> {
+  const db = await open;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      let out: T;
+      work(tx, (v) => { out = v; });
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+
+/** 這台電腦上還不能清的活動：有沒上傳的離線紀錄，或正在離線進行。 */
+async function held(): Promise<HeldEvent[]> {
+  const rows = await once<LocalRow[]>(openRoster(), [STORE], 'readonly', (tx, done) => {
+    const all = tx.objectStore(STORE).getAll() as IDBRequest<LocalRow[]>;
+    all.onsuccess = () => done(all.result);
+  });
+  const { counts, codes } = await once<{ counts: Map<string, number>; codes: Map<string, string> }>(openControl(), [RECORDS, META], 'readonly', (tx, done) => {
+    const counts = new Map<string, number>();
+    const codes = new Map<string, string>();
+    const keys = tx.objectStore(RECORDS).getAllKeys();
+    keys.onsuccess = () => { for (const [id] of keys.result as [string, number][]) counts.set(id, (counts.get(id) ?? 0) + 1); };
+    const metas = tx.objectStore(META).getAll() as IDBRequest<ControlMeta[]>;
+    metas.onsuccess = () => { for (const m of metas.result) if (m.code) codes.set(m.eventId, m.code); };
+    done({ counts, codes });
+  });
+  const names = new Map(rows.map((r) => [r.eventId, r]));
+  // 名單已經清掉、只剩紀錄的也要算
+  return [...new Set([...names.keys(), ...counts.keys()])].map((id) => ({
+    id, records: counts.get(id) ?? 0, offline: !!names.get(id)?.offline,
+    name: names.get(id)?.pack?.event?.name ?? (codes.has(id) ? `活動 ${codes.get(id)}` : '一場活動'),
+  })).filter((e) => e.records > 0 || e.offline);
+}
+
+/** 讀不到（瀏覽器不給用）當成沒有：那種瀏覽器本來也存不了。 */
+export const heldEvents = (): Promise<HeldEvent[]> => held().catch(() => []);
+
+/** 登出前清掉這台電腦存的名單與圖片。還有沒上傳的離線紀錄、或正在離線進行的留著；all 是使用者選了全部清掉。 */
+export async function clearRosters(all = false): Promise<void> {
+  try {
+    const ids = new Set(all ? [] : (await held()).map((e) => e.id));
+    await once<void>(openRoster(), [STORE], 'readwrite', (tx) => {
+      const cur = tx.objectStore(STORE).openCursor();
+      cur.onsuccess = () => {
+        const c = cur.result;
+        if (!c) return;
+        const row = c.value as LocalRow;
+        // 剛剛那一刻才切成離線的也留著
+        if (all || (!row.offline && !ids.has(row.eventId))) c.delete(); else ids.add(row.eventId);
+        c.continue();
+      };
+    });
+    if (all) {
+      await once<void>(openControl(), [RECORDS, META], 'readwrite', (tx) => {
+        tx.objectStore(RECORDS).clear();
+        const cur = tx.objectStore(META).openCursor();
+        cur.onsuccess = () => {
+          const c = cur.result;
+          if (!c) return;
+          const m = c.value as ControlMeta;
+          // 上傳過的要記得接到第幾筆，不然之後的編號會和伺服器上的重複；這裡面沒有個人資料
+          if (m.syncedSeq) c.update({ ...m, lastSeq: m.syncedSeq, lastHash: m.syncedHash, backedUp: Math.min(m.backedUp ?? 0, m.syncedSeq) }); else c.delete();
+          c.continue();
+        };
+      });
+    }
+    if ('caches' in window) {
+      const cache = await caches.open(MEDIA);
+      await Promise.all((await cache.keys()).filter((r) => !ids.has(new URL(r.url).pathname.split('/')[3] ?? '')).map((r) => cache.delete(r)));
+    }
+  } catch { /* 清不到不擋登出 */ }
 }

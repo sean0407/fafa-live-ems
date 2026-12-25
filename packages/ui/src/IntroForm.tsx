@@ -44,10 +44,13 @@ export function IntroForm({ start, latest, save, cancel, onDirty, onBusy, previe
     setError(''); setBusy(true);
     try { await whilePressed(fn()); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
+  // 檔案欄留著檔名，看得出選好了；沒用成或拿掉時清空，再選同一個檔才會有反應
+  const photo = useRef<HTMLInputElement>(null);
+  const clearPhoto = () => { if (photo.current) photo.current.value = ''; };
   const pick = (file: File | undefined) => {
     if (!file) return;
     void run(async () => {
-      const blob = await makeStageImage(file);
+      const blob = await makeStageImage(file).catch((e) => { clearPhoto(); throw e; });
       setDraft((d) => ({ ...d, photo: URL.createObjectURL(blob), file: blob }));
     });
   };
@@ -71,12 +74,12 @@ export function IntroForm({ start, latest, save, cancel, onDirty, onBusy, previe
       <label>{draft.kind === 'show' ? '節目（選填）' : '職稱（選填）'}<input value={draft.title} maxLength={INTRO_MAX.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder={TITLE_HINT[draft.kind]} /></label>
       <label>一句介紹（選填）<input value={draft.line} maxLength={INTRO_MAX.line} onChange={(e) => setDraft({ ...draft, line: e.target.value })} /></label>
       <label>照片（選填；PNG、JPEG 或 WebP）
-        <input type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={photo} type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
       </label>
       {draft.photo && (
         <div className="row">
           {!preview && <img className="intro-thumb" src={draft.photo} alt="選好的照片" />}
-          <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, photo: null, file: null })}>拿掉照片</button>
+          <button type="button" disabled={busy} onClick={() => { clearPhoto(); setDraft({ ...draft, photo: null, file: null }); }}>拿掉照片</button>
         </div>
       )}
     </div>

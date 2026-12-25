@@ -7,6 +7,7 @@ import type { ClientMessage, QuizResult, QuizView, Scene } from '@fafa/protocol'
 import { connectRoom, ElsewhereError, FatalConnectError, shardUrl, tokenAttendee, type ConnectionStatus } from '@fafa/protocol/client';
 import { normalizeTheme, type PublicLook } from '@fafa/core/color';
 import { showVars } from '@fafa/core/theme';
+import { PRIVACY_NOTICE } from '@fafa/core/keep';
 import { retryDelayMs } from './retry';
 import { tableUnits } from './fit';
 import { QuizCard, useClockSync, type AnswerAck, type Restored } from './quiz';
@@ -414,6 +415,7 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
             </button>
           )}
           <p class="muted" style="margin:0">{verifyCode === null ? '沒有員工編號' : '不知道驗證碼'}，或一直不成功？請到報到站請工作人員協助。</p>
+          <p class="muted" style="margin:0" data-testid="privacy-notice">{PRIVACY_NOTICE}<a href="/privacy" target="_blank" rel="noopener" style="color:inherit;white-space:nowrap">隱私權說明</a></p>
         </form>
       )}
     </main>
