@@ -343,6 +343,8 @@
 :where(.stage-frame)[data-theme="broadcast"] .stage-panel.draw[data-wide] .draw-label { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .stage-card { padding: .6cqw 0 0; }
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .stage-card::after { display: none; }
+/* 有背景圖時畫面縮一圈：50 位的名單往下多用一點，名字才不用再縮 */
+.stage-frame[data-bg] .stage-panel.draw[data-wide]:has(.draw-grid[data-cols="5"]) { bottom: 1cqw; }
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .card-stub { border-bottom: .09cqw solid var(--line); }
 :where(.stage-frame)[data-theme="newspaper"] .stage-panel.draw[data-wide] .card-stub > * + * { border-left: 0; padding-left: 0; }
 

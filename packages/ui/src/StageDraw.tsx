@@ -192,6 +192,8 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
 
 /** 名單最多可以多高（畫面寬度的 1%）：每一種主題、立體場景的抽獎畫面都放得下 */
 const GRID_ROOM = { 1: 26.4, 2: 29.5, 4: 33.4, 5: 36 } as const;
+/** 有背景圖時畫面往內縮一圈，名單要少多高 */
+const WITH_BG = { 1: 0, 2: 2, 4: 0, 5: 0.8 } as const;
 /** 還沒量到格子之前先用的寬度與字級：照最窄的主題 */
 const FIRST_CELL = { 1: [43, 3.8], 2: [19.5, 3.6], 4: [18, 2.9], 5: [15.4, 2.5] } as const;
 /**
@@ -201,7 +203,7 @@ const FIRST_CELL = { 1: [43, 3.8], 2: [19.5, 3.6], 4: [18, 2.9], 5: [15.4, 2.5] 
 export function useNameCell(n: number): [(el: HTMLUListElement | null) => void, NameCell] {
   const cols = columns(n), rows = Math.max(1, Math.ceil(n / cols));
   const [grid, setGrid] = useState<HTMLUListElement | null>(null);
-  const [seen, setSeen] = useState({ w: 0, gap: 0.5, pad: 0.9, max: 0 });
+  const [seen, setSeen] = useState({ w: 0, gap: 0.5, pad: 0.9, max: 0, less: 0 });
   useLayoutEffect(() => {
     if (!grid || n <= 3) return;
     const read = () => {
@@ -209,7 +211,7 @@ export function useNameCell(n: number): [(el: HTMLUListElement | null) => void, 
       const li = grid.querySelector<HTMLElement>('.reel:not(.spinning)') ?? grid.querySelector<HTMLElement>('.reel');
       if (!unit || !li) return;
       const s = getComputedStyle(li), px = (v: string) => (parseFloat(v) || 0) / unit;
-      const next = { w: li.clientWidth / unit - px(s.paddingLeft) - px(s.paddingRight), gap: px(getComputedStyle(grid).rowGap), pad: li.offsetHeight / unit - li.clientHeight / unit + px(s.paddingTop) + px(s.paddingBottom), max: px(s.fontSize) };
+      const next = { w: li.clientWidth / unit - px(s.paddingLeft) - px(s.paddingRight), gap: px(getComputedStyle(grid).rowGap), pad: li.offsetHeight / unit - li.clientHeight / unit + px(s.paddingTop) + px(s.paddingBottom), max: px(s.fontSize), less: grid.closest('.stage-frame[data-bg]') ? WITH_BG[cols] : 0 };
       setSeen((old) => ((Object.keys(next) as (keyof typeof next)[]).every((k) => Math.abs(old[k] - next[k]) < 0.02) ? old : next));
     };
     read();
@@ -217,9 +219,9 @@ export function useNameCell(n: number): [(el: HTMLUListElement | null) => void, 
     const watch = new ResizeObserver(read);
     watch.observe(grid);
     return () => watch.disconnect();
-  }, [grid, n]);
+  }, [grid, n, cols]);
   const [w, max] = FIRST_CELL[cols];
-  return [setGrid, { w: seen.w || w, max: seen.max || max, h: (GRID_ROOM[cols] - (rows - 1) * seen.gap) / rows - seen.pad }];
+  return [setGrid, { w: seen.w || w, max: seen.max || max, h: (GRID_ROOM[cols] - seen.less - (rows - 1) * seen.gap) / rows - seen.pad }];
 }
 /** 名字怎麼放；旁邊有末三碼、「已作廢」、部門時留位置給它（寬度是格子字級的幾倍，和 stage.css 一致） */
 export function reelFit(name: string, cell: NameCell, mark: 'no' | 'void' | 'dept' | null): NameFit {
