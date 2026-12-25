@@ -107,7 +107,7 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQ
     <div className="work-off" data-testid="offline-area" data-records={snap?.records.length ?? 0}>
       {notes && createPortal(warnings, notes)}
       {ready && <>
-      <OfflineTeam onStart={onQuiz} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
+      <OfflineTeam onStart={onQuiz} onNext={() => { if (draw?.phase !== 'spinning') onQuiz(); }} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       <DrawPanel show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       </>}
@@ -174,7 +174,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
 }
 
 /** 離線的舞台模式問答（AC-OFF-08）：題目出在同一台電腦的舞台視窗，計分在這台。 */
-function OfflineTeam({ show, call, epoch, changed, onStart }: { onStart: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+function OfflineTeam({ show, call, epoch, changed, onStart, onNext }: { onStart: () => void; /** 出題、公布、計分之後：大螢幕停在別的畫面就換回問答（和線上由房間換的規則一樣） */ onNext: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
   const [from, setFrom] = useState<'tables' | 'custom'>('tables');
@@ -192,6 +192,7 @@ function OfflineTeam({ show, call, epoch, changed, onStart }: { onStart: () => v
       const r = await call<Pick<TeamBoard, 'view' | 'last'>>(path, body);
       setBoard((b) => (b ? { ...b, view: r.view, last: r.last } : b));
       if (path === 'team/start') onStart();
+      else if (body.cmd !== 'adjust' && r.view && r.view.phase !== 'ended') onNext();
     } catch (e) { setError((e as Failure).message); void load(); } finally { setBusy(false); }
   };
   const view = board?.view ?? null;
