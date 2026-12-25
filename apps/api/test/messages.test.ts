@@ -24,6 +24,12 @@ describe('錯誤訊息（AC-UXD-06）', () => {
     expect(check('NO_EVENT', NO_EVENT)).toEqual([]);
   });
 
+  it('人數滿了：已經開通的不能自己換級距，所以是請他聯絡我們，不叫他開通更大的', () => {
+    const [text] = RULE_ERRORS.roster_limit!;
+    expect(text).toContain('已經開通、要提高上限，請聯絡我們');
+    expect(text).not.toMatch(/開通更大|升級/);
+  });
+
   it('離線時控台用的那一份也一樣', () => {
     expect(Object.entries(OFFLINE_ERRORS).flatMap(([k, text]) => check(k, text))).toEqual([]);
   });
