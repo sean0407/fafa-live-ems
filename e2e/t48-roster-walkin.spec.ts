@@ -18,6 +18,8 @@ async function everyWidth(page: Page, name: string, look?: () => Promise<void>):
     await look?.();
     if (process.env.SHOTS) {
       mkdirSync(process.env.SHOTS, { recursive: true });
+      // 視窗拉到整頁高再拍：左邊固定的選單會讓整頁截圖接壞
+      await page.setViewportSize({ width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
       await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}.png`, fullPage: true });
     }
   }
