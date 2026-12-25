@@ -122,6 +122,8 @@ for (const [width, height] of [[320, 640], [375, 812], [1366, 768]] as const) {
     await page.route(/\/intros\/[0-9a-f-]{36}$/, async (route) => { sent = route.request().postDataBuffer()?.toString() ?? ''; await gate; await route.fulfill({ status: 200, contentType: 'application/json', body: '{"intros":[]}' }); });
     await form.getByRole('button', { name: '儲存' }).click();
     await expect(form.getByLabel('名稱')).toBeDisabled();
+    // 審查回歸：存的時候清單也不能動，不然存完會把別頁剛開的表單關掉
+    await expect(page.getByTestId('intro-row').nth(1).getByRole('button', { name: /^修改/ })).toBeDisabled();
     release();
     await expect(form).toHaveCount(0);
     expect(sent).toContain('陳大文');

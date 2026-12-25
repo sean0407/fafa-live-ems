@@ -1,7 +1,7 @@
 import { contrast } from '@fafa/core/color';
 import { seeded } from './kit';
 import { AMBER, big, font, guest, rays, Wall, WHITE, wallFont, type Draw } from './wall';
-import { bigLines, drawKey, lit as litColor, rolling, type Show, type StageSetup, type StageShow } from './show';
+import { bigLines, drawKey, introWho, lit as litColor, rolling, type Show, type StageSetup, type StageShow } from './show';
 
 // LED 牆：整面都是燈珠。活動名稱、已報到人數、獎項、滾動的名字、得獎的那一位都用燈珠排出來；
 // 小字（部門、幾位得獎、說明）和一次抽很多位的名單用一般的字，才看得清楚。
@@ -105,6 +105,8 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   /** 燈牆排得出這段字就收起網頁上的同一段（報讀軟體仍讀得到） */
   const light = (on: boolean) => frame.toggleAttribute('data-lit', on);
   let was = '';
+  /** 正在台上的那一位 */
+  let entered = '';
   const apply = () => {
     const d = show.view === 'draw' ? show.draw : null;
     if (d) {
@@ -126,6 +128,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       return;
     }
     was = '';
+    if (show.view !== 'intro') entered = '';
     if (show.view === 'welcome') { light(show.total > 0); wall.play('crowd', show.total > 0 ? crowd : field(false, null, false)); return; }
     if (show.view === 'intro' && show.intro) {
       const { id, kind, big: name } = show.intro, brand = litColor(show.brand);
@@ -134,7 +137,10 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       // 主持人是白字、貴賓是琥珀色慢慢掃過光、表演是主色加上滿場的光點
       const body = !lines ? field(kind === 'show', null, false)
         : kind === 'host' ? lit(lines, () => WHITE, tone(show.brand, 0.32)) : kind === 'guest' ? lit(lines, sweep(AMBER), '#241005') : field(true, lines, false);
-      wall.play(`intro${id}${kind}${name}${brand}`, enter(kind, body), true);
+      // 同一位改了字、照片晚到：換內容就好，不再進場一次
+      const who = introWho({ id, kind }), again = entered === who;
+      entered = who;
+      wall.play(`intro${who}${name}${brand}`, again ? body : enter(kind, body), true);
       return;
     }
     if (show.view === 'board') { light(false); wall.play('board', field(false, null, false)); return; }
@@ -145,7 +151,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const go = () => wall.tick.run(show.view !== 'rest');
   apply(); go(); wall.tick.wake();
   return {
-    set(next) { show = next; if (show.view === 'rest') light(false); else apply(); go(); wall.tick.wake(3000); },
+    set(next) { show = next; if (show.view === 'rest') { light(false); entered = ''; } else apply(); go(); wall.tick.wake(3000); },
     size() { wall.size(); wall.tick.wake(); },
     stop() { wall.el.removeEventListener('webglcontextlost', lost); light(false); wall.dispose(); },
   };

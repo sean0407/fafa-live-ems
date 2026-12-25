@@ -217,9 +217,9 @@ export function useMusicPlaying(): MusicPlaying {
 }
 
 /** 舞台：照場景、後台設定、控台調的放音樂，並把會用到的先存好。settings 還沒讀到時不放（免得先放錯一首）。 */
-export function useStageMusic(settings: MusicSettings | null, state: MusicState, at: MusicAt, intros: { music?: string | null }[]): void {
+export function useStageMusic(settings: MusicSettings | null, state: MusicState, at: MusicAt, intros: { music?: string | null }[], /** 有聲音的影片正在播：先停，播完接回來 */ hush = false): void {
   const track = settings ? musicNow(settings, state, at) : undefined;
-  const stop = musicStops(at.scene);
+  const stop = musicStops(at.scene) || hush;
   useEffect(() => {
     if (!settings) stopMusic();
     else void putMusic({ track: track ?? (deckOrHeld() || quiet ? undefined : at.scene === 'image' ? musicNow(settings, state, { scene: 'standby' }) : undefined), on: state.on && !stop, cut: stop });

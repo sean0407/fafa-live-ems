@@ -10,6 +10,7 @@ import { maskForStage } from './stage-mask';
 import { StagePairs } from './StagePairs';
 import { StageLive } from './StageLive';
 import { RescueCard } from './Rescue';
+import { useLocalMedia } from './local-media';
 import { useRescue } from './rescue-store';
 import { useSolid } from './solid';
 import { useSteady } from './steady';
@@ -93,6 +94,7 @@ export function Console({ eventId }: { eventId: string }) {
   const beforeHold = useRef<{ scene: Scene; image: string | null } | null>(null);
   beforeHold.current ??= readBefore(eventId);
   const rescue = useRescue(eventId);
+  const clips = useLocalMedia(eventId, 'clip');
   const solid = useSolid();
   /** 現在的畫面，給下面隔一下才做的事用 */
   const sceneNow = useRef({ scene, image });
@@ -653,7 +655,7 @@ export function Console({ eventId }: { eventId: string }) {
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
       {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
-        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={real?.video && real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
+        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         <span className="muted">{stale ? '斷線前的舞台' : '目前舞台'}</span>
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
@@ -663,6 +665,7 @@ export function Console({ eventId }: { eventId: string }) {
           ? <span data-testid="stage-mini-draw" className="stage-mini-draw"><span className="stage-mini-name">{stageDrawNow.prize.name}</span><span>{PHASE_LABELS[stageDrawNow.phase]}</span></span>
           : <span data-testid="stage-mini-draw">還沒選獎項</span>)}
         {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・舞台模式・${TEAM_PHASE_LABELS[shownTeam.phase]}` : stageQuiz && stageQuiz.phase !== 'ended' ? `${stageQuiz.name}・${QUIZ_PHASE_LABELS[stageQuiz.phase]}` : '沒有進行中的問答'}</span>}
+        {scene === 'intro' && real?.s === 'intro' && real.video && <span data-testid="stage-mini-clip">影片播放中</span>}
         {scene === 'welcome' && feed && <span>已報到 {feed.n}／{feed.total}</span>}
         {stageNote && <span className="stage-mini-odd" role="status" data-testid="stage-mini-odd">{stageNote}</span>}
       </p>
@@ -675,7 +678,7 @@ export function Console({ eventId }: { eventId: string }) {
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <Board eventId={eventId} feed={feed} />}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!mine || (status !== 'online' && !offline)} pick={(id) => pickScene('intro', id)}
-        eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)} />
+        clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)} />
       <MusicPanel show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備">

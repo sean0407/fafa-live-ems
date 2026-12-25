@@ -19,7 +19,10 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
   const [draft, setDraft] = useState<{ n: number; start: IntroDraft } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
-  const { error, busy, run } = useAsync();
+  const { error, busy: working, run } = useAsync();
+  /** 表單正在存：清單先不能動，免得存完把別頁的表單關掉 */
+  const [saving, setSaving] = useState(false);
+  const busy = working || saving;
   const base = `/events/${eventId}/intros`;
   useUnsaved('出場頁', dirty);
 
@@ -88,10 +91,10 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
         ? <div className="row"><button className="primary" disabled={busy} onClick={() => begin(NEW_INTRO)}>新增出場</button></div>
         : <p className="muted" style={{ margin: 0 }}>已經 {INTRO_LIMIT} 頁了，要加請先刪除一頁。</p>)}
       {!closed && draft && (
-        <IntroForm key={draft.n} start={draft.start} save={save} onDirty={setDirty} cancel={() => { if (okToLeave('出場頁')) setDraft(null); }}
+        <IntroForm key={draft.n} start={draft.start} latest={list.find((i) => i.id === draft.start.id)} save={save} onDirty={setDirty} onBusy={setSaving} cancel={() => { if (okToLeave('出場頁')) setDraft(null); }}
           preview={(d) => <StageBox className="pv-stage" look={look} eventName={eventName} tab="出場" view="intro" label="大螢幕預覽"><StageIntro intro={{ ...d, name: d.name.trim() || '名稱', title: d.title.trim(), line: d.line.trim() }} photo={d.photo} /></StageBox>} />
       )}
-      {busy && <p className="muted" role="status" style={{ margin: 0 }}>處理中…</p>}
+      {working && <p className="muted" role="status" style={{ margin: 0 }}>處理中…</p>}
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {error && !intros && <div className="row"><button disabled={busy} onClick={() => void load()}>再試一次</button></div>}
     </section>

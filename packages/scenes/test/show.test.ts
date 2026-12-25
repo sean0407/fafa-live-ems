@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrast } from '@fafa/core/color';
-import { bigLines, drawKey, lit, newcomers, pinTo, rolling, seatOrder, ticketNames, type Show, type ShowDraw } from '../src/show';
+import { bigLines, drawKey, introMood, introWho, lit, newcomers, pinTo, rolling, seatOrder, ticketNames, type Show, type ShowDraw } from '../src/show';
 
 // 立體場景共用的小工具：大字怎麼折行、字怎麼貼到場內的大螢幕上、轉動時顯示誰。
 
@@ -82,5 +82,18 @@ describe('畫在場景裡的名字', () => {
     expect(drawKey({ ...won, name: '王○明' })).not.toBe(drawKey(won));
     expect(drawKey({ ...won, voided: true })).not.toBe(drawKey(won));
     expect(drawKey({ ...draw, sample: ['王○明', '林○強'] })).not.toBe(drawKey(draw));
+  });
+});
+
+describe('出場', () => {
+  it('審查回歸：減少動態時宴會廳不掃燈、賓客不跳；平常表演才掃燈', () => {
+    for (const kind of ['host', 'show', 'guest'] as const) expect(introMood(kind, true)).toEqual({ sweep: false, cheer: 0 });
+    expect(introMood('show', false)).toEqual({ sweep: true, cheer: 4.5 });
+    expect(introMood('host', false).sweep).toBe(false);
+  });
+  it('審查回歸：同一位改了名稱、照片晚到，不算換一位', () => {
+    const a = { id: 'a', kind: 'show', big: '勁舞社' } as const;
+    expect(introWho({ id: a.id, kind: a.kind })).toBe(introWho(a));
+    expect(introWho({ ...a, id: 'b' })).not.toBe(introWho(a));
   });
 });

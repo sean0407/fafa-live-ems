@@ -98,6 +98,15 @@
 
 /* 出場的清單：一位一列，照後台的順序 */
 .con-intros { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+/* 出場影片：一位一列，按鈕放得下就在右邊 */
+.clip-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.clip-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.clip-list li > .error { flex-basis: 100%; }
+.clip-text { flex: 1 1 160px; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.clip-text > .muted { font-size: 14px; }
+.clip-more > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; }
+.clip-more > summary::before { content: "▸"; }
+.clip-more[open] > summary::before { content: "▾"; }
 .con-intros li { min-width: 0; display: flex; gap: 8px; }
 .intro-edit { flex: none; padding-inline: 12px; }
 .side .intro-kinds { display: flex; gap: 8px; }

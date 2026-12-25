@@ -1,7 +1,7 @@
 import { canvas, sharp, ticker } from './kit';
 import { Hall, type View } from './hall';
 import { Paper } from './paper';
-import { pinTo, type Show, type StageSetup, type StageShow } from './show';
+import { introMood, pinTo, type Show, type StageSetup, type StageShow } from './show';
 
 // 宴會廳：待機與歡迎牆看得到整座會場，報到一位就坐下一位；抽獎、規則、名單時鏡頭推到場內的大螢幕前，字就貼在那面螢幕上。
 
@@ -89,8 +89,9 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       if (d?.phase !== 'revealed') paper.clear();
       hall.spinAt = -1;
       // 表演：燈光一直掃；主持人、貴賓：燈打在台上，全場鼓掌（貴賓久一點）
-      hall.sweep = d?.phase === 'spinning' || guest?.kind === 'show';
-      if (guest && !first) hall.cheer(guest.kind === 'host' ? 2.5 : 4.5);
+      const mood = guest ? introMood(guest.kind, setup.still) : null;
+      hall.sweep = d?.phase === 'spinning' || !!mood?.sweep;
+      if (mood?.cheer && !first) hall.cheer(mood.cheer);
       if (watched && d.live > 0) { hall.cheer(4.5); paper.pop(d.id.length + d.live * 17); }
     }
     if (!hall.r.shadowMap.autoUpdate) hall.r.shadowMap.needsUpdate = true;

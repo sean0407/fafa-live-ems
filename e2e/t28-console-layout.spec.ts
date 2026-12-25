@@ -294,6 +294,40 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
   });
 }
 
+test('審查回歸：填的時候別人改過同一頁，沒動到的欄位照別人的；連按兩個「修改」只開第一個；存檔卡住會說；關掉後鍵盤回到原本那一顆', async ({ page }) => {
+  await page.clock.install();
+  const fake = await open(page, { intros: 3 });
+  await page.getByTestId('work-intro').click();
+  const box = page.getByTestId('intro-panel');
+  // 表單第一次下載很慢
+  let go!: () => void;
+  const gate = new Promise<void>((r) => { go = r; });
+  await page.route(/IntroForm\.tsx/, async (route) => { await gate; await route.continue(); });
+  await box.getByRole('button', { name: '修改 林美華' }).click();
+  await expect(box.getByRole('button', { name: '修改 王小明' })).toBeDisabled();
+  go();
+  const form = box.getByTestId('intro-form');
+  await expect(form.getByLabel('名稱')).toHaveValue('林美華');
+  await expect(form.getByRole('heading')).toBeFocused();
+  fake.room.intros[2]!.title = '董事長';
+  fake.say({ t: 'images' });
+  await expect(box.getByTestId('scene-intro').nth(2)).toContainText('董事長');
+  await form.getByLabel('名稱').fill('林美華女士');
+  await form.getByRole('button', { name: '儲存' }).click();
+  await expect(box.getByTestId('scene-intro').nth(2)).toHaveText('3林美華女士貴賓・董事長');
+  await expect(box.getByRole('button', { name: '修改 林美華女士' })).toBeFocused();
+  // 網路卡住：等 30 秒就說，字還在、可以再按
+  await page.route(/\/intros$/, () => undefined);
+  await box.getByTestId('intro-add').click();
+  await form.getByLabel('名稱').fill('臨時嘉賓');
+  await form.getByRole('button', { name: '新增', exact: true }).click();
+  await expect(form.getByLabel('名稱')).toBeDisabled();
+  await page.clock.fastForward(31_000);
+  await expect(form.getByRole('alert')).toContainText('不確定有沒有存到');
+  await expect(form.getByLabel('名稱')).toHaveValue('臨時嘉賓');
+  await expect(form.getByRole('button', { name: '新增', exact: true })).toBeEnabled();
+});
+
 test('出場：只能看的控台也能新增，放不放由主控決定；斷線時說要連上網路，回來後照樣能加；滿 20 頁說得出怎麼辦', async ({ page, context }) => {
   const fake = await open(page, { holder: 'other', intros: 1 });
   await page.getByTestId('work-intro').click();

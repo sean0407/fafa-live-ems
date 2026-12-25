@@ -143,3 +143,9 @@ export function pinTo(w: number, h: number, [a, b, c, d]: readonly [number, numb
   const m = [(x1 - x0 + g * x1) / w, (y1 - y0 + g * y1) / w, 0, g / w, (x3 - x0 + k * x3) / h, (y3 - y0 + k * y3) / h, 0, k / h, 0, 0, 1, 0, x0, y0, 0, 1];
   return `matrix3d(${m.map((v) => +v.toFixed(8)).join(',')})`;
 }
+
+/** 宴會廳配合出場的燈與掌聲（秒）。減少動態時都沒有，直接是最後的樣子。 */
+export const introMood = (kind: ShowIntro['kind'], still: boolean): { sweep: boolean; cheer: number } =>
+  still ? { sweep: false, cheer: 0 } : { sweep: kind === 'show', cheer: kind === 'host' ? 2.5 : 4.5 };
+/** 是不是換了一位上台：同一位改了字、照片晚到，換內容就好，不再進場一次。before 是上一次的回傳值，中間換過畫面就給空字串。 */
+export const introWho = (i: Pick<ShowIntro, 'id' | 'kind'>): string => `${i.id}:${i.kind}`;

@@ -1,4 +1,6 @@
 import { HOLD, RescueControls, RescuePlayer } from './Rescue';
+import { ClipControls, ClipPlayer } from './Clips';
+import { useLocalMedia } from './local-media';
 import { useRescue } from './rescue-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
@@ -155,6 +157,12 @@ export function Stage({ eventId }: { eventId: string }) {
   };
   const rescue = useRescue(eventId);
   const [covered, setCovered] = useState(false);
+  const clips = useLocalMedia(eventId, 'clip');
+  const [clipAt, setClipAt] = useState<{ id: string; state: 'play' | 'wait' } | null>(null);
+  /** 現在是哪一位的時間：中間按了救場、全黑還是他 */
+  const cue = useRef<string | null>(null);
+  /** 上一位放過的是第幾個：下一位的影片先載好 */
+  const lastIntro = useRef(-1);
   const { name, look, loaded, settled } = useEventLook(eventId);
   const solid = useSolid();
   const reduced = useReducedMotion();
@@ -294,6 +302,14 @@ export function Stage({ eventId }: { eventId: string }) {
   const qr = useSelfQr(eventId, welcome, token.current);
   const dark = shown === 'blackout';
   const holding = shown === 'hold';
+  if (now.intro) cue.current = now.intro.id;
+  else if (!holding && !dark) cue.current = null;
+  const line = images?.intros ?? (local?.intro ? [local.intro] : []);
+  const turnOf = line.findIndex((i) => i.id === cue.current);
+  if (turnOf >= 0) lastIntro.current = turnOf;
+  const readyClips = [cue.current, line[lastIntro.current + 1]?.id].flatMap((id) => clips.items?.find((c) => c.id === id) ?? []);
+  const clip = clipAt && now.intro?.id === clipAt.id ? clips.items?.find((c) => c.id === clipAt.id) ?? null : null;
+  const clipOn = clip !== null && clipAt!.state === 'play';
   // 跟著控台視窗時，房間上一次給的抽獎與問答畫面可能已經過時：不顯示；離線進行時用控台視窗給的（AC-OFF-05、08）
   const shownDraw = following ? (local.offline ? local.draw : null) : draw;
   const shownTeam = following ? (local.offline ? local.team : null) : team;
@@ -308,21 +324,25 @@ export function Stage({ eventId }: { eventId: string }) {
   // 個人模式的問答只有房間有：連著房間時照房間給的顯示（切離線後停在目前進度，AC-OFF-02）；連不上就不顯示過時的
   const quizzing = !cut && shown === 'quiz' && ((quiz !== null && (!following || online)) || teaming);
   // 背景音樂（AC-BGM-03）：跟著畫面換；連不上房間時照同一台電腦的控台
-  useStageMusic(pairing ? null : (following ? local.music?.settings : null) ?? images?.music ?? local?.music?.settings ?? null, (following ? local.music?.state : null) ?? music, { scene: shown, intro: now.intro ?? null }, images?.intros ?? []);
+  useStageMusic(pairing ? null : (following ? local.music?.settings : null) ?? images?.music ?? local?.music?.settings ?? null, (following ? local.music?.state : null) ?? music, { scene: shown, intro: now.intro ?? null }, images?.intros ?? [], clip !== null && !clip.quiet);
   const sounding = useSoundState();
   const playing = useMusicPlaying().id;
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
-  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
+  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
-  const show = look.scene && solid.on ? toShow({ view: covered ? 'rest' : view, name: holding ? HOLD.title : name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, intro: now.intro ? { ...now.intro, photo: now.photo ?? null } : null, display: normalizeWinnerDisplay(look.winner), reduced }) : null;
+  const show = look.scene && solid.on ? toShow({ view: covered || clipOn ? 'rest' : view, name: holding ? HOLD.title : name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, intro: now.intro ? { ...now.intro, photo: now.photo ?? null } : null, display: normalizeWinnerDisplay(look.winner), reduced }) : null;
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />}>
+      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
+        <RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />
+        {readyClips.map((c) => <ClipPlayer key={`${c.id}:${c.at}`} clip={c} on={now.intro?.id === c.id} cue={cue.current === c.id}
+          onState={(state) => setClipAt((was) => (state ? { id: c.id, state } : was?.id === c.id ? null : was))} />)}
+      </>}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
@@ -330,14 +350,15 @@ export function Stage({ eventId }: { eventId: string }) {
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
         {view === 'image' && now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
-        {/* 換一頁就整個重來，進場動畫才會再演 */}
-        {view === 'intro' && now.intro && <StageIntro key={now.intro.id} intro={now.intro} photo={now.photo ?? null} />}
+        {/* 換一頁就整個重來，進場動畫才會再演；影片播完也演一次 */}
+        {view === 'intro' && now.intro && <StageIntro key={`${now.intro.id}${clipOn ? ':under' : ''}`} intro={now.intro} photo={now.photo ?? null} />}
         {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
       <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null}>
         <RescueControls rescue={rescue} on={holding} onToggle={() => press(!holding)} />
+        <ClipControls intros={line} shelf={clips} />
         {!online && !following && <span role="status" data-testid="stage-net">連線中斷，正在重新連線…</span>}
       </StageSound>
     </div>

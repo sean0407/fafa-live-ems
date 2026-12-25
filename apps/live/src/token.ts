@@ -53,19 +53,27 @@ export async function hostPost<T>(path: string, body: unknown, method: 'POST' | 
   if (!data.session && (error || !navigator.onLine)) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' });
   if (!data.session) throw new Error('請先在後台登入，再重新整理這一頁。');
   const form = body instanceof FormData;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), form ? UPLOAD_TIMEOUT_MS : LIVE_TIMEOUT_MS);
   const res = await netFetch(`/api${path}`, {
     method,
+    signal: stop.signal,
     headers: { authorization: `Bearer ${data.session.access_token}`, ...(form ? {} : { 'content-type': 'application/json' }) },
     body: form ? body : JSON.stringify(body),
-  });
+  }).catch((e: Error) => {
+    if (stop.signal.aborted) throw Object.assign(new Error(form ? '等太久沒有回應，不確定有沒有存到。先看清單上有沒有，沒有再按一次。' : NETWORK_MESSAGE), { code: 'network' });
+    throw e;
+  }).finally(() => clearTimeout(timer));
   const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !json) throw Object.assign(new Error(json?.error ?? '讀取失敗，請稍後再試。'), { status: res.status });
+  if (!res.ok || !json) throw Object.assign(new Error(json?.error ?? (form ? '沒有存成，請再試一次。' : '讀取失敗，請稍後再試。')), { status: res.status });
   return json;
 }
 
 /** 用控台的連線憑證呼叫抽獎 API。 */
 /** 抽獎的請求最多等多久。現場網路卡住時不能讓按鈕一直鎖著（那樣連揭曉都按不了）。 */
 export const LIVE_TIMEOUT_MS = 12_000;
+/** 帶照片的表單：現場網路慢，多等一點 */
+const UPLOAD_TIMEOUT_MS = 30_000;
 
 /** token 可以是還在拿的：拿憑證的時間也算在「處理中」裡，按鈕才標得到（先 await 再呼叫就太晚了）。 */
 export function livePost<T>(eventId: string, path: string, body: unknown, token: string | Promise<string>): Promise<T> {

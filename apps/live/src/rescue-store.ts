@@ -63,17 +63,24 @@ export const sizeLabel = (bytes: number): string => (bytes >= 1024 * 1024 ? `${M
 export const lengthLabel = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 const UNPLAYABLE = '這台電腦播不出這支影片。請換成 MP4（H.264）再選。';
+/** 確定沒有聲音才是 true；瀏覽器看不出來時當作有 */
+function noSound(v: HTMLVideoElement): boolean {
+  const x = v as HTMLVideoElement & { mozHasAudio?: boolean; captureStream?: () => MediaStream };
+  if (x.mozHasAudio !== undefined) return !x.mozHasAudio;
+  try { return x.captureStream ? x.captureStream().getAudioTracks().length === 0 : false; } catch { return false; }
+}
 /** 真的在這台電腦上解一格畫面：格式不支援、只有聲音、檔案壞掉都會在這裡發現，不會等到現場才知道。 */
-function probe(blob: Blob): Promise<number> {
+export function probeVideo(blob: Blob): Promise<{ seconds: number; quiet: boolean }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const v = document.createElement('video');
     const done = (seconds: number | null) => {
       clearTimeout(timer);
+      const quiet = seconds !== null && noSound(v);
       v.onloadeddata = v.onerror = null;
       v.removeAttribute('src'); v.load();
       URL.revokeObjectURL(url);
-      if (seconds === null) reject(new Error(UNPLAYABLE)); else resolve(seconds);
+      if (seconds === null) reject(new Error(UNPLAYABLE)); else resolve({ seconds, quiet });
     };
     const timer = setTimeout(() => done(null), 15_000);
     v.muted = true; v.preload = 'auto';
@@ -132,7 +139,7 @@ export function useRescue(eventId: string): Rescue {
   const pick = useCallback((file: File) => change(async () => {
     const no = rescueRefusal(file);
     if (no) throw new Error(no);
-    const seconds = await probe(file);
+    const { seconds } = await probeVideo(file);
     // 請瀏覽器長期保留；不肯也照存（空間吃緊時才可能被清掉）
     void navigator.storage?.persist?.().catch(() => false);
     await saveRescue({ eventId, name: file.name, size: file.size, seconds, blob: new Blob([file], { type: file.type }) });

@@ -12,26 +12,30 @@ export const introDraft = (i: Intro): IntroDraft => ({ id: i.id, kind: i.kind, n
 const TITLE_HINT: Record<IntroKind, string> = { host: '例如：晚會主持人', show: '例如：開場熱舞', guest: '例如：總經理' };
 
 /** 新增或修改一頁出場（後台與控台共用）。換一頁要改時，用 key 重新開一份。 */
-export function IntroForm({ start, save, cancel, onDirty, preview }: {
+export function IntroForm({ start, latest, save, cancel, onDirty, onBusy, preview }: {
   start: IntroDraft;
+  /** 清單上現在的這一頁：填的時候別人改過的，自己沒動到的欄位照別人的 */
+  latest?: Intro;
   /** 送出去；失敗就丟看得懂的訊息，填的字會留著 */
   save: (id: string | null, body: FormData) => Promise<void>;
   cancel: () => void;
   /** 有沒有還沒存的字 */
   onDirty?: (dirty: boolean) => void;
+  onBusy?: (busy: boolean) => void;
   preview?: (draft: IntroDraft) => ReactNode;
 }) {
   const [draft, setDraft] = useState(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const form = useRef<HTMLFormElement>(null);
+  const head = useRef<HTMLHeadingElement>(null);
   const dirty = (Object.keys(draft) as (keyof IntroDraft)[]).some((k) => draft[k] !== start[k]);
-  const tell = useRef(onDirty);
-  tell.current = onDirty;
-  useEffect(() => { tell.current?.(dirty); }, [dirty]);
-  useEffect(() => () => tell.current?.(false), []);
+  const tell = useRef({ onDirty, onBusy });
+  tell.current = { onDirty, onBusy };
+  useEffect(() => { tell.current.onDirty?.(dirty); }, [dirty]);
+  useEffect(() => { tell.current.onBusy?.(busy); }, [busy]);
+  useEffect(() => () => { tell.current.onDirty?.(false); tell.current.onBusy?.(false); }, []);
   // 大括號不能省：新版瀏覽器的 scrollIntoView 會回傳東西，React 會把它當成收尾的函式
-  useEffect(() => { form.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  useEffect(() => { head.current?.focus({ preventScroll: true }); head.current?.closest('form')?.scrollIntoView({ block: 'nearest' }); }, []);
   // 新選的照片先用這台電腦上的網址預覽，換掉或關掉時收回
   const local = draft.file ? draft.photo : null;
   useEffect(() => () => { if (local) URL.revokeObjectURL(local); }, [local]);
@@ -51,7 +55,7 @@ export function IntroForm({ start, save, cancel, onDirty, preview }: {
     e.preventDefault();
     void run(() => {
       const body = new FormData();
-      for (const k of ['kind', 'name', 'title', 'line'] as const) body.set(k, draft[k]);
+      for (const k of ['kind', 'name', 'title', 'line'] as const) body.set(k, draft[k] === start[k] && latest ? latest[k] : draft[k]);
       // 不送照片＝不動；none 是拿掉。只有自己按了「拿掉照片」才送，免得清掉別人剛上傳的
       if (draft.file) body.set('photo', draft.file, 'photo.jpg');
       else if (start.photo && !draft.photo) body.set('photo', 'none');
@@ -78,8 +82,8 @@ export function IntroForm({ start, save, cancel, onDirty, preview }: {
     </div>
   );
   return (
-    <form ref={form} className="stack prize-form" onSubmit={submit} data-testid="intro-form">
-      <h3 style={{ margin: 0 }}>{draft.id ? '修改出場' : '新增出場'}</h3>
+    <form className="stack prize-form" onSubmit={submit} data-testid="intro-form">
+      <h3 ref={head} tabIndex={-1} style={{ margin: 0 }}>{draft.id ? '修改出場' : '新增出場'}</h3>
       {/* 儲存中不能再改：送出去之後打的字不會存到 */}
       <fieldset className="plain stack" disabled={busy}>
         {preview ? <div className="with-pv">{fields}<div className="pv">{preview(draft)}</div></div> : fields}
