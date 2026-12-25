@@ -422,6 +422,14 @@ for (const width of [320, 375]) {
     await winnersPanel.scrollIntoViewIfNeeded();
     await expect(winnersPanel.getByTestId('winner-row').first()).toBeVisible();
     await expectMobileLayoutOk(page);
+    // 活動成果與抽獎說明（T49）：另開的一頁，長獎項名與長部門名
+    const [summary] = await Promise.all([ctx.waitForEvent('page'), page.getByTestId('report-panel').getByRole('link', { name: '看活動成果' }).click()]);
+    await expect(summary.getByTestId('stat-prizes')).toBeVisible();
+    await expectMobileLayoutOk(summary);
+    await summary.getByTestId('summary-draws').click();
+    await expect(summary.getByTestId('summary-round').first()).toBeVisible();
+    await expectMobileLayoutOk(summary);
+    await summary.close();
     await station.getByRole('button', { name: '領獎', exact: true }).click();
     await expectMobileLayoutOk(station);
     await station.getByLabel(/得獎者的姓名、員工編號或部門/).fill('歐陽');
