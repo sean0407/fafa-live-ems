@@ -260,3 +260,15 @@ button.google svg { flex: none; }
 .music-row > div { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; }
 .music-row select { width: 100%; min-width: 0; }
 .music-what { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 名單：寬螢幕是表格；手機一人一張卡片，不用左右捲，部門也不會被擠成一行兩個字 */
+@media (min-width: 700px) { .roster-table { min-width: 860px; } }
+@media (max-width: 699px) {
+  .roster-table, .roster-table tbody { display: block; }
+  .roster-table thead { display: none; }
+  .roster-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .roster-table td { display: block; min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .roster-table td:first-child { grid-column: 1 / -1; font-weight: 700; }
+  .roster-table td[data-label]::before { content: attr(data-label); display: block; font-size: 13px; color: var(--muted); }
+  .roster-table td:is([data-label="部門"], .link) { grid-column: 1 / -1; }
+}

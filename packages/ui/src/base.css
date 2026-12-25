@@ -66,6 +66,8 @@ select {
 .list { list-style: none; margin: 0; padding: 0; display: grid; }
 .list > li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .list > li:last-child { border-bottom: 0; }
+/* 清單本身就是卡片：左右留和卡片一樣的內距，字不貼著框線 */
+.list.card { padding-inline: var(--space); }
 .list-main { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
 .tag { margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; }
 textarea { font: inherit; padding: 10px 12px; }
@@ -124,7 +126,9 @@ input[type="datetime-local"] { min-width: 0; }
 .prize-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .prize-list > li { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
 .prize-head { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
-.prize-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.prize-text { flex: 1 1 0; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+/* 手機：橫的照片縮小，位置留給名字 */
+@media (max-width: 480px) { .prize-head > .thumb { flex: none; width: 56px; height: 56px; } }
 .prize-options { max-height: 180px; overflow-y: auto; }
 .prize-options label.check, .prize-form legend { overflow-wrap: anywhere; }
 /* 問答題庫（後台） */
@@ -136,6 +140,11 @@ input[type="datetime-local"] { min-width: 0; }
 .question-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .question-option .letter { font-weight: 700; min-width: 1.5em; text-align: center; }
 .question-option label.check { min-height: 44px; white-space: nowrap; }
+/* 手機：輸入框自己佔滿一行，「正解」排到下一行，選項的字才看得完 */
+@media (max-width: 560px) {
+  .question-option:has(> input) { grid-template-columns: auto minmax(0, 1fr); row-gap: 0; }
+  .question-option:has(> input) > label.check { grid-column: 2; justify-self: start; }
+}
 .problems { margin: 0; padding-left: 1.25em; max-height: 240px; overflow-y: auto; }
 .rehearsal-banner { border: 2px solid #b00020; background: #fff5f6; }
 

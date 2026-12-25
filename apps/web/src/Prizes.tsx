@@ -72,6 +72,16 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
     return () => clearTimeout(t);
   }, [refresh, eventId]);
   useEffect(() => { if (draft) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [draft?.id, draft === null]);
+  // 打開表單：焦點到第一欄，不用 Tab 過其他獎項的按鈕才進得了表單（觸控的不聚焦，免得鍵盤彈出來把畫面推走）
+  useEffect(() => { if (draft && !matchMedia('(pointer: coarse)').matches) formRef.current?.querySelector('input')?.focus({ preventScroll: true }); }, [draft?.id, draft === null]);
+  // 關掉表單（儲存、取消、Esc）：焦點回到打開它的那一顆。存的時候按鈕還按不動，等處理完；這段時間點了別的地方就不動
+  const opener = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft) { opener.current = draft.id ?? 'new'; return; }
+    if (!opener.current || busy) return;
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-prize-edit="${opener.current}"]`)?.focus({ preventScroll: true });
+    opener.current = null;
+  }, [draft?.id, draft === null, busy]);
 
   const edit = (p: Prize) => { if (!okToLeave('獎項')) return; setNotice(''); setRemoving(null); begin({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
@@ -170,7 +180,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
                 </div>
               ) : (
                 <div className="row">
-                  <button disabled={busy} onClick={() => edit(p)} aria-label={`修改 ${p.name}`}>修改</button>
+                  <button data-prize-edit={p.id} disabled={busy} onClick={() => edit(p)} aria-label={`修改 ${p.name}`}>修改</button>
                   <button disabled={busy} onClick={() => pickImage(p.id)} aria-label={`${p.image ? '換圖片' : '上傳圖片'}：${p.name}`}>{p.image ? '換圖片' : '上傳圖片'}</button>
                   {p.image && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除圖片：${p.name}`}>移除圖片</button>}
                   <button disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`${p.name} 往前移`}>↑</button>
@@ -182,9 +192,10 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
           ))}
         </ul>
       )}
-      {!closed && !draft && <div className="row"><button className="primary" disabled={busy || prizes.length >= 100} onClick={() => { setNotice(''); setRemoving(null); begin(EMPTY); }}>新增獎項</button></div>}
+      {!closed && !draft && <div className="row"><button className="primary" data-prize-edit="new" disabled={busy || prizes.length >= 100} onClick={() => { setNotice(''); setRemoving(null); begin(EMPTY); }}>新增獎項</button></div>}
       {!closed && draft && (
-        <form ref={formRef} className="stack prize-form" onSubmit={save} data-testid="prize-form">
+        <form ref={formRef} className="stack prize-form" onSubmit={save} data-testid="prize-form"
+          onKeyDown={(e) => { if (e.key === 'Escape' && !e.nativeEvent.isComposing && !busy && okToLeave('獎項')) setDraft(null); }}>
           <h3 style={{ margin: 0 }}>{draft.id ? '修改獎項' : '新增獎項'}</h3>
           <div className="with-pv">
           <div className="stack">

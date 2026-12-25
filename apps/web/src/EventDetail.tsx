@@ -323,15 +323,15 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
             {data.listed && !data.search && usage.total > data.attendees.length && <p className="muted" style={{ margin: 0 }}>只顯示前 {data.attendees.length} 位，其他人請用搜尋。</p>}
             {!data.listed && !error && <p className="muted" role="status" style={{ margin: 0 }}>名單讀取中⋯</p>}
             <div className="table-wrap">
-              {/* 手機上左右捲著看，欄位才不會被擠成一行一個字 */}
-              <table style={{ minWidth: 860 }}>
+              {/* 手機上一人一張卡片（admin.css），欄位名稱寫在 data-label；寬螢幕是一般的表格 */}
+              <table className="roster-table">
                 <thead style={{ whiteSpace: 'nowrap' }}><tr><th style={{ minWidth: 120 }}>姓名</th><th style={{ minWidth: 110 }}>員工編號</th><th style={{ minWidth: 110 }}>部門</th><th style={{ minWidth: 110 }}>桌次</th><th>身分</th><th>驗證碼</th><th>個人連結</th></tr></thead>
                 <tbody>
                   {data.attendees.map((a) => (
                     <tr key={a.id} data-testid="attendee-row">
                       <td>{a.name}{SOURCE_LABELS[a.source] && <span className="tag">{SOURCE_LABELS[a.source]}</span>}</td>
-                      <td>{a.employeeNo ?? '—'}</td><td>{a.department ?? '—'}</td><td>{a.table ?? '—'}</td><td>{CATEGORY_LABELS[a.category] ?? a.category}</td><td>{a.hasVerifyCode ? '有' : '—'}</td>
-                      <td className="link"><a href={a.link} data-testid="personal-link">{a.link}</a></td>
+                      <td data-label="員工編號">{a.employeeNo ?? '—'}</td><td data-label="部門">{a.department ?? '—'}</td><td data-label="桌次">{a.table ?? '—'}</td><td data-label="身分">{CATEGORY_LABELS[a.category] ?? a.category}</td><td data-label="驗證碼">{a.hasVerifyCode ? '有' : '—'}</td>
+                      <td className="link" data-label="個人連結"><a href={a.link} data-testid="personal-link">{a.link}</a></td>
                     </tr>
                   ))}
                 </tbody>
