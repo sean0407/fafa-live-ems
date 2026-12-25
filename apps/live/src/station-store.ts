@@ -25,6 +25,8 @@ export interface StationRow {
   f: string | null;
   /** 個人碼簽章的雜湊（掃到 QR 時比對） */
   h: string;
+  /** 現場新增的時間（epoch 秒）；名單上原本就有的人沒有 */
+  a?: number;
 }
 
 export interface StationPack {
@@ -318,6 +320,6 @@ export function hereNow(local: StationLocal, records: LoggedRecord[]): Map<strin
 }
 
 /** 這台現場新增、還沒上傳的來賓。 */
-export function localWalkIns(records: LoggedRecord[], here: Map<string, number>): { id: string; name: string; category: string; table: string | null; here: boolean }[] {
-  return records.filter((r) => !r.sent && r.kind === 'walk_in' && r.walkIn).map((r) => ({ id: r.id, ...r.walkIn!, here: here.has(hereKey({ w: r.id })) }));
+export function localWalkIns(records: LoggedRecord[], here: Map<string, number>): { id: string; name: string; category: string; table: string | null; at: string; here: boolean }[] {
+  return records.filter((r) => !r.sent && r.kind === 'walk_in' && r.walkIn).map((r) => ({ id: r.id, ...r.walkIn!, at: r.at, here: here.has(hereKey({ w: r.id })) }));
 }
