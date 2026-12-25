@@ -25,13 +25,22 @@ export function normalizeWinnerDisplay(raw: unknown): WinnerDisplay {
 export const showsDept = (s: WinnerShow) => s === 'name_dept' || s === 'name_dept_no';
 export const showsNo = (s: WinnerShow) => s === 'name_no' || s === 'name_dept_no';
 
+/** 揭曉的資料裡姓名、部門最多幾個字（資料庫的 app.draw_revealed_rows、離線的 offline-control 都切在這裡）。 */
+const NAME_CUT = 40;
+const DEPT_CUT = 30;
+/** 剛好到上限就是被切過：補「…」，看得出後面還有。資料庫算字，離線算 UTF-16 長度，兩種都認。 */
+const cutMark = (s: string, max: number): string => (s.length === max || [...s].length === max ? `${s.trimEnd()}…` : s);
+/** 只給畫面上看：認人、比對一律用原本的字。 */
+export const cutName = (n: string): string => cutMark(n, NAME_CUT);
+export const cutDept = (d: string): string => cutMark(d, DEPT_CUT);
+
 /**
  * 一位得獎者在舞台上的字：大字（姓名）與小字（部門、末三碼；sub 是兩個合在一起）。
  * 末三碼是用來分辨同名的人，舞台排版時不能被擠掉，所以另外給。
  */
 export function winnerLine(w: { n: string; d: string; e?: string | null }, display: WinnerDisplay): { name: string; dept: string; no: string; sub: string } {
-  const name = display.mask ? maskName(w.n) : w.n;
-  const dept = showsDept(display.show) ? w.d : '';
+  const name = display.mask ? maskName(w.n) : cutName(w.n);
+  const dept = showsDept(display.show) ? cutDept(w.d) : '';
   const no = showsNo(display.show) ? (w.e ?? '') : '';
   return { name, dept, no, sub: [dept, no].filter(Boolean).join('・') };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { cutDept, cutName } from '@fafa/core/winner';
 import { VOID_REASONS, type DrawWinner, type VoidReason } from '@fafa/protocol';
 
 export const VOID_REASON_LABELS: Record<VoidReason, string> = { absent: '不在場', declined: '放棄', ineligible: '資格不符', mistake: '操作錯誤' };
@@ -21,13 +22,13 @@ export function WinnerList({ winners, disabled, error, onVoid }: {
     <ol className="draw-winners" data-testid="draw-winners">
       {winners.map((w) => (
         <li key={w.id} data-voided={w.v ? 'true' : undefined}>
-          <strong>{w.n}</strong>{w.d && <span className="muted">{w.d}</span>}
+          <strong>{cutName(w.n)}</strong>{w.d && <span className="muted">{cutDept(w.d)}</span>}
           {w.v ? <span className="draw-tag" data-testid="draw-voided">已作廢</span>
             : open !== w.id && <button className="draw-small" disabled={disabled} onClick={() => begin(w.id)} aria-label={`作廢 ${w.n}${w.d ? `（${w.d}）` : ''}`}>作廢</button>}
           {open === w.id && !w.v && (
             <div className="warn stack draw-void" data-testid="draw-void-form" ref={form}>
               <label className="stack">
-                <span>作廢「{w.n}」的原因</span>
+                <span>作廢「{cutName(w.n)}」的原因</span>
                 <select value={reason} onChange={(e) => setReason(e.target.value as VoidReason)}>
                   {VOID_REASONS.map((r) => <option key={r} value={r}>{VOID_REASON_LABELS[r]}</option>)}
                 </select>

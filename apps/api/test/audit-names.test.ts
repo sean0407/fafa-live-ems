@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { auditActionLabel, AUDIT_ACTIONS } from '../src/audit.js';
+import { auditActionLabel, AUDIT_ACTIONS } from '../../../packages/core/src/audit.js';
 
 // 操作紀錄每一種動作都要有中文名稱：從寫入 audit_log 的程式把代碼找出來比對，新增動作忘了補名稱就會擋下。
 const root = new URL('../../../', import.meta.url);
