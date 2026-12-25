@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { StageBoard } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
-import { winnerLine, type WinnerDisplay } from '@fafa/core/winner';
+import { prizeSource, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import { columns, nameUnits } from '@fafa/ui/stage-fit';
 export { StageRules } from '@fafa/ui/stage-rules';
 import { ReelSub, WINNERS_PER_PAGE } from '@fafa/ui/stage-draw';
@@ -47,14 +47,14 @@ export function useStageBoard(eventId: string, active: boolean, token: () => Pro
   return board;
 }
 
-interface WinnersPage { prize: string; total: number; list: StageBoard['winners'][number]['list']; part: number; parts: number }
+interface WinnersPage { prize: string; source: string | null; total: number; list: StageBoard['winners'][number]['list']; part: number; parts: number }
 
 /** 每個獎項的得獎者切成一頁一頁（一頁最多 WINNERS_PER_PAGE 位，和揭曉畫面一樣）。 */
 export function winnersPages(board: StageBoard): WinnersPage[] {
   return board.winners.flatMap((g) => {
     const parts = Math.max(1, Math.ceil(g.list.length / WINNERS_PER_PAGE));
     return Array.from({ length: parts }, (_, i) => ({
-      prize: g.prize, total: g.list.length, list: g.list.slice(i * WINNERS_PER_PAGE, (i + 1) * WINNERS_PER_PAGE), part: i + 1, parts,
+      prize: g.prize, source: prizeSource(g.kind), total: g.list.length, list: g.list.slice(i * WINNERS_PER_PAGE, (i + 1) * WINNERS_PER_PAGE), part: i + 1, parts,
     }));
   });
 }
@@ -77,6 +77,7 @@ export function StageWinners({ board, display }: { board: StageBoard | null; dis
         {page ? (
           <>
             <div className="card-stub" data-backdrop="--stub-bg">
+              {page.source && <span className="draw-label" data-testid="winners-source">{page.source}</span>}
               <p className="draw-prize" data-testid="winners-prize" data-size={titleSize(page.prize)}>{page.prize}</p>
               <p className="stage-sub">
                 得獎者 <strong>{page.total}</strong> 位{page.parts > 1 && `（${page.part}／${page.parts}）`}

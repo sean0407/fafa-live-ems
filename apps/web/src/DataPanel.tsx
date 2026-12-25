@@ -13,7 +13,7 @@ interface Data {
 
 const TAIPEI = { timeZone: 'Asia/Taipei' } as const;
 /** 90 天與中獎清冊的刪除時間都是某天 00:00；給人看的寫成前一天（「保存到 X」） */
-const keptUntil = (iso: string) => new Date(Date.parse(iso) - 60_000).toLocaleDateString('zh-TW', { ...TAIPEI, year: 'numeric', month: 'numeric', day: 'numeric' });
+export const keptUntil = (iso: string) => new Date(Date.parse(iso) - 60_000).toLocaleDateString('zh-TW', { ...TAIPEI, year: 'numeric', month: 'numeric', day: 'numeric' });
 const at = (iso: string) => new Date(iso).toLocaleString('zh-TW', { ...TAIPEI, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const WEEK = 7 * 24 * 3600_000;
 

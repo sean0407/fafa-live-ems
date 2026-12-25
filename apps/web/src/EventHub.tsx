@@ -78,6 +78,9 @@ export function EventOverview({ id, look, clone, rehearsal, onSeat, onWinners, o
     {!!facts?.reconcile && facts.status !== 'readonly' && (
       <div className="warn row" role="status" data-testid="overview-reconcile"><span>離線紀錄有 {facts.reconcile} 筆要你決定。</span><button onClick={onReconcile}>去對帳</button></div>
     )}
+    {over && (
+      <div className="card row" data-testid="overview-report"><span>活動成果整理好了，可以列印或存成 PDF。</span><a className="btn" href={`/app/summary/${id}`} target="_blank" rel="noopener">看活動成果</a></div>
+    )}
     <div className="hub-room"><div className="hub" data-testid="overview" data-left={facts ? left : undefined} data-ready={facts ? 'yes' : 'no'}>
       <div className="hub-core">
         {say ? <strong data-testid="overview-core">{say.big}</strong> : <strong>{error ? '讀不到進度' : '讀取中⋯'}</strong>}

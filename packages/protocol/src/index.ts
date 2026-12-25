@@ -74,8 +74,9 @@ export interface DrawWinner { id: string; n: string; d: string; e?: string; v?: 
 /**
  * 舞台的「抽獎規則」與「得獎者總覽」畫面要的資料（AC-DRW-13）。
  * rules：一行一行的規則；winners：每個獎項已揭曉、沒作廢的得獎者（獎項照後台的順序）。
+ * kind：不是一般抽獎時才有（加碼、指定頒獎、問答頒獎），畫面會標出來。
  */
-export interface StageBoard { rules: string[]; winners: { prize: string; list: DrawWinner[] }[] }
+export interface StageBoard { rules: string[]; winners: { prize: string; kind?: string; list: DrawWinner[] }[] }
 /** 作廢的原因。 */
 export const VOID_REASONS = ['absent', 'declined', 'ineligible', 'mistake'] as const;
 export type VoidReason = (typeof VOID_REASONS)[number];

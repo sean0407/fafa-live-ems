@@ -41,8 +41,8 @@ describe('靜態檔', () => {
   it('前端會認的每一種網址都有對應的網頁', () => {
     const web = read('../../web/src/main.tsx'), live = read('../../live/src/main.tsx');
     // 前端多認一種網址時，page-files.ts 的 PAGES 也要加（沒加也打得開，只是比較慢）
-    expect([...`${web}${live}`.matchAll(/\/\^\\\/(app|live)\\\/([^\/\\]+)/g)].map((m) => `/${m[1]}/${m[2]}`)).toEqual(['/app/cards', '/app/platform', '/live/(console|stage)', '/live/station']);
-    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200']);
+    expect([...`${web}${live}`.matchAll(/\/\^\\\/(app|live)\\\/([^\/\\]+)/g)].map((m) => `/${m[1]}/${m[2]}`)).toEqual(['/app/cards', '/app/summary', '/app/platform', '/live/(console|stage)', '/live/station']);
+    expect(files._redirects.trim().split('\n')).toEqual(['/app/platform /app/ 200', '/app/cards/* /app/ 200', '/app/summary/* /app/ 200', '/live/console/* /live/ 200', '/live/stage/* /live/ 200', '/live/station/* /live/ 200']);
   });
   it('前台那一份不能設主機位置：網頁和圖片會跟著繞過去', () => expect(config).not.toContain('"placement"'));
 });

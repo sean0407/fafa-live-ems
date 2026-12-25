@@ -665,6 +665,10 @@ describe('離線時舞台的規則與得獎者總覽（T11c）', () => {
     for (const w of board.winners.flatMap((g) => g.list)) expect(w.e).toMatch(/^\d{3}$/);
     expect(board.rules[0]).toBe('「獎項1」要報到、人在現場才抽得到；其他獎項不在現場也可能中獎。');
     expect(offlineStageBoard(log.state, '自己寫的').rules).toEqual(['自己寫的']);
+    // 一般抽獎不標；加碼、指定、問答頒獎和線上一樣帶 kind，舞台才標得出來
+    expect(board.winners.some((g) => 'kind' in g)).toBe(false);
+    const state = { ...log.state, prizes: log.state.prizes.map((p) => (p.id === uid(502) ? { ...p, kind: 'contest' as const } : p)) };
+    expect(offlineStageBoard(state, null).winners.map((g) => g.kind)).toEqual([undefined, 'contest']);
     // 主辦寫的領獎說明和線上一樣換掉最後一條；整段自己寫的規則不受影響
     expect(offlineStageBoard(log.state, null, '到服務台領獎').rules).toEqual([...board.rules.slice(0, -1), '到服務台領獎']);
     expect(offlineStageBoard(log.state, '自己寫的', '到服務台領獎').rules).toEqual(['自己寫的']);

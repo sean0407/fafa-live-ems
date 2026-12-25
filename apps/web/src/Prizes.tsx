@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, VALUE_BASES, type Category, type Look, type PrizeRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, prizeRulesText, VALUE_BASES, type Category, type Look, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
@@ -29,20 +29,6 @@ const AUTO_SECONDS = Array.from({ length: AUTO_REVEAL_MAX - AUTO_REVEAL_MIN + 1 
 /** 比有沒有改過用：勾掉再勾回來，順序不同不算改過 */
 const sameText = (d: Draft | null): string => JSON.stringify(d, (_, v: unknown) => (Array.isArray(v) ? [...v].sort() : v));
 const toggle = <T,>(list: T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
-
-/** 資格設定用一句白話說出來（清單上顯示）。 */
-function rulesText(r: PrizeRules): string {
-  const parts = [
-    r.requireCheckedIn ? '要已報到' : '不必在場',
-    r.excludeWinners ? '中過獎的不再抽' : '可以重複中獎',
-    ...(r.requireEligible ? [] : ['包含名單上不參加抽獎的人']),
-    ...(r.categories.length ? [`只限${r.categories.map((c) => CATEGORY_LABELS[c as Category] ?? c).join('、')}`] : []),
-    ...(r.departments.length ? [`只限${r.departments.join('、')}`] : []),
-    ...(r.tags.length ? [`標籤：${r.tags.join('、')}`] : []),
-    ...(r.hiredOnOrBefore ? [`${r.hiredOnOrBefore}（含）以前到職`] : []),
-  ];
-  return parts.join('；');
-}
 
 /**
  * 獎項設定（AC-DRW-03）：名稱、圖片、數量、每次抽幾位、提供者、價值、資格。
@@ -156,7 +142,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
                   <span>共 {p.quantity} 個，每次抽 {p.perDraw} 位・{ANIMATION_LABELS[p.animation] ?? '拉霸'}{p.autoReveal ? `・開始後 ${p.autoReveal} 秒自動揭曉` : ''}{p.drawn > 0 ? `；已抽出 ${p.drawn} 位` : ''}</span>
                   {(p.provider || p.value !== null) && <span className="muted">{[p.provider && `提供：${p.provider}`, p.value !== null && `價值 ${p.value.toLocaleString('zh-TW')} 元`].filter(Boolean).join('・')}</span>}
                   {(p.type || p.basis) && <span className="muted">{[p.type && PRIZE_TYPES[p.type], p.basis && `依${VALUE_BASES[p.basis]}金額`].filter(Boolean).join('・')}</span>}
-                  <span className="muted">{rulesText(p.rules)}</span>
+                  <span className="muted">{prizeRulesText(p.rules)}</span>
                   {p.eligible !== null && <span data-testid="prize-eligible">現在符合資格：<strong>{p.eligible}</strong> 人{p.eligible < Math.min(p.perDraw, p.quantity - p.drawn) ? '（比這一輪要抽的人數少）' : ''}</span>}
                 </div>
               </div>
