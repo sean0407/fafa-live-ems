@@ -162,14 +162,19 @@ begin
     from m join s on s.row_no = m.row_no left join e on e.id = m.attendee_id left join codes c on c.attendee_id = m.attendee_id
   ),
   gone as (select e.* from e where not exists (select 1 from m where m.attendee_id = e.id)),
-  -- 已經揭曉、沒有作廢的得獎者。還沒揭曉的一律不算：從預覽看不出有沒有抽過、抽到誰
+  -- 已經揭曉、沒有作廢的得獎者。還沒揭曉的一律不算：從預覽看不出有沒有抽過、抽到誰。
+  -- 名單重新匯入過的，和手機、報到站找獎項一樣：原本那一筆已經不在，員工編號與姓名都相同就是同一位
   won as materialized (
-    select distinct w.attendee_id from public.winners w
+    select distinct w.attendee_id, case when x.id is null then app.norm_employee_no(w.employee_no) end as emp, app.norm_key(w.name) as k
+    from public.winners w left join public.attendees x on x.id = w.attendee_id
     where w.event_id = v_event and app.draw_is_revealed(w.draw_id) and not app.draw_cancelled(w.draw_id) and not app.winner_voided(w.id)
   ),
+  going as materialized (
+    select gone.id, gone.name, gone.short_id, app.norm_employee_no(gone.employee_no) as emp, app.norm_key(gone.name) as k from gone where gone.source = 'import'
+  ),
   leaving as (
-    select gone.name, gone.short_id, won.attendee_id is not null as has_prize
-    from gone left join won on won.attendee_id = gone.id where gone.source = 'import'
+    select g.name, g.short_id, exists (select 1 from won where won.attendee_id = g.id) or exists (select 1 from won where won.emp = g.emp and won.k = g.k) as has_prize
+    from going g
   ),
   -- 匯入之後姓名和驗證碼都一樣的人（報到時分不出是誰）。檔案裡沒有的人要不要移除還沒決定，所以分開算。
   with_code as (

@@ -166,4 +166,28 @@ describe('重新匯入要移除的人裡有得獎者', () => {
     expect(voided.removableWinners).toBe(1);
     expect(voided.removableSample.slice(0, 2)).toEqual(['同仁40', '同仁1']);
   });
+
+  it('得獎者被移出名單、之後同編號同姓名再匯入：要再移除時一樣標得出來', async () => {
+    const ev = await makeEvent([{ name: '同仁甲', employee_no: 'E1' }], 'import');
+    await holdControl(ev.id);
+    const rules = { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: false, excludeWinners: true };
+    const prize = (await api('POST', `/api/events/${ev.id}/prizes`, { name: '頭獎', quantity: 1, perDraw: 1, animation: 'slot', rules })).json.id as string;
+    const sel = await room(ev.id, 'select', { prize, redraw: false });
+    const started = await room(ev.id, 'start', { prize, epoch: 0, request: uuid(), version: sel.json.version, count: 1, redraw: false });
+    expect(started.status, started.text).toBe(200);
+    expect((await room(ev.id, 'reveal', { draw: viewOf(started).id, epoch: 0 })).status).toBe(200);
+    const load = async (name: string, no: string) => {
+      const batch = (await api('POST', `/api/events/${ev.id}/imports`, { fileName: 'x.csv', rows: 1 })).json.batch as string;
+      await api('PUT', `/api/events/${ev.id}/imports/${batch}/rows`, { rows: [{ row_no: 1, name, employee_no: no, category: 'employee', lottery_eligible: true, tags: [] }] });
+      const pre = (await api('POST', `/api/events/${ev.id}/imports/${batch}/preview`, { choices: {} })).json.preview as { rosterVersion: number };
+      const res = await api('POST', `/api/events/${ev.id}/imports/${batch}/apply`, { remove: true, rosterVersion: pre.rosterVersion, choices: {} });
+      expect(res.status, res.text).toBe(200);
+    };
+    await load('同仁乙', 'E2');
+    await load('同仁甲', 'E1');
+    expect(await previewWithout(ev.id)).toMatchObject({ removable: 1, removableWinners: 1 });
+    // 編號換了人用：不是同一位
+    await load('同仁丙', 'E1');
+    expect(await previewWithout(ev.id)).toMatchObject({ removable: 1, removableWinners: 0 });
+  });
 });

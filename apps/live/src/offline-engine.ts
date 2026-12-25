@@ -41,15 +41,17 @@ const fail = (code: OfflineRefusal | 'offline_only' | 'no_pack', message?: strin
 
 /**
  * 線上剛公布、資料包還沒更新到的一輪。控台畫面只有姓名、部門和員工編號末幾碼，要對回名單上的人；
- * 對到不只一位（同名同部門）就不指定是誰：名額照算，回到線上後由對帳處理。
+ * 對到不只一位（同名同部門）就不指定是誰：名額照算一位，可能的那幾位都先不進獎池（寧可少一個人抽，也不要同一個人中兩次）。
  */
+const cut = (s: string, max: number) => [...s].slice(0, max).join('');
 function shownDraw(v: ShownDraw, pack: LocalEvent['pack']): OfflineBase['draws'][number] {
   return {
-    id: v.id, p: v.prize.id, seq: v.seq, round: v.round, count: v.count, kind: v.redraw ? 'redraw' : 'draw',
+    id: v.id, p: v.prize.id, seq: v.seq, round: v.round, count: v.count, kind: v.prize.kind === 'assigned' || v.prize.kind === 'contest' ? 'assigned' : v.redraw ? 'redraw' : 'draw',
     pz: { name: v.prize.name, animation: v.prize.animation, kind: v.prize.kind, provider: v.prize.provider },
     w: v.winners.map((w) => {
-      const hits = pack.roster.filter((a) => a.n === w.n && (a.d ?? '') === (w.d ?? '') && (!w.e || (a.e ?? '').endsWith(w.e)));
-      return { id: w.id, a: hits.length === 1 ? hits[0]!.id : '', n: w.n, d: w.d || null, e: hits.length === 1 ? hits[0]!.e : null, v: w.v ? { r: 'mistake', ret: false } : null, c: null };
+      // 畫面上的姓名最多 40 字、部門最多 30 字（app.draw_revealed_rows）
+      const hits = pack.roster.filter((a) => cut(a.n, 40) === w.n && cut(a.d ?? '', 30) === (w.d ?? '') && (!w.e || (a.e ?? '').trim().endsWith(w.e)));
+      return { id: w.id, a: hits.length === 1 ? hits[0]!.id : '', n: w.n, d: w.d || null, e: hits.length === 1 ? hits[0]!.e : null, v: w.v ? { r: 'mistake', ret: false } : null, c: null, ...(hits.length > 1 ? { m: hits.map((a) => a.id) } : {}) };
     }),
   };
 }
@@ -64,7 +66,7 @@ export function baseFromLocal(local: LocalEvent, source: OfflineSource): Offline
   }
   const known = new Set((pack.draws ?? []).map((d) => d.id));
   const shown = (local.shown ?? []).filter((v) => !known.has(v.id)).map((v) => shownDraw(v, pack));
-  // 還沒公布的那一輪：這台自己記的比資料包新（公布過、取消過的不算）
+  // 還沒公布的那一輪：這台自己記的比資料包新；公布過的不算。線上剛取消、資料包還沒更新時會多一輪要再取消一次
   const settled = (id: string) => known.has(id) || shown.some((d) => d.id === id);
   const pending = [local.spin, pack.pendingDraw].find((d) => d && !settled(d.id)) ?? null;
   return {

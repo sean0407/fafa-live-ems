@@ -317,9 +317,8 @@ begin
         where c.event_id = p_event and c.device = p_device and c.seq = (r->>'seq')::integer + 1 and c.prev = r->>'hash' and c.hash_ok and not c.linked;
       update public.reconcile_items i set status = 'cleared'
         where i.event_id = p_event and i.kind = 'chain_gap' and i.device = p_device and i.status = 'open'
-          and ((i.detail->>'reason' = 'gap' and exists (select 1 from public.control_records c
-                 where c.event_id = p_event and c.device = p_device and c.seq = i.seq and c.linked and c.result = 'ok'))
-            or (i.detail->>'reason' = 'hash' and i.seq = (r->>'seq')::integer and v_linked and v_result = 'ok'));
+          and i.detail->>'reason' in ('gap', 'hash') and exists (select 1 from public.control_records c
+                where c.event_id = p_event and c.device = p_device and c.seq = i.seq and c.hash_ok and c.linked and c.result = 'ok');
     end if;
 
     -- 5. 紀錄不連續：接不上前一筆、內容對不上雜湊、或這一筆沒辦法入帳
@@ -513,10 +512,13 @@ begin
   return app.reconcile_open(p_event);
 end $function$;
 
--- 作廢這一筆會動到哪些：得獎者、揭曉了沒、作廢了沒、領了沒。主辦按下去時和畫面上看到的不一樣，就要重新確認
+-- 作廢這一筆會動到哪些：畫面上的說明、得獎者、揭曉了沒、作廢了沒、領了沒（重複的現場新增：那一位最近一次報到）。主辦按下去時和畫面上看到的不一樣，就要重新確認
 create function app.reconcile_sight(it public.reconcile_items) returns text
 language sql stable security definer set search_path to 'public', 'pg_temp' as $$
-  select md5(it.kind || coalesce(string_agg(w.id::text || app.draw_is_revealed(w.draw_id) || app.draw_cancelled(w.draw_id) || app.winner_voided(w.id)
+  select md5(it.kind || it.detail::text
+    || coalesce((select c.id::text from public.checkin_events c where it.kind = 'walkin_dup' and c.event_id = it.event_id and c.attendee_id = it.other_attendee_id
+                 order by c.occurred_at desc, c.seq desc limit 1), '')
+    || coalesce(string_agg(w.id::text || app.draw_is_revealed(w.draw_id) || app.draw_cancelled(w.draw_id) || app.winner_voided(w.id)
                                  || ((app.winner_claim(w.id)).id is not null), ',' order by w.id), ''))
   from unnest(app.reconcile_targets(it)) t(x) join public.winners w on w.id = t.x
 $$;
@@ -564,8 +566,8 @@ begin
     end if;
     v_ids := app.reconcile_targets(it);
     -- 和主辦確認時看到的不一樣（又補傳了別的、剛揭曉、剛領獎）：請他重新看過。
-    -- 舊版的畫面沒帶 sight：只有會取消還沒揭曉的那一輪時擋（舊版的說明沒寫這件事）
-    if p_sight is distinct from app.reconcile_sight(it) and (p_sight is not null
+    -- 舊版的畫面沒帶 sight：會取消還沒揭曉的那一輪、或範圍會隨補傳變大的（紀錄不連續）都擋，更新畫面後再作廢
+    if p_sight is distinct from app.reconcile_sight(it) and (p_sight is not null or it.kind = 'chain_gap'
         or exists (select 1 from public.winners w where w.id = any(v_ids) and not exists (select 1 from public.draw_actions a where a.draw_id = w.draw_id))) then
       raise exception 'fafa:reconcile_changed';
     end if;

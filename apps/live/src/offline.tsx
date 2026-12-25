@@ -3,7 +3,7 @@ import type { DrawView, OfflineSource, StageBoard, StageIntro, TeamView } from '
 import { sweepControl } from './control-store';
 import type { MusicSettings, MusicState, SfxId } from '@fafa/core/music';
 import { saveMusic } from './bgm';
-import { clearLocal, getLocal, keepForever, localExpired, mediaUrls, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
+import { clearLocal, drawStep, getLocal, keepForever, localExpired, mediaUrls, noteDraw, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
 import type { Pwa } from './pwa';
 import { StationSync, type Stations } from './station-sync';
@@ -140,18 +140,16 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
 
   // 抽獎每走一步（開始、公布、取消、作廢）馬上更新這台的資料：下一秒斷線，離線時看到的也是同一個結果。
   // 剛開始、剛公布的那一輪先記在這台，不等下載完
-  const step = opts.draw === undefined ? '' : opts.draw === null || opts.draw.phase === 'ready' ? 'idle' : `${opts.draw.phase}:${opts.draw.id}:${opts.draw.phase === 'revealed' ? opts.draw.winners.map((w) => (w.v ? 1 : 0)).join('') : ''}`;
+  const step = drawStep(opts.draw);
   const lastStep = useRef('');
   useEffect(() => {
-    const before = lastStep.current;
+    // 這台還不能記（沒連上、本機資料還沒讀完）就先不算看過：等可以記了再補上
+    if (!active || !loaded || step === '' || lastStep.current === step) return;
+    const first = lastStep.current === '';
     lastStep.current = step;
-    if (!active || !loaded || before === '' || before === step) return;
-    const view = opts.draw;
-    void patch.current((prev) => {
-      if (view?.phase === 'revealed') return { spin: null, shown: [...(prev.shown ?? []).filter((d) => d.id !== view.id), view].slice(-5) };
-      if (view?.phase !== 'spinning') return { spin: null };
-      return { spin: { id: view.id, p: view.prize.id, seq: view.seq, round: view.round, count: view.count, kind: view.redraw ? 'redraw' : 'draw', name: view.prize.name } };
-    });
+    if (first && step === 'idle') return;
+    const view = opts.draw ?? null;
+    void patch.current((prev) => noteDraw(prev, view));
     void refresh.current();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看抽獎走到哪一步
   }, [step, active, loaded]);

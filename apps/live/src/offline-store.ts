@@ -285,3 +285,17 @@ export async function keepForever(): Promise<boolean> {
     return false;
   }
 }
+
+/** 控台畫面上的抽獎走到哪一步（空字串：還不知道） */
+export const drawStep = (view: DrawView | null | undefined): string => (view === undefined ? '' : view === null || view.phase === 'ready' ? 'idle'
+  : `${view.phase}:${view.id}:${view.phase === 'revealed' ? view.winners.map((w) => (w.v ? 1 : 0)).join('') : ''}`);
+
+/**
+ * 線上抽獎走了一步，這台要記下什麼。剛公布的每一輪都留著，直到資料包裡有了那一輪（下載時才拿掉）：
+ * 下載一直沒成功時，少記一輪就會多抽一次。
+ */
+export function noteDraw(prev: Pick<LocalEvent, 'shown'>, view: DrawView | null): Pick<LocalEvent, 'shown' | 'spin'> {
+  if (view?.phase === 'revealed') return { spin: null, shown: [...(prev.shown ?? []).filter((d) => d.id !== view.id), view] };
+  if (view?.phase !== 'spinning') return { spin: null };
+  return { spin: { id: view.id, p: view.prize.id, seq: view.seq, round: view.round, count: view.count, kind: view.redraw ? 'redraw' : 'draw', name: view.prize.name } };
+}

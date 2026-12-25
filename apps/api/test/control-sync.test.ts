@@ -234,7 +234,8 @@ describe('控台的離線紀錄回線上傳（AC-OFF-06）', () => {
     expect(ids).toHaveLength(12);
     for (const it of ids) {
       const keep = Number(it.key.split('-')[1]) < 6;
-      expect((await api('POST', `/api/events/${ev}/reconcile/${it.id}`, { keep })).json, `${it.kind} ${keep}`).toEqual({ status: keep ? 'kept' : 'voided' });
+      const sight = (await items(ev)).find((i) => i.id === it.id)!.sight;
+      expect((await api('POST', `/api/events/${ev}/reconcile/${it.id}`, { keep, sight })).json, `${it.kind} ${keep}`).toEqual({ status: keep ? 'kept' : 'voided' });
     }
     const logged = await admin<{ kind: string; keep: boolean; actor: string }>("select detail->>'kind' as kind, (detail->>'keep')::boolean as keep, actor_user_id as actor from audit_log where event_id = $1 and action = 'reconcile.decide'", [ev]);
     expect(logged.map((l) => `${l.kind}:${l.keep}`).sort()).toEqual(kinds.flatMap((k) => [`${k}:true`, `${k}:false`]).sort());
@@ -478,7 +479,7 @@ describe('六種列進對帳的情況（AC-OFF-06）', () => {
     const g2 = gone.round(p3);
     await upload(ev3, gone.records.filter((x) => x.seq !== 2));
     const gap3 = (await items(ev3)).find((i) => i.detail.reason === 'gap')!;
-    expect((await api('POST', `/api/events/${ev3}/reconcile/${gap3.id}`, { keep: false })).status).toBe(200);
+    expect((await api('POST', `/api/events/${ev3}/reconcile/${gap3.id}`, { keep: false, sight: gap3.sight })).status).toBe(200);
     const voided = (await admin<{ id: string }>('select id from winners where event_id = $1 and app.winner_voided(id)', [ev3])).map((w) => w.id).sort();
     expect(voided).toEqual(g2.winners.map((w) => w.id).sort());
     expect(await admin('select count(*)::int as n from winners where draw_id = $1 and not app.winner_voided(id)', [g1.draw])).toEqual([{ n: 2 }]);
@@ -766,11 +767,46 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     const seen = (await items(ev)).find((i) => i.detail.reason === 'gap')!;
     await upload(ev, [rec[4]!, rec[5]!]);
     const late = await decide(ev, seen.id, false, seen.sight);
+    // 舊版的畫面不會說看到的是哪一版：範圍會變大的這一種一律先擋
+    const old = await decide(ev, seen.id, false);
+    expect([old.status, old.json.code]).toEqual([409, 'reconcile_changed']);
     expect([late.status, late.json.code]).toEqual([409, 'reconcile_changed']);
     expect(await admin('select count(*)::int as n from winner_actions where event_id = $1', [ev])).toEqual([{ n: 0 }]);
     const now = (await items(ev)).find((i) => i.id === seen.id)!;
     expect((await decide(ev, seen.id, false, now.sight)).json).toEqual({ status: 'voided' });
     expect(await admin('select count(*)::int as n from winner_actions where event_id = $1', [ev])).toEqual([{ n: 4 }]);
+  }, 60_000);
+
+  it('看完說明之後名額超出的人數變了：按作廢先請主辦重新確認', async () => {
+    const { ev } = await makeEvent('超出人數變多', 6);
+    const p = await prize(ev, '頭獎', 4, 2);
+    const { off } = await offlineOf(ev);
+    off.round(p);
+    off.round(p);
+    await admin('update prizes set quantity = 1, per_draw = 1 where id = $1', [p]);
+    await upload(ev, off.records.slice(0, 2));
+    const seen = (await items(ev)).find((i) => i.kind === 'over_quota')!;
+    expect(seen.detail).toEqual({ quantity: 1, valid: 2 });
+    await upload(ev, off.records.slice(2));
+    const late = await decide(ev, seen.id, false, seen.sight);
+    expect([late.status, late.json.code]).toEqual([409, 'reconcile_changed']);
+    const now = (await items(ev)).find((i) => i.id === seen.id)!;
+    expect(now.detail).toEqual({ quantity: 1, valid: 4 });
+    expect((await decide(ev, seen.id, false, now.sight)).json).toEqual({ status: 'voided' });
+  }, 60_000);
+
+  it('壞掉的那一筆先補傳、前面缺的後來才到：都補齊了就自動結案', async () => {
+    const { ev } = await makeEvent('補傳的順序', 4);
+    const p = await prize(ev, '參加獎', 4, 2);
+    const { off } = await offlineOf(ev);
+    off.round(p);
+    off.round(p);
+    const rec = off.records;
+    await upload(ev, [rec[0]!, { ...rec[2]!, data: rec[2]!.data.replace('draw', 'drew') }]);
+    await upload(ev, [rec[2]!]);
+    expect((await items(ev)).filter((i) => i.status === 'open')).not.toEqual([]);
+    expect((await upload(ev, [rec[1]!, rec[3]!])).json).toMatchObject({ seq: 4 });
+    expect((await items(ev)).filter((i) => i.status === 'open')).toEqual([]);
   }, 60_000);
 
   it('重複中獎的另一筆已經作廢並放回獎池：剩下這一筆算數，按作廢只會結案', async () => {
