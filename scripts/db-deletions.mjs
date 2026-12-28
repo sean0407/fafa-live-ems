@@ -21,7 +21,7 @@ export async function dbDeletions(argv, { io = realIo, load = loadConfig, databa
   const list = await database(conn, (query) => exportDeletions(query, { environment: flags.target, source: sourceId(conn) }));
   const name = `fafa-${flags.target}-deletions-${list.exportedAt.slice(0, 19).replace(/[-:]/g, '')}Z.json`;
   writeNew(join(dir, name), `${JSON.stringify(list, null, 1)}\n`);
-  io.log(`${label}的刪除清單已匯出：${name}（${list.deletions.length} 筆刪除、${list.items.length} 個刪掉的出場頁與舞台圖片、${list.events.length} 場還在的活動、${list.review.length} 筆還原後要人確認的操作）。`);
+  io.log(`${label}的刪除清單已匯出：${name}（${list.deletions.length} 筆刪除、${list.items.length} 個刪掉的出場頁與舞台圖片、${list.inquiries.length} 筆結案或刪除的洽詢、${list.events.length} 場還在的活動、${list.review.length} 筆還原後要人確認的操作）。`);
   return 0;
 }
 

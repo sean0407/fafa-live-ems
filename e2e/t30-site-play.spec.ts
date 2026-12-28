@@ -16,6 +16,7 @@ import { OFFLINE_SCOPE } from '../packages/core/src/offline-scope';
 import { expectMobileLayoutOk } from './helpers';
 import { drawAnyway, SCENE_ON } from './scene-on';
 import { ARTICLES, articlePage } from '../apps/api/src/site/articles';
+import { contactPage } from '../apps/api/src/site/contact-page';
 import { guidePage } from '../apps/api/src/site/guide';
 import { homePage } from '../apps/api/src/site/home';
 import { notFoundPage } from '../apps/api/src/site/layout';
@@ -35,7 +36,14 @@ const site = (style: SiteStyle) => ({ origin: base, index: true, style });
 const PAGES: Record<string, (style: SiteStyle) => unknown> = {
   '/': (s) => homePage({ open: new Set(['t100', 't300']), now: Date.now(), site: site(s) }),
   ...Object.fromEntries(ARTICLES.map((a) => [a.path, (s: SiteStyle) => articlePage(a, site(s))])),
-  '/guide': (s) => guidePage(site(s)), '/terms': (s) => termsPage(site(s)), '/privacy': (s) => privacyPage(site(s)), '/data-processing': (s) => dataProcessingPage(site(s)), '/not-found': notFoundPage,
+  '/guide': (s) => guidePage(site(s)), '/contact': (s) => contactPage(site(s)), '/contact-done': (s) => contactPage(site(s), { sent: true }),
+  // 每一格都寫錯、每一格都塞滿：最長的樣子
+  '/contact-wrong': (s) => contactPage(site(s), {
+    notice: '系統忙碌，還沒送出。填的內容都還在，請過幾分鐘再按一次「送出」。',
+    draft: { name: '歐陽國際整合行銷活動策劃'.repeat(5), company: 'LongCompanyNameWithoutSpaces'.repeat(4), email: `${'long.address.'.repeat(8)}example.test`, phone: '0912345', people: '很多人', date: '2020-01-01', message: '想先問清楚。\n'.repeat(200) },
+    errors: { name: '稱呼太長了，請縮短到 60 字以內。', email: 'Email 的格式不對，請檢查有沒有打錯。', phone: '電話的格式不對，請只填數字、空格和 + - ( ) #。', people: '請填大約幾個人（1 到 99,999）。', company: '公司名稱太長了，請縮短到 80 字以內。', date: '這個日期已經過了，請重選，還不確定可以留空。', message: '內容太長了（1200 字），請縮短到 1000 字以內。', agree: '請勾選同意，我們才能留下你的資料。' },
+  }),
+  '/terms': (s) => termsPage(site(s)), '/privacy': (s) => privacyPage(site(s)), '/data-processing': (s) => dataProcessingPage(site(s)), '/not-found': notFoundPage,
 };
 let server: Server;
 let base = '';
@@ -273,7 +281,7 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   const out = page.getByTestId('price-out');
   for (const t of TIERS) for (const n of [t.min, t.max]) {
     await people.fill(String(n));
-    if (!isListed(t)) { await expect(out).toContainText('客製洽談'); await expect(page.locator('.price-box')).not.toContainText('NT$'); continue; }
+    if (!isListed(t)) { await expect(out).toContainText('客製洽談'); await expect(out.locator('.btn')).toHaveAttribute('href', /^\/contact\?people=\d+$/); await expect(page.locator('.price-box')).not.toContainText('NT$'); continue; }
     await expect(out.locator('.total')).toHaveText(`NT$${quote({ tier: t.key, addons: [], orgDiscount: 'none', at: Date.now() }).total.toLocaleString('en-US')}`);
     await expect(out).toContainText('可以線上下單');
   }
@@ -292,6 +300,7 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   await page.locator('[data-play="price"]').evaluate((el) => { (el as HTMLElement).dataset.open = 't100'; });
   await people.fill('300');
   await expect(out).toContainText('這個人數目前要先洽詢');
+  await expect(out.getByRole('link', { name: '先洽詢' })).toHaveAttribute('href', /^\/contact\?people=\d+$/);
   await people.fill('100');
   await expect(out).toContainText('可以線上下單');
   await people.fill('300');
@@ -483,7 +492,7 @@ test('指南：各種寬度不橫向捲動、字不擠成直排、欄位夠大�
 });
 
 for (const style of STYLES) test(`快速上手、指南、法務頁與找不到的頁（${style}）：各種寬度都不橫向捲動、無障礙沒有問題 @layout`, async ({ page }) => {
-  for (const path of ['/guide', '/terms', '/privacy', '/data-processing', '/not-found', ...(style === 'hall' ? [] : ARTICLES.map((a) => a.path))]) for (const width of [320, 375, 1280]) {
+  for (const path of ['/guide', '/contact', '/contact-wrong', '/contact-done', '/terms', '/privacy', '/data-processing', '/not-found', ...(style === 'hall' ? [] : ARTICLES.map((a) => a.path))]) for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${base}${path}?style=${style}`);
     if (path.startsWith('/guides/')) await expect(page.locator('[data-play]')).toHaveAttribute('data-on', '');
@@ -491,7 +500,12 @@ for (const style of STYLES) test(`快速上手、指南、法務頁與找不到�
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} ${width}`).toBe(0);
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(axe.violations.map((v) => `${v.id}：${v.nodes[0]!.target.join(' ')}`), `${path} ${width}`).toEqual([]);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/doc-${style}${path.replaceAll('/', '-')}-${width}.png` });
+    // 寫錯的每一格外框都要變，不能只有字變色；深色風格的日曆圖示要看得見
+    if (path === '/contact-wrong') {
+      expect(await page.locator('.ask .f > [aria-invalid]').evaluateAll((els) => els.map((e) => getComputedStyle(e).borderTopWidth)), style).toEqual(Array(7).fill('3px'));
+      expect(await page.locator('#f-date').evaluate((e) => getComputedStyle(e).colorScheme), style).toBe(style === 'wall' ? 'dark' : 'normal');
+    }
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/doc-${style}${path.replaceAll('/', '-')}-${width}.png`, fullPage: path.startsWith('/contact') });
   }
 });
 

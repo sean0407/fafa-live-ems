@@ -93,14 +93,14 @@ ${drawLog}
 </div>
 <div class="terms">
 ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EARLY_BIRD_RATE * 10)} 折。</strong>加購不打折。</p>` : ''}
-<p>匯款入帳後開通。超過 ${String(LISTED_MAX)} 人或一年多場，客製洽談。${anyOpen ? '' : '目前還沒有開放線上下單。'}</p>
+<p>匯款入帳後開通。超過 ${String(LISTED_MAX)} 人或一年多場，<a href="/contact">客製洽談</a>。${anyOpen ? '' : '目前還沒有開放線上下單。'}</p>
 </div>
 <details class="fold"><summary>看全部價格與加購</summary>
 <table class="prices" data-testid="price-table">
 <caption>每場活動的費用，依名單人數，含稅${tentative}</caption>
 <thead><tr><th scope="col">名單人數</th><th scope="col">每場</th><th scope="col">購買</th></tr></thead>
-<tbody>${TIERS.filter(isListed).map((t) => html`<tr data-tier="${t.key}" data-open="${String(input.open.has(t.key))}"><th scope="row">${t.label}</th><td>${ntd(t.price)}</td><td>${input.open.has(t.key) ? '線上下單' : '請洽詢'}</td></tr>`)}
-<tr data-tier="custom"><th scope="row">超過 ${String(LISTED_MAX)} 人</th><td colspan="2">客製洽談</td></tr></tbody>
+<tbody>${TIERS.filter(isListed).map((t) => html`<tr data-tier="${t.key}" data-open="${String(input.open.has(t.key))}"><th scope="row">${t.label}</th><td>${ntd(t.price)}</td><td>${input.open.has(t.key) ? '線上下單' : html`<a href="/contact?people=${String(t.max)}">請洽詢</a>`}</td></tr>`)}
+<tr data-tier="custom"><th scope="row">超過 ${String(LISTED_MAX)} 人</th><td colspan="2"><a href="/contact">客製洽談</a></td></tr></tbody>
 </table>
 <table class="scope" data-testid="addon-scope">
 <caption>加購：我們的人員幫你做什麼，含稅${tentative}</caption>

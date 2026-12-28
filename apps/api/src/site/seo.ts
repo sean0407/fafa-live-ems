@@ -23,7 +23,7 @@ export const GUIDE_LINKS = [['/guides/fair-draw', '抽獎怎麼辦才公平'], [
 export type ArticlePath = (typeof GUIDE_LINKS)[number][0];
 
 /** 官網的頁面：網站地圖、結尾多打一個斜線時的轉址都看這裡。 */
-export const SITE_PATHS = ['/', '/guide', ...GUIDE_LINKS.map(([path]) => path), '/terms', '/privacy', '/data-processing'] as const;
+export const SITE_PATHS = ['/', '/guide', ...GUIDE_LINKS.map(([path]) => path), '/contact', '/terms', '/privacy', '/data-processing'] as const;
 
 /** 只拿去訓練模型的爬蟲。搜尋與引用用的（OAI-SearchBot、Claude-SearchBot、PerplexityBot…）沒有列，照一般規則可以抓。 */
 export const TRAINING_BOTS = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'meta-externalagent', 'Bytespider'];

@@ -102,7 +102,8 @@ const LEFT: Record<string, string> = {
   intros: 'select count(*)::int as n from intros where event_id = $1',
   winners: 'select count(*)::int as n from winners where event_id = $1 and (name is not null or employee_no is not null or department is not null)',
 };
-const SHORT = ['org_invites', 'import_rows'];
+// inquiries 在 inquiry.test.ts 測
+const SHORT = ['org_invites', 'import_rows', 'inquiries'];
 const left = async (event: string) => Object.fromEntries(await Promise.all(Object.entries(LEFT).map(async ([t, sql]) => [t, (await admin<{ n: number }>(sql, [event]))[0]!.n])));
 
 describe('資料分類表（AC-PLT-06）', () => {

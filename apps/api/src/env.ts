@@ -27,6 +27,8 @@ export interface Env {
   BUILD_COMMIT?: string;
   /** 系統通知要送到哪個聊天服務的 webhook（wrangler secret）。網址就是金鑰：不能進日誌、錯誤紀錄、回應。沒設定就不通知 */
   ALERT_WEBHOOK_URL?: string;
+  /** 有新洽詢時寄信用的設定（wrangler secret，JSON，見 inquiry.ts）。有金鑰和收件信箱：不能進日誌、錯誤紀錄、回應。沒設定就不寄 */
+  INQUIRY_MAIL?: string;
   /** 正式網域（https://…，結尾不加斜線）。只有從這個網址打開的官網才給搜尋引擎收錄；沒設定就都不收錄 */
   SITE_ORIGIN?: string;
   /** staging 或 production（部署腳本用 --var 帶入）：通知標明是哪個環境 */

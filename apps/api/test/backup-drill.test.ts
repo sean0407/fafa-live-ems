@@ -154,6 +154,11 @@ async function seed(q: Query): Promise<void> {
   for (const [key, name] of [['imageGone', '假名合照'], ['imageKept', '假名看板']] as const) {
     ids[key] = (await q<{ id: string }>(`insert into public.stage_images (org_id, event_id, name, content_type, bytes, hash) values ($1, $2, $3, 'image/png', ${png}, repeat('a', 64)) returning id`, [orgId, ids.a, name]))[0]!.id;
   }
+  // 洽詢：備份之後一筆結案、一筆刪除，另一筆要留著
+  for (const key of ['askClosed', 'askGone', 'askKept']) {
+    ids[key] = crypto.randomUUID();
+    await q('select app.inquiry_add($1, $2, null, $3, null, 350, null, null, null)', [ids[key], '假名洽詢人', 'ask@example.test']);
+  }
   // 已經清過個資的活動還留著的列：還原時不能被「清過就不收」的觸發擋下
   await q(`insert into public.control_records (event_id, org_id, device, seq, id, kind, epoch, at, since, prev, hash, hash_ok, linked, data, result)
     values ($1, $2, 'c-' || repeat('a', 40), 1, gen_random_uuid(), 'draw', 0, now(), 0, repeat('0', 64), repeat('b', 64), true, true, '{"winners":[]}', 'applied')`, [ids.g, orgId]);
@@ -201,6 +206,7 @@ describe('備份與還原演練', () => {
       await query("select set_config('app.user_id', $1, false), set_config('app.org_id', $2, false)", [owner, orgId]);
       await query('select app.intro_delete($1, $2)', [ids.a, ids.introGone]);
       await query('select app.stage_image_delete($1, $2)', [ids.a, ids.imageGone]);
+      await query("select app.inquiry_wipe($1, 'closed'), app.inquiry_wipe($2, 'deleted')", [ids.askClosed, ids.askGone]);
       await query("insert into public.audit_log (org_id, action, detail) values ($1, 'member.remove', jsonb_build_object('user_id', $2::text))", [orgId, banned]);
     });
     const list = await listOf(source, made.header);
@@ -210,7 +216,7 @@ describe('備份與還原演練', () => {
     expect(r.digests).toEqual(made.digests);
     expect(r.links).toBeGreaterThan(50);
     expect(r.checks.every((c: { ok: boolean }) => c.ok)).toBe(true);
-    expect(r.replayed).toEqual({ whole: 2, personal: 1, winners: 1, items: 2 });
+    expect(r.replayed).toEqual({ whole: 2, personal: 1, winners: 1, items: 2, inquiries: 2 });
     // e 清單匯出前就付款；f、i 匯出時沒付款，但之後可能付了：都保留，名單也留著。h 改過日期：到期刪除跳過。
     // b 已開通、日期沒變、真的過了 91 天：照樣刪
     expect(r.retention).toMatchObject({ trials: 0, events: 1 });

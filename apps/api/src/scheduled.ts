@@ -3,6 +3,7 @@ import { queryOnce } from './db.js';
 import { wipeRooms } from './app.js';
 import { jobDone, reportJobs, type Jobs } from './alerts.js';
 import { recordError } from './errors.js';
+import { sendInquiryNotice } from './inquiry.js';
 import { withTimeout } from './shard-core.js';
 
 /** 每小時的這一分鐘跑資料刪除（其他分鐘只跑使用期限） */
@@ -16,6 +17,7 @@ export interface RetentionResult {
 /**
  * 每分鐘的排程（wrangler.jsonc 的 triggers）：
  * - 開通的活動過了使用期限轉成唯讀，只能看與匯出（AC-PLT-05）。
+ * - 官網有新洽詢時寄一封通知（inquiry.ts）。寄不到只記錯誤，不擋其他工作。
  * - 設了定時開放報到的，到時間就開放，並通知等在頁面上的手機。
  * - 每小時一次（第 23 分）照資料分類表刪除到期的資料（AC-PLT-06），再清掉這些活動的房間暫存。
  *   刪除冪等：沒刪完的下一小時接著做。之前沒清到的房間（room_wipes）也在這時候再試。
@@ -35,6 +37,7 @@ export async function runScheduled(env: Env, at: number = Date.now()): Promise<{
     await recordError(env, 'scheduled', 'scheduled/open_notice', e);
     return 0;
   });
+  await sendInquiryNotice(env).catch((e: unknown) => recordError(env, 'scheduled', 'scheduled/inquiry_mail', e));
   let retention: RetentionResult | null = null;
   try {
     if (new Date(at).getUTCMinutes() === RETENTION_MINUTE) {

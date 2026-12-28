@@ -189,6 +189,27 @@ main>[data-scene]{color:var(--i)}
 .doc .also{padding:0}
 .also li{margin:0}
 .also a{min-height:44px;display:inline-flex;align-items:center;font-weight:600}
+.ask{display:grid;gap:22px;margin-top:28px}
+.ask fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:14px}
+.ask legend{padding:0;margin-bottom:10px;font-weight:700}
+.ask .f{display:grid;gap:6px;min-width:0;justify-items:start}
+.ask .f>label:not(.agree){font-weight:700}
+.ask .f:has(>.need){grid-template-columns:auto minmax(0,1fr);column-gap:10px}
+.ask .f:has(>.need)>:not(label,.need){grid-column:1/-1}
+.need{font-size:15px;font-weight:400;color:var(--muted)}
+.ask legend .need{margin-left:10px}
+.ask .f>input,.ask textarea{width:100%;min-width:0;min-height:52px;padding:10px 16px;border:2px solid var(--field);border-radius:var(--r);background:var(--card);color:var(--text);font:400 18px/1.5 var(--hei);appearance:none}
+.ask .f>.short{max-width:220px}
+.ask textarea{display:block;resize:vertical}
+.ask .f>[aria-invalid]{border-color:var(--accent);border-width:3px}
+[data-style=wall] .ask :is(input,textarea){color-scheme:dark}
+.ask :is(input,textarea):focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.wrong{font-weight:700;color:var(--accent)}
+.ask .agree{display:flex;gap:12px;align-items:flex-start;min-height:44px;font-weight:700;cursor:pointer}
+.agree input{flex:none;width:24px;height:24px;margin:3px 0 0;accent-color:var(--brand)}
+.ask .btn{justify-self:start}
+.trap{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.doc .alert{border:2px solid var(--brand);border-radius:var(--r);padding:14px 20px;margin-top:20px;font-weight:700}
 .doc .draft{border:2px solid var(--brand);border-radius:24px;padding:14px 22px;margin-bottom:28px;font-weight:700}
 
 @media (min-width:760px){

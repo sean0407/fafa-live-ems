@@ -36,6 +36,33 @@ test('官網：關閉 JavaScript 讀得到介紹與價格，開放的級距和�
   await ctx.close();
 });
 
+// INQ-1、INQ-2：不開 JavaScript 也能填、能送；填錯不用重填
+test('線上洽詢：關閉 JavaScript 從價格表和頁尾都到得了；填錯說得出哪裡，改好送得出去', async ({ browser }) => {
+  const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 375, height: 800 } });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await expect(page.locator('[data-tier="custom"] a')).toHaveAttribute('href', '/contact');
+  await page.getByRole('contentinfo').getByRole('link', { name: '線上洽詢' }).click();
+  await expect(page).toHaveURL('/contact');
+  await page.goto('/contact?people=350');
+  await expect(page.getByLabel('大約幾個人')).toHaveValue('350');
+  await page.getByLabel('怎麼稱呼你').fill('瀏覽器測試');
+  await page.getByLabel('想問的事').fill('第一行\n第二行');
+  await page.waitForTimeout(2_100);
+  await page.getByTestId('contact-send').click();
+  await expect(page.getByTestId('contact-wrong')).toContainText('還有 2 個地方要改，還沒送出');
+  await expect(page.getByText('Email 和電話請至少填一個')).toBeVisible();
+  await expect(page.getByLabel('怎麼稱呼你')).toHaveValue('瀏覽器測試');
+  await expect(page.getByLabel('想問的事')).toHaveValue('第一行\n第二行');
+  await page.getByLabel('電話').fill('0900-000-000');
+  await page.getByLabel('我同意').check();
+  await page.waitForTimeout(2_100);
+  await page.getByTestId('contact-send').click();
+  await expect(page).toHaveURL('/contact?sent=1');
+  await expect(page.getByTestId('contact-done')).toHaveText('我們會盡快聯絡你。');
+  await ctx.close();
+});
+
 // 互動程式在真的伺服器上（和正式一樣的安全標頭）載得到、跑得動；每一段的操作在 t30-site-play 檢查
 test('官網：示範載得到、能操作，沒有被安全標頭擋下，也沒有外部連線', async ({ page, request, baseURL }) => {
   const errors: string[] = [];

@@ -1322,6 +1322,66 @@ for (const width of [320, 375, 1280]) {
 }
 
 for (const width of [320, 375, 1366]) {
+  test(`平台後台的洽詢（${width} 寬）：長內容不破版；結案、刪除先問一次；處理失敗說得出原因`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await fakeAdmin(page);
+    const base1 = { created_at: '2027-01-02T03:04:00Z', people: 350, event_date: '2027-02-20', message: null, company: null, email: null, phone: null, notified: true };
+    let rows: Record<string, unknown>[] = [
+      { ...base1, id: 'q1', status: 'new', name: '歐陽國際整合行銷活動策劃股份有限公司執行製作'.repeat(2), company: 'LongCompanyNameWithoutAnySpaces'.repeat(2), email: `${'long.address.'.repeat(6)}example.test`, phone: '+886 2 1234 5678 #12345', people: 99999, message: `想先問清楚費用與檔期。\n${'一直寫一直寫，'.repeat(60)}\n${'x'.repeat(200)}` },
+      { ...base1, id: 'q2', status: 'contacted', name: '小王', phone: '0912-345-678', event_date: null },
+      { ...base1, id: 'q3', status: 'closed', name: null },
+    ];
+    let down = false;
+    const sent: unknown[] = [];
+    await page.route('**/api/platform/**', (r) => {
+      const path = new URL(r.request().url()).pathname.replace('/api/platform', '');
+      if (path === '/overview') return r.fulfill({ json: { orgs: [], events: [], orders: [], tiers: [] } });
+      if (path === '/alerts/inquiry-mail') return r.fulfill({ json: { setup: 'none' } });
+      if (path === '/inquiries') return r.fulfill({ json: { inquiries: rows } });
+      if (path.startsWith('/inquiries/')) {
+        if (down) return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
+        const id = path.split('/')[2], { status } = r.request().postDataJSON() as { status: string };
+        sent.push([id, status]);
+        rows = status === 'deleted' ? rows.filter((x) => x.id !== id) : rows.map((x) => (x.id === id ? { ...x, status, ...(status === 'closed' ? { name: null, company: null, email: null, phone: null, message: null } : {}) } : x));
+        return r.fulfill({ json: { ok: true } });
+      }
+      return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
+    });
+    await page.goto(`${base}/app/platform`);
+    const card = page.getByTestId('platform-inquiries');
+    const check = async (state: string) => {
+      await expectMobileLayoutOk(page);
+      if (SHOTS) await card.screenshot({ path: `${SHOTS}/inquiries-${state}-${width}.png` });
+      expect(await axeProblems(page), state).toEqual([]);
+    };
+    await expect(card.getByRole('heading', { name: '洽詢（1 筆未處理）' })).toBeVisible();
+    await expect(card.getByTestId('inquiry-mail')).toContainText('Email 通知還沒設定');
+    await expect(card.getByRole('link', { name: '+886 2 1234 5678 #12345' })).toHaveAttribute('href', 'tel:+886212345678');
+    await check('list');
+    const second = card.getByTestId('inquiry').filter({ hasText: '小王' });
+    await second.getByRole('button', { name: '結案…' }).click();
+    await expect(second.getByRole('alertdialog')).toContainText('救不回來');
+    await expect(second.getByRole('button', { name: '先不要' })).toBeFocused();
+    await check('ask');
+    expect(sent).toEqual([]);
+    down = true;
+    await second.getByRole('button', { name: '確定結案' }).click();
+    await expect(card.getByRole('alert')).toContainText('系統忙碌中');
+    await expect(second).toBeVisible();
+    down = false;
+    await second.getByRole('button', { name: '結案…' }).click();
+    await second.getByRole('button', { name: '確定結案' }).click();
+    await expect(card.getByRole('status')).toContainText('已結案');
+    await expect(card).not.toContainText('小王');
+    await card.getByText('已結案（2）').click();
+    await check('closed');
+    await card.getByRole('button', { name: '標成已聯絡' }).click();
+    await expect(card.getByRole('heading', { name: '洽詢（0 筆未處理）' })).toBeVisible();
+    expect(sent).toEqual([['q2', 'closed'], ['q1', 'contacted']]);
+  });
+}
+
+for (const width of [320, 375, 1366]) {
   test(`平台後台的官網風格（${width} 寬）：選了才能換、換完寫明現在是哪一個；換不成說得出原因；預覽連結跟著選的走`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await fakeAdmin(page);

@@ -5,6 +5,7 @@ import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, GROUP_MIN, isListed, ntd, scorePoi
 import { RUN_SHEET, runTime, stationsFor } from '@fafa/core/planner';
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
+import { contactPage } from '../src/site/contact-page.js';
 import { ARTICLES, articlePage } from '../src/site/articles.js';
 import { SITE_FONT_CHARS } from '../src/site/font-chars.js';
 import { GUIDE_BUTTONS, guidePage } from '../src/site/guide.js';
@@ -28,6 +29,7 @@ const all = async (): Promise<Record<string, string>> => ({
   '/': await home(['t100']),
   '/guide': String(await guidePage()),
   ...await articles(),
+  '/contact': String(await contactPage()),
   '/terms': String(await termsPage()),
   '/privacy': String(await privacyPage()),
   '/data-processing': String(await dataProcessingPage()),
@@ -71,7 +73,7 @@ describe('官網（T20）', () => {
   it('價格表和 core 的價格一致；沒開放的級距顯示「請洽詢」，全部沒開放時照實說；超過 300 人只寫客製洽談', async () => {
     const page = await home(['t100', 't500']);
     for (const t of TIERS.filter((x) => !isListed(x))) { expect(page).not.toContain(`data-tier="${t.key}"`); expect(page).not.toContain(ntd(t.price)); }
-    expect(page).toMatch(/<tr data-tier="custom"><th scope="row">超過 300 人<\/th><td colspan="2">客製洽談<\/td>/);
+    expect(page).toMatch(/<tr data-tier="custom"><th scope="row">超過 300 人<\/th><td colspan="2"><a href="\/contact">客製洽談<\/a><\/td>/);
     for (const t of TIERS.filter(isListed)) {
       const row = new RegExp(`<tr data-tier="${t.key}" data-open="(true|false)">([\\s\\S]*?)</tr>`).exec(page)!;
       const open = t.key === 't100';
@@ -395,7 +397,7 @@ describe('搜尋引擎與分享預覽', () => {
   });
 
   it('每一頁有自己的標題、描述、標準網址與分享圖；給收錄時才拿掉 noindex；圖片檔真的有，尺寸正確', async () => {
-    const pages: Record<string, string> = { '/': String(await homePage({ open: new Set<TierKey>(), now: 0, site: live })), '/guide': String(await guidePage(live)), ...await articles(live), '/terms': String(await termsPage(live)), '/privacy': String(await privacyPage(live)), '/data-processing': String(await dataProcessingPage(live)) };
+    const pages: Record<string, string> = { '/': String(await homePage({ open: new Set<TierKey>(), now: 0, site: live })), '/guide': String(await guidePage(live)), ...await articles(live), '/contact': String(await contactPage(live)), '/terms': String(await termsPage(live)), '/privacy': String(await privacyPage(live)), '/data-processing': String(await dataProcessingPage(live)) };
     expect(Object.keys(pages)).toEqual([...SITE_PATHS]);
     const seen = { title: new Set<string>(), description: new Set<string>() };
     for (const [path, page] of Object.entries(pages)) {
@@ -409,7 +411,7 @@ describe('搜尋引擎與分享預覽', () => {
       expect(description.length, path).toBeLessThanOrEqual(110);
       seen.title.add(title); seen.description.add(description);
     }
-    expect([seen.title.size, seen.description.size]).toEqual([9, 9]);
+    expect([seen.title.size, seen.description.size]).toEqual([10, 10]);
     for (const word of ['尾牙', '春酒', '報到系統', '大螢幕抽獎', '問答遊戲']) expect(pages['/']!.slice(0, pages['/']!.indexOf('<style>')), word).toContain(word);
     const jpg = readFileSync(new URL(`apps/api/public/site/${SHARE.file}`, root));
     expect(jpg.length).toBeLessThan(200 * 1024);

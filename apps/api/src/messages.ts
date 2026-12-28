@@ -7,7 +7,7 @@ import { CONTACT } from './site/contact.js';
 export const NO_EVENT = '找不到這場活動。請重新整理，或確認網址。';
 
 /** 資料庫函式用「fafa:代碼」回報的規則錯誤，對應成中文訊息與狀態碼。 */
-export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> = {
+export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 429]> = {
   not_signed_in: ['還沒登入，或登入已經過期。請重新登入。', 401],
   not_member: ['你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403],
   not_owner: ['只有組織的擁有者可以做這件事，請找擁有者操作。', 403],
@@ -37,7 +37,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   event_not_found: ['找不到這場活動。請重新整理，或確認網址。', 404],
   event_closed: ['活動已經結束或過了使用期限，現在只能查看與匯出。需要延長請與我們聯絡。', 409],
   already_open: ['這場活動已經開放報到了，請重新整理看目前的狀態。', 409],
-  roster_limit: [`超過這場活動的人數上限，請減少名單。試用活動最多 20 人，開通後依購買的級距（現場新增可以多 10%）。已經開通、要提高上限，請聯絡我們${CONTACT ? `（${CONTACT.label}）` : ''}。`, 409],
+  roster_limit: [`超過這場活動的人數上限，請減少名單。試用活動最多 20 人，開通後依購買的級距（現場新增可以多 10%）。已經開通、要提高上限，請聯絡我們（${CONTACT.label}）。`, 409],
   import_not_found: ['這次匯入已經失效（可能有人開始了新的匯入，或放太久了）。請重新選擇檔案。', 404],
   import_too_many: ['一次最多匯入 5,000 人，請分開匯入。', 400],
   import_bad_rows: ['匯入的資料格式不正確，請重新選擇檔案。', 400],
@@ -143,6 +143,9 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409]> 
   bad_last5: ['請輸入匯款帳號的末五碼（5 個數字）。', 400],
   bad_tier: ['沒有這個人數級距，請重新整理後再選一次。', 400],
   bad_addon: ['加購項目不正確，請重新整理後再選一次。', 400],
+  inquiry_busy: ['現在送出的洽詢太多，這一筆還沒送出。請過一小時再送一次。', 429],
+  inquiry_not_found: ['找不到這筆洽詢，可能已經刪除。請重新整理。', 404],
+  inquiry_closed: ['這筆已經結案，聯絡資料已經清掉，不能改回來。請重新整理。', 409],
   bad_site_style: ['沒有這個官網風格，請重新整理後再選一次。', 400],
   bad_discount: ['折扣設定不正確，請重新整理後再選一次。', 400],
   org_not_found: ['找不到這個組織，請重新整理。', 404],

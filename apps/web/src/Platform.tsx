@@ -4,13 +4,14 @@ import { ADDONS, DISCOUNT_LABELS, LISTED_MAX, ntd, ORG_DISCOUNTS, TIERS, type Di
 import { api, ApiError } from './supabase';
 import type { SiteStyle } from '@fafa/core/site-style';
 import { PlatformAlerts } from './PlatformAlerts';
+import { PlatformInquiries } from './PlatformInquiries';
 import { PlatformSite } from './PlatformSite';
 import { PlatformToday } from './PlatformToday';
 import { useAsync } from './hooks';
 import { STATUS_LABELS } from './event-row';
 
 // 平台後台（AC-PLT-12、AC-PLT-14）：只有平台管理員進得來（伺服器每個請求都檢查）。
-// 清單只有組織、活動、訂單與人數，沒有參加者的個資。
+// 清單只有組織、活動、訂單與人數，沒有參加者的個資；「洽詢」有洽詢的人自己留的聯絡方式。
 
 interface OrgRow { id: string; name: string; discount: OrgDiscount; owner_email: string | null; members: number; events: number }
 interface EventRow { id: string; org_name: string; name: string; event_date: string; status: string; trial: boolean; attendee_limit: number | null; roster: number; walk_ins: number; usable_until: string | null; support_until: string | null; purged: boolean }
@@ -102,6 +103,7 @@ export function Platform() {
       {data && (
         <>
           <PlatformToday />
+          <PlatformInquiries />
           <PlatformAlerts />
           {data.site && <PlatformSite style={data.site.style} busy={busy} act={act} />}
 

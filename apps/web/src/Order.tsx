@@ -121,7 +121,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
         <OrderSummary order={open} tiers={info.tiers} />
         {closed ? (
           // 活動已結束：這張訂單不能再開通，不要再叫人匯款
-          <p className="warn" style={{ margin: 0 }} data-testid="order-closed">活動已經結束，這張訂單不能再開通。{open.status === 'reported' ? '已經匯款的話請與我們聯絡退款。' : '請取消這張訂單。'}</p>
+          <p className="warn" style={{ margin: 0 }} data-testid="order-closed">活動已經結束，這張訂單不能再開通。{open.status === 'reported' ? <>已經匯款的話請<a href="/contact" target="_blank" rel="noreferrer">與我們聯絡</a>退款。</> : '請取消這張訂單。'}</p>
         ) : open.status === 'reported' ? (
           <p className="notice" style={{ margin: 0 }} data-testid="order-reported">已回報匯款帳號末五碼 {open.last5}，等我們確認入帳後就會開通。末五碼填錯可以在下面更正。</p>
         ) : info.transfer.placeholder ? (
@@ -152,7 +152,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
           </form>
         )}
         {open.status === 'reported'
-          ? <p className="muted" style={{ margin: 0 }}>已經回報匯款，不能自己取消；要改級距或退款請與我們聯絡。</p>
+          ? <p className="muted" style={{ margin: 0 }}>已經回報匯款，不能自己取消；要改級距或退款請<a href="/contact" target="_blank" rel="noreferrer">與我們聯絡</a>。</p>
           : !confirmCancel
           ? <div className="row"><button disabled={busy} onClick={() => setConfirmCancel(true)}>取消這張訂單…</button></div>
           : (
@@ -196,7 +196,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
                 </label>
               );
             })}
-            <span className="muted">超過 {LISTED_MAX} 人，或想要還沒開放的級距，請先與我們洽談。</span>
+            <span className="muted">超過 {LISTED_MAX} 人，或想要還沒開放的級距，請先<a href="/contact" target="_blank" rel="noreferrer">線上洽詢</a>。</span>
           </fieldset>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend><strong>加購</strong>（由我們的人員提供服務，下單前請先確認檔期）</legend>
@@ -221,7 +221,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
               <span className="muted">折扣不疊加，取較優惠的一個；早鳥看下單時間。實際金額以下單後的訂單為準。</span>
             </div>
           )}
-          {!anyOpen && <p className="muted" style={{ margin: 0 }}>目前還沒有開放自助下單的級距，請與我們聯絡。</p>}
+          {!anyOpen && <p className="muted" style={{ margin: 0 }}>目前還沒有開放自助下單的級距，請<a href="/contact" target="_blank" rel="noreferrer">與我們聯絡</a>。</p>}
           <p style={{ margin: 0 }} data-testid="order-reschedule">{info.status === 'draft' ? '想保留「免費改期一次」，請先付款開通，再開放報到。' : '這場已經開放報到，付款後不能免費改期。'}</p>
           <div className="row">
             <button className="primary" disabled={busy || !picked} data-testid="order-submit" onClick={() => void act(async () => {

@@ -153,6 +153,9 @@ const PUBLIC: Record<string, string> = {
   'GET /guides/check-in': '尾牙指南（報到），固定的文字',
   'GET /guides/quiz': '尾牙指南（問答），固定的文字',
   'GET /guides/run-sheet': '尾牙指南（流程表），固定的文字',
+  'GET /contact': '線上洽詢的空白表單（inquiry.test.ts）',
+  'POST /contact': '送出洽詢：只能寫，看不到任何資料；有簽章、次數上限（inquiry.test.ts）',
+  'GET /contact/': '轉到沒有斜線的同一頁',
   'GET /terms': '服務條款草稿，固定的文字',
   'GET /privacy': '隱私權政策草稿，固定的文字',
   'GET /data-processing': '個資委託處理說明草稿，固定的文字',
@@ -263,6 +266,7 @@ const BODY: Record<string, unknown> = {
   'POST /api/events/:id/support': { hours: 24 },
   'POST /api/platform/orgs/:id/discount': { discount: 'ten' },
   'POST /api/platform/alerts/test': {},
+  'POST /api/platform/inquiries/:id': { status: 'deleted' },
   'POST /api/platform/site-style': { style: 'box' },
   'POST /api/platform/tiers/:key': { open: true, report: '乙方的報告', rehearsalDate: '2027-01-05' },
 };

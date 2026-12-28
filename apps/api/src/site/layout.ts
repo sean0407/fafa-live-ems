@@ -75,7 +75,7 @@ ${input.data ? raw(`<script type="application/ld+json">${input.data}</script>`) 
 <p><strong>發發互動 FaFa Live</strong><br>企業尾牙、春酒的報到系統、大螢幕抽獎、現場問答</p>
 <nav aria-label="頁尾"><a href="/terms">服務條款</a><a href="/privacy">隱私權政策</a><a href="/data-processing">個資委託處理說明</a><a href="/guide">快速上手</a></nav>
 <nav class="guides" aria-label="尾牙指南">${GUIDE_LINKS.map(([href, label]) => html`<a href="${href}">${label}</a>`)}</nav>
-<p>聯絡我們：${CONTACT ? html`<a href="${CONTACT.href}">${CONTACT.label}</a>` : '聯絡方式還沒公布，正式開放前會放在這裡。'}</p>
+<p>聯絡我們：<a href="${CONTACT.href}">${CONTACT.label}</a></p>
 </div></footer>
 </body>
 </html>`;

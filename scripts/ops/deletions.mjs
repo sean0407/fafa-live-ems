@@ -1,13 +1,13 @@
 // 刪除清單：從原本的資料庫匯出「刪過哪些活動、出場頁與舞台圖片，哪些活動還在，哪些操作要由人補」，還原舊備份時用（scripts/ops/restore.mjs）。
 // 只有編號、日期、時間與角色，沒有姓名、Email、名稱、連結內容或 PIN。
 //
-// 這份清單決定還原後刪掉哪些活動，所以讀進來時一筆一筆核對；有任何看不懂、互相矛盾、和備份對不起來的地方就整份不用。
+// 這份清單決定還原後刪掉哪些活動與洽詢，所以讀進來時一筆一筆核對；有任何看不懂、互相矛盾、和備份對不起來的地方就整份不用。
 // 雜湊只能發現檔案不完整或被不小心改到，擋不了故意竄改的人：檔案要和備份放在同樣安全的地方。
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { assertSettled, restoreState } from './restore-state.mjs';
 
-export const DELETIONS_FORMAT = 'fafa-deletions-4';
+export const DELETIONS_FORMAT = 'fafa-deletions-5';
 const WHOLE = ['trial', 'host_delete'];
 const KINDS = [...WHOLE, 'event_data', 'host_purge', 'winners'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -34,6 +34,8 @@ const ITEMS = {
   intro: { action: 'intro.delete', key: 'intro', table: 'public.intros' },
   stage_image: { action: 'stage_image.delete', key: 'image', table: 'public.stage_images' },
 };
+/** 洽詢結案或刪除時清掉的個資：這兩種狀態的，還原後要再清一次 */
+const WIPED = ['closed', 'deleted'];
 const UTC = `at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
 const digest = (body) => createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
@@ -56,8 +58,9 @@ export async function exportDeletions(query, { environment, source }) {
     const items = logged.filter((r) => kindOf[r.action]).map((r) => ({ id: r.id, kind: kindOf[r.action], item: r.detail?.[ITEMS[kindOf[r.action]].key] ?? null, at: r.at }));
     const review = logged.filter((r) => !kindOf[r.action])
       .map(({ detail, ...row }) => ({ ...row, detail: Object.fromEntries(Object.keys(REVIEW[row.action].keep).map((k) => [k, detail?.[k] ?? null])) }));
+    const inquiries = await query('select id, status from public.inquiries where status = any($1::text[]) order by id', [WIPED]);
     await query('commit');
-    const body = { format: DELETIONS_FORMAT, environment, source, exportedAt: at, deletions, events, cancelled, items, review };
+    const body = { format: DELETIONS_FORMAT, environment, source, exportedAt: at, deletions, events, cancelled, items, inquiries, review };
     const list = { ...body, sha256: digest(body) };
     // 馬上用還原時的同一套規則讀一次：看不懂或自相矛盾的清單，要現在就知道，不是出事那天才發現
     try { parseDeletions(JSON.stringify(list), { environment, source, createdAt: at }); } catch (e) { throw new Error(`匯出的清單沒有通過檢查，還原時會用不了，請通知開發人員：${e.message}`); }
@@ -78,6 +81,7 @@ const FIELDS = {
   events: { id: uuid, date: day, active: (v) => typeof v === 'boolean', purged_at: maybe(time), winners_purged_at: maybe(time) },
   cancelled: { id: uuid },
   items: { id: number, kind: (v) => typeof v === 'string' && Object.hasOwn(ITEMS, v), item: uuid, at: time },
+  inquiries: { id: uuid, status: (v) => WIPED.includes(v) },
   review: { id: number, action: (v) => typeof v === 'string' && Object.hasOwn(REVIEW, v), org_id: uuid, event_id: maybe(uuid), detail: isObject, at: time },
 };
 /** 欄位剛好是這幾個、每個都合格 */
@@ -167,5 +171,8 @@ export async function replayDeletions(query, list) {
   for (const [kind, { table }] of Object.entries(ITEMS)) {
     items += (await query(`delete from ${table} where id = any($1::uuid[]) returning id`, [(list?.items ?? []).filter((x) => x.kind === kind).map((x) => x.item)])).length;
   }
-  return { whole, personal, winners, items };
+  // 洽詢：備份之後結案或刪除的，聯絡資料跟著備份回來了，照當時的狀態再清一次
+  let inquiries = 0;
+  for (const x of list?.inquiries ?? []) if ((await query('select app.inquiry_wipe($1, $2) as v', [x.id, x.status]))[0].v) inquiries += 1;
+  return { whole, personal, winners, items, inquiries };
 }

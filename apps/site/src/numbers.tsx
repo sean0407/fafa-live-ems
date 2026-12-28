@@ -48,13 +48,13 @@ export function Price() {
               {q.discount && <div><dt>{DISCOUNT_LABELS[q.discount]}</dt><dd>−{ntd(q.base - q.sessionFee)}</dd></div>}
               {q.addonTotal > 0 && <div><dt>加購</dt><dd>{ntd(q.addonTotal)}</dd></div>}
             </dl>
-            <p>{open ? '可以線上下單。' : '這個人數目前要先洽詢。'}</p>
+            <p>{open ? '可以線上下單。' : <>這個人數目前要<a href={`/contact?people=${people}`}>先洽詢</a>。</>}</p>
             <a className="btn" href="/app/">免費試用</a>
           </>
         ) : (
           <>
             <p className="total ask"><span>超過 {LISTED_MAX} 人，</span><span>客製洽談</span></p>
-            <a className="btn" href="/app/">免費試用</a>
+            <a className="btn" href={`/contact?people=${people}`}>留下聯絡方式</a>
           </>
         )}
       </div>
