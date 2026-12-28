@@ -273,7 +273,7 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   const out = page.getByTestId('price-out');
   for (const t of TIERS) for (const n of [t.min, t.max]) {
     await people.fill(String(n));
-    if (!isListed(t)) { await expect(out).toContainText('客製洽談'); await expect(out).not.toContainText('NT$'); continue; }
+    if (!isListed(t)) { await expect(out).toContainText('客製洽談'); await expect(page.locator('.price-box')).not.toContainText('NT$'); continue; }
     await expect(out.locator('.total')).toHaveText(`NT$${quote({ tier: t.key, addons: [], orgDiscount: 'none', at: Date.now() }).total.toLocaleString('en-US')}`);
     await expect(out).toContainText('可以線上下單');
   }
@@ -288,6 +288,12 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   await page.getByTestId('price-range').fill('60');
   await expect(people).toHaveValue('3000');
   await part(page, 'price', 'price-custom-1280');
+  // 還沒開放線上下單的級距：看得到暫定價，但要先洽詢
+  await page.locator('[data-play="price"]').evaluate((el) => { (el as HTMLElement).dataset.open = 't100'; });
+  await people.fill('300');
+  await expect(out).toContainText('這個人數目前要先洽詢');
+  await people.fill('100');
+  await expect(out).toContainText('可以線上下單');
   await people.fill('300');
   await expect(out).toContainText('暫定價格');
   await expect(page.locator('.price-in legend')).toContainText('暫定');

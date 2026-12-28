@@ -14,7 +14,14 @@ let orgId: string;
 let other: { user: TestUser; orgId: string };
 let staff: TestUser; // 平台管理員
 const admin = async <T>(sql: string, params: unknown[] = []): Promise<T[]> => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
-const api = (method: string, path: string, body?: unknown) => call(method, path, { user: owner, org: orgId, body });
+const raw = (method: string, path: string, body?: unknown) => call(method, path, { user: owner, org: orgId, body });
+/** 下單要帶畫面上看到的合計；測試沒寫時照沒有組織折扣的算。 */
+const api = (method: string, path: string, body?: unknown) => {
+  const b = body as { tier?: TierKey; addons?: AddonKey[]; expected?: number } | undefined;
+  const expected = b && !('expected' in b) && Array.isArray(b.addons) && TIERS.some((t) => t.key === b.tier)
+    ? { expected: quote({ tier: b.tier!, addons: b.addons, orgDiscount: 'none', at: Date.now() }).total } : {};
+  return raw(method, path, b && { ...b, ...expected });
+};
 const platform = (method: string, path: string, body?: unknown, user = staff) => call(method, path, { user, body });
 
 async function makeOrgFor(user: TestUser, name: string): Promise<string> {
@@ -194,13 +201,44 @@ describe('下單到開通（AC-PLT-04、AC-PLT-03）', () => {
     expect(plat.map((r) => r.action)).toEqual(['order.paid']);
   });
 
+  it('畫面上的金額和伺服器算的不同（舊頁面、剛調價）：不成立訂單，也不留紀錄', async () => {
+    await openTier('t300');
+    const ev = await makeEvent('舊頁面下單');
+    const now = quote({ tier: 't300', addons: [], orgDiscount: 'none', at: Date.now() }).total;
+    // 舊版網頁不會帶 expected，也一樣擋下
+    for (const expected of [now / 5, now - 1, String(now), null, undefined]) {
+      const res = await raw('POST', `/api/events/${ev}/order`, { tier: 't300', addons: [], expected });
+      expect([res.status, res.json.code], String(expected)).toEqual([409, 'price_changed']);
+    }
+    expect(await admin('select 1 from orders where event_id = $1', [ev])).toHaveLength(0);
+    expect(await admin("select 1 from audit_log where event_id = $1 and action = 'order.create'", [ev])).toHaveLength(0);
+    expect((await raw('POST', `/api/events/${ev}/order`, { tier: 't300', addons: [], expected: now })).status).toBe(201);
+  });
+
+  it('超過 300 人：公開的價格表不給金額；談好、開放之後，主辦看得到也下得了單', async () => {
+    const ev = await makeEvent('大場次');
+    const seen = async () => ({
+      site: ((await call('GET', '/api/pricing')).json.tiers as { key: string; price: number | null }[]).map((t) => t.price),
+      host: ((await api('GET', `/api/events/${ev}/order`)).json.tiers as { key: string; price: number | null }[]).map((t) => t.price),
+    });
+    await closeTier('t500');
+    const listed = [TIERS[0]!.price, TIERS[1]!.price];
+    expect(await seen()).toEqual({ site: [...listed, null, null, null, null], host: [...listed, null, null, null, null] });
+    await openTier('t500');
+    expect(await seen()).toEqual({ site: [...listed, null, null, null, null], host: [...listed, TIERS[2]!.price, null, null, null] });
+    const res = await api('POST', `/api/events/${ev}/order`, { tier: 't500', addons: [] });
+    expect([res.status, (res.json.order as OrderJson).tier]).toEqual([201, 't500']);
+    await closeTier('t500');
+    expect((await seen()).host[2]).toBeNull();
+  });
+
   it('組織折扣由平台設定，和早鳥不疊加、取較優惠的一個', async () => {
     const ev = await makeEvent('組織折扣');
     expect((await platform('POST', `/api/platform/orgs/${orgId}/discount`, { discount: 'half' })).json.code).toBe('bad_discount');
     expect((await platform('POST', `/api/platform/orgs/${orgId}/discount`, { discount: 'toString' })).json.code).toBe('bad_discount');
     expect((await platform('POST', `/api/platform/orgs/${orgId}/discount`, { discount: 'ten' }, owner)).status).toBe(403);
     expect((await platform('POST', `/api/platform/orgs/${orgId}/discount`, { discount: 'ten' })).status).toBe(200);
-    const res = await api('POST', `/api/events/${ev}/order`, { tier: 't100', addons: ['onsite'] });
+    const res = await api('POST', `/api/events/${ev}/order`, { tier: 't100', addons: ['onsite'], expected: 98800 });
     expect(res.json.order).toMatchObject({ discount: 'ten', sessionFee: 23800, addonTotal: 75000, total: 98800 });
     expect((await api('GET', `/api/events/${ev}/order`)).json.orgDiscount).toBe('ten');
     // 平台取消訂單
@@ -529,7 +567,7 @@ describe('試用時先開放報到，之後才開通；取消已回報匯款的�
     expect((await api('POST', `/api/events/${early}/open-checkin`)).status).toBe(200);
     const shards = async (id: string) => (await admin<{ n: number }>('select shard_count as n from events where id = $1', [id]))[0]!.n;
     expect(await shards(early)).toBe(1);
-    const o = await api('POST', `/api/events/${early}/order`, { tier: 't3000', addons: [], total: (await api('GET', `/api/events/${early}/order?tier=t3000`)).json.total });
+    const o = await api('POST', `/api/events/${early}/order`, { tier: 't3000', addons: [] });
     const order = (await admin<{ id: string }>('select id from orders where event_id = $1', [early]))[0];
     expect(order, o.text).toBeTruthy();
     await payOrder(early, order!.id);

@@ -54,8 +54,8 @@ export interface FakeAdminOptions {
   staleStatus?: string;
   /** 顧場：幾台（ok 都連著；bad 有斷線、沒回應、錯誤；down 問不到房間） */
   watch?: 'ok' | 'bad' | 'down';
-  /** 下單區讀得到（每個級距都開放） */
-  order?: boolean;
+  /** 下單區讀得到：true 只開放 300 人以內，'large' 全部開放 */
+  order?: boolean | 'large';
 }
 
 export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{ asked: string[] }> {
@@ -105,7 +105,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/reconcile': () => ({ items: Array.from({ length: o.open ?? 0 }, (_, i) => issue(i)) }),
     ...(o.order ? { '/order': () => ({
       trial: true, status, rehearsal: false, limit: null, usableUntil: null, roster: people, orgDiscount: 'none', orders: [],
-      tiers: TIERS.map((t) => ({ ...t, open: isListed(t) })), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
+      tiers: TIERS.map((t) => { const open = isListed(t) || o.order === 'large'; return { ...t, open, price: open ? t.price : null }; }), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
     }) } : {}),
     '/watch': () => {
       // 同一個「現在」：分開取的話差幾毫秒，「6 分鐘」就會變成 5 分鐘

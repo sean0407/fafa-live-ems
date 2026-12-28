@@ -12,7 +12,7 @@ import {
   checkQuestion, checkTeams, MAX_QUESTIONS, QUIZ_COMMANDS, RANK_VIEWS, type QuizCommand, type RankView, type Question, type TeamCommand,
   STATION_DEVICE, parseStationRecord, recordIntact,
   controlDeviceTag, controlIntact, parseControlRecord, readControlFile, replayTeamRows, syncKeyBytes, type ControlRecord,
-  ADDONS, EARLY_BIRD_END, isAddon, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount, type TierKey,
+  ADDONS, EARLY_BIRD_END, isAddon, isListed, ORG_DISCOUNTS, SELF_ORDER_MAX, tierOf, TRANSFER_INFO, type OrgDiscount, type TierKey,
 } from '@fafa/core';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@fafa/protocol';
 import type { GameQuestion } from './quiz-room.js';
@@ -3642,12 +3642,13 @@ const orderJson = (o: OrderRow) => ({
   createdAt: o.created_at, confirmedAt: o.confirmed_at, cancelledAt: o.cancelled_at,
 });
 type TierRow = { key: string; max_people: number; price: number; open: boolean };
-const tierJson = (t: TierRow) => ({ key: t.key, max: t.max_people, price: t.price, open: t.open, label: tierOf(t.key)?.label ?? t.key });
+/** 客製洽談的級距不給價格；member 是已登入的主辦，談好、開放之後才看得到。 */
+const tierJson = (t: TierRow, member: boolean) => ({ key: t.key, max: t.max_people, price: isListed({ max: t.max_people }) || (member && t.open) ? t.price : null, open: t.open, label: tierOf(t.key)?.label ?? t.key });
 
 /** 官網與下單頁：價格表與開放的級距（不用登入）。 */
 app.get('/api/pricing', async (c) => {
   const tiers = await queryOnce<TierRow>(c.env, 'select * from app.price_tiers_public()', []);
-  return noStore(c.json({ tiers: tiers.map(tierJson), addons: ADDONS, earlyBirdEnd: new Date(EARLY_BIRD_END).toISOString(), selfOrderMax: SELF_ORDER_MAX }));
+  return noStore(c.json({ tiers: tiers.map((t) => tierJson(t, false)), addons: ADDONS, earlyBirdEnd: new Date(EARLY_BIRD_END).toISOString(), selfOrderMax: SELF_ORDER_MAX }));
 });
 
 orgScoped.get('/events/:id/order', async (c) => {
@@ -3670,7 +3671,7 @@ orgScoped.get('/events/:id/order', async (c) => {
     trial: result.ev.trial, status: result.ev.status, rehearsal: result.ev.rehearsal_of !== null,
     limit: result.ev.attendee_limit, usableUntil: result.ev.usable_until,
     roster: result.roster, orgDiscount: result.discount,
-    tiers: result.tiers.map(tierJson), addons: ADDONS, earlyBirdEnd: new Date(EARLY_BIRD_END).toISOString(),
+    tiers: result.tiers.map((t) => tierJson(t, true)), addons: ADDONS, earlyBirdEnd: new Date(EARLY_BIRD_END).toISOString(),
     orders: result.orders.map(orderJson), transfer: TRANSFER_INFO,
   }));
 });
@@ -3686,7 +3687,10 @@ orgScoped.post('/events/:id/order', async (c) => {
   }
   const order = await withTx(c.env, dbCtx(c), async (q) => {
     const [row] = await q<{ id: string }>('select app.order_create($1, $2, $3) as id', [id, body.tier, addons]);
-    return (await q<OrderRow>('select * from orders where id = $1', [row!.id]))[0]!;
+    const made = (await q<OrderRow>('select * from orders where id = $1', [row!.id]))[0]!;
+    // 主辦看到的合計要和這裡算的一樣才成立（調價、剛過早鳥截止、還開著舊的頁面）；不一樣就整筆退回
+    if (made.total !== body.expected) throw new Error('fafa:price_changed');
+    return made;
   }).catch((e: unknown) => {
     if ((e as { code?: string })?.code === '23505') return err(RULE_ERRORS.order_open![0], 409, 'order_open');
     throw e;

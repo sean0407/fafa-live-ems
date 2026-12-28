@@ -32,11 +32,11 @@ export function Price() {
       <div className="price-in">
         <label className="people"><span>名單人數</span><span className="people-n"><input inputMode="numeric" value={typed ?? String(people)} onChange={(e) => type(e.target.value.replace(/\D/g, '').slice(0, 5))} onBlur={() => setTyped(null)} data-testid="price-people" /> 人</span></label>
         <input type="range" min={1} max={TIERS.length * STEPS} value={posOf(people)} onChange={(e) => { setTyped(null); setPeople(peopleAt(Number(e.target.value))); }} aria-label="拉動改人數" aria-valuetext={`${people} 人`} data-testid="price-range" />
-        <fieldset><legend>加購人手{PRICES_TENTATIVE && '（暫定）'}</legend>
+        {q && <fieldset><legend>加購人手{PRICES_TENTATIVE && '（暫定）'}</legend>
           {ADDONS.map((a) => (
             <label key={a.key} className="addon"><input type="checkbox" checked={addons.includes(a.key)} onChange={(e) => setAddons(e.target.checked ? [...addons, a.key] : addons.filter((x) => x !== a.key))} /><span>{a.label}</span><b>{ntd(a.price)}</b></label>
           ))}
-        </fieldset>
+        </fieldset>}
       </div>
       <div className="price-out" aria-live="polite" data-testid="price-out">
         {q ? (

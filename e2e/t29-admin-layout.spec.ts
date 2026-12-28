@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
-import { ADDONS } from '../packages/core/src/pricing';
+import { ADDONS, ntd, quote } from '../packages/core/src/pricing';
 import { FAKE_ADMIN_EVENT, fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { csvFile, expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
 
@@ -1301,6 +1301,23 @@ for (const width of [320, 375, 1280]) {
       await expect(panel.getByRole('checkbox', { name: new RegExp(a.label.slice(0, 4)) })).not.toBeChecked();
     }
     if (width < 500) await expectMobileLayoutOk(page);
+  });
+
+  test(`下單（${width} 寬）：超過 300 人談好、開放後看得到價格；最大的金額放得下，捲得到下單鈕`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await open(page, { ...FULL, people: 30, order: 'large' });
+    await openAdmin(page, 'settings');
+    const panel = page.getByTestId('order-panel');
+    await expect(panel.getByTestId('tier-choice').filter({ hasText: '客製洽談' })).toHaveCount(0);
+    await panel.getByRole('radio', { name: /2,001 ～ 3,000 人/ }).check();
+    for (const box of await panel.getByRole('checkbox').all()) await box.check();
+    const want = quote({ tier: 't3000', addons: ['setup', 'remote', 'onsite'], orgDiscount: 'none', at: Date.now() }).total;
+    await expect(panel.getByTestId('order-preview')).toContainText(`合計 ${ntd(want)}`);
+    await panel.getByTestId('order-submit').scrollIntoViewIfNeeded();
+    await expect(panel.getByTestId('order-submit')).toBeInViewport();
+    await expect(panel.getByTestId('order-submit')).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/order-large-${width}.png` });
   });
 }
 

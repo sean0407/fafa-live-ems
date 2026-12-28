@@ -155,7 +155,7 @@ export function Platform() {
 
           <section className="card stack" data-testid="platform-tiers">
             <h2 style={{ margin: 0 }}>人數級距的開放</h2>
-            <p className="muted" style={{ margin: 0 }}>壓測與實機彩排都通過的級距才開放；沒開放的顯示「請洽詢」。超過 {LISTED_MAX} 人在官網一律寫「客製洽談」；談好、開放後，所有主辦在下單頁都看得到那一級的價格。</p>
+            <p className="muted" style={{ margin: 0 }}>壓測與實機彩排都通過的級距才開放；沒開放時，{LISTED_MAX} 人以內顯示「請洽詢」，超過的顯示「客製洽談」、不顯示價格。開放後，所有主辦都看得到那一級的價格，下單金額也固定是這個價格。</p>
             <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {data.tiers.map((t) => <TierItem key={t.key} tier={t} busy={busy} act={act} />)}
             </ul>

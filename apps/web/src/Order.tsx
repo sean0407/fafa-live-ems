@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADDONS, DISCOUNT_LABELS, isListed, LISTED_MAX, ntd, ORG_DISCOUNTS, PRICES_TENTATIVE, quote, type AddonKey, type DiscountKind, type OrgDiscount, type TierKey } from '@fafa/core';
+import { ADDONS, DISCOUNT_LABELS, LISTED_MAX, ntd, ORG_DISCOUNTS, PRICES_TENTATIVE, quote, type AddonKey, type DiscountKind, type OrgDiscount, type TierKey } from '@fafa/core';
 import { Help } from './Help';
 import { api } from './supabase';
 import { useAsync } from './hooks';
@@ -7,7 +7,7 @@ import { useAsync } from './hooks';
 // 開通與付款（AC-PLT-04、AC-PLT-05、AC-PLT-14）：選人數級距與加購 → 匯款 → 回報末五碼 → 平台確認後開通。
 // 畫面上的金額只是試算；實際金額由伺服器依價格表算，下單後以訂單上的為準。
 
-interface Tier { key: TierKey; max: number; price: number; open: boolean; label: string }
+interface Tier { key: TierKey; max: number; /** null：客製洽談，還沒開放 */ price: number | null; open: boolean; label: string }
 interface Order {
   id: string; tier: TierKey; people: number; addons: AddonKey[]; base: number; discount: DiscountKind | null; sessionFee: number;
   addonTotal: number; total: number; status: 'pending' | 'reported' | 'paid' | 'cancelled'; last5: string | null; createdAt: string; confirmedAt: string | null;
@@ -37,8 +37,6 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
   const [last5, setLast5] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
-  /** 下單前畫面上的試算合計：和伺服器算出來的不同時要提醒（例如剛好跨過早鳥截止） */
-  const [quoted, setQuoted] = useState<number | null>(null);
   const { error, busy, run } = useAsync();
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -121,11 +119,6 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
       <section className="card stack" data-testid="order-panel">
         <h2 style={{ margin: 0 }}>開通與付款</h2>
         <OrderSummary order={open} tiers={info.tiers} />
-        {quoted !== null && quoted !== open.total && (
-          <p className="warn" style={{ margin: 0 }} data-testid="order-price-changed">
-            訂單金額是 <strong>{ntd(open.total)}</strong>，和下單前的試算 {ntd(quoted)} 不同（早鳥看伺服器收到訂單的時間，可能剛好過了截止）。請以 {ntd(open.total)} 為準；不同意可以取消重下。
-          </p>
-        )}
         {closed ? (
           // 活動已結束：這張訂單不能再開通，不要再叫人匯款
           <p className="warn" style={{ margin: 0 }} data-testid="order-closed">活動已經結束，這張訂單不能再開通。{open.status === 'reported' ? '已經匯款的話請與我們聯絡退款。' : '請取消這張訂單。'}</p>
@@ -199,11 +192,11 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
               return (
                 <label key={t.key} style={{ ...CHOICE, opacity: t.open && !small ? 1 : 0.6 }} data-testid="tier-choice">
                   <input type="radio" name="tier" value={t.key} disabled={!t.open || small} checked={tier === t.key} onChange={() => setTier(t.key)} style={{ flex: 'none', margin: '0.2em 0 0' }} />
-                  <span style={{ minWidth: 0 }}>{t.label}｜{!t.open && !isListed(t) ? '客製洽談' : ntd(t.price)}{!t.open ? (isListed(t) ? '（請洽詢）' : '') : small ? '（名單人數已超過）' : ''}</span>
+                  <span style={{ minWidth: 0 }}>{t.label}｜{t.price === null ? '客製洽談' : ntd(t.price)}{!t.open ? (t.price === null ? '' : '（請洽詢）') : small ? '（名單人數已超過）' : ''}</span>
                 </label>
               );
             })}
-            <span className="muted">超過 {LISTED_MAX} 人是客製洽談；想要還沒開放的級距，也請與我們聯絡。</span>
+            <span className="muted">超過 {LISTED_MAX} 人，或想要還沒開放的級距，請先與我們洽談。</span>
           </fieldset>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend><strong>加購</strong>（由我們的人員提供服務，下單前請先確認檔期）</legend>
@@ -232,9 +225,7 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
           <p style={{ margin: 0 }} data-testid="order-reschedule">{info.status === 'draft' ? '想保留「免費改期一次」，請先付款開通，再開放報到。' : '這場已經開放報到，付款後不能免費改期。'}</p>
           <div className="row">
             <button className="primary" disabled={busy || !picked} data-testid="order-submit" onClick={() => void act(async () => {
-              const total = preview!.total;
-              await api(`/events/${eventId}/order`, { method: 'POST', body: JSON.stringify({ tier: picked!.key, addons }) });
-              setQuoted(total);
+              await api(`/events/${eventId}/order`, { method: 'POST', body: JSON.stringify({ tier: picked!.key, addons, expected: preview!.total }) });
               setTier('');
               setAddons([]);
               return '已下單。';
