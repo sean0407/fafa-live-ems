@@ -138,7 +138,7 @@ describe('下單到開通（AC-PLT-04、AC-PLT-03）', () => {
     const order = res.json.order as OrderJson;
     // 金額由伺服器算，客戶端帶的 total 不算數
     const want = quote({ tier: 't300', addons: ['setup', 'remote'], orgDiscount: 'none', at });
-    expect(order).toMatchObject({ tier: 't300', total: want.total, sessionFee: want.sessionFee, addonTotal: 9000, discount: want.discount, status: 'pending' });
+    expect(order).toMatchObject({ tier: 't300', total: want.total, sessionFee: want.sessionFee, addonTotal: 45000, discount: want.discount, status: 'pending' });
 
     // 同一場不能同時有兩張還沒付款的
     res = await api('POST', `/api/events/${ev}/order`, { tier: 't300', addons: [] });
@@ -201,7 +201,7 @@ describe('下單到開通（AC-PLT-04、AC-PLT-03）', () => {
     expect((await platform('POST', `/api/platform/orgs/${orgId}/discount`, { discount: 'ten' }, owner)).status).toBe(403);
     expect((await platform('POST', `/api/platform/orgs/${orgId}/discount`, { discount: 'ten' })).status).toBe(200);
     const res = await api('POST', `/api/events/${ev}/order`, { tier: 't100', addons: ['onsite'] });
-    expect(res.json.order).toMatchObject({ discount: 'ten', sessionFee: 4760, addonTotal: 15000, total: 19760 });
+    expect(res.json.order).toMatchObject({ discount: 'ten', sessionFee: 23800, addonTotal: 75000, total: 98800 });
     expect((await api('GET', `/api/events/${ev}/order`)).json.orgDiscount).toBe('ten');
     // 平台取消訂單
     expect((await platform('POST', `/api/platform/orders/${(res.json.order as OrderJson).id}/cancel`)).status).toBe(200);

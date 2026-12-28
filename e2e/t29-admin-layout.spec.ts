@@ -1278,6 +1278,11 @@ for (const width of [320, 375, 1280]) {
     await open(page, { ...FULL, people: 30, order: true });
     await openAdmin(page, 'settings');
     const panel = page.getByTestId('order-panel');
+    await expect(panel.getByTestId('order-tentative')).toContainText('暫定價格');
+    // 超過 300 人、還沒談好開放的級距：寫客製洽談，不顯示價格
+    await expect(panel.getByTestId('tier-choice').filter({ hasText: '客製洽談' })).toHaveCount(4);
+    await expect(panel.getByTestId('tier-choice').filter({ hasText: 'NT$' })).toHaveCount(2);
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/order-tiers-${width}.png` });
     for (const a of ADDONS) {
       const help = panel.getByRole('button', { name: `${a.short}做什麼` });
       await help.scrollIntoViewIfNeeded();

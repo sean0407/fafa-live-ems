@@ -130,7 +130,7 @@ export function Show() {
         <p role="status">{tip}</p>
       </div>
       <div className="demo-phone"><PhoneBox look={look} testid="show-phone"><PhoneBand look={look} name={name} />{phone}</PhoneBox></div>
-      <p className="hint">姓名、獎項和數字是虛構的。</p>
+      <p className="hint">內容是虛構的。</p>
     </div>
   );
 }

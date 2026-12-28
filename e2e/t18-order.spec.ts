@@ -43,15 +43,16 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
   const panel = page.getByTestId('order-panel');
   await openAdmin(page, 'settings');
   await expect(panel).toContainText('這場活動是試用');
-  // 沒開放的級距不能選，顯示請洽詢
+  // 沒開放的級距不能選；超過 300 人寫客製洽談，不顯示價格
   await expect(panel.getByRole('radio', { name: /301 ～ 500 人/ })).toBeDisabled();
-  await expect(panel.getByText('301 ～ 500 人｜NT$18,800（請洽詢）')).toBeVisible();
+  await expect(panel.getByText('301 ～ 500 人｜客製洽談')).toBeVisible();
   await expect(panel.getByTestId('order-submit')).toBeDisabled();
   await panel.getByRole('radio', { name: /101 ～ 300 人/ }).check();
   await panel.getByRole('checkbox', { name: /代客設定/ }).check();
+  await expect(panel.getByTestId('order-tentative')).toContainText('暫定價格');
   // 試算：現在在早鳥期間內（2027-03-31 前），場次費 8 折、加購不打折
   const early = Date.now() < Date.parse('2027-04-01T00:00:00+08:00');
-  await expect(panel.getByTestId('order-preview')).toContainText(early ? '合計 NT$13,240（含稅）' : '合計 NT$15,800（含稅）');
+  await expect(panel.getByTestId('order-preview')).toContainText(early ? '合計 NT$66,200（含稅）' : '合計 NT$79,000（含稅）');
 
   // 手機寬度：選級距的畫面。單選與勾選的框和文字在同一行開頭（審查回歸：375 寬度時框和文字被拆成兩行）
   for (const width of [320, 375]) {
@@ -69,7 +70,7 @@ test('下單到開通：沒開放的級距請洽詢 → 下單看到匯款資訊
 
   await openAdmin(page, 'settings');
   await panel.getByTestId('order-submit').click();
-  await expect(panel.getByTestId('order-total')).toHaveText(early ? '合計 NT$13,240（含稅）' : '合計 NT$15,800（含稅）');
+  await expect(panel.getByTestId('order-total')).toHaveText(early ? '合計 NT$66,200（含稅）' : '合計 NT$79,000（含稅）');
   // 收款帳戶還是範例：只說先不要匯款，不出現「請匯款」（審查回歸：互相矛盾的匯款指示）（U7）
   await expect(panel.getByTestId('transfer-placeholder')).toContainText('請先不要匯款');
   await expect(panel).not.toContainText('請匯款');

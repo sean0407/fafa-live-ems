@@ -1,5 +1,5 @@
 import { html } from 'hono/html';
-import { ADDON_SCOPE, ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, ntd, SELF_ORDER_MAX, TIERS, type TierKey } from '@fafa/core';
+import { ADDON_SCOPE, ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, isListed, LISTED_MAX, ntd, PRICES_TENTATIVE, TIERS, type TierKey } from '@fafa/core';
 import { DEFAULT_SITE_STYLE, SHOUTS } from '@fafa/core/site-style';
 import { STAGE_IMAGE_LIMIT } from '@fafa/core/color';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
@@ -35,7 +35,8 @@ const cell = (v: boolean | string) => v === true ? html`<td><span aria-hidden="t
 export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?: Site }): Html {
   const style = input.site?.style ?? DEFAULT_SITE_STYLE;
   const early = input.now < EARLY_BIRD_END;
-  const anyOpen = TIERS.some((t) => input.open.has(t.key));
+  const tentative = PRICES_TENTATIVE ? '，暫定價格' : '';
+  const anyOpen = TIERS.some((t) => isListed(t) && input.open.has(t.key));
   const body = html`
 <div class="hero" data-scene="hero"><div class="wrap">
 <p class="shout" aria-hidden="true">${SHOUTS[style].map((x) => html`<span>${x}</span>`)}</p>
@@ -55,7 +56,7 @@ export function homePage(input: { open: ReadonlySet<TierKey>; now: number; site?
 <li>${shot('phone-prize', { alt: '手機畫面：恭喜中獎，頭獎旅遊券，下面是兌獎 QR 和一行領獎說明' })}<p><b>抽獎</b>　大螢幕先揭曉，手機才通知。</p></li>
 <li>${shot('phone-answer', { alt: '手機畫面：第 3 題，還剩 14 秒，A 十年、B 十五年、C 二十年、D 五年四個大按鈕' })}<p><b>問答</b>　答對而且越快，分數越高。</p></li>
 </ol>
-<p class="hint">姓名、獎項和數字是虛構的。</p>
+<p class="hint">內容是虛構的。</p>
 </div>
 </div></section>
 
@@ -88,20 +89,21 @@ ${drawLog}
 <section class="band cost" data-scene="price" aria-labelledby="price"><div class="wrap">
 <h2 id="price">你們幾個人？</h2>
 <div class="play" data-play="price" data-open="${[...input.open].join(' ')}">
-<p class="from"><strong>${ntd(TIERS[0]!.price)}</strong> 起，每場，含稅。報到、抽獎、問答都包含。</p>
+<p class="from"><strong>${ntd(TIERS[0]!.price)}</strong> 起，每場，含稅${tentative}。報到、抽獎、問答都包含。</p>
 </div>
 <div class="terms">
 ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EARLY_BIRD_RATE * 10)} 折。</strong>加購不打折。</p>` : ''}
-<p>匯款入帳後開通。超過 ${SELF_ORDER_MAX.toLocaleString('en-US')} 人或一年辦多場，請洽詢。${anyOpen ? '' : '目前還沒有開放線上下單。'}</p>
+<p>匯款入帳後開通。超過 ${String(LISTED_MAX)} 人或一年多場，客製洽談。${anyOpen ? '' : '目前還沒有開放線上下單。'}</p>
 </div>
 <details class="fold"><summary>看全部價格與加購</summary>
 <table class="prices" data-testid="price-table">
-<caption>每場活動的費用，依名單人數，含稅</caption>
+<caption>每場活動的費用，依名單人數，含稅${tentative}</caption>
 <thead><tr><th scope="col">名單人數</th><th scope="col">每場</th><th scope="col">購買</th></tr></thead>
-<tbody>${TIERS.map((t) => html`<tr data-tier="${t.key}" data-open="${String(input.open.has(t.key))}"><th scope="row">${t.label}</th><td>${ntd(t.price)}</td><td>${input.open.has(t.key) ? '線上下單' : '請洽詢'}</td></tr>`)}</tbody>
+<tbody>${TIERS.filter(isListed).map((t) => html`<tr data-tier="${t.key}" data-open="${String(input.open.has(t.key))}"><th scope="row">${t.label}</th><td>${ntd(t.price)}</td><td>${input.open.has(t.key) ? '線上下單' : '請洽詢'}</td></tr>`)}
+<tr data-tier="custom"><th scope="row">超過 ${String(LISTED_MAX)} 人</th><td colspan="2">客製洽談</td></tr></tbody>
 </table>
 <table class="scope" data-testid="addon-scope">
-<caption>加購：我們的人員幫你做什麼，含稅</caption>
+<caption>加購：我們的人員幫你做什麼，含稅${tentative}</caption>
 <thead><tr><td></td>${ADDONS.map((a) => html`<th scope="col">${a.short.slice(0, 2)}<wbr>${a.short.slice(2)}</th>`)}</tr></thead>
 <tbody>${ADDON_SCOPE.map((r) => html`<tr><th scope="row">${r.task}</th>${ADDONS.map((a) => cell(r.by[a.key]))}</tr>`)}
 <tr class="fee"><th scope="row">每場（NT$）</th>${ADDONS.map((a) => html`<td>${a.price.toLocaleString('en-US')}</td>`)}</tr></tbody>
@@ -147,7 +149,7 @@ ${early ? html`<p><strong>2027 年 3 月 31 日前下單，場次費 ${String(EA
 </div></section>`;
   return page({
     title: '尾牙報到、抽獎、問答系統｜發發互動',
-    description: `尾牙、春酒用的報到系統、大螢幕抽獎和現場問答遊戲。賓客掃 QR 就能參加，不用裝 App；網路斷了也能辦完。每場 ${ntd(TIERS[0]!.price)} 起，20 人內免費試用。`,
+    description: `尾牙、春酒用的報到系統、大螢幕抽獎和現場問答遊戲。賓客掃 QR 就能參加，不用裝 App；網路斷了也能辦完。每場 ${ntd(TIERS[0]!.price)} 起${tentative}，20 人內免費試用。`,
     path: '/', body, play: true, site: input.site, data: input.site && homeData(input.site),
   });
 }

@@ -3,7 +3,7 @@ import { DEMO_ROSTER } from '../packages/core/src/demo';
 import type { Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
-import { TIERS } from '../packages/core/src/pricing';
+import { isListed, TIERS } from '../packages/core/src/pricing';
 
 // 假的伺服器：讓後台活動頁不用後端就能操作（量版面、數點擊、拍截圖用）。
 // 資料的真正行為由 t04～t18 對著真的伺服器測，這裡只求每一頁都走得到、數字跟著變。
@@ -105,7 +105,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/reconcile': () => ({ items: Array.from({ length: o.open ?? 0 }, (_, i) => issue(i)) }),
     ...(o.order ? { '/order': () => ({
       trial: true, status, rehearsal: false, limit: null, usableUntil: null, roster: people, orgDiscount: 'none', orders: [],
-      tiers: TIERS.map((t) => ({ ...t, open: true })), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
+      tiers: TIERS.map((t) => ({ ...t, open: isListed(t) })), transfer: { placeholder: true, bank: '範例銀行', bankCode: '000', account: '0', name: '範例戶名' },
     }) } : {}),
     '/watch': () => {
       // 同一個「現在」：分開取的話差幾毫秒，「6 分鐘」就會變成 5 分鐘

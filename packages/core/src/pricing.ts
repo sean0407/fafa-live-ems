@@ -1,31 +1,38 @@
 // 價格表與訂單金額（spec 5.2、P5、P6、AC-PLT-04）。
 // 官網、下單頁、伺服器都用這一份算；資料庫的 price_tiers 只記「哪些級距開放」，人數與價格要和這裡一樣（API 測試會比對）。
 
+/** 價格還沒定案：官網與下單頁會標「暫定」。定案後改成 false，標示就一起消失。 */
+export const PRICES_TENTATIVE: boolean = true;
+
 export type TierKey = 't100' | 't300' | 't500' | 't1000' | 't2000' | 't3000';
 export interface Tier { key: TierKey; min: number; max: number; price: number; label: string }
 
 /** 人數級距：看名單人數。含稅、每場、三個功能全包。 */
 export const TIERS: readonly Tier[] = [
-  { key: 't100', min: 1, max: 100, price: 6800, label: '100 人內' },
-  { key: 't300', min: 101, max: 300, price: 12800, label: '101 ～ 300 人' },
-  { key: 't500', min: 301, max: 500, price: 18800, label: '301 ～ 500 人' },
-  { key: 't1000', min: 501, max: 1000, price: 28800, label: '501 ～ 1,000 人' },
-  { key: 't2000', min: 1001, max: 2000, price: 42800, label: '1,001 ～ 2,000 人' },
-  { key: 't3000', min: 2001, max: 3000, price: 58800, label: '2,001 ～ 3,000 人' },
+  { key: 't100', min: 1, max: 100, price: 34000, label: '100 人內' },
+  { key: 't300', min: 101, max: 300, price: 64000, label: '101 ～ 300 人' },
+  { key: 't500', min: 301, max: 500, price: 94000, label: '301 ～ 500 人' },
+  { key: 't1000', min: 501, max: 1000, price: 144000, label: '501 ～ 1,000 人' },
+  { key: 't2000', min: 1001, max: 2000, price: 214000, label: '1,001 ～ 2,000 人' },
+  { key: 't3000', min: 2001, max: 3000, price: 294000, label: '2,001 ～ 3,000 人' },
 ];
 
-/** 超過這個人數不能自助下單（請洽詢）。 */
+/** 系統一場最多幾人；超過就沒有對應的級距。 */
 export const SELF_ORDER_MAX = 3000;
+
+/** 超過這個人數寫「客製洽談」，不公開價格。平台談好、開放級距後，下單頁才看得到那一級的金額。 */
+export const LISTED_MAX = 300;
+export const isListed = (t: { max: number }): boolean => t.max <= LISTED_MAX;
 
 export type AddonKey = 'setup' | 'remote' | 'onsite';
 /** note：下單頁「?」的說明，一句話講做什麼、不做什麼 */
 export interface Addon { key: AddonKey; price: number; label: string; short: string; note: string }
 export const ADDONS: readonly Addon[] = [
-  { key: 'setup', price: 3000, label: '代客設定', short: '代客設定',
+  { key: 'setup', price: 15000, label: '代客設定', short: '代客設定',
     note: '活動前幫你匯入名單，設好獎項與題目。名單、獎項與題目由你提供；不含當晚支援。' },
-  { key: 'remote', price: 6000, label: '當晚遠端顧場（含一次遠端彩排）', short: '遠端顧場',
+  { key: 'remote', price: 30000, label: '當晚遠端顧場（含一次遠端彩排）', short: '遠端顧場',
     note: '你操作，我們在線上陪同：活動前視訊彩排一次，當天從入席前 1 小時待命到散場後半小時。不到現場。' },
-  { key: 'onsite', price: 15000, label: '到場控台人員（含彩排，交通另計）', short: '到場控台',
+  { key: 'onsite', price: 75000, label: '到場控台人員（含彩排，交通另計）', short: '到場控台',
     note: '我們派人到會場操作控台，活動前彩排一次，當天從入席前 1 小時到散場後半小時。交通費另計；不含主持，也不帶電腦、投影與網路設備。' },
 ];
 
@@ -61,7 +68,7 @@ export const DISCOUNT_LABELS: Record<DiscountKind, string> = {
 export const tierOf = (key: unknown): Tier | null => TIERS.find((t) => t.key === key) ?? null;
 export const isAddon = (key: unknown): key is AddonKey => ADDONS.some((a) => a.key === key);
 
-/** 名單人數對應的級距；0 人算最小的級距，超過 3,000 人回 null（請洽詢）。 */
+/** 名單人數對應的級距；0 人算最小的級距，超過 3,000 人回 null（客製洽談）。 */
 export function tierFor(people: number): Tier | null {
   if (!Number.isFinite(people) || people > SELF_ORDER_MAX) return null;
   return TIERS.find((t) => people <= t.max) ?? null;

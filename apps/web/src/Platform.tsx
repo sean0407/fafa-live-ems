@@ -1,6 +1,6 @@
 import { taipeiToday } from './dates';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADDONS, DISCOUNT_LABELS, ntd, ORG_DISCOUNTS, TIERS, type DiscountKind, type OrgDiscount } from '@fafa/core';
+import { ADDONS, DISCOUNT_LABELS, LISTED_MAX, ntd, ORG_DISCOUNTS, TIERS, type DiscountKind, type OrgDiscount } from '@fafa/core';
 import { api, ApiError } from './supabase';
 import type { SiteStyle } from '@fafa/core/site-style';
 import { PlatformAlerts } from './PlatformAlerts';
@@ -155,7 +155,7 @@ export function Platform() {
 
           <section className="card stack" data-testid="platform-tiers">
             <h2 style={{ margin: 0 }}>人數級距的開放</h2>
-            <p className="muted" style={{ margin: 0 }}>壓測與實機彩排都通過的級距才開放；沒開放的在官網與下單頁顯示「請洽詢」。</p>
+            <p className="muted" style={{ margin: 0 }}>壓測與實機彩排都通過的級距才開放；沒開放的顯示「請洽詢」。超過 {LISTED_MAX} 人在官網一律寫「客製洽談」；談好、開放後，所有主辦在下單頁都看得到那一級的價格。</p>
             <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {data.tiers.map((t) => <TierItem key={t.key} tier={t} busy={busy} act={act} />)}
             </ul>
@@ -255,18 +255,18 @@ function TierItem({ tier, busy, act }: { tier: TierRow; busy: boolean; act: (fn:
   const label = tierLabel(tier.key);
   return (
     <li className="stack" aria-label={label} style={{ borderTop: '1px solid var(--line, #ddd)', paddingTop: 8 }}>
-      <span><strong>{label}</strong>｜{ntd(tier.price)}｜{tier.open ? '已開放' : '未開放（請洽詢）'}</span>
+      <span><strong>{label}</strong>｜{ntd(tier.price)}｜{tier.open ? '已開放' : '未開放'}</span>
       {tier.open ? (
         <>
           <span className="muted" style={{ overflowWrap: 'anywhere' }}>依據：{tier.report}・實機彩排 {tier.rehearsal_date}</span>
           {closing ? (
             <div className="warn stack" role="alertdialog" aria-label="確認關閉級距">
-              <span>關閉後官網與下單頁馬上改成「請洽詢」；已經下的訂單不受影響。</span>
+              <span>關閉後就不能線上下單；已經下的訂單不受影響。</span>
               <div className="row">
                 <button className="danger" disabled={busy} onClick={() => void act(async () => {
                   setClosing(false);
                   await api(`/platform/tiers/${tier.key}`, { method: 'POST', body: JSON.stringify({ open: false }) });
-                  return `「${label}」已關閉，改成請洽詢。`;
+                  return `「${label}」已關閉，不能線上下單。`;
                 })}>確定關閉</button>
                 <button disabled={busy} autoFocus onClick={() => setClosing(false)}>先不要</button>
               </div>

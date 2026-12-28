@@ -8,7 +8,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { SITE_STYLES, type SiteStyle } from '../packages/core/src/site-style';
-import { quote, TIERS } from '../packages/core/src/pricing';
+import { isListed, quote, TIERS } from '../packages/core/src/pricing';
 import { DEMO_QUIZ, DEMO_ROSTER } from '../packages/core/src/demo';
 import { keepDates } from '../packages/core/src/keep';
 import { RUN_SHEET, runTime } from '../packages/core/src/planner';
@@ -273,11 +273,12 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   const out = page.getByTestId('price-out');
   for (const t of TIERS) for (const n of [t.min, t.max]) {
     await people.fill(String(n));
+    if (!isListed(t)) { await expect(out).toContainText('客製洽談'); await expect(out).not.toContainText('NT$'); continue; }
     await expect(out.locator('.total')).toHaveText(`NT$${quote({ tier: t.key, addons: [], orgDiscount: 'none', at: Date.now() }).total.toLocaleString('en-US')}`);
-    await expect(out).toContainText(t.key === 't100' || t.key === 't300' ? '可以線上下單' : '先洽詢');
+    await expect(out).toContainText('可以線上下單');
   }
   await people.fill('3001');
-  await expect(out).toContainText('請洽詢');
+  await expect(out).toContainText('客製洽談');
   // 清空再離開：回到上一個有效的人數，不會變成 0 人或算不出來
   await people.fill('');
   await people.blur();
@@ -286,6 +287,10 @@ test('網路開關、價格、保存日期：和產品用的規則一致', async
   await expect(people).toHaveValue('10');
   await page.getByTestId('price-range').fill('60');
   await expect(people).toHaveValue('3000');
+  await part(page, 'price', 'price-custom-1280');
+  await people.fill('300');
+  await expect(out).toContainText('暫定價格');
+  await expect(page.locator('.price-in legend')).toContainText('暫定');
   await page.locator('.addon input').first().check();
   await expect(out).toContainText('加購');
   await part(page, 'price', 'price-1280');
@@ -562,6 +567,23 @@ test('互動程式晚到：首屏一開始就是最後的高度，下面的內�
   expect(await tall(), '沒有場景就不留一整片空白').toBeLessThan(800);
 });
 
+for (const style of STYLES) test(`價格 ${style}：手機上最大的金額和「客製洽談」都放得下 @layout`, async ({ page }) => {
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${base}/?style=${style}`);
+    const out = page.getByTestId('price-out');
+    await page.getByTestId('price-people').fill('300');
+    for (const box of await page.locator('.addon input').all()) await box.check();
+    for (const [people, text, name] of [['300', 'NT$', 'max'], ['301', '客製洽談', 'custom']] as const) {
+      await page.getByTestId('price-people').fill(people);
+      await expect(out).toContainText(text);
+      expect(await out.locator('.total').evaluate((el) => el.scrollWidth - el.clientWidth), `${width} ${name}`).toBeLessThanOrEqual(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      await part(page, 'price', `price-${name}-${style}-${width}`);
+    }
+  }
+});
+
 test('載不到互動程式：每一段都還有文字和圖片，價格看得到，也不橫向捲動', async ({ page }) => {
   await page.route('**/play/**', (r) => r.abort());
   for (const style of STYLES) for (const width of [320, 1280]) {
@@ -569,7 +591,7 @@ test('載不到互動程式：每一段都還有文字和圖片，價格看得�
     await page.goto(`${base}/?style=${style}`);
     await expect(page.locator('[data-on]')).toHaveCount(0);
     for (const play of ['hero', 'show', 'log', 'look', 'offline', 'price', 'keep']) expect((await page.locator(`[data-play="${play}"]`).innerText()).length + (await page.locator(`[data-play="${play}"] img[alt]`).count()) * 9, play).toBeGreaterThan(8);
-    await expect(page.locator('[data-play="price"]')).toContainText('NT$6,800');
+    await expect(page.locator('[data-play="price"]')).toContainText(/NT\$34,000 起.*暫定價格/);
     await page.getByRole('link', { name: '看看大螢幕怎麼揭曉' }).click();
     await expect(page.locator('#show')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

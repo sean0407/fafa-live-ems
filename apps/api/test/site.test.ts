@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, GROUP_MIN, ntd, scorePoints, TIERS, type TierKey } from '@fafa/core';
+import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, GROUP_MIN, isListed, ntd, scorePoints, TIERS, type TierKey } from '@fafa/core';
 import { RUN_SHEET, runTime, stationsFor } from '@fafa/core/planner';
 import { app } from '../src/app.js';
 import type { Env } from '../src/env.js';
@@ -68,17 +68,23 @@ describe('官網（T20）', () => {
     for (const [what, works] of OFFLINE_SCOPE) expect(page).toContain(`<li data-ok="${works}"><b>${what}</b>`);
   });
 
-  it('價格表和 core 的價格一致；沒開放的級距顯示「請洽詢」，全部沒開放時照實說', async () => {
-    const page = await home(['t100', 't300']);
-    for (const t of TIERS) {
+  it('價格表和 core 的價格一致；沒開放的級距顯示「請洽詢」，全部沒開放時照實說；超過 300 人只寫客製洽談', async () => {
+    const page = await home(['t100', 't500']);
+    for (const t of TIERS.filter((x) => !isListed(x))) { expect(page).not.toContain(`data-tier="${t.key}"`); expect(page).not.toContain(ntd(t.price)); }
+    expect(page).toMatch(/<tr data-tier="custom"><th scope="row">超過 300 人<\/th><td colspan="2">客製洽談<\/td>/);
+    for (const t of TIERS.filter(isListed)) {
       const row = new RegExp(`<tr data-tier="${t.key}" data-open="(true|false)">([\\s\\S]*?)</tr>`).exec(page)!;
-      const open = t.key === 't100' || t.key === 't300';
+      const open = t.key === 't100';
       expect(row[1]).toBe(String(open));
       expect(row[2]).toContain(t.label);
       expect(row[2]).toContain(ntd(t.price));
       expect(row[2]).toContain(open ? '線上下單' : '請洽詢');
       expect(row[2]).not.toContain(open ? '請洽詢' : '線上下單');
     }
+    // 價格還沒定案：起價、價格表、加購、搜尋摘要都標暫定
+    expect(page).toMatch(/起，每場，含稅，暫定價格。/);
+    expect([...page.matchAll(/<caption>[^<]*含稅，暫定價格<\/caption>/g)]).toHaveLength(2);
+    expect(page).toMatch(/<meta name="description" content="[^"]*起，暫定價格，/);
     // 加購對照表：每一格都和 core 一致，價格也是
     const scope = /<table class="scope"[\s\S]*?<\/table>/.exec(page)![0];
     const rows = [...scope.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1]!.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1]!.replace(/<span aria-hidden="true">.*?<\/span>/g, '').replace(/<[^>]+>/g, '')));
@@ -88,7 +94,7 @@ describe('官網（T20）', () => {
       ['每場（NT$）', ...ADDONS.map((a) => a.price.toLocaleString('en-US'))],
     ]);
     expect(page).not.toContain('目前還沒有開放線上下單');
-    expect(await home([])).toContain('目前還沒有開放線上下單');
+    expect(await home(['t500'])).toContain('目前還沒有開放線上下單');
   });
 
   it('開放的級距和風格：短時間只問一次；問不到或太久沒回應時沿用上次的結果，頁面不會卡住', async () => {
@@ -420,7 +426,7 @@ describe('搜尋引擎與分享預覽', () => {
     expect(raw).toBe(homeData(live));
     expect(raw).not.toContain('<');
     const app = JSON.parse(raw)['@graph'].find((x: { '@type': string }) => x['@type'] === 'SoftwareApplication');
-    expect(app.offers).toMatchObject({ priceCurrency: 'TWD', lowPrice: TIERS[0]!.price, highPrice: TIERS.at(-1)!.price, offerCount: TIERS.length });
+    expect(app.offers).toMatchObject({ priceCurrency: 'TWD', lowPrice: TIERS[0]!.price, highPrice: TIERS[1]!.price, offerCount: 2 });
     for (const p of [app.offers.lowPrice, app.offers.highPrice]) expect(text(page)).toContain(ntd(p));
     expect(raw).not.toMatch(/"(aggregateRating|review)"/);
     // 其他頁沒有

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADDONS, DISCOUNT_LABELS, ntd, ORG_DISCOUNTS, quote, SELF_ORDER_MAX, type AddonKey, type DiscountKind, type OrgDiscount, type TierKey } from '@fafa/core';
+import { ADDONS, DISCOUNT_LABELS, isListed, LISTED_MAX, ntd, ORG_DISCOUNTS, PRICES_TENTATIVE, quote, type AddonKey, type DiscountKind, type OrgDiscount, type TierKey } from '@fafa/core';
 import { Help } from './Help';
 import { api } from './supabase';
 import { useAsync } from './hooks';
@@ -193,16 +193,17 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
         <>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend><strong>人數級距</strong>（看名單人數，現在名單 {info.roster} 人）</legend>
+            {PRICES_TENTATIVE && <span data-testid="order-tentative">目前是<strong>暫定價格</strong>，加購也是。</span>}
             {info.tiers.map((t) => {
               const small = t.max < info.roster;
               return (
                 <label key={t.key} style={{ ...CHOICE, opacity: t.open && !small ? 1 : 0.6 }} data-testid="tier-choice">
                   <input type="radio" name="tier" value={t.key} disabled={!t.open || small} checked={tier === t.key} onChange={() => setTier(t.key)} style={{ flex: 'none', margin: '0.2em 0 0' }} />
-                  <span style={{ minWidth: 0 }}>{t.label}｜{ntd(t.price)}{!t.open ? '（請洽詢）' : small ? '（名單人數已超過）' : ''}</span>
+                  <span style={{ minWidth: 0 }}>{t.label}｜{!t.open && !isListed(t) ? '客製洽談' : ntd(t.price)}{!t.open ? (isListed(t) ? '（請洽詢）' : '') : small ? '（名單人數已超過）' : ''}</span>
                 </label>
               );
             })}
-            <span className="muted">超過 {SELF_ORDER_MAX.toLocaleString('en-US')} 人，或想要還沒開放的級距，請與我們聯絡。</span>
+            <span className="muted">超過 {LISTED_MAX} 人是客製洽談；想要還沒開放的級距，也請與我們聯絡。</span>
           </fieldset>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
             <legend><strong>加購</strong>（由我們的人員提供服務，下單前請先確認檔期）</legend>

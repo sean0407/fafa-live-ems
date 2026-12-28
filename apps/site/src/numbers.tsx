@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ADDONS, DISCOUNT_LABELS, ntd, quote, SELF_ORDER_MAX, tierFor, TIERS, type AddonKey } from '@fafa/core/pricing';
+import { ADDONS, DISCOUNT_LABELS, isListed, LISTED_MAX, ntd, PRICES_TENTATIVE, quote, tierFor, TIERS, type AddonKey } from '@fafa/core/pricing';
 import { keepDates } from '@fafa/core/keep';
 import { cue } from './cues';
 
@@ -22,7 +22,7 @@ export function Price() {
   const [typed, setTyped] = useState<string | null>(null);
   const [addons, setAddons] = useState<AddonKey[]>([]);
   const tier = tierFor(people);
-  const q = tier && quote({ tier: tier.key, addons, orgDiscount: 'none', at: Date.now() });
+  const q = tier && isListed(tier) && quote({ tier: tier.key, addons, orgDiscount: 'none', at: Date.now() });
   const total = q ? ntd(q.total) : '';
   useEffect(() => { cue({ people, total }); }, [people, total]);
   const open = (document.querySelector<HTMLElement>('[data-play="price"]')?.dataset.open ?? '').split(' ').includes(tier?.key ?? '-');
@@ -32,7 +32,7 @@ export function Price() {
       <div className="price-in">
         <label className="people"><span>名單人數</span><span className="people-n"><input inputMode="numeric" value={typed ?? String(people)} onChange={(e) => type(e.target.value.replace(/\D/g, '').slice(0, 5))} onBlur={() => setTyped(null)} data-testid="price-people" /> 人</span></label>
         <input type="range" min={1} max={TIERS.length * STEPS} value={posOf(people)} onChange={(e) => { setTyped(null); setPeople(peopleAt(Number(e.target.value))); }} aria-label="拉動改人數" aria-valuetext={`${people} 人`} data-testid="price-range" />
-        <fieldset><legend>加購人手</legend>
+        <fieldset><legend>加購人手{PRICES_TENTATIVE && '（暫定）'}</legend>
           {ADDONS.map((a) => (
             <label key={a.key} className="addon"><input type="checkbox" checked={addons.includes(a.key)} onChange={(e) => setAddons(e.target.checked ? [...addons, a.key] : addons.filter((x) => x !== a.key))} /><span>{a.label}</span><b>{ntd(a.price)}</b></label>
           ))}
@@ -42,7 +42,7 @@ export function Price() {
         {q ? (
           <>
             <p className="total">{ntd(q.total)}</p>
-            <p>每場，含稅，功能全包。</p>
+            <p>{PRICES_TENTATIVE && <><strong>暫定價格</strong>，</>}每場含稅，功能全包。</p>
             <dl>
               <div><dt>{tier.label}</dt><dd>{ntd(q.base)}</dd></div>
               {q.discount && <div><dt>{DISCOUNT_LABELS[q.discount]}</dt><dd>−{ntd(q.base - q.sessionFee)}</dd></div>}
@@ -51,7 +51,12 @@ export function Price() {
             <p>{open ? '可以線上下單。' : '這個人數目前要先洽詢。'}</p>
             <a className="btn" href="/app/">免費試用</a>
           </>
-        ) : <p className="total ask"><span>超過 {SELF_ORDER_MAX.toLocaleString('en-US')} 人，</span><span>請洽詢</span></p>}
+        ) : (
+          <>
+            <p className="total ask"><span>超過 {LISTED_MAX} 人，</span><span>客製洽談</span></p>
+            <a className="btn" href="/app/">免費試用</a>
+          </>
+        )}
       </div>
     </div>
   );

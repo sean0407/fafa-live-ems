@@ -1,4 +1,4 @@
-import { TIERS } from '@fafa/core';
+import { isListed, TIERS } from '@fafa/core';
 import type { SiteStyle } from '@fafa/core/site-style';
 import { SHARE } from './shots.js';
 
@@ -38,7 +38,7 @@ export function sitemapXml(site: Site): string {
 
 /** 首頁的結構化資料：只寫頁面上看得到的（名稱、用途、價格）。沒有評分與評論就不寫。 */
 export function homeData(site: Site): string {
-  const prices = TIERS.map((t) => t.price);
+  const prices = TIERS.filter(isListed).map((t) => t.price);
   const data = {
     '@context': 'https://schema.org',
     '@graph': [

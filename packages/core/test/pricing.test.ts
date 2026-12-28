@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, ntd, quote, tierFor, TIERS, usableUntil, type TierKey } from '../src/index.js';
+import { ADDON_SCOPE, ADDONS, EARLY_BIRD_END, isListed, ntd, quote, tierFor, TIERS, usableUntil, type TierKey } from '../src/index.js';
 
 // AC-PLT-04：每個級距的邊界人數、加購、折扣組合、早鳥截止前後一分鐘。
 
@@ -9,9 +9,13 @@ const BEFORE = Date.parse('2027-01-10T12:00:00+08:00');
 describe('級距', () => {
   it('價格與 spec 5.2 一致', () => {
     expect(TIERS.map((t) => [t.min, t.max, t.price])).toEqual([
-      [1, 100, 6800], [101, 300, 12800], [301, 500, 18800], [501, 1000, 28800], [1001, 2000, 42800], [2001, 3000, 58800],
+      [1, 100, 34000], [101, 300, 64000], [301, 500, 94000], [501, 1000, 144000], [1001, 2000, 214000], [2001, 3000, 294000],
     ]);
-    expect(ADDONS.map((a) => [a.key, a.price])).toEqual([['setup', 3000], ['remote', 6000], ['onsite', 15000]]);
+    expect(ADDONS.map((a) => [a.key, a.price])).toEqual([['setup', 15000], ['remote', 30000], ['onsite', 75000]]);
+  });
+
+  it('只公開 300 人以內的價格，超過的客製洽談', () => {
+    expect(TIERS.filter(isListed).map((t) => t.key)).toEqual(['t100', 't300']);
   });
 
   it('每個級距的邊界人數', () => {
@@ -25,14 +29,14 @@ describe('級距', () => {
 
 describe('金額', () => {
   it('沒有折扣：場次費加上加購', () => {
-    expect(quote({ tier: 't300', addons: [], orgDiscount: 'none', at: AFTER })).toMatchObject({ base: 12800, discount: null, sessionFee: 12800, addonTotal: 0, total: 12800 });
+    expect(quote({ tier: 't300', addons: [], orgDiscount: 'none', at: AFTER })).toMatchObject({ base: 64000, discount: null, sessionFee: 64000, addonTotal: 0, total: 64000 });
     expect(quote({ tier: 't3000', addons: ['setup', 'remote', 'onsite'], orgDiscount: 'none', at: AFTER }))
-      .toMatchObject({ sessionFee: 58800, addonTotal: 24000, total: 82800, addons: ['setup', 'remote', 'onsite'] });
+      .toMatchObject({ sessionFee: 294000, addonTotal: 120000, total: 414000, addons: ['setup', 'remote', 'onsite'] });
   });
 
   it('早鳥 8 折只打在場次費，不含加購', () => {
     expect(quote({ tier: 't100', addons: ['remote'], orgDiscount: 'none', at: BEFORE }))
-      .toMatchObject({ discount: 'early', rate: 0.8, sessionFee: 5440, addonTotal: 6000, total: 11440 });
+      .toMatchObject({ discount: 'early', rate: 0.8, sessionFee: 27200, addonTotal: 30000, total: 57200 });
   });
 
   it('早鳥看下單時間：截止前一分鐘有、截止後一分鐘沒有', () => {
@@ -42,19 +46,19 @@ describe('金額', () => {
     expect(quote({ tier: 't500', addons: [], orgDiscount: 'none', at: minuteBefore }).discount).toBe('early');
     expect(quote({ tier: 't500', addons: [], orgDiscount: 'none', at: Date.parse('2027-03-31T23:59:59.999+08:00') }).discount).toBe('early');
     expect(quote({ tier: 't500', addons: [], orgDiscount: 'none', at: EARLY_BIRD_END }).discount).toBe(null);
-    expect(quote({ tier: 't500', addons: [], orgDiscount: 'none', at: minuteAfter })).toMatchObject({ discount: null, total: 18800 });
+    expect(quote({ tier: 't500', addons: [], orgDiscount: 'none', at: minuteAfter })).toMatchObject({ discount: null, total: 94000 });
   });
 
   it('組織折扣：5 場 8 折、10 場 7 折', () => {
-    expect(quote({ tier: 't1000', addons: [], orgDiscount: 'five', at: AFTER })).toMatchObject({ discount: 'five', sessionFee: 23040 });
-    expect(quote({ tier: 't1000', addons: ['setup'], orgDiscount: 'ten', at: AFTER })).toMatchObject({ discount: 'ten', sessionFee: 20160, total: 23160 });
+    expect(quote({ tier: 't1000', addons: [], orgDiscount: 'five', at: AFTER })).toMatchObject({ discount: 'five', sessionFee: 115200 });
+    expect(quote({ tier: 't1000', addons: ['setup'], orgDiscount: 'ten', at: AFTER })).toMatchObject({ discount: 'ten', sessionFee: 100800, total: 115800 });
   });
 
   it('兩種折扣都符合時不疊加，取較優惠的一個', () => {
     // 早鳥 8 折 vs 10 場 7 折 → 7 折
-    expect(quote({ tier: 't2000', addons: [], orgDiscount: 'ten', at: BEFORE })).toMatchObject({ discount: 'ten', rate: 0.7, sessionFee: 29960 });
+    expect(quote({ tier: 't2000', addons: [], orgDiscount: 'ten', at: BEFORE })).toMatchObject({ discount: 'ten', rate: 0.7, sessionFee: 149800 });
     // 一樣 8 折：標示早鳥，金額一樣，不會變成 64 折
-    expect(quote({ tier: 't2000', addons: [], orgDiscount: 'five', at: BEFORE })).toMatchObject({ discount: 'early', rate: 0.8, sessionFee: 34240 });
+    expect(quote({ tier: 't2000', addons: [], orgDiscount: 'five', at: BEFORE })).toMatchObject({ discount: 'early', rate: 0.8, sessionFee: 171200 });
   });
 
   it('折後四捨五入到元', () => {
@@ -68,7 +72,7 @@ describe('金額', () => {
   });
 
   it('不認得的加購項目不算錢；重複的只算一次', () => {
-    expect(quote({ tier: 't100', addons: ['setup', 'setup', 'x' as never], orgDiscount: 'none', at: AFTER })).toMatchObject({ addons: ['setup'], addonTotal: 3000 });
+    expect(quote({ tier: 't100', addons: ['setup', 'setup', 'x' as never], orgDiscount: 'none', at: AFTER })).toMatchObject({ addons: ['setup'], addonTotal: 15000 });
   });
 
   it('沒有的級距丟錯', () => {

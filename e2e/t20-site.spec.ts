@@ -7,10 +7,11 @@ test('官網：關閉 JavaScript 讀得到介紹與價格，開放的級距和�
   const page = await ctx.newPage();
   // 官網的級距最多晚 10 秒更新，所以整段重試
   await expect(async () => {
-    const { tiers } = (await (await request.get('/api/pricing')).json()) as { tiers: { key: string; price: number; open: boolean }[] };
+    const { tiers } = (await (await request.get('/api/pricing')).json()) as { tiers: { key: string; max: number; price: number; open: boolean }[] };
     expect(tiers.length).toBeGreaterThan(0);
     await page.goto('/');
-    for (const t of tiers) {
+    await expect(page.locator('[data-tier="custom"]')).toContainText('客製洽談', { timeout: 1000 });
+    for (const t of tiers.filter((x) => x.max <= 300)) {
       const row = page.locator(`[data-tier="${t.key}"]`);
       await expect(row).toContainText(`NT$${t.price.toLocaleString('en-US')}`, { timeout: 1000 });
       await expect(row).toContainText(t.open ? '線上下單' : '請洽詢', { timeout: 1000 });
