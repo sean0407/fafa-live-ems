@@ -160,7 +160,7 @@ main>[data-scene]{color:var(--i)}
 .foot .wrap{display:grid;gap:22px}
 .foot .guides{grid-column:1/-1}
 .foot nav{display:flex;flex-wrap:wrap;gap:0 24px}
-.foot nav a{min-height:44px;display:inline-flex;align-items:center}
+.foot :is(nav,p) a{min-height:44px;display:inline-flex;align-items:center}
 
 .doc .wrap{max-width:760px;padding-block:clamp(36px,6vw,72px) 96px}
 .doc h1{font-size:clamp(34px,5.6vw,54px);margin-bottom:20px}
