@@ -33,7 +33,7 @@ ${input('date', '活動日期', `type="date"${s.today ? ` min="${s.today}"` : ''
 ${draft.message ?? ''}</textarea>${said('message')}</div>
 <div class="trap" aria-hidden="true"><label for="f-more">這一格請留空</label><input id="f-more" name="more" tabindex="-1" autocomplete="off"></div>
 <div class="f"><label class="agree"><input type="checkbox" id="f-agree" name="agree" value="yes" required${draft.agree === 'yes' ? raw(' checked') : ''}${mark('agree')}><span>我同意你們用這些資料回覆我的洽詢</span></label>${said('agree')}
-<p class="hint">這些資料只用來回覆你，不拿來行銷。談完結案就清掉，最久留 1 年；存在日本東京的資料庫。要查詢、更正或刪除，用這張表單告訴我們。沒有填必填的項目，我們就沒辦法回覆。詳細請看<a href="/privacy">隱私權政策</a>。</p></div>
+<p class="hint">這些資料只用來回覆你，不拿來行銷。談完結案就清掉，最久留 1 年；目前存在日本東京的資料庫。要查詢、更正或刪除，用這張表單告訴我們。沒有填必填的項目，我們就沒辦法回覆。詳細請看<a href="/privacy">隱私權政策</a>。</p></div>
 <button class="btn" type="submit" data-testid="contact-send">送出</button>
 </form>`;
   const done = html`<h1>收到了</h1>

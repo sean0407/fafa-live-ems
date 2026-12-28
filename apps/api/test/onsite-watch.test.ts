@@ -172,8 +172,9 @@ describe('現場電腦回報錯誤', () => {
     expect(await admin('select 1 from error_events where event_id = $1', [ev.id])).toEqual([]);
     await admin("update device_errors set last_at = now() - interval '31 days' where event_id = $1", [ev.id]);
     expect((await watch(ev.id)).json.others).toEqual([]);
-    const [v] = await admin<{ v: { deviceErrors: number } }>('select app.retention_run_now() as v');
-    expect(v!.v.deviceErrors).toBeGreaterThanOrEqual(1);
+    // 只跑這一段：整套自動刪除會刪到同時在跑的其他測試的活動。排程跑的 retention_run_now 會呼叫它
+    expect((await admin<{ n: number }>('select app.device_errors_prune(now()) as n'))[0]!.n).toBeGreaterThanOrEqual(1);
+    expect((await admin<{ d: string }>("select pg_get_functiondef('app.retention_run_now()'::regprocedure) as d"))[0]!.d).toContain('d := app.device_errors_prune(now());');
     expect(await rows(ev.id)).toEqual([]);
     await report(ev.id, hostToken(ev.id));
     await admin('delete from events where id = $1', [ev.id]);

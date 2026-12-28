@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/app.js';
-import { mailSetup, newTicket, peopleBand, readInquiry, readTicket, sendInquiryNotice, type Draft } from '../src/inquiry.js';
-import { runRetention } from '../src/scheduled.js';
+import { mailSetup, newTicket, peopleBand, readInquiry, readTicket, sendInquiryNotice, sourceOf, type Draft } from '../src/inquiry.js';
 import { call, env } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
@@ -28,8 +27,9 @@ beforeAll(async () => {
   staff = await createUser('inq-staff');
   await admin('insert into platform_admins (user_id, note) values ($1, $2)', [staff.id, '測試']);
 });
-beforeEach(() => admin('delete from inquiries'));
-afterAll(() => admin('delete from inquiries'));
+const clear = async () => { await admin('delete from inquiries'); await admin('delete from inquiry_mails'); };
+beforeEach(clear);
+afterAll(clear);
 
 describe('欄位檢查（不需要資料庫）', () => {
   const today = '2026-12-28';
@@ -41,9 +41,14 @@ describe('欄位檢查（不需要資料庫）', () => {
     expect([wrong({ email: '' }), wrong({ phone: '' })]).toEqual([[], []]);
   });
   it.each([
-    ['name', ['  ', 'a'.repeat(61), '\u0000']], ['company', ['a'.repeat(81)]], ['email', ['x', 'x@y', 'a b@c.tw', '<a@b.tw>', 'a@b.tw,c@d.tw']],
+    ['name', ['  ', 'a'.repeat(61), '\u0000']], ['company', ['a'.repeat(81)]], ['email', ['x', 'x@y', 'a b@c.tw', '<a@b.tw>', 'a@b.tw,c@d.tw', 'me@a.com?bcc=evil%40x.com', 'a&b@c.tw', 'a@b.tw#x']],
     ['phone', ['12345', '請打分機', '1'.repeat(31)]], ['people', ['', '0', '-5', '1.5', '100000', '很多']], ['date', ['2026-12-27', '2026-02-30', '明天', '2101-01-01']], ['message', ['a'.repeat(1001)]], ['agree', ['', 'no']],
   ] as const)('擋下寫錯的 %s', (field, bad) => { for (const v of bad) expect(wrong({ [field]: v }), v).toEqual([field]); });
+  it('來源：IPv6 看前半段，換位址不算另一個；IPv4 看整個', () => {
+    const same = ['2001:db8:1:2:3:4:5:6', '2001:0DB8:1:2::9', '2001:db8:1:2:ffff::'];
+    expect(new Set(same.map(sourceOf))).toEqual(new Set(['2001:db8:1:2::/64']));
+    expect(['2001:db8:1:3::1', '2001:db8::1', '::1', '203.0.113.7', '::ffff:203.0.113.7', 'unknown'].map(sourceOf)).toEqual(['2001:db8:1:3::/64', '2001:db8:0:0::/64', '0:0:0:0::/64', '203.0.113.7', '203.0.113.7', 'unknown']);
+  });
   it('人數只給級距', () => {
     expect([1, 100, 101, 300, 301, 3000, 3001].map(peopleBand)).toEqual(['100 人以內', '100 人以內', '101～300 人', '101～300 人', '301～500 人', '1,001～3,000 人', '超過 3,000 人']);
   });
@@ -127,6 +132,28 @@ describe('官網表單', () => {
     expect(await rows()).toHaveLength(200);
   });
 
+  it('上限不會因為處理掉洽詢、換 IPv6 位址就放寬', async () => {
+    for (let i = 0; i < 5; i += 1) expect((await send({ ...good, ticket: await ticket() }, `2001:db8:1:2::${i + 1}`)).status).toBe(303);
+    const [a, b] = await rows();
+    await set(a!.id as string, 'closed'); await set(b!.id as string, 'deleted');
+    expect((await send({ ...good, ticket: await ticket() }, '2001:db8:1:2:9::9')).status).toBe(429);
+    expect((await send({ ...good, ticket: await ticket() }, '2001:db8:1:3::1')).status).toBe(303);
+  });
+
+  it('送過之後改內容再送：不說「收到了」卻丟掉；再按一次就是另一筆', async () => {
+    const t = await ticket();
+    expect((await send({ ...good, ticket: t })).status).toBe(303);
+    const r = await send({ ...good, phone: '0900-000-111', ticket: t });
+    expect(r.status).toBe(409);
+    expect(r.text).toContain('之前已經送出');
+    expect(r.text).toContain('value="0900-000-111"');
+    const next = /name="ticket" value="([^"]+)"/.exec(r.text)![1]!;
+    expect(next.split('.')[0]).not.toBe(t.split('.')[0]);
+    expect((await rows()).map((x) => x.phone)).toEqual([PHONE]);
+    expect((await send({ ...good, phone: '0900-000-111', ticket: await ticket(next.split('.')[0]) })).status).toBe(303);
+    expect((await rows()).map((x) => x.phone)).toEqual([PHONE, '0900-000-111']);
+  });
+
   it('資料庫連不上：說還沒送出，填過的還在；錯誤裡沒有個資', async () => {
     const down = { ...env(), HYPERDRIVE: { connectionString: 'postgresql://x:x@127.0.0.1:1/x' } as Hyperdrive };
     const r = await app.request('/contact', { method: 'POST', body: new URLSearchParams({ ...good, ticket: await ticket() }), headers: { 'cf-connecting-ip': from() } }, down);
@@ -160,7 +187,7 @@ describe('平台後台', () => {
     for (const s of ['contacted', 'new', 'contacted']) expect((await set(id, s)).status).toBe(200);
     expect((await rows())[0]).toMatchObject({ status: 'contacted', name: NAME });
     expect((await set(id, 'closed')).status).toBe(200);
-    const empty = { name: null, company: null, email: null, phone: null, message: null, source: null };
+    const empty = { name: null, company: null, email: null, phone: null, message: null };
     expect((await rows())[0]).toMatchObject({ ...empty, status: 'closed', people: 350 });
     expect((await set(id, 'closed')).status).toBe(200);
     const back = await set(id, 'new');
@@ -171,11 +198,21 @@ describe('平台後台', () => {
     for (const x of [id, crypto.randomUUID(), 'x']) expect((await set(x, 'deleted')).status, x).toBe(404);
     for (const s of ['x', null, undefined, 3]) expect((await set(id, s)).status).toBe(400);
     // 刪掉的那一張再重送：不會活過來
-    expect((await send({ ...good, ticket: await ticket(id) })).status).toBe(303);
+    expect((await send({ ...good, ticket: await ticket(id) })).status).toBe(409);
     expect((await rows())[0]).toMatchObject({ ...empty, status: 'deleted' });
     const log = await admin<{ action: string }>('select action, detail from platform_audit where target = $1 order by id', [id]);
     expect(log.map((l) => l.action)).toEqual(['inquiry.contacted', 'inquiry.new', 'inquiry.contacted', 'inquiry.closed', 'inquiry.deleted']);
     expect(JSON.stringify(log)).not.toMatch(/王小姐|example\.test|1234/);
+  });
+
+  it('超過 500 筆：未處理的從最早的列起，筆數照實說', async () => {
+    const first = await add();
+    await admin("update inquiries set created_at = now() - interval '2 days'");
+    await admin("insert into inquiries (id, name, email, people) select gen_random_uuid(), 'x', 'x@example.test', 1 from generate_series(1, 510)");
+    const { json } = await call('GET', '/api/platform/inquiries', { user: staff });
+    expect(json.inquiries).toHaveLength(500);
+    expect((json.inquiries as { id: string }[])[0]!.id).toBe(first);
+    expect(json.fresh).toBe(511);
   });
 
   it('滿一年自動刪除，沒滿的留著；來源的雜湊一天後清掉', async () => {
@@ -183,11 +220,21 @@ describe('平台後台', () => {
     await admin("update inquiries set created_at = now() - interval '1 year 1 minute' where id = $1", [old]);
     await admin("update inquiries set created_at = now() - interval '364 days' where id = $1", [recent]);
     const fresh = await add();
-    const r = await runRetention(env());
-    expect(r.short.inquiries).toBe(1);
+    // 只跑洽詢這一段：整套自動刪除會刪到同時在跑的其他測試的活動
+    const prune = async () => (await admin<{ n: number }>('select app.inquiries_prune(now()) as n'))[0]!.n;
+    expect(await prune()).toBe(1);
     const left = await rows();
     expect(left.map((x) => x.id)).toEqual([recent, fresh]);
     expect(left.map((x) => x.source === null)).toEqual([true, false]);
+    // 寄出滿 7 天的通知信紀錄刪掉後，不會再通知一次
+    await admin("insert into inquiry_mails (id, people, sent_at) values ('00000000-0000-4000-8000-000000000051', '{1}', now() - interval '8 days')");
+    await admin("update inquiries set mail = '00000000-0000-4000-8000-000000000051', notified_at = now() - interval '8 days'");
+    await prune();
+    expect(await admin('select id from inquiry_mails')).toEqual([]);
+    expect(await admin('select * from app.inquiry_notice()')).toEqual([]);
+    // 排程每小時跑的就是這一段；沒刪成算失敗，會通知
+    const [fn] = await admin<{ d: string }>("select pg_get_functiondef('app.retention_run_now()'::regprocedure) as d");
+    expect(fn!.d).toMatch(/q := app\.inquiries_prune\(now\(\)\);[\s\S]*exception when others then[\s\S]*'\{failed\}'/);
     expect(left[0]).toMatchObject({ name: NAME });
   });
 });
@@ -215,31 +262,41 @@ describe('通知信', () => {
     // 15 分鐘內又來一筆：先不寄，之後一起說
     await add();
     expect(await sendInquiryNotice(setup(), m.fetch)).toBe(0);
-    await admin("update inquiries set notified_at = now() - interval '16 minutes' where notified_at is not null");
+    await admin("update inquiry_mails set sent_at = now() - interval '16 minutes'");
     expect(await sendInquiryNotice(setup(), m.fetch)).toBe(1);
     expect(m.sent).toHaveLength(2);
   });
 
-  it('寄不到：晚一點再試，用同一個防重複代碼；錯誤裡沒有金鑰和信箱', async () => {
+  it('寄不到：晚一點再試，內容和防重複代碼都一樣，中間新來的、處理掉的都不影響；錯誤裡沒有金鑰和信箱', async () => {
     await add();
     const bad = post(500);
     const e = await sendInquiryNotice(setup(), bad.fetch).then(() => null, (x: Error) => x);
     expect(String(e)).toBe('InquiryMailError: status 500');
     expect(await sendInquiryNotice(setup(), bad.fetch), '還沒到再試的時間').toBe(0);
-    await admin("update inquiries set notice_after = now()");
+    const [first] = await rows();
+    await add();
+    await set(first!.id as string, 'deleted');
+    const due = () => admin('update inquiry_mails set after = now()');
+    await due();
     const ok = post();
     expect(await sendInquiryNotice(setup(), ok.fetch)).toBe(1);
+    expect(ok.sent[0]!.init.body).toBe(bad.sent[0]!.init.body);
     const code = (x: { init: RequestInit }) => (x.init.headers as Record<string, string>)['idempotency-key'];
     expect(code(ok.sent[0]!)).toBe(code(bad.sent[0]!));
     // 斷線也一樣
-    await admin('update inquiries set notified_at = null, notice_after = now()');
+    await admin("update inquiry_mails set sent_at = now() - interval '16 minutes'");
     await expect(sendInquiryNotice(setup(), (async () => { throw new Error(MAIL.key); }) as unknown as typeof fetch)).rejects.toThrow(/^network$/);
+    // 一直寄不到：超過 23 小時就併進下一封，不會漏掉
+    await add();
+    await admin("update inquiry_mails set created_at = now() - interval '23 hours', after = now() + interval '1 hour' where sent_at is null");
+    const late = post();
+    expect(await sendInquiryNotice(setup(), late.fetch)).toBe(2);
+    expect(code(late.sent[0]!)).not.toBe(code(ok.sent[0]!));
   });
 
-  it('結案、刪除、超過一天的不寄；同時跑兩次也只寄一封', async () => {
+  it('已經處理的不寄；同時跑兩次也只寄一封', async () => {
     const [a, b, c] = [await add(), await add(), await add()];
-    await set(a, 'closed'); await set(b, 'deleted');
-    await admin("update inquiries set created_at = now() - interval '25 hours' where id = $1", [c]);
+    await set(a, 'closed'); await set(b, 'deleted'); await set(c, 'contacted');
     const m = post();
     expect(await sendInquiryNotice(setup(), m.fetch)).toBe(0);
     await add();
@@ -255,7 +312,7 @@ describe('通知信', () => {
     expect(mailSetup('{')).toBe('bad');
     await expect(sendInquiryNotice(setup({}), m.fetch)).rejects.toThrow('setup');
     expect(m.sent).toEqual([]);
-    expect((await rows())[0]!.notice_tries).toBe(0);
+    expect(await admin('select id from inquiry_mails')).toEqual([]);
     for (const [e, want] of [[env(), 'none'], [setup({}), 'bad'], [setup(), 'ready']] as const) {
       const r = await app.request('/api/platform/alerts/inquiry-mail', { headers: { authorization: `Bearer ${staff.token}` } }, e);
       expect(await r.text()).toBe(JSON.stringify({ setup: want }));

@@ -172,7 +172,9 @@ export async function replayDeletions(query, list) {
     items += (await query(`delete from ${table} where id = any($1::uuid[]) returning id`, [(list?.items ?? []).filter((x) => x.kind === kind).map((x) => x.item)])).length;
   }
   // 洽詢：備份之後結案或刪除的，聯絡資料跟著備份回來了，照當時的狀態再清一次
+  // 還沒有洽詢功能時的舊備份：沒有這張表，也就沒有要清的
   let inquiries = 0;
-  for (const x of list?.inquiries ?? []) if ((await query('select app.inquiry_wipe($1, $2) as v', [x.id, x.status]))[0].v) inquiries += 1;
+  const [{ has }] = await query("select to_regclass('public.inquiries') is not null as has");
+  if (has) for (const x of list?.inquiries ?? []) if ((await query('select app.inquiry_wipe($1, $2) as v', [x.id, x.status]))[0].v) inquiries += 1;
   return { whole, personal, winners, items, inquiries };
 }

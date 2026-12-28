@@ -1331,15 +1331,16 @@ for (const width of [320, 375, 1366]) {
       { ...base1, id: 'q2', status: 'contacted', name: '小王', phone: '0912-345-678', event_date: null },
       { ...base1, id: 'q3', status: 'closed', name: null },
     ];
-    let down = false;
+    // half：處理成功、但重讀清單失敗
+    let down = false, half = false;
     const sent: unknown[] = [];
     await page.route('**/api/platform/**', (r) => {
       const path = new URL(r.request().url()).pathname.replace('/api/platform', '');
       if (path === '/overview') return r.fulfill({ json: { orgs: [], events: [], orders: [], tiers: [] } });
       if (path === '/alerts/inquiry-mail') return r.fulfill({ json: { setup: 'none' } });
-      if (path === '/inquiries') return r.fulfill({ json: { inquiries: rows } });
+      if (path === '/inquiries') return down ? r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } }) : r.fulfill({ json: { inquiries: rows, fresh: rows.filter((x) => x.status === 'new').length } });
       if (path.startsWith('/inquiries/')) {
-        if (down) return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
+        if (down && !half) return r.fulfill({ status: 503, json: { error: '系統忙碌中，請稍後再試。' } });
         const id = path.split('/')[2], { status } = r.request().postDataJSON() as { status: string };
         sent.push([id, status]);
         rows = status === 'deleted' ? rows.filter((x) => x.id !== id) : rows.map((x) => (x.id === id ? { ...x, status, ...(status === 'closed' ? { name: null, company: null, email: null, phone: null, message: null } : {}) } : x));
@@ -1368,11 +1369,13 @@ for (const width of [320, 375, 1366]) {
     await second.getByRole('button', { name: '確定結案' }).click();
     await expect(card.getByRole('alert')).toContainText('系統忙碌中');
     await expect(second).toBeVisible();
-    down = false;
+    half = true;
     await second.getByRole('button', { name: '結案…' }).click();
     await second.getByRole('button', { name: '確定結案' }).click();
     await expect(card.getByRole('status')).toContainText('已結案');
-    await expect(card).not.toContainText('小王');
+    await expect(card.getByRole('alert')).toContainText('系統忙碌中');
+    await expect(card, '重讀失敗，畫面上也不留個資').not.toContainText('小王');
+    down = false; half = false;
     await card.getByText('已結案（2）').click();
     await check('closed');
     await card.getByRole('button', { name: '標成已聯絡' }).click();

@@ -36,7 +36,7 @@ import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
-import { mailSetup, newTicket, readInquiry, readTicket, sourceKey, type Draft } from './inquiry.js';
+import { mailSetup, newTicket, readInquiry, readTicket, sourceKey, sourceOf, type Draft } from './inquiry.js';
 import { CONTACT } from './site/contact.js';
 import { contactPage, type ContactState } from './site/contact-page.js';
 import { recordError } from './errors.js';
@@ -3924,8 +3924,10 @@ auth.post('/platform/site-style', async (c) => {
 
 // 今日活動（AC-OPS-04）：今天的、開放報到的、進行中的活動，連線人數（問房間物件）與近 24 小時的錯誤數；最近的錯誤
 // 線上洽詢：結案和刪除都馬上清掉個資（資料庫函式做），每次處理都記在平台紀錄
-auth.get('/platform/inquiries', async (c) =>
-  noStore(c.json({ inquiries: await platformTx(c, (q) => q('select id, created_at, status, name, company, email, phone, people, event_date::text as event_date, message, notified from app.platform_inquiries()')) })));
+auth.get('/platform/inquiries', async (c) => {
+  const rows = await platformTx(c, (q) => q<{ fresh: number }>('select id, created_at, status, name, company, email, phone, people, event_date::text as event_date, message, notified, fresh from app.platform_inquiries()'));
+  return noStore(c.json({ inquiries: rows.map(({ fresh: _, ...r }) => r), fresh: rows[0]?.fresh ?? 0 }));
+});
 
 auth.post('/platform/inquiries/:id', async (c) => {
   const id = c.req.param('id');
@@ -4045,19 +4047,21 @@ app.post(CONTACT.href, async (c) => {
   const ticket = await readTicket(c.env.ROOM_SECRET, form.get('ticket') ?? '', now);
   const { value, errors } = readInquiry(draft, taipeiDay(0));
   // 沒送成的都回同一張表單，填過的照樣在。票還能用就用同一張：按第二次時還是同一筆
-  const again = async (status: 400 | 429 | 503, state: ContactState) => {
+  const again = async (status: 400 | 409 | 429 | 503, state: ContactState) => {
     const { style } = await siteState(c.env);
-    const next = ticket.state === 'ok' || ticket.state === 'wait' ? form.get('ticket')! : await newTicket(c.env.ROOM_SECRET, now, ticket.state === 'renew' ? ticket.id : undefined);
+    const next = status !== 409 && (ticket.state === 'ok' || ticket.state === 'wait') ? form.get('ticket')! : await newTicket(c.env.ROOM_SECRET, now, status !== 409 && ticket.state === 'renew' ? ticket.id : undefined);
     return noStore(await c.html(contactPage({ ...siteOf(c), index: false, style }, { ticket: next, draft, today: taipeiDay(0), ...state }), status, NO_INDEX));
   };
   if (!value) return again(400, { errors });
   // 看不見的那一格有填，多半是機器人。真人的瀏覽器自動填到時，那一格會清空，再按一次就好
   if (ticket.state !== 'ok' || form.get('more')) return again(400, { notice: '還沒送出，請再按一次「送出」。' });
-  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  const ip = sourceOf(c.req.header('cf-connecting-ip') ?? 'unknown');
   if (c.env.PAIR_LIMITER && !(await c.env.PAIR_LIMITER.limit({ key: `inquiry:${ip}` }).then((r) => r.success, () => true))) return again(429, { notice: '按得太快了，還沒送出。請等一分鐘再按一次。' });
   try {
-    await queryOnce(c.env, 'select app.inquiry_add($1, $2, $3, $4, $5, $6, $7::date, $8, $9)',
+    const [saved] = await queryOnce<{ ok: boolean }>(c.env, 'select app.inquiry_add($1, $2, $3, $4, $5, $6, $7::date, $8, $9) as ok',
       [ticket.id, value.name, value.company, value.email, value.phone, value.people, value.date, value.message, await sourceKey(c.env.ROOM_SECRET, ip)]);
+    // 送過之後按上一頁改內容再送：不能說「收到了」卻丟掉改過的。換一張新的，再按一次就是另一筆
+    if (!saved?.ok) return again(409, { notice: '這張表單之前已經送出，我們有收到。要補送現在這份內容，請再按一次「送出」。' });
   } catch (e) {
     if (/^fafa:inquiry_busy$/.test((e as Error).message)) return again(429, { notice: RULE_ERRORS.inquiry_busy![0] });
     await recordError(c.env, 'api', CONTACT.href, e);

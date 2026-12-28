@@ -10,6 +10,8 @@ export type Field = 'name' | 'company' | 'email' | 'phone' | 'people' | 'date' |
 export type Draft = Partial<Record<Field, string>>;
 export interface Inquiry { name: string; company: string | null; email: string | null; phone: string | null; people: number; date: string | null; message: string | null }
 
+// 不收 ?、&、%、#：接在 mailto: 後面會變成另外的收件人或內容
+const ADDRESS = /^[^\s@<>"(),;:?&%#]+@[^\s@<>"(),;:?&%#]+\.[^\s@<>"(),;:.?&%#]{2,}$/;
 /** 換成半形、拿掉看不見的控制字元（換行只有「想問的事」留著） */
 const plain = (v: string) => v.normalize('NFKC').replace(/\p{Cc}+/gu, ' ').trim();
 const lines = (v: string) => v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n]+/gu, ' ').trim();
@@ -23,7 +25,7 @@ export function readInquiry(draft: Draft, today: string): { value: Inquiry | nul
   else if (name.length > LIMITS.name) errors.name = `稱呼太長了，請縮短到 ${LIMITS.name} 字以內。`;
   if (company.length > LIMITS.company) errors.company = `公司名稱太長了，請縮短到 ${LIMITS.company} 字以內。`;
   if (!email && !phone) errors.email = 'Email 和電話請至少填一個，我們才聯絡得到你。';
-  if (email && (email.length > LIMITS.email || !/^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:.]{2,}$/.test(email))) errors.email = 'Email 的格式不對，請檢查有沒有打錯。';
+  if (email && (email.length > LIMITS.email || !ADDRESS.test(email))) errors.email = 'Email 的格式不對，請檢查有沒有打錯。';
   if (phone && (phone.length > LIMITS.phone || !/^[-+()#. 0-9]+$/.test(phone) || phone.replace(/\D/g, '').length < 6)) errors.phone = '電話的格式不對，請只填數字、空格和 + - ( ) #。';
   const count = /^[0-9]{1,5}$/.test(people) ? Number(people) : 0;
   if (count < 1) errors.people = '請填大約幾個人（1 到 99,999）。';
@@ -63,13 +65,22 @@ export async function readTicket(secret: string, ticket: string, now: number): P
   const age = now - Number(at);
   return { state: age < FASTEST_MS ? 'wait' : age > LONGEST_MS ? 'renew' : 'ok', id };
 }
+/** 算次數用的來源：IPv6 一戶就有整段 /64，只看前半段，換位址不算另一個來源 */
+export function sourceOf(ip: string): string {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1]!;
+  if (!ip.includes(':')) return ip;
+  const [head = '', tail] = ip.toLowerCase().split('::');
+  const a = head ? head.split(':') : [], b = tail ? tail.split(':') : [];
+  const all = tail === undefined ? a : [...a, ...Array<string>(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
+  return `${all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
 /** 來源位址只存加了密鑰的雜湊，1 天後清掉 */
 export const sourceKey = (secret: string, ip: string) => sign(secret, `inquiry-source:${ip}`);
 
 // 通知信 -----------------------------------------------------------------------
 // 設定是一個祕密設定 INQUIRY_MAIL（JSON：key、to、site，可加 from）。收件信箱和金鑰不進程式、網頁、回應、日誌。
 interface MailSetup { key: string; to: string; site: string; from: string }
-const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:.]{2,}$/;
 export function mailSetup(raw: string | undefined): MailSetup | 'none' | 'bad' {
   if (!raw) return 'none';
   try {
@@ -88,28 +99,29 @@ class InquiryMailError extends Error { override name = 'InquiryMailError'; }
 
 /**
  * 有還沒通知的洽詢就寄一封（每分鐘的排程叫用）。信裡只有幾筆、人數級距、後台連結。
- * 沒設定就什麼都不做；寄不到會丟錯誤，由資料庫排好的時間再試（app.inquiry_notices）。
- * 同一批重寄用同一個 Idempotency-Key：上次其實有寄到的話，寄信服務不會再寄一次。
+ * 沒設定就什麼都不做；寄不到會丟錯誤，由資料庫排好的時間再試（app.inquiry_notice）。
+ * 同一封重寄用同一個 Idempotency-Key：上次其實有寄到的話，寄信服務不會再寄一次。改過收件信箱或內容就算另一封。
  */
 export async function sendInquiryNotice(env: Env, send: typeof fetch = fetch): Promise<number> {
   const setup = mailSetup(env.INQUIRY_MAIL);
   if (setup === 'none') return 0;
   if (setup === 'bad') throw new InquiryMailError('setup');
-  const rows = await queryOnce<{ id: string; people: number }>(env, 'select id, people from app.inquiry_notices()', []);
-  if (!rows.length) return 0;
-  const ids = rows.map((r) => r.id).sort();
-  const bands = [...rows].sort((a, b) => a.id.localeCompare(b.id)).slice(0, 10).map((r) => `・${peopleBand(r.people)}`);
+  const [mail] = await queryOnce<{ id: string; people: number[] }>(env, 'select id, people from app.inquiry_notice()', []);
+  if (!mail) return 0;
+  const n = mail.people.length;
+  const bands = mail.people.slice(0, 10).map((p) => `・${peopleBand(p)}`);
   const test = env.DEPLOY_ENV === 'production' ? '' : '【測試環境】';
-  const text = [`官網有 ${rows.length} 筆新洽詢。`, ...bands, ...(rows.length > 10 ? [`・另外 ${rows.length - 10} 筆`] : []), '', '聯絡方式和內容請到平台後台的「洽詢」看：', `${setup.site}/app/platform`].join('\n');
+  const text = [`官網有 ${n} 筆新洽詢。`, ...bands, ...(n > 10 ? [`・另外 ${n - 10} 筆`] : []), '', '聯絡方式和內容請到平台後台的「洽詢」看：', `${setup.site}/app/platform`].join('\n');
+  const body = JSON.stringify({ from: `發發互動 <${setup.from}>`, to: [setup.to], subject: `${test}有新洽詢（${n} 筆）`, text });
   const res = await send('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { authorization: `Bearer ${setup.key}`, 'content-type': 'application/json', 'idempotency-key': `inquiry-${hex(await crypto.subtle.digest('SHA-256', enc.encode(ids.join(','))))}` },
-    body: JSON.stringify({ from: `發發互動 <${setup.from}>`, to: [setup.to], subject: `${test}有新洽詢（${rows.length} 筆）`, text }),
+    headers: { authorization: `Bearer ${setup.key}`, 'content-type': 'application/json', 'idempotency-key': `inquiry-${mail.id}-${hex(await crypto.subtle.digest('SHA-256', enc.encode(body))).slice(0, 16)}` },
+    body,
     redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
   await res?.body?.cancel().catch(() => undefined);
   if (!res?.ok) throw new InquiryMailError(res ? `status ${res.status}` : 'network');
-  await queryOnce(env, 'select app.inquiry_noticed($1::uuid[])', [ids]);
-  return rows.length;
+  await queryOnce(env, 'select app.inquiry_noticed($1)', [mail.id]);
+  return n;
 }

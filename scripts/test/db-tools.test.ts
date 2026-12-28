@@ -19,7 +19,7 @@ import { backupName, FORMAT, outputDir, readBackup } from '../ops/backup.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { localMigrations, planMigrations, rollbackRisks, sourceId } from '../ops/database.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
-import { parseDeletions } from '../ops/deletions.mjs';
+import { parseDeletions, replayDeletions } from '../ops/deletions.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
 import { expandPath, plainError, redact, writeNew } from '../ops/io.mjs';
 // @ts-expect-error 腳本是 .mjs，沒有型別
@@ -457,6 +457,20 @@ describe('還原後的確認', () => {
 });
 
 describe('刪除清單', () => {
+  it('備份比洽詢功能還早：沒有那張表就跳過，不會讓整個還原失敗；有那張表時照清', async () => {
+    const run = async (has: boolean) => {
+      const wiped: unknown[] = [];
+      const r = await replayDeletions(async (t: string, v?: unknown[]) => {
+        if (t.includes("to_regclass('public.inquiries')")) return [{ has }];
+        if (t.includes('app.inquiry_wipe')) { wiped.push(v); return [{ v: true }]; }
+        return [];
+      }, { inquiries: [{ id: E(9), status: 'closed' }] });
+      return [r.inquiries, wiped];
+    };
+    expect(await run(false)).toEqual([0, []]);
+    expect(await run(true)).toEqual([1, [[E(9), 'closed']]]);
+  });
+
   const body = () => ({
     format: 'fafa-deletions-5', environment: 'production', source: SOURCE, exportedAt: AT,
     deletions: [{ id: '3', event_id: E(1), kind: 'event_data', at: '2027-01-19T05:00:00.000000Z' }, { id: '5', event_id: E(2), kind: 'trial', at: '2027-01-19T06:00:00.000000Z' }] as Record<string, unknown>[],
