@@ -42,7 +42,7 @@ export function readInquiry(draft: Draft, today: string): { value: Inquiry | nul
 
 // 表單的簽章 -------------------------------------------------------------------
 // 每次打開表單發一張：編號（同一張重送只算一筆）、發出的時間、簽章。沒開過表單就直接送的、一打開就送的，都要再按一次。
-const FASTEST_MS = 2_000;
+export const FASTEST_MS = 2_000;
 const LONGEST_MS = 12 * 3_600_000;
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');

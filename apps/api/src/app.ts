@@ -36,7 +36,7 @@ import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
-import { mailSetup, newTicket, readInquiry, readTicket, sourceKey, sourceOf, type Draft } from './inquiry.js';
+import { FASTEST_MS, mailSetup, newTicket, readInquiry, readTicket, sourceKey, sourceOf, type Draft } from './inquiry.js';
 import { CONTACT } from './site/contact.js';
 import { contactPage, type ContactState } from './site/contact-page.js';
 import { recordError } from './errors.js';
@@ -4049,7 +4049,9 @@ app.post(CONTACT.href, async (c) => {
   // 沒送成的都回同一張表單，填過的照樣在。票還能用就用同一張：按第二次時還是同一筆
   const again = async (status: 400 | 409 | 429 | 503, state: ContactState) => {
     const { style } = await siteState(c.env);
-    const next = status !== 409 && (ticket.state === 'ok' || ticket.state === 'wait') ? form.get('ticket')! : await newTicket(c.env.ROOM_SECRET, now, status !== 409 && ticket.state === 'renew' ? ticket.id : undefined);
+    const next = status !== 409 && (ticket.state === 'ok' || ticket.state === 'wait') ? form.get('ticket')! : await (ticket.state === 'bad' ? newTicket(c.env.ROOM_SECRET, now)
+        // 請他再按一次的：本來那張已經等夠久了，馬上按也要送得出去
+        : newTicket(c.env.ROOM_SECRET, now - FASTEST_MS, status === 409 ? undefined : ticket.id));
     return noStore(await c.html(contactPage({ ...siteOf(c), index: false, style }, { ticket: next, draft, today: taipeiDay(0), ...state }), status, NO_INDEX));
   };
   if (!value) return again(400, { errors });

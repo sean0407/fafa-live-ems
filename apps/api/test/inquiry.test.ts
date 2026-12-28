@@ -117,6 +117,7 @@ describe('官網表單', () => {
     const renewed = /name="ticket" value="([^"]+)"/.exec((await send({ ...good, ticket: old })).text)![1]!;
     expect(renewed.split('.')[0]).toBe(old.split('.')[0]);
     expect(renewed).not.toBe(old);
+    expect((await send({ ...good, ticket: renewed })).status).toBe(303);
   });
 
   it('大量送出：同一個來源每小時 5 筆，全站每小時 200 筆；擋下時填過的還在；同時送也守得住', async () => {
@@ -150,7 +151,8 @@ describe('官網表單', () => {
     const next = /name="ticket" value="([^"]+)"/.exec(r.text)![1]!;
     expect(next.split('.')[0]).not.toBe(t.split('.')[0]);
     expect((await rows()).map((x) => x.phone)).toEqual([PHONE]);
-    expect((await send({ ...good, phone: '0900-000-111', ticket: await ticket(next.split('.')[0]) })).status).toBe(303);
+    // 照提示馬上再按一次
+    expect((await send({ ...good, phone: '0900-000-111', ticket: next })).status).toBe(303);
     expect((await rows()).map((x) => x.phone)).toEqual([PHONE, '0900-000-111']);
   });
 
