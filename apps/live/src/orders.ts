@@ -1,8 +1,32 @@
 import { byOrder } from '@fafa/ui/reorder';
 import { hostPost } from './token';
 
+/** 一份清單離線時換的順序：ids 是要的順序，was 是第一次換之前的（用來看這段期間別人有沒有也換過） */
+export interface LocalOrder { ids: string[]; was: string[]; /** 別人也換過，等操作的人選 */ clash?: true; /** 選了用這台的 */ mine?: true }
 /** 離線時改過、還沒送給伺服器的順序 */
-export interface LocalOrders { intros?: string[]; prizes?: string[]; quizzes?: Record<string, string[]> }
+export interface LocalOrders { intros?: LocalOrder; prizes?: LocalOrder; quizzes?: Record<string, LocalOrder> }
+/** 一份清單在哪裡：出場、獎項，或哪一份題庫 */
+export type OrderOf = 'intros' | 'prizes' | { quiz: string };
+
+const get = (o: LocalOrders | undefined, of: OrderOf) => (typeof of === 'string' ? o?.[of] : o?.quizzes?.[of.quiz]);
+/** 換掉（null 是拿掉）其中一份；都空了回 undefined */
+function put(o: LocalOrders | undefined, of: OrderOf, v: LocalOrder | null): LocalOrders | undefined {
+  const out: LocalOrders = { ...o };
+  if (typeof of === 'string') { if (v) out[of] = v; else delete out[of]; } else {
+    const quizzes = { ...out.quizzes };
+    if (v) quizzes[of.quiz] = v; else delete quizzes[of.quiz];
+    if (Object.keys(quizzes).length > 0) out.quizzes = quizzes; else delete out.quizzes;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+export const allOrders = (o: LocalOrders | undefined): OrderOf[] => [...(['intros', 'prizes'] as const).filter((k) => o?.[k]), ...Object.keys(o?.quizzes ?? {}).map((quiz) => ({ quiz }))];
+/** 離線時換了一次：第一次換的時候記下原本的順序 */
+export const noteOrder = (o: LocalOrders | undefined, of: OrderOf, ids: string[], was: string[]) => put(o, of, { ids, was: get(o, of)?.was ?? was });
+/** 線上又排過、或選了用後台的：這台等著送的那一份作廢 */
+export const dropOrder = (o: LocalOrders | undefined, of: OrderOf) => put(o, of, null);
+/** 選了用這台的 */
+export const forceOrder = (o: LocalOrders | undefined, of: OrderOf) => { const v = get(o, of); return v ? put(o, of, { ids: v.ids, was: v.was, mine: true }) : o; };
+export const clashes = (o: LocalOrders | undefined) => allOrders(o).filter((of) => get(o, of)!.clash);
 
 export interface BankQuestion { id?: string; kind: 'single' | 'truefalse'; text: string; options: string[]; answer: number; limit: number; points: 'standard' | 'double' | 'none'; image: string | null }
 export interface Bank { id: string; name: string; version: number; questions: BankQuestion[] }
@@ -12,51 +36,53 @@ export const getBanks = async (eventId: string): Promise<Bank[]> => (await hostP
 export const putBank = async (eventId: string, bank: Bank, questions: BankQuestion[]): Promise<Bank[]> =>
   (await hostPost<{ quizzes: Bank[] }>(`/events/${eventId}/quizzes/${bank.id}/questions`, { version: bank.version, questions: questions.map(({ image, ...q }) => q) }, 'PUT')).quizzes;
 
-const sameOrder = (a: readonly { id: string }[], b: readonly { id: string }[]) => a.every((x, i) => x.id === b[i]?.id);
-/** 伺服器明白說不行、再送也一樣（活動結束、被刪掉）：這一筆不必再留。連不上、題庫正在用、剛好有人改過的要再送。 */
-const hopeless = (e: unknown) => { const { status, code } = e as { status?: number; code?: string }; return status === 404 || status === 403 || code === 'event_closed'; };
+/** 兩邊都有的那幾項，前後順序一不一樣 */
+function sameWay(a: readonly string[], b: readonly string[]) {
+  const inA = new Set(a), inB = new Set(b);
+  return a.filter((x) => inB.has(x)).join() === b.filter((x) => inA.has(x)).join();
+}
+/** 再送也一樣不行（沒有權限、活動結束或刪掉、題庫刪掉）：不必再留。其他的（連不上、題庫正在用、清單剛好變了）要再送。 */
+const hopeless = (e: unknown) => { const { status, code } = e as { status?: number; code?: string }; return status === 403 || ['event_closed', 'event_not_found', 'quiz_not_found'].includes(code ?? ''); };
 
 /**
  * 回到線上後補傳離線時改的順序。先讀伺服器現在的清單再排：這段期間別人新增的接在後面，刪掉的不會回來。
- * 回傳還沒送成的（下次再送）；全部送好是 null。
+ * 別人也換過順序、又和這台要的不一樣：不蓋掉，標成 clash，讓操作的人選。
+ * 回傳還沒送成的；全部送好是 undefined。
  */
-export async function sendOrders(eventId: string, orders: LocalOrders): Promise<LocalOrders | null> {
-  const left: LocalOrders = {};
+export async function sendOrders(eventId: string, orders: LocalOrders): Promise<LocalOrders | undefined> {
+  let left: LocalOrders | undefined;
   const base = `/events/${eventId}`;
-  for (const kind of ['intros', 'prizes'] as const) {
-    const ids = orders[kind];
-    if (!ids) continue;
+  const send = async (of: OrderOf, now: { id: string }[], save: (to: { id: string }[]) => Promise<unknown>) => {
+    const o = get(orders, of)!;
+    const ids = now.map((x) => x.id);
+    if (sameWay(ids, o.ids)) return;
+    if (!o.mine && !sameWay(ids, o.was)) { left = put(left, of, { ...o, clash: true }); return; }
+    await save(byOrder(now, o.ids));
+  };
+  for (const of of allOrders(orders)) {
+    const o = get(orders, of)!;
+    if (o.clash) { left = put(left, of, o); continue; }
     try {
-      const now = (await hostPost<Record<typeof kind, { id: string }[]>>(`${base}/${kind}`, undefined, 'GET'))[kind];
-      const to = byOrder(now, ids);
-      if (!sameOrder(now, to)) await hostPost(`${base}/${kind}/order`, { ids: to.map((x) => x.id) }, 'PUT');
-    } catch (e) { if (!hopeless(e)) left[kind] = ids; }
+      if (typeof of === 'string') {
+        const now = (await hostPost<Record<typeof of, { id: string }[]>>(`${base}/${of}`, undefined, 'GET'))[of];
+        await send(of, now, (to) => hostPost(`${base}/${of}/order`, { ids: to.map((x) => x.id) }, 'PUT'));
+      } else {
+        const bank = (await getBanks(eventId)).find((z) => z.id === of.quiz);
+        if (bank) await send(of, bank.questions.map((q) => ({ ...q, id: q.id ?? '' })), (to) => putBank(eventId, bank, to as BankQuestion[]));
+      }
+    } catch (e) { if (!hopeless(e)) left = put(left, of, o); }
   }
-  const quizzes = Object.entries(orders.quizzes ?? {});
-  if (quizzes.length > 0) {
-    const keep: Record<string, string[]> = {};
-    let banks: Bank[] | null = null;
-    try { banks = await getBanks(eventId); } catch (e) { if (hopeless(e)) banks = []; }
-    for (const [id, ids] of quizzes) {
-      const bank = banks?.find((z) => z.id === id);
-      if (banks && !bank) continue;
-      if (!bank) { keep[id] = ids; continue; }
-      const now = bank.questions.map((q) => ({ ...q, id: q.id ?? '' }));
-      const to = byOrder(now, ids);
-      if (sameOrder(now, to)) continue;
-      try { banks = await putBank(eventId, bank, to); } catch (e) { if (!hopeless(e)) keep[id] = ids; }
-    }
-    if (Object.keys(keep).length > 0) left.quizzes = keep;
-  }
-  return Object.keys(left).length > 0 ? left : null;
+  return left;
 }
 
-/** 送出的期間又改了別的：只拿掉已經送好的那幾筆 */
-export function ordersLeft(now: LocalOrders | undefined, sent: LocalOrders, left: LocalOrders | null): LocalOrders | undefined {
-  if (!now) return undefined;
-  const out: LocalOrders = {};
-  for (const kind of ['intros', 'prizes'] as const) if (now[kind] && (now[kind] !== sent[kind] && now[kind]!.join() !== sent[kind]?.join() || left?.[kind])) out[kind] = now[kind];
-  const quizzes = Object.fromEntries(Object.entries(now.quizzes ?? {}).filter(([id, ids]) => ids.join() !== sent.quizzes?.[id]?.join() || left?.quizzes?.[id]));
-  if (Object.keys(quizzes).length > 0) out.quizzes = quizzes;
-  return Object.keys(out).length > 0 ? out : undefined;
+/** 送完之後這台還要留什麼：送的期間又改過的照新的留，其他的換成還沒送成的那幾份 */
+export function ordersLeft(now: LocalOrders | undefined, sent: LocalOrders, left: LocalOrders | undefined): LocalOrders | undefined {
+  let out: LocalOrders | undefined;
+  for (const of of allOrders(now)) {
+    const v = get(now, of)!;
+    const same = JSON.stringify(v) === JSON.stringify(get(sent, of));
+    const keep = same ? get(left, of) : v;
+    if (keep) out = put(out, of, keep);
+  }
+  return out;
 }

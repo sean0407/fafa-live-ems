@@ -108,7 +108,7 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
     return next;
   };
   // 題目照這台離線時改過的順序（進行中的那一場用開始時記下來的，不受影響）
-  const quizzesOf = (local: LocalEvent) => (local.pack.quizzes as unknown as BaseQuiz[]).map((z) => { const ids = local.orders?.quizzes?.[z.id]; return ids ? { ...z, questions: byOrder(z.questions as { id: string }[], ids) as typeof z.questions } : z; });
+  const quizzesOf = (local: LocalEvent) => (local.pack.quizzes as unknown as BaseQuiz[]).map((z) => { const ids = local.orders?.quizzes?.[z.id]?.ids; return ids ? { ...z, questions: byOrder(z.questions as { id: string }[], ids) as typeof z.questions } : z; });
   /** 寫進紀錄與備份檔的裝置代號：不是裝置編號本身（那是認主控用的通行碼） */
   const tag = controlDeviceTag(o.eventId, o.device);
   /** 舞台動畫用的名字：每一輪取一次，不寫進紀錄 */
@@ -168,7 +168,7 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       case 'draw/board':
         return {
           epoch: o.epoch(), status: base.status, pending: pendingDraw(s)?.id ?? null,
-          prizes: byOrder(s.prizes.filter((p) => p.kind === 'normal' || p.kind === 'bonus'), snap.local.orders?.prizes).map((p) => boardPrize(s, p)),
+          prizes: byOrder(s.prizes.filter((p) => p.kind === 'normal' || p.kind === 'bonus'), snap.local.orders?.prizes?.ids).map((p) => boardPrize(s, p)),
         };
       case 'draw/select': {
         if (b.prize === null) {

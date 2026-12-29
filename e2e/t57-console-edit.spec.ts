@@ -187,6 +187,81 @@ test('問答進行中：出過的鎖著，還沒出的可以改、可以換順�
   await expect(page.getByTestId('question-form').getByRole('alert')).toContainText('已經出過了');
 });
 
+test('審查回歸：換順序還在存就改題目、加題，前一次存的不會被蓋掉（題庫、進行中都是）', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await open(page);
+  await openTab(page, 'quiz');
+  for (const live of [false, true]) {
+    if (live) { await page.getByTestId('quiz-start').click(); await expect(page.getByTestId('quiz-main')).toBeEnabled(); }
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route(live ? '**/quiz/edit' : /\/quizzes\/[^/]+\/questions$/, async (r) => { await held; await r.fallback(); }, { times: 1 });
+    await page.getByTestId('quiz-bank').locator('summary').click();
+    const first = live ? '第二題的題目' : '第一題的題目';
+    await expect(page.getByTestId('con-question').first()).toContainText(first);
+    await page.getByTestId('question-sort').click();
+    await page.getByRole('button', { name: '第 1 題 往後移' }).click();
+    await page.getByTestId('question-sort').click();
+    await page.getByRole('button', { name: '修改第 5 題' }).click();
+    await page.getByLabel('第 5 題的題目').fill(live ? '進行中改的' : '題庫改的');
+    await page.getByRole('button', { name: '儲存這一題' }).click();
+    release();
+    await expect(page.getByTestId('question-form')).toHaveCount(0);
+    expect(fake.room.saves.at(-1)).toBe(live ? 'game:第一題的題目|第二題的題目|第三題的題目|第四題的題目|進行中改的' : 'bank:第二題的題目|第一題的題目|第三題的題目|第四題的題目|題庫改的');
+  }
+});
+
+test('審查回歸：離線時這台和後台都換過順序，回線後不默默蓋掉，讓人選', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const fake = await open(page, { intros: 3 });
+  await goOffline(page);
+  await openTab(page, 'intro');
+  await page.getByTestId('intro-sort').click();
+  await page.getByRole('button', { name: '勁舞社 往前移' }).click();
+  await openTab(page, 'draw');
+  await page.getByTestId('prize-sort').click();
+  await page.getByRole('button', { name: '頭獎 旅遊券 往前移' }).click();
+  await page.waitForTimeout(300);
+  fake.room.intros.reverse();
+  await openTab(page, 'gear');
+  await page.getByTestId('offline-leave').click();
+  const sure = page.getByTestId('offline-leave-confirm');
+  if (await sure.count()) await sure.click();
+  const ask = page.getByTestId('order-clash');
+  await expect(ask).toContainText('出場的順序這台換過，後台也換過');
+  await expect.poll(() => fake.room.saves).toEqual(['prizes:三獎 氣炸鍋|頭獎 旅遊券|二獎 雙人來回機票']);
+  await expectMobileLayoutOk(page);
+  await shot(page, 'order-clash-320');
+  await page.reload();
+  await ask.getByRole('button', { name: '用這台的順序' }).click();
+  await expect.poll(() => fake.room.saves.at(-1)).toBe('intros:勁舞社|王小明|林美華');
+  await expect(ask).toHaveCount(0);
+});
+
+test('審查回歸：順序沒存進這台電腦，要說出來，不能看起來像存好了', async ({ page }) => {
+  await open(page);
+  await goOffline(page);
+  await openTab(page, 'draw');
+  await page.getByTestId('prize-sort').click();
+  await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('滿了', 'QuotaExceededError'); }; });
+  await page.getByRole('button', { name: '頭獎 旅遊券 往前移' }).click();
+  await expect(page.getByText('順序沒有存成：這台電腦沒有存到')).toBeVisible();
+  await expect.poll(() => shownOrder(page.getByTestId('draw-prizes').locator('li'), 'strong')).toEqual(['三獎 氣炸鍋', '二獎 雙人來回機票', '頭獎 旅遊券']);
+});
+
+test('審查回歸：上一步欠的「重送到舞台」，只加到清單之後還在', async ({ page }) => {
+  await open(page);
+  await page.route('**/draw/select', (r) => r.fulfill({ json: { view: null, stage: false } }), { times: 1 });
+  await page.getByTestId('draw-next').click();
+  const again = page.getByRole('button', { name: '重送到舞台' });
+  await expect(again.first()).toBeVisible();
+  await page.getByTestId('draw-bonus-open').click();
+  await page.getByTestId('draw-bonus-form').getByLabel('獎項名稱').fill('加碼');
+  await page.getByTestId('draw-bonus-quiet').click();
+  await expect(page.getByTestId('draw-prizes')).toContainText('加碼');
+  await expect(again.first()).toBeVisible();
+});
+
 test('離線時換的順序：重新整理還在；回到線上後補傳', async ({ page }) => {
   const fake = await open(page, { intros: 3 });
   await goOffline(page);

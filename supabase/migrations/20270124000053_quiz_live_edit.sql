@@ -3,21 +3,27 @@
 -- * app.quiz_game_edit：只改這一場抄下來的那一份，題庫不動。已經出過的題目（前 p_fixed 題）一個字都不能變，
 --   作答與計分紀錄用題號對，換掉會對不起來。由房間物件在問答佇列裡呼叫，和「下一題」不會同時發生。
 --   執行前在同一筆交易確認主控沒有換人、沒有切到離線（app.room_gate）。
+-- * p_before 是房間手上的題目，和資料庫的不一樣就不改。p_settle：上一次送出後沒等到回應，房間補做同一次修改；
+--   主控權在第一次送的時候確認過，這時不再確認（資料庫可能早就存了，兩邊要一樣）。
 -- * 舞台模式的進度（team_state）裡也記著總題數，一起換。
 --
 -- 上線順序：先套用這個 migration，再部署 API 與前端。
--- 回滾（先回滾前端與 API）：drop function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb);
+-- 回滾（先回滾前端與 API）：drop function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb, jsonb, boolean);
 
-create function app.quiz_game_edit(p_event uuid, p_epoch integer, p_user uuid, p_game uuid, p_fixed integer, p_questions jsonb, p_state jsonb) returns boolean
+create function app.quiz_game_edit(p_event uuid, p_epoch integer, p_user uuid, p_game uuid, p_fixed integer, p_before jsonb, p_questions jsonb, p_state jsonb, p_settle boolean) returns boolean
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   g public.quiz_games;
   i integer;
 begin
-  perform app.room_gate(p_event, p_epoch);
+  if not p_settle then perform app.room_gate(p_event, p_epoch); end if;
   select * into g from public.quiz_games q where q.id = p_game and q.event_id = p_event for update;
   if not found then raise exception 'fafa:quiz_not_found'; end if;
   if g.status <> 'running' then raise exception 'fafa:quiz_state'; end if;
+  -- 同一份再送一次：上次其實存好了
+  if g.questions = p_questions then return true; end if;
+  -- 晚到的舊請求、或房間手上的不是最新的：不能蓋掉
+  if g.questions is distinct from p_before then raise exception 'fafa:quiz_state'; end if;
   if p_fixed is null or p_fixed < 0 or p_fixed > jsonb_array_length(g.questions) or jsonb_typeof(p_questions) is distinct from 'array'
      or jsonb_array_length(p_questions) not between greatest(p_fixed, 1) and 100 then raise exception 'fafa:bad_question'; end if;
   for i in 0 .. p_fixed - 1 loop
@@ -31,5 +37,5 @@ begin
   return true;
 end $$;
 
-revoke all on function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb) from public, anon, authenticated;
-grant execute on function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb) to fafa_app;
+revoke all on function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb, jsonb, boolean) from public, anon, authenticated;
+grant execute on function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb, jsonb, boolean) to fafa_app;

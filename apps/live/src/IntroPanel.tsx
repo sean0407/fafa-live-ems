@@ -54,7 +54,7 @@ export function useIntroSeen(eventId: string, list: StageIntro[], on: string | n
  * 控台的「出場」分頁（AC-ENT-01、03）：預覽的是下一位；清單照後台排的順序，點一位就換成預覽那一位。
  * 臨時多一位、名字要改：這裡就能新增、修改（AC-ENT-02）；沒拿到主控的控台也可以，但放不放上大螢幕由主控決定。
  */
-export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventId, online, changed, saveOrder }: { show: boolean; eventId: string; /** 連著房間才能新增、修改 */ online: boolean; /** 存好了：重新讀清單 */ changed: () => void; /** 換順序；null 是現在不能換 */ saveOrder: ((ids: string[]) => Promise<void>) | null; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void; /** 存在這台電腦的出場影片 */ clips: MediaShelf }) {
+export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventId, online, changed, saveOrder }: { show: boolean; eventId: string; /** 連著房間才能新增、修改 */ online: boolean; /** 存好了：重新讀清單 */ changed: () => void; /** 換順序；null 是現在不能換 */ saveOrder: ((ids: string[], was: string[]) => Promise<void>) | null; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void; /** 存在這台電腦的出場影片 */ clips: MediaShelf }) {
   const next = nextIntro(list, seen);
   /** 清單上點了要預覽的那一位；沒點就是下一位。播出去之後回到「下一位」 */
   const [chosen, setChosen] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   const [trouble, setTrouble] = useState('');
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const sort = useSort(list.map((i) => i.id), async (ids) => { await saveOrder?.(ids); });
+  const sort = useSort(list.map((i) => i.id), async (ids, was) => { await saveOrder?.(ids, was); });
   /** 表單關掉後，鍵盤的位置還給原本按的那一顆 */
   const from = useRef<string | null>(null);
   useEffect(() => {

@@ -12,7 +12,7 @@ import { deviceOs, HOST_QUIET_MS, keepLeft, mergeDevices, roomDevice, type RoomD
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
-import { boardOf, clearRank, currentGame, editRest, fixedCount, resizeTeam, type GameQuestion, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
+import { boardOf, clearRank, currentGame, editRest, fixedCount, questionsRev, resizeTeam, type GameQuestion, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
 
 const FANOUT_TIMEOUT_MS = 3_000;
 /** 報到人數有變時等這麼久再向資料庫問一次：尖峰時每秒幾十筆報到，合起來只問幾次（歡迎牆 2 秒內更新，AC-CHK-06）。 */
@@ -100,8 +100,8 @@ export interface RoomSnapshot {
 
 export type QuizCommandResult = { ok: true; view: QuizView } | { ok: false; error: 'stale' | 'bad_state' | 'no_game' | 'control_lost' | 'event_offline'; view?: QuizView };
 export type QuizShowResult = { ok: true; view: QuizView } | { ok: false; error: 'bad_state' | 'no_game' | 'control_lost' | 'event_offline' | 'table_clash' | 'draw_pending' };
-export type QuizQuestions = { questions: GameQuestion[]; fixed: number | null };
-export type QuizEditResult = ({ ok: true } & QuizQuestions) | { ok: false; error: 'stale' | 'bad_state' | 'bad_question' | 'no_game' | 'control_lost' | 'event_offline' };
+export type QuizQuestions = { questions: GameQuestion[]; fixed: number | null; /** 這一版的記號：改題時要帶回來 */ rev: string };
+export type QuizEditResult = ({ ok: true } & QuizQuestions) | { ok: false; error: 'stale' | 'changed' | /** 資料庫的進度和房間對不上 */ 'behind' | 'bad_state' | 'bad_question' | 'no_game' | 'control_lost' | 'event_offline' };
 export type QuizStartResult = { ok: true; game: string } | { ok: false; code: string };
 export type TeamCommandResult =
   | { ok: true; view: TeamView }
@@ -842,12 +842,15 @@ export class EventRoom extends DurableObject<Env> {
    * 控台的指令（API 已經確認過成員資格與主控權）。step 是控台看到的編號，對不上就不做（連點兩下只算一次）。
    * 回傳控台該看到的最新狀態。
    */
-  quizCommand(eventId: string, game: string, cmd: QuizCommand, step: number, epoch: number): Promise<QuizCommandResult> {
+  quizCommand(eventId: string, game: string, cmd: QuizCommand, step: number, epoch: number, total?: number): Promise<QuizCommandResult> {
     return this.queueQuiz(async () => {
       const state = await this.load();
       const rq = state?.eventId === eventId ? state.quiz : null;
       if (!state || !rq || rq.game !== game) return { ok: false, error: 'no_game' } as const;
       const view = () => quizView(state.quiz!, eventId, 'console', this.answeredCount(state.quiz!), this.phonesNowOf(state.quiz!));
+      await this.settleEdit(state, rq);
+      // 剛加了題或刪了題：「頒獎台」會變成「出第 N 題」，照舊畫面按的不算
+      if (total !== undefined && total !== rq.flow.total) return { ok: false, error: 'stale', view: view() } as const;
       // 進頒獎台時決定要揭曉哪幾個名次（完整排名裡有人的第 1 到 3 名）
       const next = applyCommand(rq.flow, cmd, step, Date.now(), podiumTiers((rq.podium ?? rq.board ?? []).map((r) => r.r)));
       if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
@@ -884,46 +887,73 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 這一場現在的題目（含正解，只給主控的控台）與已經出過幾題。 */
-  async quizQuestions(eventId: string, game: string): Promise<QuizQuestions | null> {
-    const s = await this.load();
-    const g = s?.eventId === eventId ? [s.quiz, s.team].find((x) => x?.game === game) : null;
-    return g ? { questions: g.questions, fixed: fixedCount(g.flow) } : null;
+  quizQuestions(eventId: string, game: string): Promise<QuizQuestions | null> {
+    return this.queueQuiz(async () => {
+      const s = await this.load();
+      const g = s?.eventId === eventId ? [s.quiz, s.team].find((x) => x?.game === game) : null;
+      if (!s || !g) return null;
+      await this.settleEdit(s, g);
+      return { questions: g.questions, fixed: fixedCount(g.flow), rev: questionsRev(g.questions) };
+    });
   }
 
   /**
    * 問答進行中改還沒出的題目（API 已經確認過成員資格與主控權，題目也檢查過）。
-   * 在問答佇列裡做，不會和「下一題」同時發生；先寫資料庫，成功了才換房間的。大螢幕與手機的畫面不動，只有總題數會變。
+   * 在問答佇列裡做，不會和「下一題」同時發生；資料庫成功了才換房間的。大螢幕與手機的畫面不動，只有總題數會變。
+   * rev 是控台手上那一版的記號：對不上（剛存過別的、另一個視窗改過）就不收，免得拿舊的清單蓋掉新的。
    */
-  quizEdit(eventId: string, game: string, fixed: number, rest: Question[], user: string, epoch: number): Promise<QuizEditResult> {
+  quizEdit(eventId: string, game: string, fixed: number, rest: Question[], user: string, epoch: number, rev: string): Promise<QuizEditResult> {
     return this.queueQuiz(async () => {
       const state = await this.load();
-      const solo = state?.eventId === eventId && state.quiz?.game === game ? state.quiz : null;
-      const team = state?.eventId === eventId && state.team?.game === game ? state.team : null;
-      const g = solo ?? team;
+      const g = state?.eventId === eventId ? [state.quiz, state.team].find((x) => x?.game === game) : null;
       if (!state || !g) return { ok: false, error: 'no_game' } as const;
+      await this.settleEdit(state, g);
       const next = editRest(g.questions, g.flow, fixed, rest, () => crypto.randomUUID());
+      if (next !== 'stale' && next !== 'bad_state' && questionsRev(g.questions) !== rev) return { ok: false, error: 'changed' } as const;
       if (typeof next === 'string') return { ok: false, error: next } as const;
-      const flow = team ? resizeTeam(team.flow, next.length) : null;
-      try {
-        const blocked = await this.roomGate(eventId, epoch, 'select app.quiz_game_edit($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb) as v', [user, game, fixed, JSON.stringify(next), flow ? JSON.stringify(flow) : null]);
-        if (blocked) return { ok: false, error: blocked } as const;
-      } catch (e) {
-        const code = /fafa:(quiz_state|quiz_not_found|bad_question)/.exec(String((e as Error)?.message ?? e))?.[1];
-        if (code === 'quiz_state') return { ok: false, error: 'bad_state' } as const;
-        if (code === 'quiz_not_found') return { ok: false, error: 'no_game' } as const;
-        if (code === 'bad_question') return { ok: false, error: code } as const;
-        throw e;
-      }
-      // 從這裡到寫入之間不能再有任何等待：計時的那一邊會換掉 flow
-      g.questions = next;
-      if (team) team.flow = flow!;
-      else solo!.flow = { ...solo!.flow, total: next.length };
-      state.seq += 1;
+      // 先記下要改成什麼再寫資料庫：沒等到回應、或房間剛好重啟，下一個動作之前會先把這一次做完（settleEdit）
+      g.edit = { questions: next, fixed, user, epoch };
       await this.ctx.storage.put('state', state);
-      if (team) this.sendTeamLocal(state);
-      else this.sendQuizLocal(state);
-      return { ok: true, questions: next, fixed } as const;
+      const refused = await this.saveEdit(state, g, false);
+      return refused ? { ok: false, error: refused } as const : { ok: true, questions: next, fixed, rev: questionsRev(next) } as const;
     });
+  }
+
+  /** 上一次改題沒有等到資料庫的回應：先做完它，房間和資料庫的題目才會一樣。資料庫還是連不上就丟出去，不往下走。 */
+  private async settleEdit(state: RoomState, g: RoomQuiz | RoomTeam): Promise<void> {
+    if (g.edit) await this.saveEdit(state, g, true);
+  }
+
+  /**
+   * 把 g.edit 寫進資料庫，成功了換掉房間的題目。回傳資料庫明白拒絕的原因；不知道成功沒有就丟出去，g.edit 留著。
+   * settle：補做上一次的。那時已經確認過主控權，現在換人了也要做完（資料庫可能早就存了）。同一份重寫沒有作用。
+   */
+  private async saveEdit(state: RoomState, g: RoomQuiz | RoomTeam, settle: boolean): Promise<Exclude<QuizEditResult, { ok: true }>['error'] | null> {
+    const e = g.edit!;
+    const team = state.team === g ? state.team : null;
+    const flow = team ? resizeTeam(team.flow, e.questions.length) : null;
+    let refused: Exclude<QuizEditResult, { ok: true }>['error'] | null;
+    try {
+      refused = await this.roomGate(state.eventId, e.epoch, 'select app.quiz_game_edit($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9) as v',
+        [e.user, g.game, e.fixed, JSON.stringify(g.questions), JSON.stringify(e.questions), flow ? JSON.stringify(flow) : null, settle]);
+    } catch (err) {
+      const code = /fafa:(quiz_state|quiz_not_found|bad_question)/.exec(String((err as Error)?.message ?? err))?.[1];
+      if (!code) throw err;
+      refused = code === 'quiz_state' ? 'behind' : code === 'quiz_not_found' ? 'no_game' : 'bad_question';
+    }
+    // 從這裡到寫入之間不能再有任何等待：計時的那一邊會換掉 flow
+    delete g.edit;
+    if (!refused) {
+      g.questions = e.questions;
+      if (team) team.flow = flow!;
+      else (g as RoomQuiz).flow = { ...(g as RoomQuiz).flow, total: e.questions.length };
+      state.seq += 1;
+    }
+    await this.ctx.storage.put('state', state);
+    if (refused) return refused;
+    if (team) this.sendTeamLocal(state);
+    else this.sendQuizLocal(state);
+    return null;
   }
 
   /**
@@ -988,11 +1018,13 @@ export class EventRoom extends DurableObject<Env> {
    * 舞台模式的指令（API 已經確認過成員資格與主控權）。step 是控台看到的編號，對不上就不做。
    * 計分、加減分、結束先寫進資料庫（整份進度），成功了才改房間的狀態；失敗就丟出去，控台看到「請再按一次」。
    */
-  teamCommand(eventId: string, game: string, command: TeamCommand, step: number, user: string, epoch: number): Promise<TeamCommandResult> {
+  teamCommand(eventId: string, game: string, command: TeamCommand, step: number, user: string, epoch: number, total?: number): Promise<TeamCommandResult> {
     return this.queueQuiz(async () => {
       const state = await this.load();
       const rt = state?.eventId === eventId ? state.team : null;
       if (!state || !rt || rt.game !== game) return { ok: false, error: 'no_game' } as const;
+      await this.settleEdit(state, rt);
+      if (total !== undefined && total !== rt.flow.total) return { ok: false, error: 'stale', view: teamView(rt, eventId, 'console') } as const;
       const next = applyTeamCommand(rt.flow, command, step, (i) => TEAM_POINTS[rt.questions[i]!.points]);
       if (typeof next === 'string') return { ok: false, error: next, view: teamView(rt, eventId, 'console') } as const;
       const ended = next.phase === 'ended';

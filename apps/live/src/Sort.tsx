@@ -8,7 +8,7 @@ const SETTLE_MS = 8000;
  * 控台的「調整順序」：平常清單是用來選要播什麼的，打開才出現拖拉的把手與上下移，免得現場手一滑換了順序。
  * 每移一次就存；連續移很多次時一次只送一個，最後送出的一定是最後的順序。
  */
-export function useSort(ids: string[], put: (ids: string[]) => Promise<void>) {
+export function useSort(ids: string[], put: (ids: string[], was: string[]) => Promise<void>) {
   const [open, setOpen] = useState(false);
   const [want, setWant] = useState<string[] | null>(null);
   const [error, setError] = useState('');
@@ -16,6 +16,9 @@ export function useSort(ids: string[], put: (ids: string[]) => Promise<void>) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef(put);
   latest.current = put;
+  /** 清單現在的順序（還沒算這次換的） */
+  const shown = useRef(ids);
+  shown.current = ids;
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
   const order = byOrder(ids.map((id) => ({ id })), want).map((x) => x.id);
@@ -29,9 +32,10 @@ export function useSort(ids: string[], put: (ids: string[]) => Promise<void>) {
     while (w.next) {
       const next: string[] = w.next;
       w.next = null;
-      try { await latest.current(next); } catch (e) {
-        // 後面還有一次要送：以那一次的結果為準
-        if (!w.next && alive.current) { setWant(null); setError((e as Error).message); }
+      try { await latest.current(next, shown.current); } catch (e) {
+        // 後面等著的那一次是接著這一次排的：一起作廢，說清楚，請他看過現在的順序再排
+        w.next = null;
+        if (alive.current) { setWant(null); setError((e as Error).message); }
       }
     }
     w.running = false;

@@ -304,8 +304,8 @@ describe('控台的問答指令（AC-QUZ-06）', () => {
 });
 
 describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
-  const edit = (event: string, epoch: number, game: string, fixed: number, questions: unknown[], state: unknown = null) =>
-    one<{ v: boolean }>({}, 'select app.quiz_game_edit($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb) as v', [event, epoch, owner.id, game, fixed, JSON.stringify(questions), state ? JSON.stringify(state) : null]);
+  const edit = (event: string, epoch: number, game: string, fixed: number, before: unknown[], questions: unknown[], more: { state?: unknown; settle?: boolean } = {}) =>
+    one<{ v: boolean }>({}, 'select app.quiz_game_edit($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9) as v', [event, epoch, owner.id, game, fixed, JSON.stringify(before), JSON.stringify(questions), more.state ? JSON.stringify(more.state) : null, more.settle ?? false]);
   async function started() {
     const ev = await makeEvent();
     const { id } = await makeQuiz(ev.id);
@@ -317,37 +317,84 @@ describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
   it('資料庫只讓還沒出的題目變；題庫不動；留下稽核紀錄；主控換人、切到離線、結束後都擋下', async () => {
     const { ev, quiz, game, questions } = await started();
     const next = [questions[0], { ...questions[1], text: '改過的第二題' }, { ...questions[1], id: uuid(), text: '新加的' }];
-    expect((await edit(ev.id, 0, game, 1, next)).v).toBe(true);
+    expect((await edit(ev.id, 0, game, 1, questions, next)).v).toBe(true);
     expect((await admin<{ questions: unknown }>('select questions from quiz_games where id = $1', [game]))[0]!.questions).toEqual(next);
     expect((await admin<{ text: string }>('select text from questions where quiz_id = $1 order by position', [quiz])).map((q) => q.text)).toEqual(['公司幾歲？', '尾牙在晚上']);
     expect(await admin("select count(*)::int as n from audit_log where event_id = $1 and action = 'quiz.live_edit'", [ev.id])).toEqual([{ n: 1 }]);
-    await expect(edit(ev.id, 0, game, 1, [{ ...questions[0], answer: 0 }, questions[1]])).rejects.toThrow('quiz_state');
-    await expect(edit(ev.id, 0, game, 1, [])).rejects.toThrow('bad_question');
-    await expect(edit(ev.id, 1, game, 1, next)).rejects.toThrow('control_lost');
+    await expect(edit(ev.id, 0, game, 1, next, [{ ...questions[0], answer: 0 }, questions[1]])).rejects.toThrow('quiz_state');
+    await expect(edit(ev.id, 0, game, 1, next, [])).rejects.toThrow('bad_question');
+    // 晚到的舊請求（拿改之前的題目來改）不能蓋掉；同一份再送一次沒有作用，也不重複記稽核
+    await expect(edit(ev.id, 0, game, 1, questions, [questions[0]])).rejects.toThrow('quiz_state');
+    expect((await edit(ev.id, 0, game, 1, questions, next)).v).toBe(true);
+    expect(await admin("select count(*)::int as n from audit_log where event_id = $1 and action = 'quiz.live_edit'", [ev.id])).toEqual([{ n: 1 }]);
+    const last = [...next, { ...questions[1], id: uuid(), text: '再加一題' }];
+    await expect(edit(ev.id, 1, game, 1, next, last)).rejects.toThrow('control_lost');
     const other = await started();
-    await expect(edit(other.ev.id, 0, game, 1, next)).rejects.toThrow('quiz_not_found');
+    await expect(edit(other.ev.id, 0, game, 1, next, last)).rejects.toThrow('quiz_not_found');
     await admin("update events set offline_since = now(), offline_source = 'all' where id = $1", [ev.id]);
-    await expect(edit(ev.id, 0, game, 1, next)).rejects.toThrow('event_offline');
+    await expect(edit(ev.id, 0, game, 1, next, last)).rejects.toThrow('event_offline');
+    // 房間補做上一次沒等到回應的修改：主控權當時確認過，現在切到離線也要做完
+    expect((await edit(ev.id, 0, game, 1, next, last, { settle: true })).v).toBe(true);
     await admin("update events set offline_since = null, offline_source = null where id = $1", [ev.id]);
     await admin("update quiz_games set status = 'ended' where id = $1", [game]);
-    await expect(edit(ev.id, 0, game, 1, next)).rejects.toThrow('quiz_state');
+    await expect(edit(ev.id, 0, game, 1, last, next)).rejects.toThrow('quiz_state');
   });
 
-  it('API：要是主控的控台；題目有問題指出是第幾題；別人的憑證、舞台都擋下', async () => {
+  it('舞台模式：進度跟著存；房間的進度比資料庫舊時不改；已經計的分留著', async () => {
+    const ev = await makeEvent();
+    const { id } = await makeQuiz(ev.id);
+    const start = await live(ev.id, 'start', { quiz: id, epoch: 0, request: uuid(), mode: 'stage', teams: ['甲隊', '乙隊'] });
+    expect(start.status, start.text).toBe(200);
+    const game = start.json.game as string;
+    const read = async () => (await admin<{ questions: { text: string }[]; team_state: unknown }>('select questions, team_state from quiz_games where id = $1', [game]))[0]!;
+    const { questions } = await read();
+    const state = (step: number, total: number) => ({ phase: 'scores', step, idx: 0, total, teams: ['甲隊', '乙隊'], points: [[10, 0], ...Array(total - 1).fill(null)], correct: [[0], ...Array(total - 1).fill(null)], adjust: [0, 0] });
+    await admin('update quiz_games set team_state = $2::jsonb where id = $1', [game, JSON.stringify(state(5, 2))]);
+    const next = [...questions, { ...questions[1], id: uuid(), text: '加的一題' }];
+    await expect(edit(ev.id, 0, game, 1, questions, next, { state: state(4, 3) })).rejects.toThrow('quiz_state');
+    await expect(edit(ev.id, 0, game, 1, questions, next)).rejects.toThrow('quiz_state');
+    expect((await edit(ev.id, 0, game, 1, questions, next, { state: state(5, 3) })).v).toBe(true);
+    expect(await read()).toEqual({ questions: next, team_state: state(5, 3) });
+  });
+
+  it('API：主控讀得到、改得動，正解不給快取；題目有問題指出是第幾題', async () => {
     const { ev, game } = await started();
-    const bad = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rest: [{ ...Q1, text: '' }] });
+    quizzes.edits.length = 0;
+    quizRoom.reply = { questions: [{ ...Q1, image: null }], fixed: 1, rev: 'r1' };
+    const read = await live(ev.id, 'questions', { game, epoch: 0 });
+    expect(read.status, read.text).toBe(200);
+    expect(read.json).toEqual({ questions: [{ ...Q1, image: null }], fixed: 1, rev: 'r1' });
+    expect(read.headers.get('cache-control')).toContain('no-store');
+    quizRoom.reply = { ok: true, questions: [Q1], fixed: 1, rev: 'r2' };
+    const saved = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rev: 'r1', rest: [Q1] });
+    expect(saved.json).toMatchObject({ fixed: 1, rev: 'r2' });
+    expect(quizzes.edits.at(-1)).toMatchObject({ eventId: ev.id, game, fixed: 1, rev: 'r1', user: owner.id, epoch: 0 });
+    quizRoom.reply = { ok: false, error: 'changed' };
+    const old = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rev: 'r1', rest: [Q1] });
+    expect([old.status, old.json.code]).toEqual([409, 'quiz_edit_changed']);
+    quizzes.edits.length = 0;
+    expect((await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rest: [Q1] })).json.code).toBe('bad_option');
+    const bad = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rev: 'r1', rest: [{ ...Q1, text: '' }] });
     expect(bad.status).toBe(400);
     expect(bad.text).toContain('第 2 題');
-    expect((await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rest: [{ ...Q1, text: 'A123456789' }] })).text).toContain('身分證');
+    expect((await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rev: 'r1', rest: [{ ...Q1, text: 'A123456789' }] })).text).toContain('身分證');
+    expect(quizzes.edits).toEqual([]);
+  });
+
+  it('API：舞台、別場活動、別家公司、同一場但不是主控的電腦、舊的主控世代都擋下，不會問到房間', async () => {
+    const { ev, game } = await started();
+    quizzes.edits.length = 0;
     const x = Math.floor(Date.now() / 1000) + 600;
-    const stage = await signRoomToken(SECRET, { e: ev.id, r: 'stage', u: owner.id, i: x - 600, x, d: TEST_DEVICE });
-    const other = await makeEvent();
+    const sign = (over: object) => signRoomToken(SECRET, { e: ev.id, r: 'console', u: owner.id, i: x - 600, x, d: TEST_DEVICE, ...over });
+    const elsewhere = await makeEvent();
     for (const path of ['questions', 'edit']) {
-      const body = { game, epoch: 0, fixed: 1, rest: [Q1] };
-      expect((await live(ev.id, path, body, stage)).status).toBeGreaterThanOrEqual(401);
-      expect((await live(ev.id, path, body, await token(other.id))).status).toBeGreaterThanOrEqual(401);
-      expect((await live(ev.id, path, { ...body, epoch: 3 })).json.code).toBe('control_lost');
+      const body = { game, epoch: 0, fixed: 1, rev: 'r1', rest: [Q1] };
+      const ask = async (tk: string, more: object = {}) => { const r = await live(ev.id, path, { ...body, ...more }, tk); return [r.status, r.json.code]; };
+      for (const tk of [await sign({ r: 'stage' }), await sign({ e: elsewhere.id }), await sign({ u: other.user.id })]) expect([401, 403, 404]).toContain((await ask(tk))[0]);
+      expect(await ask(await sign({ d: 'device-other-000001' }))).toEqual([409, 'control_lost']);
+      expect(await ask(await sign({}), { epoch: 3 })).toEqual([409, 'control_lost']);
     }
+    expect(quizzes.edits).toEqual([]);
   });
 });
 

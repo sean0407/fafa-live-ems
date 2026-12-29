@@ -32,7 +32,8 @@ export const quizzes: {
   commands: { eventId: string; game: string; cmd: string; step: number }[];
   teamCommands: { eventId: string; game: string; command: unknown; step: number }[];
   shows: { eventId: string; game: string; by: string | null }[];
-} = { started: [], commands: [], teamCommands: [], shows: [] };
+  edits: { eventId: string; game: string; fixed?: number; rest?: unknown; user?: string; epoch?: number; rev?: string }[];
+} = { started: [], commands: [], teamCommands: [], shows: [], edits: [] };
 /** active：假房間裡有一場別的問答在跑。 */
 export const quizRoom = { active: false, down: false, reply: { ok: true, view: { step: 2 } } as unknown };
 /** 次數限制器的假替身：測試可以切換放行與否，並看它收到哪些 key。 */
@@ -145,6 +146,8 @@ export function env(): Env {
           quizzes.commands.push({ eventId, game, cmd, step });
           return quizRoom.reply;
         },
+        quizQuestions: async (eventId: string, game: string) => { quizzes.edits.push({ eventId, game }); return quizRoom.reply; },
+        quizEdit: async (eventId: string, game: string, fixed: number, rest: unknown, user: string, epoch: number, rev: string) => { quizzes.edits.push({ eventId, game, fixed, rest: structuredClone(rest), user, epoch, rev }); return quizRoom.reply; },
         quizShow: async (eventId: string, game: string, by: string | null) => {
           if (quizRoom.down) throw new Error('房間沒有回應');
           quizzes.shows.push({ eventId, game, by });

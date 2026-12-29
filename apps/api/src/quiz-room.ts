@@ -24,6 +24,7 @@ export interface RoomQuiz {
   request?: string;
   name: string;
   questions: GameQuestion[];
+  edit?: PendingEdit;
   flow: QuizFlow;
   /** 這一題各選項幾人選（截止後才有） */
   dist?: number[];
@@ -44,6 +45,22 @@ export interface RoomQuiz {
   by?: RankView;
   groups?: QuizGroupRow[];
   groupsMore?: { n: number; tied: number };
+}
+
+/** 正在改、還不確定資料庫有沒有存到的題目（見 room.ts 的 saveEdit） */
+export interface PendingEdit { questions: GameQuestion[]; fixed: number; user: string; epoch: number }
+
+/** 題目現在這一版的記號：控台改題時帶回來，對不上就是拿舊的清單來改，不收。 */
+export function questionsRev(questions: readonly GameQuestion[]): string {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const ch of JSON.stringify(questions)) {
+    const n = ch.codePointAt(0)!;
+    a = Math.imul(a ^ n, 2654435761);
+    b = Math.imul(b ^ n, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
 /** 已經出過（含正在出）的有幾題：這幾題不能再改。做完最後一題、結束後整場都不能改，回 null。 */
@@ -83,6 +100,7 @@ export interface RoomTeam {
   request?: string;
   name: string;
   questions: GameQuestion[];
+  edit?: PendingEdit;
   flow: TeamFlow;
 }
 

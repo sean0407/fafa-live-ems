@@ -61,6 +61,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   /** 控台存了什麼（順序、題目） */
   const saves: string[] = [];
   let version = 1;
+  let rev = 1;
   const Q = { kind: 'single', text: '公司成立至今幾年？', options: ['十年', '十五年', '二十年', '五年'], limit: 20, points: 'standard', image: null };
   const board = Array.from({ length: 5 }, (_, i) => ({ r: i + 1, n: person(i).n, s: 9800 - i * 420 }));
   const fixedNow = () => (!quiz || quiz.phase === 'podium' || quiz.phase === 'ended' ? null : (quiz.idx as number) + 1);
@@ -160,14 +161,15 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       }
       case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
       case 'quiz/board': return { epoch, status: 'checkin', tables: 24, depts: 3, games: [], quizzes: [{ id: QUIZ, name: '公司小學堂', count: bank.length }] };
-      case 'quiz/questions': return { fixed: fixedNow(), questions: asked };
+      case 'quiz/questions': return { fixed: fixedNow(), rev: String(rev), questions: asked };
       case 'quiz/edit': {
-        if (body.fixed !== fixedNow()) return null;
+        if (body.fixed !== fixedNow() || body.rev !== String(rev)) return { __status: 409, error: '這一場的題目剛剛改過，這次還沒有存。', code: 'quiz_edit_changed' };
+        rev += 1;
         asked = [...asked.slice(0, body.fixed as number), ...(body.rest as FakeQuestion[]).map((q) => ({ ...q, id: q.id ?? crypto.randomUUID(), image: null }))];
         saves.push(`game:${asked.map((q) => q.text).join('|')}`);
         quiz = { ...quiz, total: asked.length };
         send({ t: 'quiz', v: quiz });
-        return { fixed: body.fixed, questions: asked };
+        return { fixed: body.fixed, rev: String(rev), questions: asked };
       }
       case 'draw/bonus': {
         const made: FakePrize = { ...prizes[0]!, id: `b${prizes.length}`, name: body.name as string, kind: 'bonus', quantity: body.quantity as number, left: body.quantity as number, rounds: 0 };
@@ -223,6 +225,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     }
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
+    if (out && '__status' in out) return json(out, out.__status as number);
     return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);
   });
   /** 斷線，而且連不回來 */

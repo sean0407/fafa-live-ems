@@ -43,7 +43,7 @@ const BOARD_REFRESH_MS = 15_000;
  */
 export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw, onDraw, getToken, local, epoch, clock, held, stageHeld = false, onDenied }: {
   /** 大螢幕正在放救場畫面：轉動中的這一輪改成手動揭曉 */ held: boolean; /** 有一台舞台在這一輪轉動時按了救場（舞台回報的） */ stageHeld?: boolean;
-  /** 換獎項的順序 */ saveOrder: (ids: string[]) => Promise<void>;
+  /** 換獎項的順序 */ saveOrder: (ids: string[], was: string[]) => Promise<void>;
   /** 獎項清單在別的地方變了（離線時換過順序、補傳了順序）：變了就重讀 */ changed?: string;
   /** 操作區現在是不是抽獎；不是的話只是藏起來，自動揭曉照樣倒數 */
   show: boolean;
@@ -166,12 +166,15 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
     if (busy) return; // 連點兩下只算一次
     setBusy(true);
     setError('');
+    const owed = resend;
     setResend(null);
     try {
       const r = await fn();
       if (!alive.current) return;
+      // 沒有動到舞台的（只加到清單）：上一步欠的「重送到舞台」還在
+      if (r.stale) { after?.(r); if (owed) setResend(() => owed); void loadBoard(); return; }
       // 晚到的舊回應由 onDraw 那邊擋掉（和房間用同一套規則），不會把已揭曉退回轉動中
-      if (!r.revealed && !r.stale) onDraw(r.view, r.base);
+      if (!r.revealed) onDraw(r.view, r.base);
       after?.(r);
       setUnsynced(!r.stage);
       if (!r.stage && retry) { setError('已經完成，但舞台沒有收到畫面。請按「重送到舞台」。'); setResend(() => retry); }
@@ -183,7 +186,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [busy, onDraw, loadBoard, fail]);
+  }, [busy, resend, onDraw, loadBoard, fail]);
 
   /** redraw：這一輪是重抽，補作廢空出來的缺額 */
   const select = (prize: string | null, redraw = false, done?: () => void): void => {
@@ -299,7 +302,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   };
   const searchPeople = useCallback((q: string) => send<{ rows: Person[]; more: boolean }>('award/search', { q }), [send]);
 
-  const sort = useSort((board?.prizes ?? []).map((p) => p.id), async (ids) => { await saveOrder(ids); void loadBoard(true); });
+  const sort = useSort((board?.prizes ?? []).map((p) => p.id), async (ids, was) => { await saveOrder(ids, was); void loadBoard(true); });
 
   const pendingId = draw?.phase === 'spinning' ? draw.id : board?.pending ?? null;
   const spinning = pendingId !== null;

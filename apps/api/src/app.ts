@@ -1207,7 +1207,7 @@ app.post('/api/live/:eventId/quiz/command', async (c) => {
   if (ok instanceof Response) return ok;
   let r: QuizCommandResult;
   // 房間在佇列裡真的要執行時會再向資料庫確認一次世代編號與離線狀態（指令可能排在接手的後面）
-  try { r = (await roomCall(c, eventId, (room) => room.quizCommand(eventId, body.game as string, body.cmd as QuizCommand, body.step as number, held.epoch) as Promise<QuizCommandResult>)) as QuizCommandResult; } catch { return roomDown(); }
+  try { r = (await roomCall(c, eventId, (room) => room.quizCommand(eventId, body.game as string, body.cmd as QuizCommand, body.step as number, held.epoch, INT4(body.total) ? body.total : undefined) as Promise<QuizCommandResult>)) as QuizCommandResult; } catch { return roomDown(); }
   if (r.ok) return noStore(c.json({ view: r.view }));
   if (r.error === 'no_game') return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   if (r.error === 'control_lost' || r.error === 'event_offline') return err(RULE_ERRORS[r.error]![0], 409, r.error);
@@ -1230,24 +1230,24 @@ app.post('/api/live/:eventId/quiz/questions', async (c) => {
   if (!r) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   return noStore(c.json(gameQuestions(eventId, r)));
 });
-const gameQuestions = (eventId: string, r: QuizQuestions) => ({ fixed: r.fixed, questions: r.questions.map((q) => ({ ...q, image: q.id && q.image ? questionImageUrl(eventId, q.id, q.image) : null })) });
+const gameQuestions = (eventId: string, r: QuizQuestions) => ({ fixed: r.fixed, rev: r.rev, questions: r.questions.map((q) => ({ ...q, image: q.id && q.image ? questionImageUrl(eventId, q.id, q.image) : null })) });
 
-/** 問答進行中改還沒出的題目：fixed 是控台看到的「出過幾題」，rest 是後面整段（順序就是出題順序）。題庫不動。 */
+/** 問答進行中改還沒出的題目：fixed 是控台看到的「出過幾題」，rest 是後面整段（順序就是出題順序），rev 是讀到的那一版。題庫不動。 */
 app.post('/api/live/:eventId/quiz/edit', async (c) => {
   const held = await holderUser(c);
   if (held instanceof Response) return held;
   const eventId = c.req.param('eventId');
   const body = await jsonBody(c, 256 * 1024);
   if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
-  if (!INT4(body.epoch) || !INT4(body.fixed) || body.fixed < 0) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  if (!INT4(body.epoch) || !INT4(body.fixed) || body.fixed < 0 || typeof body.rev !== 'string') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const rest = questionList(body.rest, body.fixed);
   if (rest instanceof Response) return rest;
   const ok = await liveCall<boolean>(c, `select app.live_quiz_check($1, $2, ${gate(4, 3)}) as v`, [eventId, held.user, body.epoch, held.device]);
   if (ok instanceof Response) return ok;
   let r: QuizEditResult;
-  try { r = (await roomCall(c, eventId, (room) => room.quizEdit(eventId, body.game as string, body.fixed as number, rest, held.user, held.epoch) as Promise<QuizEditResult>, 9000)) as QuizEditResult; } catch { return roomDown(); }
+  try { r = (await roomCall(c, eventId, (room) => room.quizEdit(eventId, body.game as string, body.fixed as number, rest, held.user, held.epoch, body.rev as string) as Promise<QuizEditResult>, 9000)) as QuizEditResult; } catch { return roomDown(); }
   if (r.ok) return noStore(c.json(gameQuestions(eventId, r)));
-  const code = { stale: 'quiz_edit_stale', bad_state: 'quiz_edit_done', no_game: 'quiz_not_found' }[r.error as string] ?? r.error;
+  const code = { stale: 'quiz_edit_stale', changed: 'quiz_edit_changed', behind: 'quiz_state', bad_state: 'quiz_edit_done', no_game: 'quiz_not_found' }[r.error as string] ?? r.error;
   return err(RULE_ERRORS[code]![0], RULE_ERRORS[code]![1], code);
 });
 
@@ -1293,7 +1293,7 @@ app.post('/api/live/:eventId/team/command', async (c) => {
   const ok = await liveCall<boolean>(c, `select app.live_quiz_check($1, $2, ${gate(4, 3)}) as v`, [eventId, user, body.epoch, held.device]);
   if (ok instanceof Response) return ok;
   let r: TeamCommandResult;
-  try { r = (await roomCall(c, eventId, (room) => room.teamCommand(eventId, body.game as string, command, body.step as number, user, held.epoch) as Promise<TeamCommandResult>, 9000)) as TeamCommandResult; } catch { return roomDown(); }
+  try { r = (await roomCall(c, eventId, (room) => room.teamCommand(eventId, body.game as string, command, body.step as number, user, held.epoch, INT4(body.total) ? body.total : undefined) as Promise<TeamCommandResult>, 9000)) as TeamCommandResult; } catch { return roomDown(); }
   if (r.ok) return noStore(c.json({ view: r.view }));
   if (r.error === 'no_game') return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   if (r.error === 'bad_option') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');

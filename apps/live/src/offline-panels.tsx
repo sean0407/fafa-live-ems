@@ -5,7 +5,7 @@ import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protoc
 import { DrawPanel } from './Draw';
 import { CueSlot, useAirNeed } from './Desk';
 import { byOrder } from '@fafa/ui/reorder';
-import type { BankQuestion, LocalOrders } from './orders';
+import type { BankQuestion, OrderOf } from './orders';
 import { QuestionList } from './QuestionList';
 import { WorkPanel, type WorkTab } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
@@ -24,7 +24,7 @@ interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]
  */
 export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw, onDraw, onQuiz, onQuizNext, resetDraw, onStage, pausedGame, tab, notes, held, onBackupDue }: {
   /** 大螢幕正在放救場畫面 */ held: boolean;
-  /** 在這台記下新的順序，回到線上後補傳 */ saveOrders: (change: (prev: LocalOrders) => LocalOrders) => Promise<void>;
+  /** 在這台記下新的順序，回到線上後補傳 */ saveOrders: (of: OrderOf, ids: string[], was: string[]) => Promise<void>;
   eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
   draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void;
   /** 開始了一場問答：大螢幕換到問答 */
@@ -115,9 +115,9 @@ export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw,
       {notes && createPortal(warnings, notes)}
       {ready && <>
       <OfflineTeam onStart={onQuiz} onNext={onQuizNext} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}:${orderKey}`}
-        questions={(id) => byOrder((local.pack.quizzes.find((z) => z.id === id)?.questions ?? []) as unknown as (BankQuestion & { id: string })[], local.orders?.quizzes?.[id])}
-        saveOrder={(id, ids) => saveOrders((o) => ({ ...o, quizzes: { ...o.quizzes, [id]: ids } }))} />
-      <DrawPanel changed={orderKey} saveOrder={(ids) => saveOrders((o) => ({ ...o, prizes: ids }))} show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
+        questions={(id) => byOrder((local.pack.quizzes.find((z) => z.id === id)?.questions ?? []) as unknown as (BankQuestion & { id: string })[], local.orders?.quizzes?.[id]?.ids)}
+        saveOrder={(id, ids, was) => saveOrders({ quiz: id }, ids, was)} />
+      <DrawPanel changed={orderKey} saveOrder={(ids, was) => saveOrders('prizes', ids, was)} show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       </>}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
@@ -183,7 +183,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
 }
 
 /** 離線的舞台模式問答（AC-OFF-08）：題目出在同一台電腦的舞台視窗，計分在這台。 */
-function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart, onNext }: { questions: (quiz: string) => BankQuestion[]; saveOrder: (quiz: string, ids: string[]) => Promise<void>; onStart: () => void; /** 出題、公布、計分之後：大螢幕停在別的畫面就換回問答（和線上由房間換的規則一樣） */ onNext: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart, onNext }: { questions: (quiz: string) => BankQuestion[]; saveOrder: (quiz: string, ids: string[], was: string[]) => Promise<void>; onStart: () => void; /** 出題、公布、計分之後：大螢幕停在別的畫面就換回問答（和線上由房間換的規則一樣） */ onNext: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
   const [from, setFrom] = useState<'tables' | 'custom'>('tables');
@@ -238,7 +238,7 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
                 {quiz && (
                   <details className="clip-more" data-testid="quiz-bank">
                     <summary>看題目、換順序</summary>
-                    <QuestionList key={quiz.id} questions={questions(quiz.id)} fixed={0} edit={false} save={(next) => saveOrder(quiz.id, next.flatMap((q) => q.id ?? []))} />
+                    <QuestionList key={quiz.id} questions={questions(quiz.id)} fixed={0} edit={false} save={(change) => { const was = questions(quiz.id); const ids = (l: BankQuestion[]) => l.flatMap((q) => q.id ?? []); return saveOrder(quiz.id, ids(change(was, 0)), ids(was)); }} />
                   </details>
                 )}
                 <fieldset className="plain stack" style={{ gap: 6 }}>

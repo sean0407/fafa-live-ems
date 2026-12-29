@@ -25,7 +25,7 @@ export interface OfflineData {
   error: string;
   refresh: () => Promise<void>;
   clear: () => Promise<void>;
-  patch: (change: LocalChange | ((prev: LocalEvent) => LocalChange)) => Promise<void>;
+  patch: (change: LocalChange | ((prev: LocalEvent) => LocalChange)) => Promise<boolean>;
   /** 改各報到站的同步狀態：讀、改、寫在同一筆交易裡（兩個視窗同時收也不會互相蓋掉）。fn 回傳 null 表示不改。 */
   /** 回傳有沒有成功（寫進這台了，或本來就不用改）。false：沒有寫成功 */
   stations: (fn: (prev: Stations) => Stations | null) => Promise<boolean>;
@@ -161,11 +161,13 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
 
   // 這台自己記的改動一個接一個寫：連按兩個場景時，後按的一定後寫（重新整理後看到的是最後按的那一個）
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const patch = useRef((change: LocalChange | ((prev: LocalEvent) => LocalChange)) => {
+  /** 回傳有沒有真的存進這台電腦 */
+  const patch = useRef((change: LocalChange | ((prev: LocalEvent) => LocalChange)): Promise<boolean> => {
     const mine = gen.current;
     const work = queue.current.then(async () => {
       const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, ...(typeof change === 'function' ? change(prev) : change) } : null)).catch(() => null);
       if (next) setLocal(next);
+      return !!next;
     });
     queue.current = work;
     return work;

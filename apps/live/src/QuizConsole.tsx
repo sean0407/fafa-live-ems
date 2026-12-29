@@ -87,7 +87,7 @@ function RankPicker({ view, board, ready, drawing, show }: { view: QuizView; boa
  */
 export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, getToken, onDenied, changed = 0, onBank }: {
   /** 題庫在別的地方變了（補傳了離線時改的順序）：變了就重讀 */ changed?: number;
-  /** 在這裡改了題庫 */ onBank?: () => void;
+  /** 在這裡改了題庫 */ onBank?: (quiz: string, sorted: boolean) => void;
   /** 操作區現在是不是問答；不是的話只是藏起來 */
   show: boolean;
   /** drawing：有抽獎還沒揭曉 */
@@ -178,7 +178,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
     setError('');
     setConfirm(null);
     try {
-      await post('command', { game: view.game, cmd, step: view.step, epoch: board.epoch });
+      await post('command', { game: view.game, cmd, step: view.step, total: view.total, epoch: board.epoch });
     } catch (e) {
       const f = e as Failure;
       // 步驟編號舊了：畫面會跟著房間的即時訊息更新，請操作者看過再按
@@ -211,7 +211,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
     setBusy(true);
     setError('');
     try {
-      const r = await post<{ view: TeamView }>('team/command', { game: team.game, step: team.step, epoch: board.epoch, ...body });
+      const r = await post<{ view: TeamView }>('team/command', { game: team.game, step: team.step, total: team.total, epoch: board.epoch, ...body });
       // 回應比即時訊息先到時先用回應的（連按加減分才不會用到舊的步驟編號）
       if (alive.current && r?.view) setTeamAhead(r.view);
     } catch (e) {
@@ -345,7 +345,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
                 {board.quizzes.map((z) => <option key={z.id} value={z.id} disabled={z.count === 0}>{z.name}（{z.count} 題）</option>)}
               </select>
             </label>
-            {picked && online && <QuizBank eventId={eventId} quiz={picked.id} epoch={board.epoch} post={post} changed={() => { void load(); onBank?.(); }} />}
+            {picked && online && <QuizBank eventId={eventId} quiz={picked.id} epoch={board.epoch} post={post} changed={(id, sorted) => { void load(); onBank?.(id, sorted); }} />}
             <fieldset className="stack" style={{ gap: 6 }}>
               <legend>玩法</legend>
               <label className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
