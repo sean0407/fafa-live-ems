@@ -56,9 +56,14 @@ summary { padding: 10px 0; min-height: 44px; box-sizing: border-box; }
 h1, h2 { line-height: 1.25; }
 button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
 select {
-  min-height: 44px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border);
-  max-width: 100%; background: var(--surface); color: var(--text);
+  min-height: 44px; padding: 0 34px 0 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  max-width: 100%; color: var(--text); text-overflow: ellipsis;
+  /* 箭頭自己畫：瀏覽器預設的會貼著右邊框。兩個三角拼成一個，尖端朝下，離右邊 14px，顏色跟字一樣 */
+  appearance: none; -webkit-appearance: none; background-color: var(--surface);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 19px center, right 14px center; background-size: 5px 5px; background-repeat: no-repeat;
 }
+@media (forced-colors: active) { select { appearance: auto; -webkit-appearance: auto; background-image: none; } }
 .notice { background: #eef6ee; border: 1px solid #b9d8b9; border-radius: var(--radius); padding: 8px 12px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .tabs button[aria-current="page"] { border-color: var(--text); box-shadow: inset 0 -3px 0 var(--text); font-weight: 600; }
@@ -187,13 +192,13 @@ input[type="datetime-local"] { min-width: 0; }
 }
 .status { background: #fbf8f0; }
 
-/* 「?」說明（後台）：觸控範圍 44px；說明框不超出畫面（320 寬也一樣） */
+/* 「?」說明（後台）：看得到的圓圈 18px，觸控範圍仍是 44px，多出來的用負邊界收掉，不撐開那一行；說明框不超出畫面（320 寬也一樣） */
 .help { position: relative; display: inline-flex; vertical-align: middle; }
-.help-btn { min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; display: inline-grid; place-items: center; font-weight: 700; color: var(--text); }
-.help-btn::before { content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; }
+.help-btn { min-height: 44px; min-width: 44px; margin: -12px -8px; padding: 0; border: 0; background: none; display: inline-grid; place-items: center; font: 700 12px/1 var(--f-hei, sans-serif); color: var(--text); }
+.help-btn::before { content: ""; position: absolute; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid currentColor; }
 [data-mode] .help-btn { border: 0; }
 .help-tip[hidden] { display: none; }
-.help-tip { position: absolute; z-index: 20; top: calc(100% - 4px); left: 0; width: max-content; max-width: min(280px, calc(100vw - 24px));
+.help-tip { position: absolute; z-index: 20; top: calc(100% + 8px); left: 0; width: max-content; max-width: min(280px, calc(100vw - 24px));
   padding: 8px 12px; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; }
 /* 後台外觀選單（頂列） */
 .admin-look { display: inline-flex; align-items: center; gap: 4px; }
