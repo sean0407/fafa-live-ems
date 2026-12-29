@@ -56,8 +56,10 @@ export function useWant(tab: CueTab, pick: (ref: string) => void): void {
   const latest = useRef(pick);
   latest.current = pick;
   const n = want?.tab === tab ? want.n : null;
+  // 每一次只選一次：網路閃斷又連上時還是同一次，不能蓋掉自己剛點的
+  const did = useRef(0);
   // 要在畫面更新前選好：預覽不會先閃過別的項目
-  useLayoutEffect(() => { if (n !== null) latest.current(want!.ref); }, [n]);
+  useLayoutEffect(() => { if (n !== null && n !== did.current) { did.current = n; latest.current(want!.ref); } }, [n]);
 }
 
 /** 告訴控台：播出中的這一項還有沒有事要做 */
@@ -76,6 +78,9 @@ export function useAirLost(tab: AirOwner, lost: boolean): void {
 
 /** 按了播出之後多久才能再按。預覽會換成下一項：換好之後再重算一次，網路慢時第二下也不會把下一項播出去 */
 const AGAIN_MS = 1200;
+/** 照流程走時下一項常常是別的環節的預覽，所以全部共用：按了播出、預覽還沒換成下一項；鎖到什麼時候 */
+let pressed = false;
+let until = 0;
 
 /** 左上的預覽：這個環節選到的那一項，與「播出這一項」。why 有值就是還不能播出的原因。id 認得出是哪一項：名稱可能一樣。 */
 export function CueSlot({ id, tab, testid, button, name, note, view, why, disabled = false, onPut, onKeys, children }: {
@@ -85,11 +90,12 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
   const locked = useContext(DeskLock);
   const [just, setJust] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const pressed = useRef(false);
-  const wait = () => { setJust(true); clearTimeout(timer.current); timer.current = setTimeout(() => setJust(false), AGAIN_MS); };
+  const wait = () => { setJust(true); clearTimeout(timer.current); timer.current = setTimeout(() => setJust(false), until - Date.now()); };
+  const lock = () => { until = Date.now() + AGAIN_MS; wait(); };
   useEffect(() => () => clearTimeout(timer.current), []);
+  const showing = desk.cue !== null && desk.cueTab === tab;
   // 要在畫面更新前就鎖上：預覽換成下一項的那一格，按鈕不能是能按的
-  useLayoutEffect(() => { if (pressed.current) { pressed.current = false; wait(); } }, [id]);
+  useLayoutEffect(() => { if (!showing) return; if (pressed) { pressed = false; lock(); } else if (Date.now() < until) wait(); }, [id, showing]);
   const ownKeys = useNextFocus(desk.root, !just);
   // 問「要換掉嗎」的時候預覽換成別項了：不能把後來那一項播出去
   const key = `cue:${tab}`;
@@ -100,7 +106,7 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
   if (!desk.cue || desk.cueTab !== tab) return null;
   const stop = why || (desk.spinning && tab === 'quiz' ? '等抽獎揭曉再播出' : null);
   const go = () => {
-    const run = () => { pressed.current = true; wait(); put.current(); };
+    const run = () => { pressed = true; lock(); put.current(); };
     if (view) desk.leave(view.scene, run, key, view.intro?.id ?? view.image ?? null); else run();
   };
   return createPortal(

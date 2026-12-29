@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { offlineStageBoard, reconcileHref } from '@fafa/core';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { DrawPanel } from './Draw';
-import { CueSlot, useAirNeed, useWant } from './Desk';
+import { CueSlot, useAirNeed, useDesk, useWant } from './Desk';
 import { byOrder } from '@fafa/ui/reorder';
 import type { BankQuestion, OrderOf } from './orders';
 import { QuestionList } from './QuestionList';
@@ -190,6 +190,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
 function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart, onNext }: { questions: (quiz: string) => BankQuestion[]; saveOrder: (quiz: string, ids: string[], was: string[]) => Promise<void>; onStart: () => void; /** 出題、公布、計分之後：大螢幕停在別的畫面就換回問答（和線上由房間換的規則一樣） */ onNext: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
+  const desk = useDesk();
   useWant('quiz', setPick);
   const [from, setFrom] = useState<'tables' | 'custom'>('tables');
   const [text, setText] = useState('');
@@ -236,7 +237,7 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
             {board && board.quizzes.length > 0 && (
               <div className="stack">
                 <label>題庫
-                  <select value={quiz?.id ?? ''} onChange={(e) => setPick(e.target.value)} disabled={busy} data-testid="offline-team-quiz">
+                  <select value={quiz?.id ?? ''} onChange={(e) => { desk.open('quiz'); setPick(e.target.value); }} disabled={busy} data-testid="offline-team-quiz">
                     {board.quizzes.map((z) => <option key={z.id} value={z.id}>{z.name}（{z.questions} 題）</option>)}
                   </select>
                 </label>

@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { makePng } from '../apps/api/test/png';
-import { SFX, TRACKS } from '../packages/core/src/music';
+import { CUES, SFX, TRACKS } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab, worstTextContrast, putScene, openImages, runRound } from './helpers';
 
@@ -221,7 +221,7 @@ test('審查回歸：更新離線資料不會忘了音樂調成怎樣；離線�
   expect((await kept()).music?.picks).toEqual({ standby: 'triumph' });
   // 每一首、每個音效都存好了才算
   await expect.poll(async () => (await kept()).tunes, { timeout: 15_000 }).toBe(true);
-  expect(await page.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length)).toBe(TRACKS.length + SFX.length);
+  expect(await page.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length)).toBe(TRACKS.length + SFX.length + Object.keys(CUES).length);
 
   await page.getByTestId('offline-enter').click();
   await page.getByText(/全部名單都算已到/).click();

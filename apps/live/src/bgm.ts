@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, TRACKS, trackOf, withoutLost, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
-import { onDuck, outlet } from './sound';
+import { CUES, LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, TRACKS, trackOf, withoutLost, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import { onDuck, outlet, setRecording, type SoundKind } from './sound';
 
 /**
  * 舞台的背景音樂與氣氛音效（AC-BGM-03～06）。只有舞台這台電腦出聲。
@@ -229,8 +229,10 @@ export async function playSfx(k: SfxId): Promise<void> {
 
 /** 先把會用到的存到這台電腦：換場景時馬上有，斷網也有。音效順便解開，按下去才不用等。 */
 export async function readySounds(tracks: string[]): Promise<void> {
-  for (const id of tracks) { const t = trackOf(id); if (t) await fetchSound(t.file).catch(() => undefined); }
   const o = outlet();
+  // 提示音最先：抽獎、問答隨時會響
+  if (o) for (const [kind, file] of Object.entries(CUES) as [SoundKind, string][]) await fetchSound(file).then((a) => o.ctx.decodeAudioData(a)).then((b) => setRecording(kind, b), () => undefined);
+  for (const id of tracks) { const t = trackOf(id); if (t) await fetchSound(t.file).catch(() => undefined); }
   if (o) for (const s of SFX) await buffer(o.ctx, s.file, KEEP_DECODED).catch(() => undefined);
 }
 /** 控台準備離線資料時用：每一首、每個音效都存（沒有網路時控台每一首都選得到）。只存檔，不解開。全部都存到了才回 true。 */
@@ -238,7 +240,7 @@ export async function saveMusic(): Promise<boolean> {
   const cache = 'caches' in window ? await caches.open(CACHE).catch(() => null) : null;
   if (!cache) return false;
   let all = true;
-  for (const { file } of [...SFX, ...TRACKS]) {
+  for (const file of [...Object.values(CUES), ...[...SFX, ...TRACKS].map((t) => t.file)]) {
     if (await cache.match(musicUrl(file))) continue;
     all = await cache.add(musicUrl(file)).then(() => all, () => false);
   }

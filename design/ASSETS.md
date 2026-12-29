@@ -83,7 +83,27 @@
 | `triumph-f019b5fa.m4a` | 背景音樂「凱旋」 | 同上 |
 | `suspense-4c9a0cd7.m4a` | 背景音樂「懸念」 | 同上 |
 | `quickfire-51eb932b.m4a` | 背景音樂「搶答」 | 同上 |
-| `applause-b28ba4d5.m4a`、`cheer-de000046.m4a`、`drumroll-cdf7155b.m4a`、`fanfare-b96afa37.m4a`、`boom-b99538d3.m4a`、`correct-9f96c11b.m4a`、`wrong-9f641a3c.m4a`、`trombone-c85f5220.m4a` | 氣氛音效：掌聲、歡呼、鼓聲、號角、禮炮、答對、答錯、可惜 | 同上 |
+
+### 音效：真的錄音（2026-12-30，T58）
+
+全部來自 Freesound，授權都是 CC0 1.0（放棄著作權，可商用、不必標示）。2026-12-30 逐一打開原始頁面確認，授權頁另存一份。剪頭尾、調到一致的響度後轉成 AAC。
+
+| 檔案 | 用途 | 來源（上傳者） |
+|---|---|---|
+| `applause-724c21da.m4a` | 掌聲 | [Applause (Theatre Audience - Indoors)](https://freesound.org/people/christos71/sounds/807725/)（christos71） |
+| `cheer-02757bc9.m4a` | 歡呼 | [50 People Cheering and Applauding Then Trailing Off and Stopping - 37 Seconds](https://freesound.org/people/3to1video/sounds/845594/)（3to1video） |
+| `drumroll-901b9105.m4a` | 鼓聲 | [16 Second Drum Roll with Cymbal Accent.aiff](https://freesound.org/people/MissloonerVoiceOver255/sounds/577613/)（MissloonerVoiceOver255） |
+| `fanfare-e169c29a.m4a` | 號角 | [Real Trumpet Fanfare 1](https://freesound.org/people/qubodup/sounds/855457/)（qubodup） |
+| `boom-660c2b76.m4a` | 禮炮 | [Balloon Pop / Christmas cracker / Confetti Cannon](https://freesound.org/people/Breviceps/sounds/458398/)（Breviceps）＋[crash Zildjian 16 inches bassized very long](https://freesound.org/people/Logicogonist/sounds/807998/)（Logicogonist） |
+| `correct-51b58020.m4a` | 答對 | [Correct Answer Ding](https://freesound.org/people/Qvantor/sounds/878603/)（Qvantor） |
+| `wrong-71cad432.m4a` | 答錯 | [Wrong Buzzer](https://freesound.org/people/KevinVG207/sounds/331912/)（KevinVG207） |
+| `trombone-f243d12c.m4a` | 可惜 | [wah wah sad trombone.wav](https://freesound.org/people/kirbydx/sounds/175409/)（kirbydx） |
+| `cue-tick-41b45eb1.m4a` | 抽獎滾動的喀聲 | [Wheel Spin Click Slow Down.wav](https://freesound.org/people/pooky1/sounds/398235/)（pooky1） |
+| `cue-reveal-fe0ff08f.m4a` | 揭曉 | [Ta-Da Fanfare](https://freesound.org/people/Qvantor/sounds/878609/)（Qvantor）＋[crash Zildjian 16 inches bassized very long](https://freesound.org/people/Logicogonist/sounds/807998/)（Logicogonist） |
+| `cue-count-461f0322.m4a` | 倒數 | [Ticking Timer 10 Sec.wav](https://freesound.org/people/LilMati/sounds/487724/)（LilMati） |
+| `cue-go-f8432e9e.m4a` | 開始作答 | [Correct Bell](https://freesound.org/people/Fupicat/sounds/538147/)（Fupicat） |
+| `cue-end-452255ae.m4a` | 時間到 | [Low Gong Hit](https://freesound.org/people/Qvantor/sounds/879271/)（Qvantor） |
+| `cue-answer-828544a1.m4a` | 公布答案 | [Tada Fanfare A](https://freesound.org/people/plasterbrain/sounds/397355/)（plasterbrain） |
 
 - 外來曲子只收放棄著作權（CC0）的，逐首打開原始頁面確認後，在這裡登記作者、網址、確認日期。
 - 循環曲的檔案前後各多 0.25 秒繞回去的內容，播放時從 0.25 秒開始循環一整圈，壓縮造成的幾毫秒位移不會讓接頭斷掉。

@@ -341,7 +341,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
         {board && board.quizzes.length > 0 && (
           <div className="stack">
             <label>題庫
-              <select value={pick} onChange={(e) => setPick(e.target.value)} data-testid="quiz-pick">
+              <select value={pick} onChange={(e) => { desk.open('quiz'); setPick(e.target.value); }} data-testid="quiz-pick">
                 {pick && !picked && <option value={pick} disabled>請重新選題庫</option>}
                 {board.quizzes.map((z) => <option key={z.id} value={z.id} disabled={z.count === 0}>{z.name}（{z.count} 題）</option>)}
               </select>

@@ -11,11 +11,11 @@ export interface FlowItem { id: string; k: FlowKind; ref?: string }
 /** 可以排進流程的節目 */
 export interface FlowSource {
   intros: { id: string; name: string }[];
-  prizes: { id: string; name: string; quantity: number }[];
+  prizes: { id: string; name: string; quantity: number; /** 還沒抽的名額；不知道就不給 */ left?: number }[];
   quizzes: { id: string; name: string; count: number }[];
   images: { id: string; name: string }[];
 }
-export interface FlowRow extends FlowItem { name: string; note: string }
+export interface FlowRow extends FlowItem { name: string; note: string; /** 獎項已經抽完：下一步不會停在這裡 */ spent?: boolean }
 export const FLOW_LIMIT = 200;
 
 const item = (k: FlowKind, ref?: string): FlowItem => (ref ? { id: `${k}-${ref}`, k, ref } : { id: k, k });
@@ -24,8 +24,8 @@ export function defaultFlow(s: FlowSource): FlowItem[] {
   return [item('welcome'), ...s.intros.map((x) => item('intro', x.id)), ...s.prizes.map((x) => item('prize', x.id)), ...s.quizzes.filter((x) => x.count > 0).map((x) => item('quiz', x.id)), item('winners')];
 }
 
-function describe(i: FlowItem, s: FlowSource): { name: string; note: string } | null {
-  if (i.k === 'prize') { const p = s.prizes.find((x) => x.id === i.ref); return p ? { name: p.name, note: `${p.quantity} 個` } : null; }
+function describe(i: FlowItem, s: FlowSource): { name: string; note: string; spent?: boolean } | null {
+  if (i.k === 'prize') { const p = s.prizes.find((x) => x.id === i.ref); return p ? { name: p.name, note: `${p.quantity} 個`, ...(p.left !== undefined && p.left <= 0 ? { spent: true } : {}) } : null; }
   if (i.k === 'quiz') { const z = s.quizzes.find((x) => x.id === i.ref); return z ? { name: z.name, note: z.count > 0 ? `${z.count} 題` : '還沒有題目' } : null; }
   if (i.k === 'intro' || i.k === 'image') { const x = (i.k === 'intro' ? s.intros : s.images).find((y) => y.id === i.ref); return x ? { name: x.name, note: '' } : null; }
   return { name: SCREENS[i.k], note: '' };
@@ -90,5 +90,5 @@ export function flowGo(rows: readonly FlowRow[], v: FlowAt, id: string): FlowAt 
 /** 下一步是哪一列：走到的那一列後面第一個還沒播、沒跳過的；後面都走完了，再回頭補前面漏掉的。都沒有是 null */
 export function flowNext(rows: readonly FlowRow[], v: FlowAt): FlowRow | null {
   const from = rows.findIndex((r) => r.id === v.at) + 1;
-  return [...rows.slice(from), ...rows.slice(0, from)].find((r) => !v.skip.includes(r.id) && !v.done.includes(r.id)) ?? null;
+  return [...rows.slice(from), ...rows.slice(0, from)].find((r) => !r.spent && !v.skip.includes(r.id) && !v.done.includes(r.id)) ?? null;
 }

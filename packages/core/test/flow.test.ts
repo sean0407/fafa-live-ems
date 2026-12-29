@@ -26,6 +26,10 @@ describe('節目流程（AC-CON-19）', () => {
     v = flowGo(rows, v, 'winners');
     expect(flowNext(rows, v)!.name).toBe('三獎');
   });
+  it('已經抽完的獎不會是下一步', () => {
+    const out = flowRows(null, { ...S, prizes: [{ ...S.prizes[0]!, left: 0 }, { ...S.prizes[1]!, left: 1 }] });
+    expect(flowNext(out, flowGo(out, FLOW_START, `intro-${id(1)}`))!.name).toBe('頭獎');
+  });
   it('換了主控的電腦：從大螢幕上的那一項接著走，前面的當作播過了', () => {
     const at = flowMatch(rows, { k: 'prize', ref: id(3) }, null, FLOW_START)!;
     expect(flowNext(rows, flowGo(rows, FLOW_START, at))!.name).toBe('小學堂');

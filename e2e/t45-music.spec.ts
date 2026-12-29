@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
-import { LOOP_FROM, TRACKS } from '../packages/core/src/music';
+import { CUES, LOOP_FROM, TRACKS } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 
 // 舞台的背景音樂與氣氛音效（T45、T48）：不用後端，房間由 fake-console.ts 假裝。
@@ -208,8 +208,9 @@ test('舞台回報有沒有聲音：還沒點過是等人點、關掉是關著�
 
 test('倒數與揭曉時背景音樂壓低再回來；連換 30 次也只留一個在響（AC-BGM-05、10）', async ({ context }) => {
   const { page, fake, bgm } = await openStage(context);
+  await page.route('**/music/cue-*', (r) => r.abort());
   await expect(bgm).toHaveAttribute('data-bgm', 'starlight');
-  // 只看背景音樂那一路：把音效的合成器靜音，量到的就是背景音樂
+  // 只看背景音樂那一路：錄音的提示音不給它，再把合成的靜音，量到的就是背景音樂
   await page.evaluate(() => { OscillatorNode.prototype.start = () => {}; OscillatorNode.prototype.stop = () => {}; });
   const prize = { id: 'p', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
   const draw = { phase: 'spinning', prize, count: 1, id: 'd1', seq: 1, round: 1, sample: ['王小明', '林小美'] };
@@ -256,5 +257,32 @@ test('接頭聽不出中斷：循環接回開頭之後，和檔案裡原本接�
     expect(m.sound, `${track.name}：接頭附近有聲音`).toBeGreaterThan(0.003);
     expect(m.diff / m.sound, `${track.name}：和原本接著的內容差多少`).toBeLessThan(0.2);
     expect(m.jump, `${track.name}：接頭沒有爆音`).toBeLessThanOrEqual(m.usual * 1.2);
+  }
+});
+
+test('提示音放的是錄音，斷網也有；錄音下載不到時當場合成一個，不會沒聲音（AC-CON-20）', async ({ context }) => {
+  // 先測下載不到的：存過一次就有了
+  for (const broken of [true, false]) {
+    const cues: string[] = [];
+    context.on('requestfinished', (r) => { if (r.url().includes('/music/cue-')) cues.push(r.url()); });
+    const { page, fake } = await openStage(context, { prizes: ['頭獎'] });
+    // 畫面出來兩秒後才開始下載
+    if (broken) await page.route('**/music/cue-*', (r) => r.abort());
+    await page.evaluate(async () => {
+      const w = window as unknown as { osc: number };
+      w.osc = 0;
+      const start = OscillatorNode.prototype.start as (...a: unknown[]) => void;
+      OscillatorNode.prototype.start = function (this: OscillatorNode, ...a: unknown[]) { w.osc += 1; start.apply(this, a); } as never;
+    });
+    if (!broken) await expect.poll(() => new Set(cues).size, { timeout: 10_000 }).toBe(Object.keys(CUES).length);
+    else await page.waitForTimeout(3_000);
+    await page.waitForTimeout(300);
+    const prize = { id: 'p1', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
+    fake.say({ t: 'scene', s: 'draw' });
+    fake.say({ t: 'draw', d: { phase: 'spinning', prize, count: 1, id: 'd1', seq: 1, round: 1, sample: ['王小明', '林小美'] } });
+    await expect(page.getByTestId('stage-sound')).toHaveAttribute('data-last', 'tick');
+    const osc = await page.evaluate(() => (window as unknown as { osc: number }).osc);
+    if (broken) expect(osc).toBeGreaterThan(0); else expect(osc).toBe(0);
+    await page.close();
   }
 });

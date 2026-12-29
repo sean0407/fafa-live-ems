@@ -6,7 +6,7 @@ import { INTRO_LABELS } from '@fafa/ui/stage-intro';
 import { ClipCard } from './Clips';
 import type { MediaShelf } from './local-media';
 import { hostPost } from './token';
-import { CueSlot, DeskTag, useWant } from './Desk';
+import { CueSlot, DeskTag, useDesk, useWant } from './Desk';
 import { useSort } from './Sort';
 import { WorkPanel } from './Work';
 
@@ -58,6 +58,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   const next = nextIntro(list, seen);
   /** 清單上點了要預覽的那一位；沒點就是下一位。播出去之後回到「下一位」 */
   const [chosen, setChosen] = useState<string | null>(null);
+  const desk = useDesk();
   useWant('intro', setChosen);
   // 大螢幕真的換到那一位才回到「下一位」：沒送成功時，再按一次還是同一位
   useEffect(() => { setChosen((c) => (c === on ? null : c)); }, [on]);
@@ -111,7 +112,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
           {list.map((i) => (
             <li key={i.id} {...sort.item(i.id)}>
               {sort.grip(i.id)}
-              <button className="scene-intro" data-testid="scene-intro" aria-pressed={i.id === cued?.id} data-on={i.id === on || undefined} disabled={disabled} onClick={() => setChosen(i.id)}>
+              <button className="scene-intro" data-testid="scene-intro" aria-pressed={i.id === cued?.id} data-on={i.id === on || undefined} disabled={disabled} onClick={() => { desk.open('intro'); setChosen(i.id); }}>
                 <span className="scene-intro-n">{sort.order.indexOf(i.id) + 1}</span>
                 <span className="scene-intro-name">{i.name}</span>
                 <DeskTag air={i.id === on} cue={i.id === cued?.id} />

@@ -17,7 +17,8 @@ begin
   select jsonb_build_object(
     'items', case when jsonb_typeof(e.settings->'flow') = 'array' then e.settings->'flow' end,
     'intros', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'kind', i.kind, 'name', i.name) order by i.position, i.created_at, i.id) from public.intros i where i.event_id = e.id), '[]'::jsonb),
-    'prizes', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'quantity', p.quantity) order by p.position, p.created_at, p.id) from public.prizes p where p.event_id = e.id and p.kind in ('normal', 'bonus')), '[]'::jsonb),
+    'prizes', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'quantity', p.quantity,
+      'left', p.quantity - (select count(*) from app.valid_winners(e.id) w where w.prize_id = p.id)) order by p.position, p.created_at, p.id) from public.prizes p where p.event_id = e.id and p.kind in ('normal', 'bonus')), '[]'::jsonb),
     'quizzes', coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'count', (select count(*) from public.questions x where x.quiz_id = z.id)) order by z.position, z.created_at, z.id) from public.quizzes z where z.event_id = e.id), '[]'::jsonb),
     'images', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name) order by s.position, s.created_at, s.id) from public.stage_images s where s.event_id = e.id), '[]'::jsonb))
     into v from public.events e where e.id = p_event and e.org_id = app.authorized_org();

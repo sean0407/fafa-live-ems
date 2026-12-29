@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MUSIC_SPOTS, RECOMMENDED, SFX, trackOf, TRACKS } from '@fafa/core';
+import { CUES, MUSIC_SPOTS, RECOMMENDED, SFX, trackOf, TRACKS } from '@fafa/core';
 
 describe('內建的檔案（AC-BGM-01、06）', () => {
   const dir = new URL('../public/music/', import.meta.url);
-  const files = [...TRACKS, ...SFX].map((t) => t.file);
+  const files = [...[...TRACKS, ...SFX].map((t) => t.file), ...Object.values(CUES)];
   it('每個檔案都在、內容和檔名的指紋一致、沒有多的；一首 2 MB、全部 24 MB 以內', () => {
     expect(readdirSync(dir).filter((f) => f.endsWith('.m4a')).sort()).toEqual([...files].sort());
     let total = 0;

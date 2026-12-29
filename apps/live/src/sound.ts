@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CUES } from '@fafa/core/music';
 
 /**
- * 舞台的音效（AC-LIV-05）：抽獎滾動、揭曉、倒數、時間到、公布答案。
- * 這些短音效由程式當場合成（Web Audio），沒有音檔：不用另外下載、離線也播得出來，也沒有素材授權的問題。
+ * 舞台的音效（AC-LIV-05、AC-CON-20）：抽獎滾動、揭曉、倒數、時間到、公布答案。
+ * 平常放錄音檔（bgm.ts 先下載解開好，交給 setRecording）；檔案還沒好或壞了，就由程式當場合成一個，不會沒聲音。
  * 開關與音量記在這台電腦上（舞台通常就是接喇叭的那一台）。
  */
-export type SoundKind = 'tick' | 'reveal' | 'count' | 'go' | 'end' | 'answer';
+export type SoundKind = keyof typeof CUES;
 
 /** 一個音：頻率（Hz）、從第幾秒開始、長度（秒）、波形、相對音量。 */
 export interface Note { f: number; at: number; len: number; wave: OscillatorType; gain: number }
@@ -52,6 +53,9 @@ let prefs: SoundPrefs = (() => { try { return readSoundPrefs(localStorage.getIte
 const listeners = new Set<() => void>();
 /** 給測試與控台看的：最後播了什麼、播了幾次（沒真的播出來的不算）。 */
 const played = { last: '', count: 0 };
+/** 解開好的錄音 */
+const recorded = new Map<SoundKind, AudioBuffer>();
+export const setRecording = (kind: SoundKind, buf: AudioBuffer): void => { recorded.set(kind, buf); };
 const notify = () => { for (const l of listeners) l(); };
 
 function audio(): AudioContext | null {
@@ -94,7 +98,13 @@ export function playSound(kind: SoundKind): void {
   const a = audio();
   if (!a || a.state !== 'running') return;
   const t0 = a.currentTime + 0.01;
-  for (const note of SOUND_NOTES[kind]) {
+  const take = recorded.get(kind);
+  if (take) {
+    const src = a.createBufferSource();
+    src.buffer = take;
+    src.connect(main!);
+    src.start(t0);
+  } else for (const note of SOUND_NOTES[kind]) {
     const osc = a.createOscillator();
     const gain = a.createGain();
     osc.type = note.wave;

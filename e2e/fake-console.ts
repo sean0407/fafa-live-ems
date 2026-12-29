@@ -94,7 +94,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const songs: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const introForms: string[][] = [];
-  const room = { prizes, /** 後台排的節目流程 */ flow: (o.flow ?? null) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { prizes, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow ?? null) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -240,6 +240,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (/^\/api\/events\/[^/]+\/flow$/.test(path)) {
       if (route.request().method() === 'PUT') {
         const b = route.request().postDataJSON() as { items: unknown[]; was: unknown[] | null };
+        room.flowTries += 1;
+        if (room.flowBroken) return json({ error: '伺服器忙線中。' }, 503);
         if (JSON.stringify(b.was) !== JSON.stringify(room.flow)) return json({ error: '流程或節目剛剛被別人改過，這次沒有存。', code: 'flow_changed' }, 409);
         room.flow = b.items; saves.push(`flow:${(b.items as { id: string }[]).map((x) => x.id.slice(0, 7)).join('|')}`);
       }
@@ -247,6 +249,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     }
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
+    if (out && room.slow) await new Promise((r) => setTimeout(r, room.slow));
     if (out && '__status' in out) return json(out, out.__status as number);
     return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);
   });

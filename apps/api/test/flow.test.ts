@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { secretFromString, signRoomToken } from '@fafa/core';
+import { DEFAULT_RULES, secretFromString, signRoomToken } from '@fafa/core';
 import { flowRows, type FlowItem, type FlowSource } from '@fafa/core/flow';
 import { call, holdControl, imaged, room, TEST_DEVICE } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
@@ -34,10 +34,10 @@ async function full() {
   expect((await api('POST', `/api/events/${ev.id}/intros`, { form })).status).toBe(200);
   const image = new FormData(); image.set('name', '用餐'); image.set('image', new Blob([solidPng([1, 2, 3])]), 'x.png');
   expect((await api('POST', `/api/events/${ev.id}/stage-images`, { form: image })).status).toBeLessThan(300);
-  await asAdmin(async (c) => {
-    await c.query("insert into prizes (org_id, event_id, name, quantity, per_draw, position) values ($1, $2, '三獎', 3, 1, 0), ($1, $2, '頭獎', 1, 1, 1)", [orgId, ev.id]);
-    await c.query("with z as (insert into quizzes (org_id, event_id, name, position) values ($1, $2, '小學堂', 0) returning id) insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points) select $1, $2, z.id, 0, 'single', '題目', '[\"甲\",\"乙\"]'::jsonb, 0, 20, 'standard' from z", [orgId, ev.id]);
-  });
+  await asAdmin((c) => c.query("insert into prizes (org_id, event_id, name, quantity, per_draw, position, rules) values ($1, $2, '三獎', 3, 1, 0, $3::jsonb), ($1, $2, '頭獎', 1, 1, 1, $3::jsonb)", [orgId, ev.id, JSON.stringify(DEFAULT_RULES)]));
+  const quiz = (await api('POST', `/api/events/${ev.id}/quizzes`, { body: { name: '小學堂' } })).json.id as string;
+  const asked = await api('PUT', `/api/events/${ev.id}/quizzes/${quiz}/questions`, { body: { version: 1, questions: [{ kind: 'single', text: '題目', options: ['1', '2'], answer: 0, limit: 10, points: 'standard' }] } });
+  expect(asked.status, asked.text).toBe(200);
   return ev;
 }
 
@@ -46,6 +46,8 @@ describe('節目流程', () => {
     const ev = await full();
     const first = await flow(ev.id);
     expect(first.items).toBeNull();
+    // 剩幾個名額也給：抽完的獎，下一步不會停在那裡
+    expect(first.prizes.map((p) => [p.quantity, p.left])).toEqual([[3, 3], [1, 1]]);
     expect(names(first)).toEqual(['歡迎牆', '王小明', '三獎', '頭獎', '小學堂', '得獎者總覽']);
     const items = [{ id: 'welcome', k: 'welcome' }, { id: 'a', k: 'prize', ref: first.prizes[1]!.id }, { id: 'b', k: 'image', ref: first.images[0]!.id }, { id: 'c', k: 'standby' }];
     imaged.length = 0;

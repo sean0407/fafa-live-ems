@@ -345,7 +345,6 @@
   .setup { grid-column: 2; }
   .work > .flow, .work:not([data-tab="flow"]) > .flow { display: flex; grid-column: 1; grid-row: 2; min-height: 330px; order: 0; margin-top: 0; }
   .work[data-tab="flow"] > .setup { order: 0; }
-  .work-tabs button[data-testid="work-flow"] { display: none; }
 }
 /* 自訂圖片：說明列的小圖＋名稱（最多一行）；場景按鈕前面有小縮圖，看得出是圖片 */
 .stage-mini-image { max-width: 60px; height: 24px; object-fit: contain; }

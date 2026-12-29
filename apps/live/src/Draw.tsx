@@ -364,8 +364,14 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   /** 預覽的這一項還不能播出的原因 */
   const cueWhy = pickLost && !spinning ? '選的獎沒有名額了，請重新選' : onAir ? '正在播出' : spinning && (cued || !(pick && 'board' in pick)) ? '先做完右邊這一輪' : cued || (pick && 'board' in pick) ? null
     : !board ? '讀取獎項中⋯' : board.status === 'draft' ? '開放報到後才能抽獎' : closed ? '活動已經結束' : board.prizes.length === 0 ? '還沒有獎項' : draw && boardPrize && boardPrize.left > 0 ? '沒有下一個獎了' : '獎項都抽完了';
+  /** 自己在清單上點的：預覽一定換成這一個，就算流程正在預覽別的 */
+  const choose = (p: Pick) => { desk.open('draw'); setPick(p); };
   const putCue = () => {
-    if (pick && 'board' in pick) { desk.put(pick.board); setPick(null); } else if (cued) select(cued.id, cuedRedraw, () => setPick(null));
+    if (pick && 'board' in pick) { desk.put(pick.board); setPick(null); } else if (cued) {
+      // 流程可能已經先選好下一個獎：只放掉剛播的這一個
+      const was = pick;
+      select(cued.id, cuedRedraw, () => setPick((p) => (p === was ? null : p)));
+    }
   };
   /** 出錯與重送和按鈕放在一起：操作的人眼睛就在那裡 */
   const problem = <>
@@ -491,7 +497,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
               return (
                 <li key={p.id} {...sort.item(p.id)}>
                   {sort.grip(p.id)}
-                  <button aria-pressed={cued?.id === p.id} disabled={gone || !online || p.left <= 0 || closed} onClick={() => setPick({ prize: p.id, redraw: only })}>
+                  <button aria-pressed={cued?.id === p.id} disabled={gone || !online || p.left <= 0 || closed} onClick={() => choose({ prize: p.id, redraw: only })}>
                     <strong>{p.kind === 'bonus' && <span className="draw-tag">加碼</span>}{p.name}</strong>
                     <DeskTag air={air} cue={cued?.id === p.id} />
                     <span>{p.left <= 0 ? '已抽完' : only ? `缺額 ${Math.min(p.vacant, p.left)} 位，待重抽` : `剩 ${p.left - p.vacant}／${p.quantity} 個，每次抽 ${p.perDraw} 位`}</span>
@@ -499,7 +505,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
                   {sort.arrows(p.id, p.name)}
                   {!spinning && !sort.on && (p.rounds > 0 || (p.vacant > 0 && !only)) && (
                     <div className="row draw-prize-more">
-                      {p.vacant > 0 && !only && p.left > 0 && <button className="draw-small" disabled={disabled || closed} onClick={() => setPick({ prize: p.id, redraw: true })}>重抽缺額 {Math.min(p.vacant, p.left)} 位</button>}
+                      {p.vacant > 0 && !only && p.left > 0 && <button className="draw-small" disabled={disabled || closed} onClick={() => choose({ prize: p.id, redraw: true })}>重抽缺額 {Math.min(p.vacant, p.left)} 位</button>}
                       {p.rounds > 0 && <button className="draw-small" disabled={disabled} onClick={() => void showWinners(p)}>得獎者／作廢</button>}
                     </div>
                   )}
@@ -510,7 +516,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
         )}
         <ul className="draw-prizes" aria-label="抽獎的其他畫面">
           {(Object.keys(BOARD_SCENES) as BoardScene[]).map((k) => (
-            <li key={k}><button aria-pressed={!!pick && 'board' in pick && pick.board === k} data-testid={`cue-${k}`} onClick={() => setPick({ board: k })}>
+            <li key={k}><button aria-pressed={!!pick && 'board' in pick && pick.board === k} data-testid={`cue-${k}`} onClick={() => choose({ board: k })}>
               <strong>{BOARD_SCENES[k]}</strong><DeskTag air={desk.scene === k} cue={!!pick && 'board' in pick && pick.board === k} />
             </button></li>
           ))}

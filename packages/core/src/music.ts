@@ -20,15 +20,24 @@ export const TRACKS: Track[] = [
   { id: 'quickfire', name: '搶答', by: OURS, file: 'quickfire-51eb932b.m4a', loop: 29.090907 },
 ];
 export const SFX = [
-  { id: 'applause', name: '掌聲', file: 'applause-b28ba4d5.m4a' },
-  { id: 'cheer', name: '歡呼', file: 'cheer-de000046.m4a' },
-  { id: 'drumroll', name: '鼓聲', file: 'drumroll-cdf7155b.m4a' },
-  { id: 'fanfare', name: '號角', file: 'fanfare-b96afa37.m4a' },
-  { id: 'boom', name: '禮炮', file: 'boom-b99538d3.m4a' },
-  { id: 'correct', name: '答對', file: 'correct-9f96c11b.m4a' },
-  { id: 'wrong', name: '答錯', file: 'wrong-9f641a3c.m4a' },
-  { id: 'trombone', name: '可惜', file: 'trombone-c85f5220.m4a' },
+  { id: 'applause', name: '掌聲', file: 'applause-724c21da.m4a' },
+  { id: 'cheer', name: '歡呼', file: 'cheer-02757bc9.m4a' },
+  { id: 'drumroll', name: '鼓聲', file: 'drumroll-901b9105.m4a' },
+  { id: 'fanfare', name: '號角', file: 'fanfare-e169c29a.m4a' },
+  { id: 'boom', name: '禮炮', file: 'boom-660c2b76.m4a' },
+  { id: 'correct', name: '答對', file: 'correct-51b58020.m4a' },
+  { id: 'wrong', name: '答錯', file: 'wrong-71cad432.m4a' },
+  { id: 'trombone', name: '可惜', file: 'trombone-f243d12c.m4a' },
 ] as const;
+/** 舞台自己會響的提示音：抽獎滾動、揭曉、倒數、開始作答、時間到、公布答案 */
+export const CUES = {
+  tick: 'cue-tick-41b45eb1.m4a',
+  reveal: 'cue-reveal-fe0ff08f.m4a',
+  count: 'cue-count-461f0322.m4a',
+  go: 'cue-go-f8432e9e.m4a',
+  end: 'cue-end-452255ae.m4a',
+  answer: 'cue-answer-828544a1.m4a',
+} as const;
 export type SfxId = (typeof SFX)[number]['id'];
 export const isSfx = (v: unknown): v is SfxId => SFX.some((s) => s.id === v);
 export const musicUrl = (file: string): string => `/music/${file}`;

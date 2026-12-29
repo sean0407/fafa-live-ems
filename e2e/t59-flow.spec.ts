@@ -161,6 +161,98 @@ test('沒排過流程：照常見順序列出來，但不會自己換預覽；�
   await expect(cue(page)).toHaveText('王小明');
 });
 
+test('審查回歸：抽獎的回應比房間慢時，預覽還是流程的下一個獎，不會變成清單的下一個', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const probe = await fakeConsole(await page.context().newPage(), { prizes: ['三獎', '二獎', '頭獎'] });
+  const id = (n: number) => probe.room.prizes[n]!.id;
+  const fake = await open(page, { prizes: ['三獎', '二獎', '頭獎'], quantity: 1, perDraw: 1, flow: [{ id: 'a', k: 'prize', ref: id(0) }, { id: 'b', k: 'prize', ref: id(2) }, { id: 'c', k: 'prize', ref: id(1) }] });
+  await expect(cue(page)).toHaveText('三獎');
+  await expect(next(page)).toBeEnabled();
+  fake.room.slow = 600;
+  await next(page).click();
+  await expect(cue(page)).toHaveText('頭獎');
+  await page.waitForTimeout(1_000);
+  await expect(cue(page)).toHaveText('頭獎');
+});
+
+test('審查回歸：下一項是歡迎牆時，自己點獎項預覽就換；播完再接回流程；網路閃斷不搶走預覽', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await planned(page);
+  await expect(cue(page)).toHaveText('歡迎牆');
+  // 人已經在抽獎分頁，不用再點一次分頁
+  await expect(page.locator('.draw-prizes')).toBeVisible();
+  const prize = (name: string) => page.locator('.draw-prizes button').filter({ hasText: name }).first();
+  await prize('頭獎').click();
+  await expect(cue(page)).toHaveText('頭獎');
+  await expect(next(page)).toHaveText('播出這一項 →');
+  fake.drop();
+  await expect(page.getByTestId('console-status')).not.toHaveText('已連線');
+  await expect(page.locator('.cue')).not.toContainText('流程走完了');
+  fake.back();
+  await expect(page.getByTestId('console-status')).toHaveText('已連線', { timeout: 30_000 });
+  await expect(cue(page)).toHaveText('頭獎');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎');
+  await expect(cue(page)).toHaveText('歡迎牆');
+  await expect(next(page)).toHaveText('下一步 →');
+});
+
+test('審查回歸：連點兩下「下一步」只播一項；點了舊的一列又改播別的，不會停在舊的', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await planned(page);
+  await next(page).click();
+  await expect(cue(page)).toHaveText('王小明');
+  await expect(next(page)).toBeEnabled();
+  // 第二下落在預覽剛換成抽獎的時候
+  await next(page).click();
+  await expect(cue(page)).toHaveText('三獎');
+  expect(await next(page).isDisabled()).toBe(true);
+  await next(page).click({ force: true });
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('console-scene')).toHaveText('王小明');
+  // 想重放王小明又改變主意，改播頭獎
+  await row(page, '王小明').getByRole('button').click();
+  await expect(cue(page)).toHaveText('王小明');
+  await openTab(page, 'draw');
+  await page.locator('.draw-prizes button').filter({ hasText: '三獎' }).first().click();
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(cue(page)).toHaveText('公司小學堂');
+  // 從頭走
+  await page.getByTestId('flow-restart').click();
+  await expect(cue(page)).toHaveText('歡迎牆');
+});
+
+test('審查回歸：伺服器忙線時每 5 秒才重送一次，好了就存進去；拿掉再加回來的會再播一次', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await planned(page);
+  await next(page).click();
+  await expect(cue(page)).toHaveText('王小明');
+  fake.room.flowBroken = true;
+  await page.getByTestId('flow-sort').click();
+  await page.getByRole('button', { name: '從流程拿掉 歡迎牆' }).click();
+  await page.getByTestId('flow-sort').click();
+  await page.waitForTimeout(3_000);
+  expect(fake.room.flowTries).toBe(1);
+  fake.room.flowBroken = false;
+  await expect.poll(() => fake.room.saves.length, { timeout: 10_000 }).toBe(1);
+  await page.getByTestId('flow-add').click();
+  await page.getByTestId('flow-rest').getByRole('button', { name: '＋ 報到：歡迎牆' }).click();
+  await expect(row(page, '歡迎牆')).not.toHaveAttribute('data-state', 'done');
+});
+
+test('審查回歸：窄螢幕停在「流程」分頁再拉寬，設定區不會空白；寬螢幕的分頁裡沒有「流程」', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await planned(page);
+  await page.getByTestId('work-flow').click();
+  await expect(page.getByTestId('flow-row').first()).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(page.getByTestId('work-flow')).toHaveCount(0);
+  await expect(page.getByTestId('flow-row').first()).toBeVisible();
+  await expect(page.locator('.setup [role="tabpanel"]:visible')).toHaveCount(1);
+});
+
 for (const [width, height] of [[320, 700], [375, 700], [1024, 768], [1280, 720], [1440, 900]] as const) {
   test(`控台 ${width} 寬：流程很長、名稱很長也排得好`, async ({ page }) => {
     await page.setViewportSize({ width, height });

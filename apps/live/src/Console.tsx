@@ -20,7 +20,7 @@ import { gearOf, StageVolume, useGearHere } from './StageGear';
 import { IntroPanel, useIntroSeen } from './IntroPanel';
 import { AIR_NONE, CueSlot, Desk, DeskLock, type AirNeed, type AirOwner, type CueTab, type CueWant, type DeskState } from './Desk';
 import { lampOf } from './lamp';
-import { firstTab, WorkFrame, WorkPanel, type WorkTab } from './Work';
+import { firstTab, useWide, WorkFrame, WorkPanel, type WorkTab } from './Work';
 import { useEventLook } from './look';
 import { sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
 import { applyTheme } from '@fafa/core/theme-apply';
@@ -836,7 +836,8 @@ export function Console({ eventId }: { eventId: string }) {
     pack: data.local?.pack ?? null, shown: flowShown, saved: () => void data.refresh() });
   const flowKey = flow.cue ? `${flow.cue.id}|${flow.again}` : null;
   const wants = useRef<{ key: string | null; n: number }>({ key: null, n: 0 });
-  if (wants.current.key !== flowKey) wants.current = { key: flowKey, n: wants.current.n + 1 };
+  // 斷線的那一下沒有下一項：連回來還是同一項時不算換，不搶走預覽
+  if (flowKey !== null && wants.current.key !== flowKey) wants.current = { key: flowKey, n: wants.current.n + 1 };
   const want: CueWant | null = flow.cue ? flowWant(flow.cue, wants.current.n) : null;
   // 下一項換了：預覽與設定跟著換過去；正在看音樂、設備或流程分頁時只換預覽，不搶走
   useLayoutEffect(() => {
@@ -845,7 +846,10 @@ export function Console({ eventId }: { eventId: string }) {
     opened.current = true;
     setFlowCue(to === 'flow');
     if (to !== 'flow' && isCueTab(to)) { lastCue.current = to; setTab((t) => (isCueTab(t) ? to : t)); }
-  }, [flowKey]);
+  }, [wants.current.n]);
+  // 視窗拉寬後流程一直在旁邊，沒有「流程」分頁了
+  const wide = useWide();
+  useEffect(() => { if (wide && tab === 'flow') setTab(lastCue.current); }, [wide, tab]);
   const desk: DeskState = {
     want,
     cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, spinning: draw?.phase === 'spinning', put: (s, i = null) => askScene(s, i), leave, forget: forget.current, open: showTab.current,
@@ -910,7 +914,7 @@ export function Console({ eventId }: { eventId: string }) {
   );
   // 操作區永遠是同一棵：切換離線時只換裡面的抽獎與問答，報到看板、設備與縮圖不會重來
   const frame = (panels: ReactNode) => (
-    <WorkFrame tab={tab} claims={offlineHere} onTab={showTab.current} air={airNode} cue={cueNode} root={workBox}
+    <WorkFrame wide={wide} tab={tab} claims={offlineHere} onTab={showTab.current} air={airNode} cue={cueNode} root={workBox}
       flow={!fatal && <FlowPanel flow={flow} images={images} disabled={!canPut} mine={mine && !refusedNow} />}>
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
