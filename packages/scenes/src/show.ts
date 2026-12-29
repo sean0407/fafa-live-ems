@@ -35,6 +35,8 @@ export interface Show {
   /** 歡迎牆左邊有活動 QR */
   qr: boolean;
   brand: string;
+  /** 主辦的背景圖與蓋在上面的遮罩：宴會廳畫在場內的大螢幕上（其他場景透明，直接看得到後面的背景） */
+  photo: { url: string; veil: string } | null;
   draw: ShowDraw | null;
   intro: ShowIntro | null;
 }

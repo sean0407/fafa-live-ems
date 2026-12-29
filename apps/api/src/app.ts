@@ -2243,14 +2243,17 @@ async function lookOf(q: Query, eventId: string) {
 orgScoped.put('/events/:id/look', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; winner?: unknown; rules?: unknown; claim?: unknown };
+  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown };
   const setTheme = body.theme !== undefined;
   const setFlat = body.flat !== undefined;
   if (setFlat && typeof body.flat !== 'boolean') return err(RULE_ERRORS.bad_scene![0], 400, 'bad_scene');
+  // 背景圖上的遮罩：0 到 100
+  const setShade = body.shade !== undefined;
+  if (setShade && (!Number.isInteger(body.shade) || (body.shade as number) < 0 || (body.shade as number) > 100)) return err(RULE_ERRORS.bad_shade![0], 400, 'bad_shade');
   const setWinner = body.winner !== undefined;
   const setRules = body.rules !== undefined;
   const setClaim = body.claim !== undefined;
-  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setWinner && !setRules && !setClaim);
+  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setShade && !setWinner && !setRules && !setClaim);
   // 抽獎規則：null 或空白表示改回自動產生
   const rules = setRules ? normalizeDrawRules(body.rules) : null;
   if (setRules && rules === undefined) return err(RULE_ERRORS.bad_draw_rules![0], 400, 'bad_draw_rules');
@@ -2267,6 +2270,7 @@ orgScoped.put('/events/:id/look', async (c) => {
   const look = await withTx(c.env, dbCtx(c), async (q) => {
     if (setTheme) await q('select app.set_event_theme($1, $2)', [id, theme]);
     if (setFlat) await q('select app.set_stage_flat($1, $2)', [id, body.flat]);
+    if (setShade) await q('select app.set_stage_shade($1, $2)', [id, body.shade]);
     if (setColor) await q('select app.set_event_color($1, $2)', [id, primary]);
     if (setWinner) await q('select app.set_winner_display($1, $2, $3)', [id, show, w.mask]);
     if (setRules) await q('select app.set_draw_rules($1, $2)', [id, rules]);

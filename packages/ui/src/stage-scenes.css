@@ -19,6 +19,7 @@
 .stage-frame[data-theme="hall"] > .stage-sheet { background: var(--card); transition: background-color .8s; }
 /* 抽獎、出場、規則、名單：場內的燈暗下來 */
 .stage-frame[data-theme="hall"]:is([data-view="draw"], [data-view="intro"], [data-view="rules"], [data-view="winners"]) > .stage-sheet { background: #21060f; }
+.stage-frame[data-bg][data-theme="hall"]:is([data-view="draw"], [data-view="intro"], [data-view="rules"], [data-view="winners"]) > .stage-sheet { --veil: var(--veil-dark); }
 .stage-frame[data-theme="hall"] .stage-title { font-size: 9cqw; line-height: 1.08; letter-spacing: 0; }
 .stage-frame[data-theme="hall"] .stage-title[data-size="m"] { font-size: 6.6cqw; }
 .stage-frame[data-theme="hall"] .stage-title[data-size="l"] { font-size: 4.6cqw; }
@@ -136,6 +137,9 @@
 /* 變數寫在紙上：畫框自己有主題算出來的那一組，寫在同一層會被蓋掉 */
 .stage-frame[data-theme="wall"] > .stage-sheet { --ground: #0a0206; --on-ground: #fff4ea; --card: #1a070d; --on-card: #fff4ea; --mute-card: #e6c9c4; --card-line: #fff4ea38; --num: #ffc34d; --stub-bg: #0a0206; }
 .stage-frame[data-theme="wall"] > .stage-sheet { background: #0a0206; color: #fff4ea; }
+.stage-frame[data-bg][data-theme="wall"] > .stage-sheet { --veil: var(--veil-wall); }
+/* 燈珠的黑底不畫：背景圖從後面透出來，只留亮著的燈 */
+.stage-frame[data-bg][data-theme="wall"] .stage-scene { mix-blend-mode: screen; }
 .stage-frame[data-theme="wall"] .stage-sheet[data-lit] :is(.stage-panel.standby .stage-title, .stage-panel.draw[data-phase="ready"] .stage-title, .stage-panel.draw[data-single] .reel span) { opacity: 0; }
 .stage-frame[data-theme="wall"] .stage-title { font-size: 9cqw; line-height: 1.1; }
 .stage-frame[data-theme="wall"] .stage-title[data-size="m"] { font-size: 6.6cqw; }
@@ -144,8 +148,8 @@
 .stage-frame[data-theme="wall"] :is(.stage-ev, .stage-foot .stage-sub, .stage-panel.standby .stage-sub, .welcome-qr-text, .draw-provider, .stage-panel.draw[data-single] .draw-prize, .stage-panel.draw[data-single] .reel small, .stage-panel.welcome .stage-sub) { width: fit-content; max-width: 100%; box-sizing: border-box; padding: .3cqw 1.4cqw; background: #0a0206; color: #fff4ea; }
 .stage-frame[data-theme="wall"] .stage-panel { left: 4cqw; right: 4cqw; top: 8.6cqw; bottom: 1.8cqw; }
 .stage-frame[data-theme="wall"] .stage-top { top: 2cqw; left: 4cqw; right: 4cqw; }
-/* 待機時上面整排是活動名稱：標示放到左下角（有背景圖時本來就在紙的外面） */
-.stage-frame:is([data-live="hall"], [data-live="box"])[data-view="standby"]:not([data-bg]) > .stage-marks { left: 4cqw; top: auto; bottom: 1.6cqw; }
+/* 待機時上面整排是活動名稱：標示放到左下角 */
+.stage-frame:is([data-live="hall"], [data-live="box"])[data-view="standby"] > .stage-marks { left: 4cqw; top: auto; bottom: 1.6cqw; }
 .stage-frame[data-theme="wall"] .stage-marks { top: 2cqw; }
 .stage-frame[data-theme="wall"] .stage-card { flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; }
 .stage-frame[data-theme="wall"] .stage-panel.draw:not([data-single]) .stage-card { gap: 1.2cqw; }

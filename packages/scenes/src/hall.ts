@@ -86,6 +86,7 @@ export class Hall {
   beam = 1;
   confAt = -9;
   ledKey = '\0';
+  private photo: { url: string; veil: string; img: HTMLImageElement } | null = null;
   private brand: THREE.Color;
   private led3 = { h: 4.62, y: 3.6 };
   private painted: { m: THREE.MeshLambertMaterial; from: THREE.Color }[] = [];
@@ -522,6 +523,17 @@ export class Hall {
     if (this.winner >= 0) this.hopTo[this.winner] = 0;
     this.winner = -1;
   }
+  /** 場內大螢幕的底：主辦的背景圖蓋一層遮罩；圖載好以前（或載不到）是主色 */
+  backdrop(photo: { url: string; veil: string } | null, ready: () => void) {
+    if (photo?.url === this.photo?.url && photo?.veil === this.photo?.veil) return;
+    this.ledKey = '\0';
+    if (!photo) { this.photo = null; return; }
+    const img = this.photo?.url === photo.url ? this.photo.img : new Image();
+    const mine = (this.photo = { ...photo, img });
+    if (img.src) return;
+    img.onload = () => { if (this.photo?.img !== mine.img) return; this.ledKey = '\0'; ready(); };
+    img.src = photo.url;
+  }
   text(big: string, small: string, k = '') {
     const key = big + small + k;
     if (key === this.ledKey) return;
@@ -535,8 +547,17 @@ export class Hall {
       ink = contrast(tone, '#ffffff') >= 3 ? '#ffffff' : '#2a0610';
     g.fillStyle = tone;
     g.fillRect(0, 0, w, h);
+    const pic = this.photo?.img;
+    const shown = !!pic?.complete && pic.naturalWidth > 0;
+    this.r.domElement.dataset.photo = shown ? 'on' : 'off';
+    if (shown) {
+      const k = Math.max(w / pic.naturalWidth, h / pic.naturalHeight), pw = pic.naturalWidth * k, ph = pic.naturalHeight * k;
+      g.drawImage(pic, (w - pw) / 2, (h - ph) / 2, pw, ph);
+      g.fillStyle = this.photo!.veil;
+      g.fillRect(0, 0, w, h);
+    }
     g.fillStyle = `#${this.brand.clone().multiplyScalar(0.76).getHexString()}`;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 12 && !shown; i++) {
       const a = (i * Math.PI) / 6;
       g.beginPath();
       g.arc(w - 40 + 300 * Math.cos(a), h + 300 * Math.sin(a), 46, 0, 7);
@@ -544,7 +565,7 @@ export class Hall {
     }
     g.beginPath();
     g.arc(w - 40, h, 210, 0, 7);
-    g.fill();
+    if (!shown) g.fill();
     g.fillStyle = ink;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -709,6 +730,7 @@ export class Hall {
     });
   }
   dispose() {
+    this.photo = null;
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

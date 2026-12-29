@@ -87,6 +87,8 @@ export interface Look {
   logo: string | null;
   bg: string | null;
   bgSmall: string | null;
+  /** 大螢幕背景圖上的遮罩多濃（0 到 100；0 是字剛好看得清楚） */
+  shade: number;
   /** 座位圖（參加者頁在桌次下面顯示） */
   seatmap: string | null;
   /** 舞台「抽獎規則」畫面的自訂文字（一行一則）；null 表示依獎項設定自動產生 */
@@ -121,14 +123,17 @@ export function publicLook(look: Look): PublicLook {
   return rest;
 }
 
-export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; winner?: unknown; rules?: unknown; claim?: unknown } | null | undefined): Look {
+/** 遮罩濃度：0 到 100 的整數，其他一律當成 0 */
+export const normalizeShade = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : 0);
+
+export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
   const url = (kind: AssetKind) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
   const theme = normalizeTheme(raw?.theme);
   const flat = raw?.flat === true;
   const scene = flat ? null : SCENE_OF[theme];
   const colors = lookColors(typeof raw?.primary === 'string' ? raw.primary : null, theme, scene);
-  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null };
+  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null };
 }
 
 /** 這台電腦演不動（或關掉）立體場景時的平面版：主辦沒自己選主色的，換回平面版原本的預設主色，字才夠清楚。 */

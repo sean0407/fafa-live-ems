@@ -3,6 +3,7 @@
 // 網址參數：theme（roundtable、newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
 // bg=1（有背景圖）、logo=1（square 是正方形的）、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）、total=18（名單人數，只影響立體場景）。
 import '@fafa/ui/base.css';
+import { scenePhoto } from '@fafa/core/theme';
 import '@fafa/ui/fonts.css';
 import '@fafa/ui/stage.css';
 import '@fafa/ui/stage-scenes.css';
@@ -39,6 +40,8 @@ const LOGO = svg('<rect width="320" height="120" fill="#fff"/><circle cx="60" cy
 /** 正方形的 logo：白底板要跟著是正方形 */
 const SQUARE = svg('<rect width="200" height="200" fill="#fff"/><circle cx="100" cy="100" r="80" fill="#1c2f7a"/>', 200, 200);
 const PHOTO = svg('<rect width="400" height="300" fill="#dfe6ee"/><circle cx="200" cy="150" r="90" fill="#f4c534"/><rect x="60" y="230" width="280" height="30" fill="#35b98a"/>', 400, 300);
+/** 明暗差到底的背景（白月、燈串、黑影、亮橘）：看字在最難的圖上還清不清楚 */
+const BUSY = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2a6b"/><stop offset=".55" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ffd9a0"/></linearGradient></defs><rect width="1600" height="900" fill="url(#g)"/><circle cx="1180" cy="260" r="150" fill="#fff"/>${Array.from({ length: 26 }, (_, i) => `<circle cx="${30 + i * 62}" cy="${70 + (i % 5) * 26}" r="13" fill="#fff6c8"/>`).join('')}${Array.from({ length: 14 }, (_, i) => `<rect x="${i * 118}" y="${520 + ((i * 97) % 170)}" width="92" height="400" fill="${i % 3 ? '#05060c' : '#f7f7f7'}"/>`).join('')}</svg>`)}`;
 const BG = svg('<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3b6b"/><stop offset=".5" stop-color="#ffd23f"/><stop offset="1" stop-color="#2bd4c5"/></linearGradient></defs><rect width="1920" height="1080" fill="url(#g)"/><g fill="#fff" opacity=".5"><circle cx="300" cy="260" r="180"/><circle cx="1500" cy="800" r="260"/></g>', 1920, 1080);
 
 const prize = (over: Partial<DrawPrize> = {}): DrawPrize => ({ id: 'p1', name: '頭獎 旅遊券', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null, ...over });
@@ -241,8 +244,8 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
   // solid=1：演立體場景（要真的顯示卡）；seated 只有歡迎牆用
   const solid = params.get('solid') === '1';
-  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : null };
-  const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
+  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: Number(params.get('shade')) || 0 };
+  const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
     <StageView show={show} flat={!solid} look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
       {shot.node(look)}

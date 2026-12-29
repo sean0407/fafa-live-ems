@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { claimWebFont, defaultPrimary, lookColors, normalizeHex, popColor, SCENE_LABELS, SCENE_OF, showVars, THEME_LABELS, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
+import { claimWebFont, defaultPrimary, lookColors, normalizeHex, photoStyle, popColor, scenePhoto, SCENE_LABELS, SCENE_OF, showVars, THEME_LABELS, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
@@ -76,6 +76,13 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   };
   const fonts = claimWebFont(theme, kind) ? 'web' : 'system';
 
+  /** 背景圖上的遮罩：拉的時候預覽跟著變，放開就存 */
+  const [shade, setShade] = useState(look.shade);
+  useEffect(() => { setShade(look.shade); }, [look.shade]);
+  const saveShade = () => {
+    if (shade === look.shade || busy) return;
+    void run(async () => { onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ shade }) })).look); });
+  };
   const save = (primary: string | null) => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ primary }) })).look);
   });
@@ -121,7 +128,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   // 大預覽演的和舞台是同一個場景；只在看這一頁時才演
   const show = kind && active ? toShow({
     view: part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules', name: eventName, brand: shown.primary, feed: { n: 168, total: 240 }, recent: [], qr: false,
-    draw: part === 'winner' ? SAMPLE_DRAW : null, display: winner, reduced,
+    draw: part === 'winner' ? SAMPLE_DRAW : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
   }) : null;
   const canvas = kind && show ? <StageScene kind={kind} show={show} onLive={setPainted} /> : null;
   const live = canvas && painted ? kind : null;
@@ -152,7 +159,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
         {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
         <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
           <div className="stage-frame" data-testid="preview-stage" data-view={part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules'} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
-            style={{ ...frame(theme, fonts).style, ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
+            style={{ ...frame(theme, fonts).style, ...photoStyle({ theme, primary: shown.primary, bg: look.bg, shade }, kind !== null) }}>
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
           </div>
@@ -237,6 +244,16 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
                 <input ref={bgInput} data-edit-bg type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickBackground(e.target.files?.[0])} />
               </label>
               {look.bg && <div className="row"><img className="thumb" src={look.bgSmall ?? look.bg} alt="目前的背景圖" /><button disabled={busy} onClick={() => void remove('bg')}>移除背景圖</button></div>}
+              {look.bg && (
+                <label>背景上的遮罩
+                  <span className="row" style={{ flexWrap: 'nowrap' }}>
+                    <span className="muted">淡</span>
+                    <input type="range" min={0} max={100} step={5} value={shade} data-testid="look-shade" aria-valuetext={shade === 0 ? '最淡，字剛好看得清楚' : shade === 100 ? '最濃' : `${shade}%`} style={{ flex: '1 1 0', minWidth: 0 }}
+                      onChange={(e) => setShade(Number(e.target.value))} onPointerUp={saveShade} onKeyUp={saveShade} onBlur={saveShade} />
+                    <span className="muted">濃</span>
+                  </span>
+                </label>
+              )}
             </div>
           </div>
           {busy && <p className="muted" role="status" style={{ margin: 0 }}>處理中…</p>}

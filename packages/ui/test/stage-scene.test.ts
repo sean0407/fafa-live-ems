@@ -35,7 +35,7 @@ describe('抽獎給場景的資料', () => {
 });
 
 describe('哪個畫面演什麼', () => {
-  const base = { name: '春酒', brand: '#d9232e', feed: { n: 3, total: 10 }, recent: ['王○明'], qr: false, draw: null, display: DEFAULT_WINNER_DISPLAY, reduced: false };
+  const base = { photo: null, name: '春酒', brand: '#d9232e', feed: { n: 3, total: 10 }, recent: ['王○明'], qr: false, draw: null, display: DEFAULT_WINNER_DISPLAY, reduced: false };
   it('待機、歡迎牆、抽獎各演各的；規則與名單共用一種；問答、圖片、全黑時場景休息', () => {
     const at = (view: string) => toShow({ ...base, view }).view;
     expect(['standby', 'welcome', 'draw', 'rules', 'winners', 'quiz', 'team', 'image', 'blackout'].map(at)).toEqual(['standby', 'welcome', 'draw', 'board', 'board', 'rest', 'rest', 'rest', 'rest']);

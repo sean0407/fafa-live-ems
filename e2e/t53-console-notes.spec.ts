@@ -254,7 +254,7 @@ test('審查回歸：問答作答中作廢、指定頒獎都先問，沒答應�
   const sent: string[] = [];
   page.on('request', (r) => { if (r.method() === 'POST' && /\/draw\/void|award|assign|bonus/.test(r.url())) sent.push(r.url()); });
   const fake = await open(page);
-  const quiz = (phase: string) => fake.say({ t: 'quiz', seq: 1, v: { game: 'g1', phase, q: 0, total: 3, round: 1, text: '題目', options: ['甲', '乙'], opensAt: Date.now() - 1000, closesAt: Date.now() + 60_000, answered: 0, players: 5, seconds: 60, points: 100 } });
+  const quiz = (phase: string) => fake.say({ t: 'quiz', seq: 1, v: { game: 'g1', name: '公司小學堂', total: 3, step: 1, phase, idx: 0, round: 1, ...(phase === 'ended' ? {} : { q: { kind: 'single', text: '題目', options: ['甲', '乙'], limit: 60, points: 'standard', image: null } }) } });
   fake.say({ t: 'draw', d: { ...SPIN, phase: 'revealed', winners: [{ id: 'w1', n: '王淑芬', d: '業務部', t: null, e: null, v: false }] } });
   fake.say({ t: 'scene', seq: 6, s: 'quiz' });
   quiz('open');

@@ -680,3 +680,23 @@ describe('自訂的領獎說明（AC-DRW-13）', () => {
     expect((await lookOf(ev.id)).look).toMatchObject({ claim: NOTE });
   });
 });
+
+describe('背景圖上的遮罩（AC-CON-10）', () => {
+  it('存得進去、公開的主視覺讀得到；0 就拿掉；亂填的不收；別人改不了；複製活動帶走', async () => {
+    const ev = await makeEvent('遮罩');
+    expect((await lookOf(ev.id)).look).toMatchObject({ shade: 0 });
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { shade: 45 } })).json.look).toMatchObject({ shade: 45, theme: 'roundtable' });
+    expect((await lookOf(ev.id)).look).toMatchObject({ shade: 45 });
+    for (const shade of [-1, 101, 2.5, '30', null, true]) {
+      const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'broadcast', shade } });
+      expect([res.status, res.json.code], String(shade)).toEqual([400, 'bad_shade']);
+    }
+    for (const n of [null, 101, -1]) await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_stage_shade($1, $2)', [ev.id, n]))).rejects.toThrow('fafa:bad_shade');
+    for (const [org, status] of [[other.orgId, 404], [orgId, 403]] as const) expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org, body: { shade: 10 } })).status).toBe(status);
+    const copyId = ((await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '複製遮罩', date: '2028-01-20' } })).json.event as { id: string }).id;
+    expect((await lookOf(copyId)).look).toMatchObject({ shade: 45 });
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { shade: 0 } });
+    expect(await admin("select settings ? 'shade' as s from events where id = $1", [ev.id])).toEqual([{ s: false }]);
+    expect(await admin("select detail from audit_log where event_id = $1 and detail->>'item' = 'shade' order by id", [ev.id])).toEqual([{ detail: { item: 'shade', value: 45 } }, { detail: { item: 'shade', value: 0 } }]);
+  });
+});

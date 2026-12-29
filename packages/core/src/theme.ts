@@ -128,6 +128,49 @@ export function popColor(theme: unknown, primary: string | null | undefined): st
   return contrast(want, ground) >= 3 ? want : v['--on-ground']!;
 }
 
+/** 兩個 #rrggbb 照比例混起來：t 是前面那個佔多少 */
+export const mixHex = (a: string, b: string, t: number): string => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('')}`;
+/** 遮罩拉到最濃時還透出一點 */
+const SHADE_MAX = 0.94;
+/** LED 牆的字是燈珠（主色、琥珀色）：後面的背景要再暗一點，字才亮得出來 */
+const WALL_VEIL = 0.8;
+/** 在任何背景圖上（全黑、全白都算）蓋這一層之後，這個字的對比最差是多少 */
+export const worstOver = (veil: string, alpha: number, ink: string): number => Math.min(...['#000000', '#ffffff'].map((p) => contrast(mixHex(veil, p, alpha), ink)));
+/** 背景圖上的遮罩：顏色跟著底色（字是淺色就往深、字是深色就往淺），濃度至少要讓字在任何圖上都有 4.5 的對比 */
+function veilFor(ground: string, ink: string, shade: number, floor = 0): { color: string; alpha: number } {
+  const color = mixHex(ground, contrast(ink, '#000000') > contrast(ink, '#ffffff') ? '#000000' : '#ffffff', 0.3);
+  const most = SHADE_MAX * 100;
+  let least = floor * 100;
+  while (least < most && worstOver(color, least / 100, ink) < MIN_TEXT_CONTRAST) least += 1;
+  return { color, alpha: Math.ceil(least + (most - least) * (Math.min(100, Math.max(0, shade)) / 100)) / 100 };
+}
+const rgba = (v: { color: string; alpha: number }) => `rgba(${[1, 3, 5].map((i) => parseInt(v.color.slice(i, i + 2), 16)).join(', ')}, ${v.alpha})`;
+
+/**
+ * 有背景圖時多出來的顏色（AC-CON-10）：整個畫面透出背景，上面蓋一層半透明的遮罩，字直接放在上面。
+ * shade：後台滑桿，0 是剛好看得清楚、100 是幾乎蓋滿。底上的次要字與主色字不夠清楚時改用主要的字色。
+ * --veil 是平常的、--veil-brand 是圓桌換成主色桌布時的、--veil-dark 是宴會廳燈暗下來的、--veil-wall 是 LED 牆後面的。
+ */
+export function photoVars(theme: unknown, primary: string | null | undefined, shade: number, scene = false): Record<string, string> {
+  const v = themeVars(theme, primary, 'tool'), ink = v['--on-ground']!;
+  const veil = veilFor(v['--ground']!, ink, shade);
+  const pop = popColor(theme, primary);
+  return {
+    '--veil': rgba(veil), '--veil-brand': rgba(veilFor(v['--brand']!, v['--on-brand']!, shade)), '--veil-dark': rgba(veilFor('#14040a', '#fff4ea', shade)), '--veil-wall': rgba(veilFor('#0a0206', '#fff4ea', shade, WALL_VEIL)),
+    '--mute-ground': ink, '--line': ink,
+    '--accent': worstOver(veil.color, veil.alpha, v['--accent']!) >= MIN_TEXT_CONTRAST ? v['--accent']! : v['--on-card']!,
+    ...(scene ? { '--pop': worstOver(veil.color, veil.alpha, pop) >= 3 ? pop : ink } : {}),
+  };
+}
+
+/** 宴會廳場內那面大螢幕上的背景圖與遮罩；沒有背景圖是 null */
+export const scenePhoto = (look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }): { url: string; veil: string } | null => (look.bg ? { url: look.bg, veil: photoVars(look.theme, look.primary, look.shade ?? 0)['--veil-brand']! } : null);
+
+/** 大螢幕畫框上的背景圖與遮罩（直接放進 style）；沒有背景圖就什麼都不加 */
+export function photoStyle(look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }, scene = false): Record<string, string> {
+  return look.bg ? { ...photoVars(look.theme, look.primary, look.shade ?? 0, scene), '--photo': `url("${look.bg}")`, backgroundImage: `url("${look.bg}")` } : {};
+}
+
 /** 只要展示用的顏色（舞台畫框、參加者頁的主視覺）：不動頁面上按鈕、表單那些工具用的顏色。 */
 export function showVars(theme: unknown, primary: string | null | undefined): Record<string, string> {
   const all = themeVars(theme, primary, 'tool');

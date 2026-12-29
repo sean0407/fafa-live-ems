@@ -61,6 +61,12 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       : { az: 0.42, el: 0.4, fit: 1.42, at: [0, 1.4, 0], dx: -0.19, dy: -0.02 };
     return { az: 0.5, el: 0.46, fit: 1.36, at: [0, 1.2, 0], dx: -0.16, dy: -0.2 };
   };
+  /** 場內大螢幕上的字；正對大螢幕時字在網頁上，這裡只畫底 */
+  const says = () => {
+    if (front()) hall.text('', '');
+    else if (show.view === 'welcome' && show.total > 0) hall.text(String(show.n), `已報到，共 ${show.total} 位`);
+    else hall.text('歡迎光臨', '');
+  };
   const apply = (first: boolean) => {
     const { chairs, taken } = seats();
     if (chairs !== hall.count || first) {
@@ -76,9 +82,8 @@ export async function start(setup: StageSetup): Promise<StageShow> {
     hall.view = view();
     hall.moodTo = front() ? 1 : 0;
     hall.beam = front() ? 0.4 : 1;
-    if (front()) hall.text('', '');
-    else if (show.view === 'welcome' && show.total > 0) hall.text(String(show.n), `已報到，共 ${show.total} 位`);
-    else hall.text('歡迎光臨', '');
+    hall.backdrop(show.photo, () => { says(); tick.wake(6000); });
+    says();
 
     const d = show.view === 'draw' ? show.draw : null;
     const guest = show.view === 'intro' ? show.intro : null;

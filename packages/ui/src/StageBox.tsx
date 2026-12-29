@@ -1,12 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { showVars } from '@fafa/core/theme';
+import { photoStyle, showVars } from '@fafa/core/theme';
 import { claimWebFont } from '@fafa/core/theme-apply';
 import type { Look } from '@fafa/core/color';
 import { titleSize } from '@fafa/core/color';
 import { StageHall } from './StageHall';
 
 /** 預覽要用到的那幾項外觀 */
-export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'>;
+export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'> & { shade?: number };
 
 /** 主題算出來的顏色（寫在畫框或手機框上） */
 export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.primary), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
@@ -19,7 +19,7 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
 }) {
   return (
     <div className={`stage-frame ${className}`} role="img" aria-label={label} data-theme={look.theme} data-fonts={fonts ?? (claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={look.bg ? '' : undefined}
-      style={{ ...lookStyle(look), ...(look.bg ? { backgroundImage: `url("${look.bg}")` } : {}) }}>
+      style={{ ...lookStyle(look), ...photoStyle(look) }}>
       {view === 'standby' ? children : (
         <div className="stage-sheet">
           {look.theme === 'roundtable' && <StageHall seated={seated} aside={aside} />}

@@ -259,3 +259,4 @@ button:is(.next-btn, [data-testid="draw-next"].primary):not(:disabled):active, .
   background: radial-gradient(circle, currentColor 2.2px, transparent 2.6px) 0 0 / 9px 9px content-box content-box; }
 [data-dragging] { position: relative; z-index: 2; box-shadow: 0 6px 18px #0003; cursor: grabbing; }
 [data-reorder]:has([data-dragging]) { user-select: none; }
+input[type="range"] { accent-color: var(--primary); }

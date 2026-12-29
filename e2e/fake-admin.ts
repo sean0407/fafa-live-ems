@@ -48,6 +48,8 @@ export interface FakeAdminOptions {
   slowReconcile?: number;
   /** 揭曉過幾位得獎者（每三位一位已領、每五位一位作廢） */
   winners?: number;
+  /** 已經上傳背景圖 */
+  bg?: string;
   /** 歡迎牆與座位圖已經設好 */
   seatmap?: string;
   /** 頁首讀到的狀態比伺服器舊（定時開放剛發生）：第一次讀到的 */
@@ -71,7 +73,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     animation: 'slot', rules: { requireEligible: true, categories: o.only ?? [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, image: null, drawn: 0, rounds: 0, eligible: people, version: 1, kind: 'normal', autoReveal: null,
   }));
   const quizzes = o.questions ? [{ id: 'z1', name: o.long ? `${LONG}小學堂` : '公司小學堂', version: 1, questions: Array.from({ length: o.questions }, (_, i) => ({ id: `q${i}`, kind: 'single', text: `第 ${i + 1} 題：公司成立至今幾年？`, options: ['十年', '十五年'], answer: 0, limit: 20, points: 'standard', image: null })) }] : [];
-  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, logo: null, bg: null, bgSmall: null, seatmap: o.seatmap ?? null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
+  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, shade: 0, logo: null, bg: o.bg ?? null, bgSmall: null, seatmap: o.seatmap ?? null, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
   const status = o.status ?? 'draft';
   const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, demo: !!o.demo, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
   const others = Array.from({ length: o.others ?? 0 }, (_, i) => ({
@@ -171,6 +173,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (at === '/demo/restart') { o.rehearsing = true; o.arrived = 12; round += 1; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', cleared: true }, 201); }
     if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
+    if (at === '/look' && route.request().method() === 'PUT') { Object.assign(look, route.request().postDataJSON()); return json({ look }); }
     if (at === '/music' && route.request().method() === 'PUT') { const b = route.request().postDataJSON() as { mode?: string; spot?: string; track?: string }; music = b.mode ? { ...music, mode: b.mode } : b.spot ? { ...music, spots: { ...music.spots, [b.spot]: b.track! } } : music; return json(answers['/music']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);

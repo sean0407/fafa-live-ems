@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLook, contrast, DEFAULT_THEME, lookColors, normalizeHex, normalizeTheme, publicLook, THEME_PRIMARY, THEMES } from '../src/color';
-import { MIN_TEXT_CONTRAST, popColor, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
+import { MIN_TEXT_CONTRAST, photoStyle, photoVars, popColor, worstOver, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
 import { applyTheme, claimWebFont, resetWebFontClaim, THEME_FONTS, themeFontUrls } from '../src/theme-apply';
 import { OPTION_PALETTES, optionLook } from '../src/quiz-look';
 
@@ -193,5 +193,31 @@ describe('字型檔（U129 選 a）', () => {
     for (const theme of THEMES) expect(themeFontUrls(theme).filter((u) => /serif-900|sans-900/.test(u)), theme).toEqual([THEME_FONTS[theme].cjk]);
     expect(THEMES.filter((t) => THEME_FONTS[t].stageOnly)).toEqual(['roundtable', 'ticket']);
     expect(themeFontUrls('nope')).toEqual(themeFontUrls('roundtable'));
+  });
+});
+
+describe('背景圖上的遮罩（AC-CON-10）', () => {
+  const parse = (v: string) => { const m = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(v)!; return { hex: `#${m.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`, a: Number(m[4]) }; };
+  it('任何主色、任何圖（全黑全白都算）：字的對比 4.5 以上，大標 3 以上；最淡時仍透出三成以上', () => {
+    for (const theme of THEMES) for (let n = 0; n < 4096; n += 13) for (const shade of [0, 50, 100]) {
+      const c = `#${n.toString(16).padStart(3, '0').replace(/./g, '$&$&')}`, at = `${theme} ${c} ${shade}`;
+      const v = { ...themeVars(theme, c, 'tool'), ...photoVars(theme, c, shade, true) };
+      const veil = parse(v['--veil']!), brand = parse(v['--veil-brand']!), dark = parse(v['--veil-dark']!);
+      for (const ink of ['--on-ground', '--mute-ground', '--line']) expect(worstOver(veil.hex, veil.a, v[ink]!), `${at} ${ink}`).toBeGreaterThanOrEqual(4.5);
+      expect(worstOver(veil.hex, veil.a, v['--pop']!), `${at} pop`).toBeGreaterThanOrEqual(3);
+      expect(worstOver(brand.hex, brand.a, v['--on-brand']!), `${at} brand`).toBeGreaterThanOrEqual(4.5);
+      expect(worstOver(dark.hex, dark.a, '#fff4ea'), `${at} dark`).toBeGreaterThanOrEqual(4.5);
+      if (shade === 0) for (const x of [veil, brand, dark]) expect(x.a, at).toBeLessThanOrEqual(0.7);
+      if (shade === 100) expect(veil.a).toBeGreaterThanOrEqual(0.9);
+      // 主色字：號外與轉播直接放在底上，放在卡片上時也要夠
+      const wall = parse(v['--veil-wall']!);
+      expect(wall.a, at).toBeGreaterThanOrEqual(0.8);
+      expect(contrast(v['--accent']!, v['--card']!), `${at} accent`).toBeGreaterThanOrEqual(4.5);
+      if (theme === 'newspaper' || theme === 'broadcast') expect(worstOver(veil.hex, veil.a, v['--accent']!), `${at} accent`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('沒有背景圖時什麼都不加', () => {
+    expect(photoStyle({ theme: 'ticket', primary: '#c8200f', bg: null, shade: 50 })).toEqual({});
+    expect(photoStyle({ theme: 'ticket', primary: '#c8200f', bg: '/x' })).toMatchObject({ '--photo': 'url("/x")' });
   });
 });
