@@ -30,7 +30,9 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
 export interface FakeQuestion { id: string; kind: string; text: string; options: string[]; answer: number; limit: number; points: string; image: string | null }
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
-export interface FakeOptions { /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+export interface FakeOptions {
+  /** 這是彩排的分身：原本活動的 id */
+  rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
 export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
@@ -117,13 +119,13 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     title: o.long ? '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展推動委員會主委' : ['', '開場熱舞', '總經理'][i % 3]!, line: '', photo: null as string | null,
   }));
   room.intros = intros;
-  const flat = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: false, winner: { show: 'name_dept', mask: false } };
+  const flat = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: !!o.rehearsal, winner: { show: 'name_dept', mask: false } };
   const look = o.solid ? { ...publicLook(buildLook(FAKE_EVENT, { theme: flat.theme, trial: false })), winner: flat.winner } : flat;
   const api = (path: string, body: Record<string, unknown>): unknown => {
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
-      case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status: 'checkin', at: null, offline };
-      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline };
+      case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status: 'checkin', at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
+      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
       // 離線備援：名單、獎項存到這台（控台自己接手抽獎），圖片都沒有
       case 'offline/pack': return {
         v: 1, at: new Date().toISOString(),

@@ -269,7 +269,7 @@ describe('後台總覽：準備到哪裡', () => {
 
   it('照實數名單、獎項、題目、報到站；現場新增的人、加碼的獎項、停用的連結不算準備好；只有數字，沒有名字', async () => {
     const blank = (await api('POST', '/api/events', { name: '剛建立', date: '2027-01-22' })).json.event as { id: string };
-    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false, purged: false, reconcile: 0 });
+    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false, purged: false, reconcile: 0, console: 'off', rehearsalConsole: null });
 
     const ev = await makeEvent(6);
     const link = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '大門' })).json.link as { id: string };
@@ -305,6 +305,7 @@ describe('後台總覽：準備到哪裡', () => {
     await admin("insert into org_members (org_id, user_id, role) values ($1, $2, 'member')", [orgId, member.id]);
     expect(await ready(ev.id, member)).toMatchObject({ rehearsing: true, rehearsed: true });
     expect(await ready(clone)).toMatchObject({ rehearsing: false, rehearsed: false, roster: 2 });
+    expect(await ready(ev.id)).toMatchObject({ console: 'off', rehearsalConsole: 'off' });
     expect((await call('GET', `/api/events/${ev.id}/ready`, { user: other, org: otherOrg })).status).toBe(404);
     expect((await call('GET', `/api/events/${ev.id}/ready`, { user: other, org: orgId })).status).toBe(403);
   });

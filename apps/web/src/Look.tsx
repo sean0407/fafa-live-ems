@@ -78,10 +78,30 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
 
   /** 背景圖上的遮罩：拉的時候預覽跟著變，放開就存 */
   const [shade, setShade] = useState(look.shade);
-  useEffect(() => { setShade(look.shade); }, [look.shade]);
+  /** 正在調、還沒放開；等著存的值（上一筆還沒回來時又調了，回來後接著存最後那個） */
+  const touching = useRef(false);
+  const wanted = useRef<number | null>(null);
+  useEffect(() => { if (!touching.current && wanted.current === null) setShade(look.shade); }, [look.shade]);
   const saveShade = () => {
-    if (shade === look.shade || busy) return;
-    void run(async () => { onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ shade }) })).look); });
+    touching.current = false;
+    if (wanted.current !== null) { wanted.current = shade; return; }
+    if (shade === look.shade) return;
+    wanted.current = shade;
+    let stored = look.shade;
+    void run(async () => {
+      try {
+        for (let sent: number | null = null; wanted.current !== sent;) {
+          sent = wanted.current;
+          const { look: next } = await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ shade: sent }) });
+          stored = next.shade;
+          onChanged(next);
+        }
+      } catch (e) {
+        // 沒存成：滑桿回到存著的值，不要讓人以為已經改好了
+        if (!touching.current) setShade(stored);
+        throw e;
+      } finally { wanted.current = null; }
+    });
   };
   const save = (primary: string | null) => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ primary }) })).look);
@@ -249,7 +269,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
                   <span className="row" style={{ flexWrap: 'nowrap' }}>
                     <span className="muted">淡</span>
                     <input type="range" min={0} max={100} step={5} value={shade} data-testid="look-shade" aria-valuetext={shade === 0 ? '最淡，字剛好看得清楚' : shade === 100 ? '最濃' : `${shade}%`} style={{ flex: '1 1 0', minWidth: 0 }}
-                      onChange={(e) => setShade(Number(e.target.value))} onPointerUp={saveShade} onKeyUp={saveShade} onBlur={saveShade} />
+                      onChange={(e) => { touching.current = true; setShade(Number(e.target.value)); }} onPointerUp={saveShade} onKeyUp={saveShade} onBlur={saveShade} />
                     <span className="muted">濃</span>
                   </span>
                 </label>

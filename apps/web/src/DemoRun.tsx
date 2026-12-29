@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
+import { EventSteps } from './EventHub';
 import { Help } from './Help';
 import { Qr } from './Qr';
 
@@ -63,6 +64,9 @@ export function DemoRun({ id, onResults, onStale }: { id: string; onResults: (cl
   const problem = error && <div className="row"><p className="error" role="alert" style={{ margin: 0 }}>{error}</p><button disabled={busy} onClick={() => void load()}>再試一次</button></div>;
   const link = now && `${location.origin}/a/${now.code}?openExternalBrowser=1`;
   return (
+    <>
+    {/* 和正式活動同一套說法：示範活動已經準備好，現在就是在彩排 */}
+    <EventSteps steps={[{ key: 'prepare', state: 'done', text: '都準備好了' }, { key: 'rehearse', state: 'now', text: '照下面跑一場' }, { key: 'live', state: 'todo', text: '換成自己的活動' }]} />
     <section className="card stack" data-testid="demo-run" data-ready={now !== undefined || error ? 'yes' : 'no'}>
       <h2 style={{ margin: 0 }}>跑一場 <Help label="跑一場說明">名單、獎項、題目都是假的，只有你的組織看得到，怎麼試都可以。</Help></h2>
       {problem}
@@ -106,5 +110,6 @@ export function DemoRun({ id, onResults, onStale }: { id: string; onResults: (cl
         ) : <div className="row"><button disabled={busy} onClick={() => { setNotice(''); setAsking(true); }}>重新開始…</button></div>}
       </>}
     </section>
+    </>
   );
 }

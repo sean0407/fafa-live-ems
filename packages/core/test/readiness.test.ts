@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { daysUntil, readiness, type ReadyFacts } from '../src/readiness.js';
+import { daysUntil, eventSteps, readiness, type ReadyFacts } from '../src/readiness.js';
 
 const EMPTY: ReadyFacts = { status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'off', rehearsing: false, rehearsed: false, purged: false, reconcile: 0 };
-const todo = (f: Partial<ReadyFacts>, custom = false, clone = false) => readiness({ ...EMPTY, ...f }, custom, clone).filter((i) => i.state === 'todo').map((i) => i.key);
+const todo = (f: Partial<ReadyFacts>, custom = false) => readiness({ ...EMPTY, ...f }, custom).filter((i) => i.state === 'todo').map((i) => i.key);
 
 describe('活動準備到哪裡', () => {
-  it('剛建立的活動：差名單、獎項、報到、彩排；問答與外觀沒有也能開場', () => {
-    expect(todo({})).toEqual(['roster', 'prizes', 'checkin', 'rehearsal']);
-    expect(readiness(EMPTY, false).map((i) => i.key)).toEqual(['roster', 'prizes', 'quiz', 'look', 'checkin', 'rehearsal']);
+  it('剛建立的活動：差名單、獎項、報到；問答與外觀沒有也能開場', () => {
+    expect(todo({})).toEqual(['roster', 'prizes', 'checkin']);
+    expect(readiness(EMPTY, false).map((i) => i.key)).toEqual(['roster', 'prizes', 'quiz', 'look', 'checkin']);
   });
   it('只玩問答的活動不催獎項', () => {
-    expect(todo({ questions: 5 })).toEqual(['roster', 'checkin', 'rehearsal']);
+    expect(todo({ questions: 5 })).toEqual(['roster', 'checkin']);
   });
   it('報到站或自助報到有一種就好', () => {
     expect(todo({ stations: 1 })).not.toContain('checkin');
@@ -22,17 +22,25 @@ describe('活動準備到哪裡', () => {
     expect(readiness({ ...EMPTY, ...all }, false).find((i) => i.key === 'look')!.state).toBe('extra');
     expect(readiness({ ...EMPTY, ...all }, true).every((i) => i.state === 'done')).toBe(true);
   });
-  it('正在彩排也算排過；彩排用的分身自己沒有「彩排」這件事', () => {
-    // 開放報到之後就不再催彩排（還是可以排）
-    expect(todo({ status: 'checkin_open' })).not.toContain('rehearsal');
-    expect(todo({ rehearsing: true })).not.toContain('rehearsal');
-    expect(readiness(EMPTY, false, true).some((i) => i.key === 'rehearsal')).toBe(false);
+  it('三步：剛建立、準備好、彩排中、彩排過、已開場、已結束', () => {
+    const at = (f: Partial<ReadyFacts>, left = 0) => eventSteps({ ...EMPTY, ...f }, left).map((x) => x.state).join(' ');
+    expect(at({}, 3)).toBe('now todo todo');
+    expect(at({})).toBe('done now todo');
+    expect(at({ rehearsing: true, rehearsed: true })).toBe('done now todo');
+    // 還沒全部準備好就先彩排：現在做的是彩排
+    expect(at({ rehearsing: true, rehearsed: true }, 1)).toBe('todo now todo');
+    expect(at({ rehearsed: true })).toBe('done done now');
+    // 彩排過之後又少了東西（例如刪掉獎項）：回到準備
+    expect(at({ rehearsed: true }, 1)).toBe('now done todo');
+    // 已經開場：不叫人回頭
+    for (const status of ['checkin_open', 'live']) expect(at({ status }, 1)).toBe('todo todo now');
+    for (const status of ['ended', 'readonly']) expect(at({ status, rehearsed: true })).toBe('done done done');
+    expect(at({ status: 'ended' })).toBe('done todo done');
   });
   it('結束之後只留有東西可以看的，不催不能再做的事（審查回歸）', () => {
     const all = { status: 'ended', roster: 288, prizes: 3, stations: 1, rehearsed: true };
     expect(readiness({ ...EMPTY, ...all }, false).map((i) => i.key)).toEqual(['roster', 'prizes', 'checkin']);
     expect(readiness({ ...EMPTY, status: 'readonly', purged: true, prizes: 3, selfCheckin: 'static' }, false).map((i) => i.key)).toEqual(['prizes', 'checkin']);
-    expect(readiness({ ...EMPTY, ...all, rehearsing: true }, false).some((i) => i.key === 'rehearsal')).toBe(true);
   });
 });
 

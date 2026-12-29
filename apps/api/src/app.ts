@@ -40,7 +40,7 @@ import { FASTEST_MS, mailSetup, newTicket, readInquiry, readTicket, sourceKey, s
 import { CONTACT } from './site/contact.js';
 import { contactPage, type ContactState } from './site/contact-page.js';
 import { recordError } from './errors.js';
-import { buildWatch, cleanReport, type RoomDevice, type WatchRow } from './watch.js';
+import { buildWatch, holderState, cleanReport, type RoomDevice, type WatchRow } from './watch.js';
 import { NO_EVENT, RULE_ERRORS } from './messages.js';
 import { routePath } from 'hono/route';
 import { ROOM_TOKEN_SECONDS } from './room-rules.js';
@@ -2135,9 +2135,13 @@ const ROSTER_PAGE = 200;
 orgScoped.get('/events/:id/ready', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> | null }>('select app.event_ready($1) as v', [id]));
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: Record<string, unknown> & { holder?: string | null; clone?: { id: string; holder: string | null } | null } | null }>('select app.event_ready($1) as v', [id]));
   if (!row?.v) return err(NO_EVENT, 404);
-  return c.json(row.v);
+  const { holder = null, clone = null, ...facts } = row.v;
+  // 有人開過場才問房間（多數活動還在準備，不必叫醒房間）；問不到不影響總覽
+  const state = async (event: string, dev: string | null) => holderState(dev, dev ? await roomCall(c, event, (r) => r.devices() as Promise<RoomDevice[]>, 1500).catch(() => null) : null, Date.now());
+  const [console, rehearsalConsole] = await Promise.all([state(id, holder), clone ? state(clone.id, clone.holder) : null]);
+  return noStore(c.json({ ...facts, console, rehearsalConsole }));
 });
 
 /** 活動成果與抽獎說明（給老闆、給員工看的一頁）：只有統計與規則，沒有姓名、員工編號。看得到名單的人都看得到。 */

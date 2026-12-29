@@ -23,7 +23,7 @@ async function open(page: Page, o: FakeOptions = {}) {
 const shownOrder = (rows: Locator, name: string) => rows.evaluateAll((els, sel) => els.map((el) => ({ y: el.getBoundingClientRect().top, t: el.querySelector(sel)!.textContent! })).sort((a, b) => a.y - b.y).map((x) => x.t), name);
 /** 抓著把手拖到另一列的下面 */
 async function dragBelow(page: Page, grip: Locator, target: Locator) {
-  await target.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await target.evaluate((el) => el.scrollIntoView({ block: 'end' }));
   const g = (await grip.boundingBox())!, t = (await target.boundingBox())!;
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
   await page.mouse.down();

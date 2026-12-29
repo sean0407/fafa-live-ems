@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLook, contrast, DEFAULT_THEME, lookColors, normalizeHex, normalizeTheme, publicLook, THEME_PRIMARY, THEMES } from '../src/color';
-import { MIN_TEXT_CONTRAST, photoStyle, photoVars, popColor, worstOver, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
+import { MIN_TEXT_CONTRAST, photoStyle, photoVars, popColor, scenePhoto, worstOver, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
 import { applyTheme, claimWebFont, resetWebFontClaim, THEME_FONTS, themeFontUrls } from '../src/theme-apply';
 import { OPTION_PALETTES, optionLook } from '../src/quiz-look';
 
@@ -210,6 +210,9 @@ describe('背景圖上的遮罩（AC-CON-10）', () => {
       if (shade === 0) for (const x of [veil, brand, dark]) expect(x.a, at).toBeLessThanOrEqual(0.7);
       if (shade === 100) expect(veil.a).toBeGreaterThanOrEqual(0.9);
       // 主色字：號外與轉播直接放在底上，放在卡片上時也要夠
+      // 宴會廳場內大螢幕上的字（審查回歸：白字配到淺色遮罩）
+      const photo = scenePhoto({ theme, primary: c, bg: '/x', shade })!, led = parse(photo.veil);
+      expect(worstOver(led.hex, led.a, photo.ink), `${at} led`).toBeGreaterThanOrEqual(4.5);
       const wall = parse(v['--veil-wall']!);
       expect(wall.a, at).toBeGreaterThanOrEqual(0.8);
       expect(contrast(v['--accent']!, v['--card']!), `${at} accent`).toBeGreaterThanOrEqual(4.5);

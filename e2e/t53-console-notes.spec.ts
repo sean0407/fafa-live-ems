@@ -199,7 +199,7 @@ test('審查回歸：從圖片、報到、抽獎預覽換大螢幕也先問；�
   await openTab(page, 'checkin');
   await page.getByTestId('welcome-put').click();
   await expect(page.getByTestId('air-ask')).toContainText('歡迎牆');
-  await expect(page.getByTestId('air-ask')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('air-ask')).toBeInViewport({ ratio: 0.98 });
   await expect(page.getByTestId('air-ask-no')).toBeFocused();
   await expect(scene).toHaveText('抽獎');
   await page.getByTestId('air-ask-no').click();

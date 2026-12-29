@@ -176,7 +176,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), rehearsal.getByRole('link', { name: '開啟彩排控台' }).click()]);
   expect(consolePage.url()).toContain(clone);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
-  await expect(consolePage.getByTestId('console-rehearsal')).toHaveText('彩排');
+  await expect(consolePage.getByTestId('console-rehearsal')).toHaveText('彩排中，不影響正式活動');
   await takeControl(consolePage);
   const [stage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stage.setViewportSize({ width: 1920, height: 1080 });

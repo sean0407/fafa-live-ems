@@ -18,30 +18,47 @@ export interface ReadyFacts {
   reconcile: number;
   rehearsing: boolean;
   rehearsed: boolean;
+  /** 主控的電腦：off 還沒有人開場、on 連著、away 沒連著、unknown 問不到 */
+  console?: 'off' | 'on' | 'away' | 'unknown';
+  /** 彩排分身的主控；沒有在彩排是 null */
+  rehearsalConsole?: 'off' | 'on' | 'away' | 'unknown' | null;
 }
 
 export type ReadyKey = 'roster' | 'prizes' | 'quiz' | 'look' | 'checkin' | 'rehearsal';
 /** done 好了、todo 還差（算進「還差幾件」）、extra 沒有也能開場 */
 export type ReadyState = 'done' | 'todo' | 'extra';
-export interface ReadyItem { key: ReadyKey; state: ReadyState }
+export interface ReadyItem { key: Exclude<ReadyKey, 'rehearsal'>; state: ReadyState }
 
 /**
- * 六件事的狀態，照準備的順序。
+ * 第一步「準備」的五件事，照準備的順序。彩排是第二步，見 eventSteps。
  * 節目至少要有一樣：沒有獎項、有題目的活動只玩問答，不催獎項；反過來也一樣。外觀用預設的也能開場。
- * 彩排用的分身不必再彩排，沒有這一件。
  * 結束之後不能再準備：只留有東西可以看的。
  */
-export function readiness(f: ReadyFacts, custom: boolean, rehearsalClone = false): ReadyItem[] {
+export function readiness(f: ReadyFacts, custom: boolean): ReadyItem[] {
   const items: ReadyItem[] = [
     { key: 'roster', state: f.roster > 0 ? 'done' : 'todo' },
     { key: 'prizes', state: f.prizes > 0 ? 'done' : f.questions > 0 ? 'extra' : 'todo' },
     { key: 'quiz', state: f.questions > 0 ? 'done' : 'extra' },
     { key: 'look', state: custom ? 'done' : 'extra' },
     { key: 'checkin', state: f.stations > 0 || f.selfCheckin !== 'off' ? 'done' : 'todo' },
-    { key: 'rehearsal', state: f.rehearsed || f.rehearsing ? 'done' : f.status === 'draft' ? 'todo' : 'extra' },
   ];
   const closed = f.status === 'ended' || f.status === 'readonly';
-  return items.filter((i) => (i.key === 'rehearsal' ? !rehearsalClone && (!closed || f.rehearsing) : !closed || i.state === 'done'));
+  return items.filter((i) => !closed || i.state === 'done');
+}
+
+export type StepKey = 'prepare' | 'rehearse' | 'live';
+/** done 做完了、now 現在該做的、todo 還沒做 */
+export interface EventStep { key: StepKey; state: 'done' | 'now' | 'todo' }
+/**
+ * 一場活動的三步（AC-CON-24）：準備 → 彩排 → 正式開場。left：準備還差幾件。
+ * 已經開場就不再叫人回頭準備或彩排；結束之後沒有「現在該做的」。
+ */
+export function eventSteps(f: Pick<ReadyFacts, 'status' | 'rehearsing' | 'rehearsed'>, left: number): EventStep[] {
+  const closed = f.status === 'ended' || f.status === 'readonly';
+  const rehearsed = f.rehearsed && !f.rehearsing;
+  const now: StepKey | null = closed ? null : f.status !== 'draft' ? 'live' : f.rehearsing ? 'rehearse' : left > 0 ? 'prepare' : rehearsed ? 'live' : 'rehearse';
+  const done: Record<StepKey, boolean> = { prepare: closed || left === 0, rehearse: rehearsed, live: closed };
+  return (['prepare', 'rehearse', 'live'] as const).map((key) => ({ key, state: key === now ? 'now' : done[key] ? 'done' : 'todo' }));
 }
 
 /** 台北時間的今天到活動日還有幾天（當天是 0，過了是負的）。date 是 YYYY-MM-DD。 */

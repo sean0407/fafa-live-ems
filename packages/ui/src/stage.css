@@ -296,6 +296,8 @@
 /* 作廢的得獎者：留在畫面上、劃掉，旁邊寫「已作廢」（不只靠顏色） */
 .reel[data-voided="true"] { color: var(--mute-card); }
 :where(.stage-frame)[data-theme="newspaper"] .reel[data-voided="true"] { color: var(--mute-ground); }
+/* 轉播只抽一位時名字直接在背景圖上：灰字在亮的圖上看不清楚 */
+.stage-frame[data-bg][data-theme="broadcast"] .stage-panel.draw[data-single] .reel:is(.spinning, [data-voided="true"]) { color: var(--mute-ground); }
 .reel[data-voided="true"] span { flex: 0 1 auto; text-decoration: line-through; }
 .reel[data-voided="true"] small { flex: none; font-weight: 800; color: inherit; border: .12cqw solid currentColor; padding: 0 .4cqw; }
 .draw-grid[data-cols="5"] .reel[data-voided="true"] { gap: .4cqw; }

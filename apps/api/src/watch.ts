@@ -61,6 +61,14 @@ export function mergeDevices(live: RoomDevice[], left: RoomDevice[], now: number
 /** 收工關掉的（或斷了很久的）不再標成要處理 */
 const settle = (state: WatchDevice['state'], seen: number, now: number): WatchDevice['state'] => (state !== 'online' && now - seen > GONE_MS ? 'closed' : state);
 
+/** 主控的那台現在怎麼樣：off 還沒有人開場、on 連著、away 沒連著、unknown 問不到房間 */
+export type HolderState = 'off' | 'on' | 'away' | 'unknown';
+export function holderState(holder: string | null, room: RoomDevice[] | null, now: number): HolderState {
+  if (!holder) return 'off';
+  if (!room) return 'unknown';
+  return room.some((d) => d.role === 'console' && d.dev === holder && !d.left && now - d.seen <= HOST_QUIET_MS) ? 'on' : 'away';
+}
+
 /** 資料庫給的（app.event_watch） */
 export interface WatchRow {
   status: string;

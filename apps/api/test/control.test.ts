@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { secretFromString, signRoomToken } from '@fafa/core';
-import { call, controls, quizzes, room } from './api-client';
+import { call, controls, quizzes, room, roomDevices } from './api-client';
+import type { RoomDevice } from '../src/watch';
 import { asAdmin, asApp, createUser, local, type TestUser } from './local-db';
 
 // T14：主控權（AC-OFF-07）。只有主控的那台裝置能抽獎與控制問答；接手要確認；接手後舊主控一律被擋下。
@@ -51,6 +52,31 @@ const start = async (eventId: string, prize: string, device: string | null, epoc
 };
 
 describe('主控權（AC-OFF-07）', () => {
+  it('後台總覽看得出控台使用中（AC-CON-26）：正式與彩排各看各的；裝置代號不送出來；彩排的控台知道原本是哪一場', async () => {
+    const ev = await makeEvent();
+    const clone = (await api('POST', `/api/events/${ev.id}/rehearsal`, { allHere: false })).json.rehearsal as string;
+    const ready = async () => (await api('GET', `/api/events/${ev.id}/ready`)).json;
+    expect(await ready()).toMatchObject({ console: 'off', rehearsalConsole: 'off' });
+    expect((await live(ev.id, 'control', A)).json).toMatchObject({ rehearsal: false, of: null });
+    expect((await live(clone, 'control', B)).json).toMatchObject({ rehearsal: true, of: ev.id });
+    expect((await live(clone, 'control/take', B)).status).toBe(200);
+    const dev = controls.at(-1)!.key.slice(0, 8);
+    const at = (seen: number) => [{ role: 'console', key: `console:${dev}`, dev, seen }];
+    roomDevices.set(clone, at(Date.now()) as RoomDevice[]);
+    const seen = await call('GET', `/api/events/${ev.id}/ready`, { user: owner, org: orgId });
+    expect(seen.json).toMatchObject({ console: 'off', rehearsalConsole: 'on' });
+    expect(seen.text).not.toContain(dev);
+    expect(seen.json).not.toHaveProperty('holder');
+    expect(seen.json).not.toHaveProperty('clone');
+    roomDevices.set(clone, at(Date.now() - 10 * 60_000) as RoomDevice[]);
+    expect(await ready()).toMatchObject({ rehearsalConsole: 'away' });
+    // 房間問不到：總覽照樣讀得到，只是不說有沒有人在用
+    room.down = true;
+    expect(await ready()).toMatchObject({ console: 'off', rehearsalConsole: 'unknown' });
+    room.down = false;
+    roomDevices.delete(clone);
+  });
+
   it('還沒有人開場：每一台都只能看，抽獎、問答都被擋下；開場後這台是主控，世代編號加一並通知房間', async () => {
     const ev = await makeEvent();
     expect((await live(ev.id, 'control', A)).json).toMatchObject({ epoch: 0, holder: 'none' });

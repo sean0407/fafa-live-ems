@@ -163,8 +163,8 @@ export function photoVars(theme: unknown, primary: string | null | undefined, sh
   };
 }
 
-/** 宴會廳場內那面大螢幕上的背景圖與遮罩；沒有背景圖是 null */
-export const scenePhoto = (look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }): { url: string; veil: string } | null => (look.bg ? { url: look.bg, veil: photoVars(look.theme, look.primary, look.shade ?? 0)['--veil-brand']! } : null);
+/** 宴會廳場內那面大螢幕上的背景圖、遮罩，以及遮罩上看得清楚的字色；沒有背景圖是 null */
+export const scenePhoto = (look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }): { url: string; veil: string; ink: string } | null => (look.bg ? { url: look.bg, veil: photoVars(look.theme, look.primary, look.shade ?? 0)['--veil-brand']!, ink: themeVars(look.theme, look.primary, 'tool')['--on-brand']! } : null);
 
 /** 大螢幕畫框上的背景圖與遮罩（直接放進 style）；沒有背景圖就什麼都不加 */
 export function photoStyle(look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }, scene = false): Record<string, string> {

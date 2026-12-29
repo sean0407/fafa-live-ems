@@ -49,6 +49,20 @@ const lastDraw = async (eventId: string) =>
                     (select extract(epoch from min(a.at) - d.started_at) * 1000 from draw_actions a where a.draw_id = d.id)::float8 as ms
                   from draws d where d.event_id = $1 order by d.seq desc limit 1`, [eventId]))[0] as { id: string; reveals: number; ms: number | null };
 
+/**
+ * 揭曉之前控台不能透露是誰。只排除兩個地方：大螢幕的縮圖（轉動中輪播的是候選人的名字，和舞台一樣，
+ * 名單只有一個人時就是那個名字）與「還沒到的人」名單。其他地方（按鈕、說明、獎項、得獎紀錄）一個字都不能有。
+ */
+async function noWinnerYet(page: Page, name: string) {
+  const text = await page.locator('main').evaluate((main) => {
+    const copy = main.cloneNode(true) as HTMLElement;
+    for (const x of copy.querySelectorAll('.stage-live, [data-testid="board-missing"]')) x.remove();
+    return copy.textContent ?? '';
+  });
+  expect(text).toContain('揭曉');
+  expect(text).not.toContain(name);
+}
+
 test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機看得到說明 → 時間到自己揭曉一次 → 按「先不要」就停 → 過了時間才回來、主控換人都改成手動', async ({ browser }) => {
   test.setTimeout(240_000);
   const organizer = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -198,7 +212,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await expect(auto).toHaveAttribute('data-do', 'wait');
   // 倒數的時候控台、舞台、手機都沒有得獎者（手機上只有第 1 輪領過的那一個）
   await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
-  await expect(consolePage.locator('main')).not.toContainText('王小明');
+  await noWinnerYet(consolePage, '王小明');
   await expect(stage.getByTestId('draw-winner')).toHaveCount(0);
   await expect(phone.getByTestId('attendee-prize').filter({ hasText: '二獎' })).toHaveCount(0);
   await consolePage.waitForTimeout(2_000);
@@ -453,7 +467,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await consolePage.waitForTimeout(1_500);
   await consolePage.reload();
   await expect(consolePage.getByTestId('draw-auto')).toHaveAttribute('data-do', 'wait');
-  await expect(consolePage.locator('main')).not.toContainText('王小明');
+  await noWinnerYet(consolePage, '王小明');
   await expect(consolePage.getByTestId('draw-result')).toContainText('王小明');
   await expect(consolePage.getByTestId('offline-area')).toHaveAttribute('data-records', '2');
   await expect(consolePage.getByTestId('offline-backup-remind')).toBeVisible();

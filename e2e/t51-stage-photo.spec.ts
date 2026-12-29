@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
+import { scenePhoto } from '@fafa/core/theme';
 import { fakeAdmin, serveAdmin } from './fake-admin';
 import { expectMobileLayoutOk, openAdmin } from './helpers';
 import { drawAnyway, SCENE_ON } from './scene-on';
@@ -69,6 +70,31 @@ for (const [theme, kind] of KINDS) test(`背景圖透出：${theme}${kind && `�
   }
 });
 
+test('審查回歸：紅、藍、綠這類主色配淺色遮罩時，宴會廳大螢幕上的字跟著換深色；沒有背景圖照舊', async ({ page }) => {
+  await drawAnyway(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 960, height: 540 });
+  const canvas = page.locator('.stage-scene > canvas');
+  for (const primary of ['#ff0000', '#1c7ed6', '#2f9e44', '#d9232e']) for (const state of ['standby', 'welcome-qr']) {
+    await page.goto(`${base}?${new URLSearchParams({ theme: 'roundtable', state, solid: '1', bg: 'busy', primary })}`);
+    await expect(canvas, `${primary} ${state}`).toHaveAttribute('data-photo', 'on', { timeout: 30_000 });
+    await expect(canvas, `${primary} ${state}`).toHaveAttribute('data-ink', scenePhoto({ theme: 'roundtable', primary, bg: 'x' })!.ink);
+    await page.waitForTimeout(400);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/led-${primary.slice(1)}-${state}.png` });
+  }
+  await page.goto(`${base}?${new URLSearchParams({ theme: 'roundtable', state: 'standby', solid: '1', primary: '#ff0000' })}`);
+  await expect(canvas).toHaveAttribute('data-photo', 'off', { timeout: 30_000 });
+  await expect(canvas).toHaveAttribute('data-ink', '#ffffff');
+});
+test('審查回歸：轉播只抽一位，作廢的名字直接在背景圖上，不用灰字', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto(`${base}?${new URLSearchParams({ theme: 'broadcast', state: 'draw-one-void', bg: 'busy' })}`);
+  const reel = page.locator('.reel[data-voided="true"]').first();
+  await expect(reel).toBeVisible();
+  const [name, ground] = await reel.evaluate((el) => { const probe = document.createElement('i'); probe.style.color = 'var(--on-ground)'; el.closest('.stage-sheet')!.append(probe); return [getComputedStyle(el).color, getComputedStyle(probe).color]; });
+  expect(name).toBe(ground);
+});
+
 const PHOTO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#fff"/><rect width="8" height="9" fill="#05060c"/></svg>')}`;
 for (const width of [320, 375, 1366] as const) test(`後台遮罩滑桿（${width} 寬）：拉的時候預覽當場變、放開才存一次；鍵盤也能調；沒有背景圖就沒有滑桿 @layout`, async ({ page }) => {
   const admin = await serveAdmin();
@@ -114,5 +140,35 @@ for (const width of [320, 375, 1366] as const) test(`後台遮罩滑桿（${widt
     await start();
     await expect(page.getByTestId('preview-stage')).toBeVisible();
     await expect(slider).toHaveCount(0);
+  } finally { await admin.server.close(); }
+});
+
+test('審查回歸：上一筆還在存的時候又調，最後那個值也會存；存檔失敗滑桿回到存著的值', async ({ page }) => {
+  const admin = await serveAdmin();
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await fakeAdmin(page, { people: 30, prizes: 3, bg: PHOTO });
+    const sent: number[] = [];
+    let fail = false;
+    await page.route(/\/look$/, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      sent.push((route.request().postDataJSON() as { shade: number }).shade);
+      if (fail) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: '現在連不上，請再試一次。' }) });
+      await new Promise((r) => setTimeout(r, 500));
+      return route.fallback();
+    });
+    await page.goto(`${admin.base}/app/`);
+    await page.getByRole('button', { name: '管理' }).click();
+    await expect(page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
+    await openAdmin(page, 'look');
+    const slider = page.getByTestId('look-shade');
+    for (let i = 0; i < 4; i += 1) await slider.press('ArrowRight');
+    await expect.poll(() => sent).toEqual([5, 20]);
+    await page.waitForTimeout(700);
+    await expect(slider).toHaveValue('20');
+    fail = true;
+    await slider.press('ArrowRight');
+    await expect(page.getByRole('alert')).toContainText('現在連不上');
+    await expect(slider).toHaveValue('20');
   } finally { await admin.server.close(); }
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWatch, cleanReport, deviceOs, GONE_MS, HOST_QUIET_MS, keepLeft, LEFT_KEEP_MS, mergeDevices, roomDevice, STATION_QUIET_MS, type RoomDevice, type WatchRow } from '../src/watch';
+import { buildWatch, cleanReport, deviceOs, GONE_MS, holderState, HOST_QUIET_MS, keepLeft, LEFT_KEEP_MS, mergeDevices, roomDevice, STATION_QUIET_MS, type RoomDevice, type WatchRow } from '../src/watch';
 
 // 顧場畫面的規則：純計算，不需要資料庫。
 
@@ -11,6 +11,18 @@ const db = (o: Partial<WatchRow> = {}): WatchRow => ({
 });
 const con = (o: Partial<RoomDevice> = {}): RoomDevice => ({ role: 'console', key: 'console:aaaaaaaa', dev: 'aaaaaaaa', user: 'u1', os: 'Mac', seen: NOW, ...o });
 const station = (id: string, seenAgo: number, o: Partial<WatchRow['stations'][number]> = {}) => ({ id, device: null, label: '入口', name: '報到站', createdAt: iso(5 * 60 * MIN), seenAt: iso(seenAgo), ...o });
+
+describe('後台總覽：主控的電腦連著沒有', () => {
+  it('還沒開場、連著、關掉或太久沒回應、連著的是別台、問不到房間', () => {
+    expect(holderState(null, null, NOW)).toBe('off');
+    expect(holderState('aaaaaaaa', null, NOW)).toBe('unknown');
+    expect(holderState('aaaaaaaa', [con({ seen: NOW - HOST_QUIET_MS })], NOW)).toBe('on');
+    expect(holderState('aaaaaaaa', [con({ seen: NOW - HOST_QUIET_MS - 1 })], NOW)).toBe('away');
+    expect(holderState('aaaaaaaa', [con({ left: 'closed' })], NOW)).toBe('away');
+    // 開著控台但不是主控的那一台不算
+    expect(holderState('aaaaaaaa', [con({ dev: 'bbbbbbbb', key: 'console:bbbbbbbb' })], NOW)).toBe('away');
+  });
+});
 
 describe('房間那一半：哪一台、多久沒回應', () => {
   it('只算通過驗證的控台與舞台；最後回應取連上與最近一次 ping 較晚的', () => {

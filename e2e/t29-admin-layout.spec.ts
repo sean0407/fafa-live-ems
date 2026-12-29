@@ -37,8 +37,8 @@ async function axeProblems(page: Page): Promise<string[]> {
 test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外觀不算在內', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fake = await open(page, { self: 'off' });
-  await expect(page.getByTestId('overview-core')).toHaveText('還差 4 件');
-  for (const key of ['roster', 'prizes', 'checkin', 'rehearsal']) await expect(page.getByTestId(`seat-${key}`)).toHaveAttribute('data-state', 'todo');
+  await expect(page.getByTestId('overview-core')).toHaveText('還差 3 件');
+  for (const key of ['roster', 'prizes', 'checkin']) await expect(page.getByTestId(`seat-${key}`)).toHaveAttribute('data-state', 'todo');
   for (const key of ['quiz', 'look']) await expect(page.getByTestId(`seat-${key}`)).toHaveAttribute('data-state', 'extra');
   // 整張桌子都在第一個畫面裡
   const m = await page.evaluate(() => ({ h: innerHeight, scroll: document.documentElement.scrollHeight }));
@@ -49,7 +49,7 @@ test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外�
   expect(fake.asked).not.toContain('');
   await shot(page, 'home-1366');
 
-  const to = { roster: 'roster-import', prizes: 'prizes-panel', quiz: 'quiz-panel', look: 'look-editor', checkin: 'self-options', rehearsal: 'rehearsal-panel' };
+  const to = { roster: 'roster-import', prizes: 'prizes-panel', quiz: 'quiz-panel', look: 'look-editor', checkin: 'self-options' };
   for (const [key, panel] of Object.entries(to)) {
     await page.getByTestId('nav-home').click();
     await page.getByTestId(`seat-${key}`).click();
@@ -58,6 +58,41 @@ test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外�
     // 焦點也跟著過去：用鍵盤或報讀軟體的人才接得下去
     await expect.poll(() => box.evaluate((el) => el.contains(document.activeElement)), key).toBe(true);
     await expect(box, key).toBeInViewport();
+  }
+});
+
+test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場、已結束，狀態和下一步都對（AC-CON-24）；看得出控台有沒有人在用（AC-CON-26）', async ({ browser }) => {
+  const all = { people: 120, prizes: 5, stations: 2 };
+  for (const [name, o, states, texts, next, use] of [
+    ['new', { self: 'off' }, 'now todo todo', ['還差 3 件', '還沒彩排', '還沒開場'], '下一步：放進名單', null],
+    ['ready', all, 'done now todo', ['準備好了', '還沒彩排', '還沒開場'], '下一步：去彩排', null],
+    ['rehearsing', { ...all, rehearsing: true, rehearsed: true, console: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '彩排控台使用中'],
+    ['rehearsed', { ...all, rehearsed: true, console: 'away' }, 'done done now', ['準備好了', '彩排過了', '還沒開場'], null, null],
+    ['open', { ...all, rehearsed: true, status: 'checkin_open', console: 'on' }, 'done done now', ['準備好了', '彩排過了', '進行中'], null, '控台使用中'],
+    ['away', { ...all, status: 'checkin_open', console: 'away' }, 'done todo now', ['準備好了', '沒有彩排', '進行中'], null, '主控的電腦沒連著'],
+    ['ended', { ...all, rehearsed: true, status: 'ended' }, 'done done done', ['準備好了', '彩排過了', '已結束'], null, null],
+  ] as const) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, o as Parameters<typeof fakeAdmin>[1]);
+    const steps = page.getByTestId('event-steps').locator('li');
+    expect((await steps.evaluateAll((l) => l.map((x) => (x as HTMLElement).dataset.state))).join(' '), name).toBe(states);
+    for (const [i, t] of texts.entries()) await expect(steps.nth(i), name).toContainText(t);
+    await expect(page.getByTestId('next-step'), name).toHaveCount(next ? 1 : 0);
+    if (next) await expect(page.getByTestId('next-step')).toHaveText(next);
+    await expect(page.getByTestId('console-use'), name).toHaveCount(use ? 1 : 0);
+    if (use) await expect(page.getByTestId('console-use')).toHaveText(use);
+    if (name === 'rehearsing') await expect(page.getByRole('link', { name: '開啟彩排控台' })).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `${name} 不用捲`).toBe(true);
+    await shot(page, `steps-${name}`);
+    // 視窗矮（筆電加上瀏覽器工具列）：可以捲，但桌子不能縮成一團
+    await page.setViewportSize({ width: 1366, height: 620 });
+    expect((await page.getByTestId('overview').boundingBox())!.width, `${name} 矮視窗`).toBeGreaterThanOrEqual(360);
+    // 中間的字和按鈕都在主桌裡面，沒有被切掉
+    expect(await page.locator('.hub-core').evaluate((core) => { const c = core.getBoundingClientRect(); return [...core.children].filter((x) => { const r = x.getBoundingClientRect(); return r.top < c.top + 4 || r.bottom > c.bottom - 4 || r.left < c.left || r.right > c.right; }).length; }), `${name} 主桌放得下`).toBe(0);
+    await shot(page, `steps-${name}-low`);
+    for (const width of [320, 375]) { await page.setViewportSize({ width, height: 700 }); await expectMobileLayoutOk(page); await shot(page, `steps-${name}-${width}`); }
+    if (name === 'ready') { await page.getByTestId('step-rehearse').getByRole('button').click(); await expect(page.getByTestId('rehearsal-panel')).toBeVisible(); }
+    await page.close();
   }
 });
 

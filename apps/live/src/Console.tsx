@@ -35,6 +35,8 @@ import { allOrders, clashes, dropOrder, forceOrder, noteOrder, ordersLeft, sendO
 import { ControlSync, OfflinePanels } from './offline-panels';
 import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
 import { TEAM_PHASE_LABELS } from './TeamConsole';
+import { adminHash } from '@fafa/core/admin-place';
+import { ConsolePlace } from './ConsolePlace';
 
 const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
 /** 隨時能換、不用先預覽的畫面；救場另外放，斷線時也按得動 */
@@ -54,7 +56,7 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 };
 
 /** 這台控台看到的主控權（AC-OFF-07）：me 是這台、other 是別台、none 是還沒有人開場。 */
-interface Control { epoch: number; holder: 'me' | 'other' | 'none'; status: string; at: string | null; offline?: { since: string; source: OfflineSource } | null; rehearsal?: boolean }
+interface Control { epoch: number; holder: 'me' | 'other' | 'none'; status: string; at: string | null; offline?: { since: string; source: OfflineSource } | null; rehearsal?: boolean; /** 彩排分身是哪一場活動的 */ of?: string | null }
 /** 斷線多久之後建議切換離線（只建議，不會自己切） */
 const SUGGEST_AFTER_MS = 10_000;
 /** 離線狀態寫不進這台電腦 */
@@ -913,8 +915,10 @@ export function Console({ eventId }: { eventId: string }) {
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-wait={(waiting && tab !== 'gear') || undefined}>
+      {!fatal && <ConsolePlace rehearsal={rehearsal} known={rehearsal || control !== null || eventLook.settled} home={`/app/${adminHash({ id: control?.of ?? eventId, tab: 'home' })}`} online={status === 'online'}
+        busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : midway ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : null} />}
       <header className="con-top" data-testid="console-top">
-        <h1>控台{eventLook.name && <span className="con-event" title={eventLook.name}>{eventLook.name}</span>}{rehearsal && <span className="tag rehearsal-tag" data-testid="console-rehearsal">彩排</span>}</h1>
+        <h1>控台{eventLook.name && <span className="con-event" title={eventLook.name}>{eventLook.name}</span>}</h1>
         <details className="con-lamp" data-testid="console-lamp" data-k={lamp.k}>
           <summary><span className="lamp-dot" aria-hidden="true" />{lamp.text}</summary>
           <div className="con-lights">
@@ -935,7 +939,7 @@ export function Console({ eventId }: { eventId: string }) {
       {outdated && <MustUpdate />}
       {fatal && !outdated && <p style={{ margin: 0 }}><a className="btn" href="/app/" data-testid="console-home">回後台</a></p>}
       {!fatal && (control?.status === 'ended' || control?.status === 'readonly') && !offline && !unsynced && (
-        <div className="notice row con-alert" role="status" data-testid="console-ended"><span>活動已經結束，不能再抽獎與出題。大螢幕還可以換畫面。</span><a className="btn" href="/app/">回後台</a></div>
+        <div className="notice row con-alert" role="status" data-testid="console-ended"><span>活動已經結束，不能再抽獎與出題。大螢幕還可以換畫面。</span></div>
       )}
       {!fatal && control && control.holder !== 'me' && (
         <section className="card stack control-bar" data-testid="control-bar">
