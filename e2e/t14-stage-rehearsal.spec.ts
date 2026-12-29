@@ -194,7 +194,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   // 問答也能試玩（AC-LIV-03）：場次記在分身，舞台照樣標示彩排
   await openTab(consolePage, 'quiz');
   const quiz = consolePage.getByTestId('quiz-console');
-  await quiz.scrollIntoViewIfNeeded();
+  await quiz.getByTestId('quiz-pick').scrollIntoViewIfNeeded();
   await expect(quiz.getByTestId('quiz-pick')).toContainText('彩排試玩題');
   await quiz.getByTestId('quiz-start').click();
   await expect(quiz.getByTestId('quiz-now')).toBeVisible();

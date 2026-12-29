@@ -19,22 +19,25 @@ describe('離線時換的順序，回線後補傳（AC-CON-18）', () => {
   it('先讀現在的清單再送；已經一樣就不送', async () => {
     answer = (path) => (path.endsWith('/intros') ? { intros: rows('a', 'b', 'new') } : { prizes: rows('p2', 'p1') });
     expect(await sendOrders('e', { intros: o(['b', 'a']), prizes: o(['p2', 'p1']) })).toBeUndefined();
-    expect(puts()).toEqual([{ path: '/events/e/intros/order', method: 'PUT', body: { ids: ['b', 'a', 'new'] } }]);
+    expect(puts()).toEqual([{ path: '/events/e/intros/order', method: 'PUT', body: { ids: ['b', 'a', 'new'], was: ['a', 'b', 'new'] } }]);
   });
   it('別人也換過順序：不蓋掉，等人選；選了用這台的才送。只是新增、刪掉不算換過', async () => {
     answer = () => ({ intros: rows('a', 'c', 'b') });
     const left = await sendOrders('e', { intros: o(['b', 'a', 'c']) });
-    expect(left).toEqual({ intros: { ids: ['b', 'a', 'c'], was: ['a', 'b', 'c'], clash: true } });
+    expect(left).toEqual({ intros: { ids: ['b', 'a', 'c'], was: ['a', 'b', 'c'], now: ['a', 'c', 'b'] } });
     expect(clashes(left)).toEqual(['intros']);
     expect(await sendOrders('e', left!)).toEqual(left);
     expect(puts()).toEqual([]);
     expect(await sendOrders('e', forceOrder(left, 'intros')!)).toBeUndefined();
-    expect(puts()[0]!.body).toEqual({ ids: ['b', 'a', 'c'] });
+    expect(puts()[0]!.body).toEqual({ ids: ['b', 'a', 'c'], was: ['a', 'c', 'b'] });
+    // 選過一次之後沒送成，後台又換了：再問一次，不能直接蓋掉
+    answer = () => ({ intros: rows('c', 'a', 'b') });
+    expect(await sendOrders('e', forceOrder(left, 'intros')!)).toEqual({ intros: { ids: ['b', 'a', 'c'], was: ['a', 'c', 'b'], now: ['c', 'a', 'b'] } });
     expect(dropOrder(left, 'intros')).toBeUndefined();
     calls.length = 0;
     answer = () => ({ intros: rows('b', 'x', 'c') });
     expect(await sendOrders('e', { intros: o(['c', 'a', 'b']) })).toBeUndefined();
-    expect(puts()[0]!.body).toEqual({ ids: ['c', 'b', 'x'] });
+    expect(puts()[0]!.body).toEqual({ ids: ['c', 'b', 'x'], was: ['b', 'x', 'c'] });
   });
   it('讀和寫之間清單剛好變了（404）、題庫正在用、連不上：留著再送；活動結束、題庫刪掉了：不再送', async () => {
     answer = (_p, method) => { if (method === 'PUT') throw fail(404, 'prize_not_found'); return { prizes: rows('a', 'b') }; };
@@ -56,6 +59,6 @@ describe('離線時換的順序，回線後補傳（AC-CON-18）', () => {
     expect(ordersLeft({ intros: o(['b', 'a']), prizes: p }, { intros: o(['a', 'b']), prizes: p }, undefined)).toEqual({ intros: o(['b', 'a']) });
     expect(ordersLeft(once, once!, undefined)).toBeUndefined();
     const two = { quizzes: { x: o(['1']), y: o(['2']) } };
-    expect(ordersLeft(two, two, { quizzes: { y: { ...o(['2']), clash: true } } })).toEqual({ quizzes: { y: { ...o(['2']), clash: true } } });
+    expect(ordersLeft(two, two, { quizzes: { y: { ...o(['2']), now: ['2'] } } })).toEqual({ quizzes: { y: { ...o(['2']), now: ['2'] } } });
   });
 });

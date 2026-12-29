@@ -291,7 +291,7 @@ test('舞台 1920：一次抽出 120 位自動分頁；換一輪從第 1 頁開�
   const stage = stagePage.getByTestId('stage-draw');
   /** 選獎項 → 開始 → 揭曉，每一步都檢查版面。 */
   const round = async (prize: RegExp, label: string) => {
-    await draw.getByRole('button', { name: prize }).click();
+    await openPrize(draw, prize);
     await expect(stage).toHaveAttribute('data-phase', 'ready');
     await expectFits(`${label} 準備`);
     await draw.getByRole('button', { name: '開始抽獎' }).click();

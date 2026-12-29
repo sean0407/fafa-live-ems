@@ -333,11 +333,12 @@ describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
     await expect(edit(other.ev.id, 0, game, 1, next, last)).rejects.toThrow('quiz_not_found');
     await admin("update events set offline_since = now(), offline_source = 'all' where id = $1", [ev.id]);
     await expect(edit(ev.id, 0, game, 1, next, last)).rejects.toThrow('event_offline');
-    // 房間補做上一次沒等到回應的修改：主控權當時確認過，現在切到離線也要做完
-    expect((await edit(ev.id, 0, game, 1, next, last, { settle: true })).v).toBe(true);
+    // 房間問上一次沒等到回應的修改：其實早就存好了，切到離線也回有存；還沒存的照樣擋下
+    expect((await edit(ev.id, 0, game, 1, questions, next, { settle: true })).v).toBe(true);
+    await expect(edit(ev.id, 0, game, 1, next, last, { settle: true })).rejects.toThrow('event_offline');
     await admin("update events set offline_since = null, offline_source = null where id = $1", [ev.id]);
     await admin("update quiz_games set status = 'ended' where id = $1", [game]);
-    await expect(edit(ev.id, 0, game, 1, last, next)).rejects.toThrow('quiz_state');
+    await expect(edit(ev.id, 0, game, 1, next, last)).rejects.toThrow('quiz_state');
   });
 
   it('舞台模式：進度跟著存；房間的進度比資料庫舊時不改；已經計的分留著', async () => {
@@ -372,6 +373,10 @@ describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
     quizRoom.reply = { ok: false, error: 'changed' };
     const old = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rev: 'r1', rest: [Q1] });
     expect([old.status, old.json.code]).toEqual([409, 'quiz_edit_changed']);
+    // 進了房間的佇列才發現主控換人：不給正解
+    quizRoom.reply = 'control_lost';
+    const late = await live(ev.id, 'questions', { game, epoch: 0 });
+    expect([late.status, late.json.code]).toEqual([409, 'control_lost']);
     quizzes.edits.length = 0;
     expect((await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rest: [Q1] })).json.code).toBe('bad_option');
     const bad = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rev: 'r1', rest: [{ ...Q1, text: '' }] });

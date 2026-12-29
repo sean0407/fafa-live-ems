@@ -887,12 +887,15 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 這一場現在的題目（含正解，只給主控的控台）與已經出過幾題。 */
-  quizQuestions(eventId: string, game: string): Promise<QuizQuestions | null> {
+  quizQuestions(eventId: string, game: string, epoch: number): Promise<QuizQuestions | 'control_lost' | 'event_offline' | null> {
     return this.queueQuiz(async () => {
       const s = await this.load();
       const g = s?.eventId === eventId ? [s.quiz, s.team].find((x) => x?.game === game) : null;
       if (!s || !g) return null;
       await this.settleEdit(s, g);
+      // 排隊的時候主控可能換了人：正解要交出去之前再確認一次
+      const refused = await this.roomGate(eventId, epoch);
+      if (refused) return refused;
       return { questions: g.questions, fixed: fixedCount(g.flow), rev: questionsRev(g.questions) };
     });
   }
@@ -919,14 +922,14 @@ export class EventRoom extends DurableObject<Env> {
     });
   }
 
-  /** 上一次改題沒有等到資料庫的回應：先做完它，房間和資料庫的題目才會一樣。資料庫還是連不上就丟出去，不往下走。 */
+  /** 上一次改題沒有等到資料庫的回應：先問清楚存了沒（還沒存、主控也沒換人就存），房間和資料庫的題目才會一樣。資料庫還是連不上就丟出去，不往下走。 */
   private async settleEdit(state: RoomState, g: RoomQuiz | RoomTeam): Promise<void> {
     if (g.edit) await this.saveEdit(state, g, true);
   }
 
   /**
    * 把 g.edit 寫進資料庫，成功了換掉房間的題目。回傳資料庫明白拒絕的原因；不知道成功沒有就丟出去，g.edit 留著。
-   * settle：補做上一次的。那時已經確認過主控權，現在換人了也要做完（資料庫可能早就存了）。同一份重寫沒有作用。
+   * settle：補做上一次的。資料庫早就存了的話，主控換了人也算數；還沒存的照樣要通過當時那個主控的檢查，換人了就作廢。
    */
   private async saveEdit(state: RoomState, g: RoomQuiz | RoomTeam, settle: boolean): Promise<Exclude<QuizEditResult, { ok: true }>['error'] | null> {
     const e = g.edit!;

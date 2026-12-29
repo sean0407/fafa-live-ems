@@ -8,7 +8,8 @@ import { byOrder } from '@fafa/ui/reorder';
 type Failure = Error & { code?: string };
 /** 拿存檔那一刻最新的清單去改（前一次可能還在存）；fixed 是那時出過幾題 */
 export type Change = (list: BankQuestion[], fixed: number) => BankQuestion[];
-type Opened = { n: number; at: number; start: QuestionDraft; Form: ComponentType<Parameters<typeof QuestionForm>[0]> };
+const sameQuestion = (a: BankQuestion, b: QuestionBody) => JSON.stringify([a.kind, a.text, a.options, a.answer, a.limit, a.points]) === JSON.stringify([b.kind, b.text, b.options, b.answer, b.limit, b.points]);
+type Opened = { n: number; at: number; start: QuestionDraft; /** 打開時的那一題 */ was: BankQuestion | null; Form: ComponentType<Parameters<typeof QuestionForm>[0]> };
 
 /**
  * 控台的題目清單（AC-CON-17、18）：改一題、加一題、換順序，每做一次就存一次。
@@ -38,7 +39,7 @@ export function QuestionList({ questions, fixed, edit, save }: { questions: Bank
     try {
       const m = await import('@fafa/ui/question-form');
       from.current = q ? keyOf(q, at) : '';
-      setOpen({ n: Date.now(), at, start: q ? m.questionDraft(q) : m.blankQuestion(), Form: m.QuestionForm });
+      setOpen({ n: Date.now(), at, start: q ? m.questionDraft(q) : m.blankQuestion(), was: q, Form: m.QuestionForm });
     } catch { setTrouble('表單沒有載入成功。請重新整理這一頁再試一次。'); } finally { setLoading(false); }
   };
   const store = async (body: QuestionBody) => {
@@ -47,6 +48,12 @@ export function QuestionList({ questions, fixed, edit, save }: { questions: Bank
       const i = list.findIndex((q) => q.id === body.id);
       if (i < 0) throw new Error('這一題已經被刪掉了，沒有存。');
       if (i < done) throw new Error('這一題已經出過了，不能再改。');
+      const now = list[i]!;
+      // 表單開著的時候，這一題在別處改過：整題存回去會把別人改的蓋掉，先說清楚
+      if (open?.was && !sameQuestion(now, open.was) && !sameQuestion(now, body)) {
+        setOpen({ ...open, was: now });
+        throw new Error(`這一題剛剛在別處改過，還沒有存。現在是「${now.text}」，正解是「${now.options[now.answer] ?? ''}」。要改成你填的，再按一次。`);
+      }
       return list.map((q, k) => (k === i ? { ...q, ...body } : q));
     });
     setOpen(null);

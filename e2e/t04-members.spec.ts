@@ -39,7 +39,7 @@ test('邀請、接受、移除：被移除的人開著的控台與後台馬上�
   await expect(member.getByTestId('pending-invite')).toContainText('測試活動公司');
   await expectMobileLayoutOk(member);
   await member.getByRole('button', { name: '接受' }).click();
-  await expect(member.getByRole('status')).toContainText('已加入');
+  await expect(member.getByRole('status').filter({ hasText: '已加入' })).toBeVisible();
   await member.getByRole('button', { name: OWN_EVENT }).click();
   const [consolePage] = await Promise.all([memberCtx.waitForEvent('page'), member.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');

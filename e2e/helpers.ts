@@ -271,8 +271,9 @@ export interface TextContrast { ratio: number; text: string; color: string; back
  * 底色：從文字往上找第一個不透明的底色。底是別的東西畫的（例如轉播的斜切色塊是 ::before）時，
  * 那個元素用 data-backdrop 標出底色的變數名稱（例如 --brand）。
  */
-export async function worstTextContrast(el: Locator): Promise<TextContrast> {
-  return el.evaluate((root) => {
+/** big：放大字的選擇器（舞台立體場景的大標，標準是 3，見 core 的 popColor），換算成和 4.5 同一把尺。 */
+export async function worstTextContrast(el: Locator, big = ''): Promise<TextContrast> {
+  return el.evaluate((root, big) => {
     const parse = (c: string): [number, number, number, number] => {
       const m = /rgba?\(([^)]+)\)/.exec(c);
       if (!m) throw new Error(`看不懂的顏色：${c}`);
@@ -313,12 +314,12 @@ export async function worstTextContrast(el: Locator): Promise<TextContrast> {
       }
       const bg = backdropOf(host);
       const a = lum(fg), b = lum(bg);
-      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const ratio = ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * (big && host.closest(big) ? 1.5 : 1);
       const css = (c: number[]) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
       if (ratio < worst.ratio) worst = { ratio, text: text.slice(0, 30), color: css(fg), background: css(bg) };
     }
     return worst;
-  });
+  }, big);
 }
 
 /** 報到站的離線備援平常收在頂列的狀態鈕裡（盤點 #14）：點裡面的按鈕前先打開。已經打開就不動。 */

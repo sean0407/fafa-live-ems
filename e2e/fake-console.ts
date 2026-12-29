@@ -207,7 +207,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     const list = /^\/api\/events\/[^/]+\/(intros|prizes|quizzes)(\/order|\/[0-9a-f-]{36}\/questions)?$/.exec(path);
     if (list) {
       const put = route.request().method() === 'PUT';
-      const sent = put ? (route.request().postDataJSON() as { ids?: string[]; version?: number; questions?: FakeQuestion[] }) : {};
+      const sent = put ? (route.request().postDataJSON() as { ids?: string[]; was?: string[]; version?: number; questions?: FakeQuestion[] }) : {};
       if (put && room.saveError) return json(room.saveError, room.saveError.status);
       const sortBy = (rows: { id: string }[]) => rows.sort((a, b) => sent.ids!.indexOf(a.id) - sent.ids!.indexOf(b.id));
       if (list[1] === 'quizzes') {
@@ -220,6 +220,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return json({ quizzes: [{ id: QUIZ, name: '公司小學堂', version, questions: bank }] });
       }
       const rows = list[1] === 'intros' ? intros : prizes;
+      if (put && sent.was && sent.was.join() !== rows.map((x) => x.id).join()) return json({ error: '順序剛剛被別人換過，這次沒有存。', code: 'sort_changed' }, 409);
       if (put) { sortBy(rows); saves.push(`${list[1]}:${rows.map((x) => x.name).join('|')}`); if (list[1] === 'intros') send({ t: 'images' }); }
       return json({ [list[1]!]: rows });
     }

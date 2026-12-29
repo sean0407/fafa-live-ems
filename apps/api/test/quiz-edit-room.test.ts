@@ -27,13 +27,14 @@ function makeRoom(state: object, store = new Map<string, unknown>([['state', { e
 const solo = (flow: QuizFlow = { ...newFlow(3), phase: 'board', idx: 0, step: 7 }) => ({ quiz: { game: 'g1', name: '暖身', questions: list, flow } });
 const REV = questionsRev(list);
 /** 替身資料庫：記得這一場的題目，規則和 quiz_game_edit 一樣 */
-let db: { questions: unknown; lose: number; down: boolean; gate: string | null };
+let db: { questions: unknown; lose: number; down: boolean; gate: string | null; wait?: Promise<void> };
 beforeEach(() => {
   db = { questions: list, lose: 0, down: false, gate: null };
   vi.mocked(queryOnce).mockImplementation((async (_e: unknown, sql: string, p: unknown[]) => {
+    if (db.wait) await db.wait;
     if (db.down) throw new Error('連不上');
     const edit = sql.includes('quiz_game_edit');
-    if (db.gate && !(edit && p[8])) throw new Error(`fafa:${db.gate}`);
+    if (db.gate && !(edit && p[8] && JSON.stringify(db.questions) === p[6])) throw new Error(`fafa:${db.gate}`);
     if (!edit) return [{ v: null }];
     if (JSON.stringify(db.questions) !== p[6]) {
       if (JSON.stringify(db.questions) !== p[5]) throw new Error('fafa:quiz_state');
@@ -56,7 +57,7 @@ describe('問答進行中改題目：房間和資料庫一致', () => {
     expect(r.saved().quiz.edit).toBeUndefined();
   });
 
-  it('資料庫還是連不上：不往下出題；房間重啟後接著補做；主控換了人也補做', async () => {
+  it('資料庫還是連不上：不往下出題；房間重啟後再問；其實早就存好了，主控換了人也要接上', async () => {
     const r = makeRoom(solo());
     db.lose = 1;
     await expect(r.room.quizEdit(EVENT, 'g1', 1, [body(3)], 'u', 1, REV)).rejects.toThrow();
@@ -65,10 +66,34 @@ describe('問答進行中改題目：房間和資料庫一致', () => {
     expect(r.saved().quiz.flow.idx).toBe(0);
     Object.assign(db, { down: false, gate: 'control_lost' });
     const again = makeRoom({}, r.store);
-    const now = await again.room.quizQuestions(EVENT, 'g1');
-    expect(now!.questions).toEqual(db.questions);
-    expect(now!.questions.map((q) => q.text)).toEqual(['第1題', '第3題']);
+    // 舊的主控來讀：房間接上資料庫的題目，但正解不給他
+    expect(await again.room.quizQuestions(EVENT, 'g1', 1)).toBe('control_lost');
+    expect(again.saved().quiz.questions).toEqual(db.questions);
+    expect(again.saved().quiz.questions.map((q) => q.text)).toEqual(['第1題', '第3題']);
     expect(again.saved().quiz.flow.total).toBe(2);
+    db.gate = null;
+    expect(await again.room.quizQuestions(EVENT, 'g1', 2)).toMatchObject({ fixed: 1, questions: db.questions });
+  });
+
+  it('第一次根本沒送到資料庫，主控就換了人：那一次作廢，不能用補做的名義寫進去', async () => {
+    const r = makeRoom(solo());
+    db.down = true;
+    await expect(r.room.quizEdit(EVENT, 'g1', 1, [body(3)], 'u', 1, REV)).rejects.toThrow('連不上');
+    Object.assign(db, { down: false, gate: 'control_lost' });
+    const again = makeRoom({}, r.store);
+    expect(await again.room.quizQuestions(EVENT, 'g1', 1)).toBe('control_lost');
+    expect(db.questions).toBe(list);
+    expect(again.saved().quiz).toEqual(solo().quiz);
+  });
+
+  it('讀題目排隊的時候主控換了人：不給正解', async () => {
+    const r = makeRoom(solo());
+    let go = () => {};
+    db.wait = new Promise<void>((done) => { go = done; });
+    const asked = r.room.quizQuestions(EVENT, 'g1', 1);
+    db.gate = 'control_lost';
+    go();
+    expect(await asked).toBe('control_lost');
   });
 
   it('資料庫明白拒絕：題目不變，之後照常進行', async () => {

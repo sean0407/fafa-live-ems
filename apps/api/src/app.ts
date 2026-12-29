@@ -1225,8 +1225,10 @@ app.post('/api/live/:eventId/quiz/questions', async (c) => {
   if (!INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const ok = await liveCall<boolean>(c, `select app.live_quiz_check($1, $2, ${gate(4, 3)}) as v`, [eventId, held.user, body.epoch, held.device]);
   if (ok instanceof Response) return ok;
-  let r: QuizQuestions | null;
-  try { r = (await roomCall(c, eventId, (room) => room.quizQuestions(eventId, body.game as string) as Promise<QuizQuestions | null>)) as QuizQuestions | null; } catch { return roomDown(); }
+  type Got = QuizQuestions | 'control_lost' | 'event_offline' | null;
+  let r: Got;
+  try { r = (await roomCall(c, eventId, (room) => room.quizQuestions(eventId, body.game as string, held.epoch) as Promise<Got>, 9000)) as Got; } catch { return roomDown(); }
+  if (typeof r === 'string') return err(RULE_ERRORS[r]![0], RULE_ERRORS[r]![1], r);
   if (!r) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   return noStore(c.json(gameQuestions(eventId, r)));
 });
@@ -2391,7 +2393,7 @@ orgScoped.put('/events/:id/stage-images/order', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
-  const ids = Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every((x) => typeof x === 'string' && UUID.test(x)) ? (body.ids as string[]) : null;
+  const ids = orderIds(body.ids);
   if (!ids) return err(RULE_ERRORS.stage_image_not_found![0], 400, 'stage_image_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.stage_image_order($1, $2::uuid[])', [id, ids]);
@@ -2476,14 +2478,19 @@ orgScoped.post('/events/:id/intros', async (c) => {
   return noStore(c.json(out));
 });
 
+/** 一份順序：id 清單；不是就回 null。was（看到的順序）有帶的話，和現在的不一樣就不換 */
+const orderIds = (v: unknown) => (Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === 'string' && UUID.test(x)) ? (v as string[]) : null);
+
 orgScoped.put('/events/:id/intros/order', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
-  const ids = Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every((x) => typeof x === 'string' && UUID.test(x)) ? (body.ids as string[]) : null;
+  const ids = orderIds(body.ids);
   if (!ids) return err(RULE_ERRORS.intro_not_found![0], 400, 'intro_not_found');
+  const was = orderIds(body.was);
   const out = await withTx(c.env, dbCtx(c), async (q) => {
-    await q('select app.intro_order($1, $2::uuid[])', [id, ids]);
+    if (was) await q('select app.intro_order($1, $2::uuid[], $3::uuid[])', [id, ids, was]);
+    else await q('select app.intro_order($1, $2::uuid[])', [id, ids]);
     return introList(q, id);
   });
   imagesChanged(c, id);
@@ -2726,10 +2733,12 @@ orgScoped.put('/events/:id/prizes/order', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c);
-  const ids = Array.isArray(body.ids) && body.ids.length <= 100 && body.ids.every((x) => typeof x === 'string' && UUID.test(x)) ? (body.ids as string[]) : null;
+  const ids = orderIds(body.ids);
   if (!ids) return err(RULE_ERRORS.prize_not_found![0], 400, 'prize_not_found');
+  const was = orderIds(body.was);
   return c.json(await withTx(c.env, dbCtx(c), async (q) => {
-    await q('select app.prize_order($1, $2::uuid[])', [id, ids]);
+    if (was) await q('select app.prize_order($1, $2::uuid[], $3::uuid[])', [id, ids, was]);
+    else await q('select app.prize_order($1, $2::uuid[])', [id, ids]);
     return prizeList(q, id);
   }));
 });

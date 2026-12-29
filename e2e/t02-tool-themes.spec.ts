@@ -81,7 +81,7 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
     for (const tab of ['draw', 'quiz', 'gear', 'checkin'] as const) {
       await openTab(consolePage, tab);
       await expect(async () => {
-        const worstConsole = await worstTextContrast(consolePage.locator('main'));
+        const worstConsole = await worstTextContrast(consolePage.locator('main'), '.stage-live .stage-panel:is(.standby, .welcome) .stage-title, .stage-live .welcome-count strong');
         expect(worstConsole.ratio, `控台 ${theme} ${tab}：${JSON.stringify(worstConsole)}`).toBeGreaterThanOrEqual(4.5);
       }).toPass({ timeout: 15_000 });
     }

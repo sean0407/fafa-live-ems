@@ -238,6 +238,52 @@ test('審查回歸：離線時這台和後台都換過順序，回線後不默�
   await expect(ask).toHaveCount(0);
 });
 
+test('審查回歸：表單開著的時候那一題在別處改過，存的時候先說，不會把別人改的正解蓋掉', async ({ page }) => {
+  const fake = await open(page);
+  await openTab(page, 'quiz');
+  await page.getByTestId('quiz-start').click();
+  await expect(page.getByTestId('quiz-main')).toBeEnabled();
+  await page.getByTestId('quiz-bank').locator('summary').click();
+  await page.getByRole('button', { name: '修改第 4 題' }).click();
+  await page.getByLabel('第 4 題的題目').fill('只改題目的字');
+  const other = structuredClone(await page.evaluate(async (id) => (await (await fetch(`/api/live/${id}/quiz/questions`, { method: 'POST', body: '{}' })).json()) as { rev: string; questions: { text: string; answer: number; options: string[] }[] }, FAKE_EVENT));
+  const right = (other.questions[3]!.answer + 1) % other.questions[3]!.options.length;
+  other.questions[3]!.answer = right;
+  await page.evaluate(({ id, body }) => fetch(`/api/live/${id}/quiz/edit`, { method: 'POST', body: JSON.stringify(body) }), { id: FAKE_EVENT, body: { fixed: 0, rev: other.rev, rest: other.questions } });
+  const save = page.getByRole('button', { name: '儲存這一題' });
+  await save.click();
+  await expect(page.getByTestId('question-form')).toContainText('剛剛改過');
+  await save.click();
+  await expect(page.getByTestId('question-form')).toContainText('這一題剛剛在別處改過');
+  await expect(page.getByLabel('第 4 題的題目')).toHaveValue('只改題目的字');
+  expect(fake.room.saves.filter((x) => x.includes('只改題目的字'))).toEqual([]);
+  await save.click();
+  await expect(page.getByTestId('question-form')).toHaveCount(0);
+  expect(fake.room.saves.at(-1)).toContain('只改題目的字');
+});
+
+test('審查回歸：補傳時才發現衝突、這台又存不下，要說出來，不會一直重送', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  const fake = await open(page, { intros: 3 });
+  await goOffline(page);
+  await openTab(page, 'intro');
+  await page.getByTestId('intro-sort').click();
+  await page.getByRole('button', { name: '勁舞社 往前移' }).click();
+  await page.waitForTimeout(300);
+  fake.room.intros.reverse();
+  let asked = 0;
+  page.on('request', (r) => { if (/\/intros$/.test(r.url())) asked += 1; });
+  // 回到線上存得下，之後記順序才存不下
+  await page.evaluate(() => { const real = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v: unknown, k?: IDBValidKey) { if (JSON.stringify(v).includes('"now":')) throw new DOMException('滿了', 'QuotaExceededError'); return k === undefined ? real.call(this, v) : real.call(this, v, k); }; });
+  await openTab(page, 'gear');
+  await page.getByTestId('offline-leave').click();
+  await expect(page.getByText('離線時換的順序還沒處理完')).toBeVisible();
+  await expectMobileLayoutOk(page);
+  await page.waitForTimeout(1500);
+  expect(asked).toBeLessThan(4);
+  expect(fake.room.saves).toEqual([]);
+});
+
 test('審查回歸：順序沒存進這台電腦，要說出來，不能看起來像存好了', async ({ page }) => {
   await open(page);
   await goOffline(page);

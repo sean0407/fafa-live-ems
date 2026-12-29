@@ -2,7 +2,7 @@ import { byOrder } from '@fafa/ui/reorder';
 import { hostPost } from './token';
 
 /** 一份清單離線時換的順序：ids 是要的順序，was 是第一次換之前的（用來看這段期間別人有沒有也換過） */
-export interface LocalOrder { ids: string[]; was: string[]; /** 別人也換過，等操作的人選 */ clash?: true; /** 選了用這台的 */ mine?: true }
+export interface LocalOrder { ids: string[]; was: string[]; /** 別人也換過，等操作的人選：那時伺服器上的順序 */ now?: string[] }
 /** 離線時改過、還沒送給伺服器的順序 */
 export interface LocalOrders { intros?: LocalOrder; prizes?: LocalOrder; quizzes?: Record<string, LocalOrder> }
 /** 一份清單在哪裡：出場、獎項，或哪一份題庫 */
@@ -24,9 +24,9 @@ export const allOrders = (o: LocalOrders | undefined): OrderOf[] => [...(['intro
 export const noteOrder = (o: LocalOrders | undefined, of: OrderOf, ids: string[], was: string[]) => put(o, of, { ids, was: get(o, of)?.was ?? was });
 /** 線上又排過、或選了用後台的：這台等著送的那一份作廢 */
 export const dropOrder = (o: LocalOrders | undefined, of: OrderOf) => put(o, of, null);
-/** 選了用這台的 */
-export const forceOrder = (o: LocalOrders | undefined, of: OrderOf) => { const v = get(o, of); return v ? put(o, of, { ids: v.ids, was: v.was, mine: true }) : o; };
-export const clashes = (o: LocalOrders | undefined) => allOrders(o).filter((of) => get(o, of)!.clash);
+/** 選了用這台的：他看過、要蓋掉的是那時的順序；送出之前後台又換了，會再問一次 */
+export const forceOrder = (o: LocalOrders | undefined, of: OrderOf) => { const v = get(o, of); return v ? put(o, of, { ids: v.ids, was: v.now ?? v.was }) : o; };
+export const clashes = (o: LocalOrders | undefined) => allOrders(o).filter((of) => get(o, of)!.now);
 
 export interface BankQuestion { id?: string; kind: 'single' | 'truefalse'; text: string; options: string[]; answer: number; limit: number; points: 'standard' | 'double' | 'none'; image: string | null }
 export interface Bank { id: string; name: string; version: number; questions: BankQuestion[] }
@@ -46,7 +46,7 @@ const hopeless = (e: unknown) => { const { status, code } = e as { status?: numb
 
 /**
  * 回到線上後補傳離線時改的順序。先讀伺服器現在的清單再排：這段期間別人新增的接在後面，刪掉的不會回來。
- * 別人也換過順序、又和這台要的不一樣：不蓋掉，標成 clash，讓操作的人選。
+ * 別人也換過順序、又和這台要的不一樣：不蓋掉，記下伺服器的順序（now），讓操作的人選。
  * 回傳還沒送成的；全部送好是 undefined。
  */
 export async function sendOrders(eventId: string, orders: LocalOrders): Promise<LocalOrders | undefined> {
@@ -56,16 +56,16 @@ export async function sendOrders(eventId: string, orders: LocalOrders): Promise<
     const o = get(orders, of)!;
     const ids = now.map((x) => x.id);
     if (sameWay(ids, o.ids)) return;
-    if (!o.mine && !sameWay(ids, o.was)) { left = put(left, of, { ...o, clash: true }); return; }
+    if (!sameWay(ids, o.was)) { left = put(left, of, { ...o, now: ids }); return; }
     await save(byOrder(now, o.ids));
   };
   for (const of of allOrders(orders)) {
     const o = get(orders, of)!;
-    if (o.clash) { left = put(left, of, o); continue; }
+    if (o.now) { left = put(left, of, o); continue; }
     try {
       if (typeof of === 'string') {
         const now = (await hostPost<Record<typeof of, { id: string }[]>>(`${base}/${of}`, undefined, 'GET'))[of];
-        await send(of, now, (to) => hostPost(`${base}/${of}/order`, { ids: to.map((x) => x.id) }, 'PUT'));
+        await send(of, now, (to) => hostPost(`${base}/${of}/order`, { ids: to.map((x) => x.id), was: now.map((x) => x.id) }, 'PUT'));
       } else {
         const bank = (await getBanks(eventId)).find((z) => z.id === of.quiz);
         if (bank) await send(of, bank.questions.map((q) => ({ ...q, id: q.id ?? '' })), (to) => putBank(eventId, bank, to as BankQuestion[]));

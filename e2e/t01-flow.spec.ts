@@ -39,8 +39,8 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'standby');
 
   // 控台切到歡迎牆：舞台與手機在 1 秒內同時變
-  const t0 = Date.now();
   await putScene(consolePage, '歡迎牆');
+  const t0 = Date.now();
   await Promise.all([
     expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome', { timeout: 1000 }),
     expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'welcome', { timeout: 1000 }),

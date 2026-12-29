@@ -72,6 +72,10 @@ describe('後台：出場頁', () => {
     expect((await call('GET', swapped.photo!)).status, '拿掉之後').toBe(404);
 
     expect(names(await api('PUT', `/api/events/${ev.id}/intros/order`, { body: { ids: [ids[2], ids[0], ids[1]] } }))).toEqual(['主持人', '林美華', '勁舞社']);
+    // 補傳時別人剛換過：不換
+    const late = await api('PUT', `/api/events/${ev.id}/intros/order`, { body: { ids, was: ids } });
+    expect([late.status, late.json.code]).toEqual([409, 'sort_changed']);
+    expect(names(await api('PUT', `/api/events/${ev.id}/intros/order`, { body: { ids: [ids[2], ids[0], ids[1]], was: [ids[2], ids[0], ids[1]] } }))).toEqual(['主持人', '林美華', '勁舞社']);
     expect(names(await api('DELETE', `/api/events/${ev.id}/intros/${ids[0]}`))).toEqual(['主持人', '勁舞社']);
     expect(names(await add(ev.id, { name: '壓軸' }))).toEqual(['主持人', '勁舞社', '壓軸']);
 

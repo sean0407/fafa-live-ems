@@ -595,7 +595,7 @@ export function Console({ eventId }: { eventId: string }) {
   };
   const saveOrders = (of: OrderOf, ids: string[], was: string[]) => changeOrders((o) => noteOrder(o, of, ids, was));
   /** 線上排好了：離線時記著、還沒送出的那一份不能再蓋過去 */
-  const orderSaved = (of: OrderOf) => { if (data.local?.orders) void data.patch((prev) => ({ orders: dropOrder(prev.orders, of) })); };
+  const orderSaved = (of: OrderOf) => { if (data.local?.orders) void changeOrders((o) => dropOrder(o, of)).catch((e: Error) => setError(e.message)); };
   const owedOrders = data.local?.orders;
   const clash = clashes(owedOrders);
   const owedKey = allOrders(owedOrders).length > clash.length ? JSON.stringify(owedOrders) : '';
@@ -609,7 +609,8 @@ export function Console({ eventId }: { eventId: string }) {
     if (!canSend || !owedOrders || sendingOrders.current) return;
     sendingOrders.current = true;
     void sendOrders(eventId, owedOrders).then(async (left) => {
-      await data.patch((prev) => ({ orders: ordersLeft(prev.orders, owedOrders, left) }));
+      const kept = await data.patch((prev) => ({ orders: ordersLeft(prev.orders, owedOrders, left) }));
+      if (!kept) setError('離線時換的順序還沒處理完：這台電腦存不下紀錄。請確認硬碟還有空間，等一下會自動再試。');
       sendingOrders.current = false;
       setListChanges((n) => n + 1);
       setOrdersRound((n) => n + 1);
@@ -617,7 +618,7 @@ export function Console({ eventId }: { eventId: string }) {
       // 還有沒送成的（連不上、題庫正在用）：等一下再送
       // 送的期間又改了別的：馬上再看一次
       clearTimeout(ordersTimer.current);
-      ordersTimer.current = setTimeout(() => setOrdersTry((n) => n + 1), allOrders(left).length > clashes(left).length ? ORDERS_RETRY_MS : 0);
+      ordersTimer.current = setTimeout(() => setOrdersTry((n) => n + 1), !kept || allOrders(left).length > clashes(left).length ? ORDERS_RETRY_MS : 0);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看有沒有要送的、能不能送
   }, [canSend, owedKey, ordersTry, eventId]);

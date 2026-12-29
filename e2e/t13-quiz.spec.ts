@@ -223,7 +223,7 @@ test('舞台模式：依桌次分隊、出題、公布、勾選答對的隊伍�
   await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByTestId('quiz-mode-stage').check();
-  await expect(qc).toContainText('依桌次（名單上有 3 桌）');
+  await expect(qc.getByText('依桌次（名單上有 3 桌）')).toBeVisible();
   await qc.getByTestId('quiz-start').click();
   const st = stagePage.getByTestId('stage-team');
   await expect(st).toHaveAttribute('data-phase', 'lobby');

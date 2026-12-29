@@ -231,6 +231,10 @@ describe('獎項設定（AC-DRW-03）', () => {
 
     const order = await api('PUT', `/api/events/${ev.id}/prizes/order`, { ids: [b, a] });
     expect((order.json.prizes as { id: string }[]).map((p) => p.id)).toEqual([b, a]);
+    // 離線時換的順序補傳：看到的順序和現在的不一樣（別人剛換過）就不換
+    const late = await api('PUT', `/api/events/${ev.id}/prizes/order`, { ids: [a, b], was: [a, b] });
+    expect([late.status, late.json.code]).toEqual([409, 'sort_changed']);
+    expect((await api('PUT', `/api/events/${ev.id}/prizes/order`, { ids: [b, a], was: [b, a] })).status).toBe(200);
     expect((await api('PUT', `/api/events/${ev.id}/prizes/order`, { ids: [b] })).status).toBe(404);
     expect((await api('PUT', `/api/events/${ev.id}/prizes/order`, { ids: [b, b] })).status).toBe(404);
 
