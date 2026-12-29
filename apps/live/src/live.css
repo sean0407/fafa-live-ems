@@ -17,6 +17,7 @@
 .stage-sound button[aria-pressed="true"] { background: #fff; color: #111; }
 .stage-sound label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .stage-sound input[type="range"] { width: 120px; }
+.stage-prep { flex: 1 0 100%; font-size: 16px; }
 .stage-sound { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 24px); }
 /* 選救場影片：控台的「設備」與舞台右下角 */
 .rescue-now { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -90,6 +91,12 @@
 .con-top h1 { margin: 0; font-size: 24px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .con-event { font-size: 17px; font-weight: 600; font-family: var(--f-hei); overflow-wrap: anywhere; min-width: 0; }
 .con-gap { flex: 1 1 0; }
+/* 大螢幕的音量與靜音：哪個分頁都按得到 */
+.con-vol { display: flex; align-items: center; gap: 8px; }
+.con-vol > :disabled { opacity: 1; color: var(--muted); border-style: dashed; }
+.con-vol > button[aria-pressed="true"] { background: #a3241c; color: #fff; border-color: #a3241c; }
+.con-vol > input { width: 120px; min-width: 0; min-height: 44px; accent-color: var(--primary); }
+.con-vol > output { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
 /* 一個狀態燈，點開才列細節 */
 .con-lamp { position: relative; }
 .con-lamp > summary { list-style: none; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-weight: 700; white-space: nowrap; }
@@ -99,9 +106,11 @@
 .con-lamp[data-k="bad"] .lamp-dot { background: #c4121f; }
 .con-lights { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(320px, calc(100vw - 32px)); display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
 .con-top > button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+/* 桌機：最上面只佔一行，活動名稱太長就收短 */
+@media (min-width: 1000px) { .con-top { flex-wrap: nowrap; } .con-top > * { flex-shrink: 0; } .con-top > h1 { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; } .con-event { overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 999px) { .con-top > h1 { flex: 1 0 100%; min-height: 1.5em; } }
 /* 手機：狀態燈自己一行，字變長時不會把下面往下推 */
-@media (max-width: 480px) { .con-top > .con-lamp { flex: 1 0 100%; } .con-top > .con-gap { display: none; } .con-top > button { flex: 1 1 auto; } }
+@media (max-width: 480px) { .con-top > .con-lamp { flex: 1 0 100%; } .con-top > .con-gap { display: none; } .con-vol { flex: 1 0 100%; } .con-vol > input { flex: 1 1 auto; } .con-top > button { flex: 1 1 auto; } }
 .con-alert { justify-content: space-between; }
 .con-alert > span { flex: 1 1 260px; min-width: 0; }
 /* 要備份時：手機上捲到哪裡都看得到 */

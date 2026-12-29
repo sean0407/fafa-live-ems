@@ -14,9 +14,9 @@ export function soundTrouble(stages: (StageShown | null)[] | null): string {
   if (stages.length === 0) return '還沒有舞台連線，先開啟舞台視窗。';
   const heard = stages.flatMap((s) => s?.snd ?? []);
   const on = heard.filter((s) => s === 'on').length;
-  if (on > 1) return `有 ${on} 台舞台同時出聲。留一台，其他的在舞台畫面右下角關掉聲音。`;
+  if (on > 1) return `有 ${on} 台舞台同時出聲。留一台，其他的到那台電腦按鍵盤 S，把聲音關掉。`;
   if (on === 1 || heard.length === 0) return '';
-  return heard.includes('wait') ? '舞台還沒有聲音：到舞台那台電腦，在畫面上點一下。' : '舞台的聲音關著：到舞台那台電腦，在畫面右下角打開。';
+  return heard.includes('wait') ? '舞台還沒有聲音：到舞台那台電腦，在畫面上點一下。' : '大螢幕靜音中：按最上面的「靜音中」打開聲音。';
 }
 
 /** 拉音量時隔這麼久才送一次 */

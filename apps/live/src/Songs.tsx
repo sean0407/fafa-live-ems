@@ -30,7 +30,7 @@ export function SongCard({ shelf, listen }: { shelf: MediaShelf; /** 控台才�
       )}
       <div className="row"><button type="button" data-back="" disabled={busy !== null || !items || full} data-testid="song-add" onClick={() => input.current?.click()}>{busy !== null ? '處理中…' : full ? `最多 ${OWN_LIMIT} 首` : '加音樂…'}</button></div>
       {error && <p className="error song-error" role="alert" style={{ margin: 0 }}>{error.text}</p>}
-      <p className="muted" style={{ margin: 0 }}>{listen ? '檔案只存在這台電腦。舞台是另一台電腦時，到那一台動一下滑鼠，從右下角加。' : '檔案只存在這台電腦，沒有網路也能播。'}公開播放的授權由主辦負責。</p>
+      <p className="muted" style={{ margin: 0 }}>{listen ? '檔案只存在這台電腦。舞台是另一台電腦時，開場前在那一台的舞台畫面右下角加；開場後按鍵盤 S 才會出現。' : '檔案只存在這台電腦，沒有網路也能播。'}公開播放的授權由主辦負責。</p>
     </div>
   );
 }

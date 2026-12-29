@@ -107,7 +107,7 @@ test('舞台換了畫面就回報；房間沒說要就不送（舊版房間會�
   const { page, fake } = await open(true);
   const now = async () => { const v = fake.shown.at(-1) as Record<string, unknown> | undefined; return v && { s: v.s, i: v.i }; };
   await expect.poll(now).toEqual({ s: 'standby', i: undefined });
-  await page.mouse.move(600, 300); await page.mouse.move(640, 340);
+  await page.keyboard.press('KeyS');
   await page.getByTestId('stage-rescue-toggle').click();
   await expect.poll(now).toEqual({ s: 'hold', i: undefined });
   fake.say({ t: 'scene', s: 'image', i: fakeRef(0) });
@@ -148,9 +148,9 @@ test('舞台按救場時回報是哪一輪；還沒開始轉的不算', async ({
   const fake = await fakeConsole(page, { report: true });
   await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
   await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
-  const press = async () => { await page.mouse.move(600, 300); await page.mouse.move(640, 340); await page.getByTestId('stage-rescue-toggle').click(); };
+  const press = async () => { await page.keyboard.press('KeyS'); await page.getByTestId('stage-rescue-toggle').click(); };
   // 有沒有聲音看那台電腦，這裡只看畫面
-  const last = () => ({ ...(fake.shown.at(-1) as object), snd: undefined, bgm: undefined });
+  const last = () => ({ ...(fake.shown.at(-1) as object), snd: undefined, bgm: undefined, vol: undefined, solid: undefined });
   const prize = { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
   fake.say({ t: 'scene', s: 'draw' });
   fake.say({ t: 'draw', d: { phase: 'ready', prize, count: 1, eligible: 9 } });

@@ -188,3 +188,64 @@ test('S20：沒有權限了，操作區收起、說原因、可以回後台', as
   await expect(page.getByTestId('console-home')).toHaveAttribute('href', '/app/');
   await expect(page.getByTestId('draw-next')).toHaveCount(0);
 });
+
+test('審查回歸：從圖片、報到、抽獎預覽換大螢幕也先問；答應了才換，手機上捲得到問的那一塊', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  const fake = await open(page, { images: 1 });
+  fake.say({ t: 'scene', seq: 5, s: 'draw' });
+  fake.say({ t: 'draw', d: SPIN });
+  await expect(page.getByTestId('draw-spinning')).toBeVisible();
+  const scene = page.getByTestId('console-scene');
+  await openTab(page, 'checkin');
+  await page.getByTestId('welcome-put').click();
+  await expect(page.getByTestId('air-ask')).toContainText('歡迎牆');
+  await expect(page.getByTestId('air-ask')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('air-ask-no')).toBeFocused();
+  await expect(scene).toHaveText('抽獎');
+  await page.getByTestId('air-ask-no').click();
+  await page.getByTestId('scene-images-open').click();
+  await page.locator('.air').getByRole('button', { name: /贊助商感謝頁 1/ }).click();
+  await expect(page.getByTestId('air-ask')).toContainText('贊助商感謝頁 1');
+  await expect(scene).toHaveText('抽獎');
+  await page.getByTestId('air-ask-go').click();
+  await expect(scene).toContainText('贊助商感謝頁 1');
+});
+
+test('審查回歸：問答作答中按抽獎的「播出這一項」先問，答應後只換一次', async ({ page }) => {
+  const fake = await open(page);
+  fake.say({ t: 'scene', seq: 5, s: 'quiz' });
+  fake.say({ t: 'quiz', seq: 1, v: { game: 'g1', phase: 'open', q: 0, total: 3, round: 1, text: '題目', options: ['甲', '乙'], opensAt: Date.now() - 1000, closesAt: Date.now() + 60_000, answered: 0, players: 5, seconds: 60, points: 100 } });
+  await expect(page.getByTestId('console-scene')).toHaveText('問答');
+  await openTab(page, 'draw');
+  await page.getByTestId('draw-next').click();
+  await expect(page.getByTestId('air-ask')).toContainText('問答還在作答，要把大螢幕換成「抽獎」嗎？');
+  await expect(page.getByTestId('draw-ready')).toHaveCount(0);
+  await page.getByTestId('air-ask-go').click();
+  await expect(page.getByTestId('air-ask')).toHaveCount(0);
+  await expect(page.getByTestId('draw-ready')).toBeVisible();
+});
+
+test('審查回歸：控台自己斷線再連上，大螢幕不在時仍說「斷線了」；燈號說法一致', async ({ page }) => {
+  const fake = await open(page, { stages: [{ s: 'standby', snd: 'on' }] });
+  await expect(page.getByTestId('console-lamp')).not.toContainText('大螢幕');
+  fake.drop();
+  await expect(page.getByTestId('cue-hold')).toBeVisible();
+  fake.back();
+  await expect(page.getByTestId('console-status')).toHaveText('已連線', { timeout: 20_000 });
+  fake.say({ t: 'stages', v: [] });
+  await expect(page.getByTestId('stage-alert')).toContainText('大螢幕斷線了');
+  await expect(page.getByTestId('console-lamp')).toContainText('大螢幕斷線了');
+});
+
+test('審查回歸：停在音樂分頁也按得到「現場加碼」；作廢表單的按鈕整排看得到', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { prizes: ['頭獎 旅遊券'], quantity: 1 });
+  await goOffline(page);
+  await round(page);
+  await page.getByRole('button', { name: /^作廢並重抽/ }).click();
+  await expect(page.getByRole('button', { name: '先不要' })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '先不要' }).click();
+  await openTab(page, 'music');
+  await page.getByTestId('draw-all-done').getByRole('button', { name: '現場加碼' }).click();
+  await expect(page.getByTestId('draw-bonus-form')).toBeVisible();
+});

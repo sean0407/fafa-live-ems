@@ -37,7 +37,11 @@ export interface IntroLast { id: string; at: number }
 /** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張、出場頁是哪一頁；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
  * held：有人在這台按了救場時，正在轉動的那一輪（抽獎編號） */
 /** snd：這台舞台有沒有聲音（wait 是瀏覽器還在等人點一下）；bgm：正在放的背景音樂。沒有 snd 的是舊版 */
-export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string; snd?: 'on' | 'off' | 'wait'; bgm?: string }
+export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string; snd?: 'on' | 'off' | 'wait'; bgm?: string; /** 這台的音量（0～100）；沒有的是舊版 */ vol?: number; /** 這台有沒有開立體場景；主辦選平面版時沒有這一項 */ solid?: boolean }
+
+const isVol = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100;
+/** 控台遙控舞台：聲音整組送，立體場景分開送 */
+export type StageGear = { on: boolean; vol: number } | { solid: boolean };
 
 export type ClientMessage =
   /**
@@ -55,6 +59,8 @@ export type ClientMessage =
   | { t: 'music'; v: MusicState }
   /** 主控按了一個氣氛音效 */
   | { t: 'sfx'; k: SfxId }
+  /** 主控調舞台的音量、靜音、立體場景 */
+  | { t: 'gear'; v: StageGear }
   /** 作答：第幾次出題（QuizView.round）、選項、手機量到的作答時間（毫秒）、去重用編號 */
   | { t: 'answer'; q: number; c: number; id: string; ms?: number }
   /** 校時：手機送出的時間（手機的時鐘，毫秒） */
@@ -195,7 +201,7 @@ export type ServerMessage =
   | { t: 'sfx'; k: SfxId }
   /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
   | { t: 'stages'; v: (StageShown | null)[] }
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 還沒有人開場：舞台顯示準備用的設定（只給舞台） */ idle?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
@@ -230,6 +236,8 @@ export type ServerMessage =
   | { t: 'offline'; seq: number; on: boolean; source?: OfflineSource }
   /** 主控權換了（只給控台）：控台收到後重新問自己現在是不是主控 */
   | { t: 'control'; epoch: number }
+  /** 控台調了這台舞台的聲音或立體場景（只給舞台） */
+  | { t: 'gear'; v: StageGear }
   | { t: 'answer.ok'; id: string }
   /** 伺服器這次沒存成功，手機要重送同一個答案 */
   | { t: 'answer.retry'; id: string }
@@ -267,7 +275,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     const v = o.on as Record<string, unknown>;
     const i = pickedOf(v.s, v.i);
     if (!isScene(v.s) || (v.i !== undefined && !i)) return null;
-    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}), ...(v.snd === 'on' || v.snd === 'off' || v.snd === 'wait' ? { snd: v.snd } : {}), ...(isTrackId(v.bgm) ? { bgm: v.bgm } : {}) } };
+    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}), ...(v.snd === 'on' || v.snd === 'off' || v.snd === 'wait' ? { snd: v.snd } : {}), ...(isTrackId(v.bgm) ? { bgm: v.bgm } : {}), ...(isVol(v.vol) ? { vol: v.vol } : {}), ...(typeof v.solid === 'boolean' ? { solid: v.solid } : {}) } };
   }
   if (o.t === 'music') {
     const v = toMusicState(o.v);
@@ -275,6 +283,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
   if (o.t === 'songs') return toOwnSongs(o.v) && { t: 'songs', v: o.v as [string, string][] };
   if (o.t === 'sfx' && isSfx(o.k)) return { t: 'sfx', k: o.k };
+  if (o.t === 'gear' && o.v && typeof o.v === 'object') {
+    const v = o.v as Record<string, unknown>;
+    if (typeof v.solid === 'boolean') return { t: 'gear', v: { solid: v.solid } };
+    return typeof v.on === 'boolean' && isVol(v.vol) ? { t: 'gear', v: { on: v.on, vol: v.vol } } : null;
+  }
   if (
     o.t === 'answer' &&
     Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 &&

@@ -148,6 +148,8 @@ export class EventRoom extends DurableObject<Env> {
   private picks = new WeakMap<WebSocket, number>();
   /** 每台控台調了幾次音樂（同一個道理） */
   private musicTurn = new WeakMap<WebSocket, number>();
+  /** 遙控舞台：等資料庫的時候又調了一次，以後到的為準（聲音與立體場景分開算） */
+  private gearTurn = { sound: new WeakMap<WebSocket, number>(), solid: new WeakMap<WebSocket, number>() };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -280,7 +282,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const, songs: [] } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const, songs: [], ...(state.control ? {} : { idle: true as const }) } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -324,10 +326,13 @@ export class EventRoom extends DurableObject<Env> {
     }
 
     // 背景音樂與氣氛音效：和換場景一樣，只有主控的那台可以（每次都問現在的主控，問不到才用房間記的）
-    if (msg.t === 'music' || msg.t === 'sfx') {
+    if (msg.t === 'music' || msg.t === 'sfx' || msg.t === 'gear') {
       if (att.role !== 'console') { this.fail(ws, 'forbidden'); return; }
       const turn = (this.musicTurn.get(ws) ?? 0) + 1;
       if (msg.t === 'music') this.musicTurn.set(ws, turn);
+      const gears = msg.t === 'gear' ? this.gearTurn['solid' in msg.v ? 'solid' : 'sound'] : null;
+      const gearTurn = (gears?.get(ws) ?? 0) + 1;
+      gears?.set(ws, gearTurn);
       const live = await this.liveNow(state);
       // 等資料庫的時候可能已經換人接手，問到的是舊的：房間現在記的也要是這台
       if (!isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
@@ -335,6 +340,8 @@ export class EventRoom extends DurableObject<Env> {
         if (msg.t === 'music') this.send(ws, { t: 'music', v: state.music ?? MUSIC_START });
         return;
       }
+      // 不記在房間：每台舞台自己記，現在是多少由舞台回報
+      if (msg.t === 'gear') { if (gears!.get(ws) === gearTurn) this.broadcastLocal({ t: 'gear', v: msg.v }, ['stage']); return; }
       if (msg.t === 'sfx') { this.broadcastLocal({ t: 'sfx', k: msg.k }, ['stage']); return; }
       // 等資料庫的時候同一台又調了一次：以後到的為準
       if (this.musicTurn.get(ws) !== turn) return;
@@ -453,7 +460,7 @@ export class EventRoom extends DurableObject<Env> {
       state.control = next;
       await this.ctx.storage.put('state', state);
     }
-    this.broadcastLocal({ t: 'control', epoch: state.control!.epoch }, ['console']);
+    this.broadcastLocal({ t: 'control', epoch: state.control!.epoch }, ['console', 'stage']);
   }
 
   /**
@@ -491,7 +498,7 @@ export class EventRoom extends DurableObject<Env> {
     if (v.control && nextControl(state.control, v.control) !== 'keep' && (v.control.epoch !== state.control?.epoch || v.control.key !== state.control?.key)) {
       state.control = v.control;
       await this.ctx.storage.put('state', state);
-      this.broadcastLocal({ t: 'control', epoch: v.control.epoch }, ['console']);
+      this.broadcastLocal({ t: 'control', epoch: v.control.epoch }, ['console', 'stage']);
     }
     if ((v.offline?.source ?? null) !== (state.offline?.source ?? null) || (v.offline?.since ?? null) !== (state.offline?.since ?? null)) {
       await this.applyOffline(state, v.offline);

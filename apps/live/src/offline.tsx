@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DrawView, OfflineSource, StageBoard, StageIntro, TeamView } from '@fafa/protocol';
+import type { DrawView, OfflineSource, StageBoard, StageGear, StageIntro, TeamView } from '@fafa/protocol';
 import { sweepControl } from './control-store';
 import type { MusicSettings, MusicState, SfxId } from '@fafa/core/music';
 import { saveMusic } from './bgm';
@@ -297,6 +297,8 @@ export type LocalMessage =
   | { t: 'ask' }
   /** 控台按了一個氣氛音效（連不上房間時走這裡） */
   | { t: 'sfx'; k: SfxId }
+  /** 控台調了音量、靜音、立體場景（連不上房間時走這裡） */
+  | { t: 'gear'; v: StageGear }
   /** 舞台視窗上按了救場（或收起）：控台跟著換，抽獎才會停在這裡 */
   | { t: 'rescue'; on: boolean }
   | { t: 'state'; scene: string | null; /** 控台剛按了救場（on）或收起（off）、房間還沒回覆：舞台就算還連著也先照這個 */ rescue?: 'on' | 'off'; /** 場景是自訂圖片時是哪一張、出場頁時是哪一頁 */ image?: string | null; /** 那一頁出場的內容 */ intro?: StageIntro | null; /** 背景音樂：控台現在調成怎樣、後台的設定 */ music?: { state: MusicState; settings: MusicSettings }; offline: { source: OfflineSource } | null; draw?: DrawView | null; team?: TeamView | null; board?: StageBoard | null };

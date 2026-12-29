@@ -138,7 +138,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   // 音效要先點一下才會出聲（瀏覽器的規定）
   const sound = stage.getByTestId('stage-sound');
   // 同一個瀏覽器先前點過東西時，瀏覽器可能過一下就自己放行，按鈕會消失：點得到就點，最後以「可以出聲」為準
-  if ((await sound.getAttribute('data-ready')) !== 'true') await stage.getByTestId('stage-sound-unlock').click({ timeout: 3_000 }).catch(() => undefined);
+  if ((await sound.getAttribute('data-ready')) !== 'true') await stage.mouse.click(400, 300);
   await expect(sound).toHaveAttribute('data-ready', 'true');
 
   // ---- 現場網路斷了 ----

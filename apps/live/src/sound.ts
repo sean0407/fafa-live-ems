@@ -31,7 +31,7 @@ export const SPIN_TICK_MS = 120;
 
 export interface SoundPrefs { on: boolean; volume: number }
 export const DEFAULT_SOUND: SoundPrefs = { on: true, volume: 0.7 };
-const KEY = 'fafa.sound';
+export const SOUND_KEY = 'fafa.sound';
 
 /** 記下來的設定不直接信任：壞掉的用預設，音量限制在 0～1。 */
 export function readSoundPrefs(raw: string | null): SoundPrefs {
@@ -46,7 +46,7 @@ export function readSoundPrefs(raw: string | null): SoundPrefs {
 }
 
 let ctx: AudioContext | null = null;
-let prefs: SoundPrefs = (() => { try { return readSoundPrefs(localStorage.getItem(KEY)); } catch { return DEFAULT_SOUND; } })();
+let prefs: SoundPrefs = (() => { try { return readSoundPrefs(localStorage.getItem(SOUND_KEY)); } catch { return DEFAULT_SOUND; } })();
 const listeners = new Set<() => void>();
 /** 給測試與控台看的：最後播了什麼、播了幾次（沒真的播出來的不算）。 */
 const played = { last: '', count: 0 };
@@ -83,7 +83,7 @@ export function unlockSound(): void {
 export function setSoundPrefs(next: SoundPrefs): void {
   prefs = readSoundPrefs(JSON.stringify(next));
   if (ctx && main) main.gain.setTargetAtTime(loud(), ctx.currentTime, 0.05);
-  try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* 存不了就只這次有效 */ }
+  try { localStorage.setItem(SOUND_KEY, JSON.stringify(prefs)); } catch { /* 存不了就只這次有效 */ }
   notify();
 }
 

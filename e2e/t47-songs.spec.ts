@@ -49,8 +49,7 @@ type Listed = [string, string][];
 test('在舞台那台加 → 控台看得到、選得到 → 舞台放、循環、暫停後從原處接回來 → 重新整理還在 → 移除後放推薦的，控台說得出來', async ({ context, browser }) => {
   const s = await openStage(context);
   await expect.poll(() => s.fake.songs).toEqual([[]]);
-  await s.page.mouse.move(600, 300);
-  await s.page.mouse.move(640, 340);
+  await s.page.keyboard.press('KeyS');
   await s.page.getByTestId('stage-song-open').click();
   const file = s.page.getByTestId('song-file');
   await file.setInputFiles([
@@ -103,8 +102,7 @@ test('在舞台那台加 → 控台看得到、選得到 → 舞台放、循環�
   await expect.poll(() => (s.fake.songs.at(-1) as Listed).map((x) => x[0])).toEqual([a, b]);
   s.fake.say({ t: 'music', v: picked });
   await expect(s.bgm).toHaveAttribute('data-bgm', a);
-  await s.page.mouse.move(600, 300);
-  await s.page.mouse.move(640, 340);
+  await s.page.keyboard.press('KeyS');
   await s.page.getByTestId('stage-song-open').click();
   await s.page.getByRole('button', { name: '移除 song-a' }).click();
   await expect(s.bgm).toHaveAttribute('data-bgm', 'starlight');
@@ -137,8 +135,7 @@ test('存進去之後檔案壞了：舞台改放推薦的，也不再告訴控�
 
 test('最多 20 首；最長的曲名在 320、375 與桌機都排得好；控台可以試聽這台有的', async ({ context }) => {
   const s = await openStage(context);
-  await s.page.mouse.move(600, 300);
-  await s.page.mouse.move(640, 340);
+  await s.page.keyboard.press('KeyS');
   await s.page.getByTestId('stage-song-open').click();
   const { readFileSync } = await import('node:fs');
   const buffer = readFileSync(B);

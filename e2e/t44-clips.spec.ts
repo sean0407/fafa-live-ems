@@ -170,8 +170,7 @@ test('舞台這台電腦也能選；20 位、最長的名稱在 320、375 與桌
     await new Promise((ok) => { tx.oncomplete = ok; });
     db.close();
   });
-  await s.page.mouse.move(600, 300);
-  await s.page.mouse.move(640, 340);
+  await s.page.keyboard.press('KeyS');
   await s.page.getByTestId('stage-clip-open').click();
   await expect(await choose(s.page, 0, CLIP)).toContainText('clip.mp4');
   await expect(s.page.getByTestId('clip-row')).toHaveCount(20);

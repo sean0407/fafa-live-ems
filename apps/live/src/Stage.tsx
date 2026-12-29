@@ -4,7 +4,7 @@ import { useLocalMedia } from './local-media';
 import { SongControls } from './Songs';
 import { useRescue } from './rescue-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { connectRoom, OldVersionError, roomUrl, type RoomClient } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
@@ -26,7 +26,7 @@ import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
 import { MUSIC_START, ownName, type MusicSettings, type MusicState } from '@fafa/core/music';
 import { playSfx, useMusicPlaying, useStageMusic } from './bgm';
-import { useSoundState } from './sound';
+import { setSoundPrefs, unlockSound, useSound, useSoundState } from './sound';
 import { StageScene, toShow } from '@fafa/ui/stage-scene';
 import { useReducedMotion } from '@fafa/ui/motion';
 import type { Show } from '@fafa/scenes/show';
@@ -121,6 +121,11 @@ export function Stage({ eventId }: { eventId: string }) {
   const lastIntro = useRef(-1);
   const { name, look, loaded, settled } = useEventLook(eventId);
   const solid = useSolid();
+  /** 還沒有人開場：顯示準備用的設定列 */
+  const [idle, setIdle] = useState(false);
+  const gear = useRef((_v: StageGear) => {});
+  gear.current = (v) => { if ('solid' in v) solid.set(v.solid); else { setSoundPrefs({ on: v.on, volume: v.vol / 100 }); if (v.on) unlockSound(); } };
+  const prefs = useSound();
   const reduced = useReducedMotion();
   // 目前手上的連線憑證與到期時間：拿活動 QR 時用同一張，快到期才換新的
   const held = useRef<{ token: string; until: number } | null>(null);
@@ -165,6 +170,9 @@ export function Stage({ eventId }: { eventId: string }) {
       onMessage: (m) => {
         if (m.t === 'welcome') { setRoomOffline(!!m.offline); setAsks((n) => (m.report ? n + 1 : 0)); setSongAsks((n) => (m.songs ? n + 1 : 0)); }
         if (m.t === 'offline') setRoomOffline(m.on);
+        if (m.t === 'welcome') setIdle(!!m.idle);
+        if (m.t === 'control') setIdle(false);
+        if (m.t === 'gear') gear.current(m.v);
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
         if (m.t === 'sfx') void playSfx(m.k);
@@ -197,6 +205,7 @@ export function Stage({ eventId }: { eventId: string }) {
     ch.onmessage = (ev: MessageEvent<LocalMessage>) => {
       const m = ev.data;
       if (m?.t === 'sfx') { void playSfx(m.k); return; }
+      if (m?.t === 'gear') { gear.current(m.v); return; }
       if (m?.t !== 'state') return;
       // 抽獎與問答畫面只在離線進行時跟著控台視窗（線上的畫面一律由房間給）
       heard.current = Date.now();
@@ -285,7 +294,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const playing = useMusicPlaying().id;
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
-  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
+  const report = JSON.stringify({ s: shown, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, vol: Math.round(prefs.volume * 100), ...(look.scene ? { solid: solid.on } : {}), ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   const songList = songs.items && JSON.stringify(songs.items.filter((s) => !badSongs.includes(s.id)).map((s) => [s.id, ownName(s.name)]));
   useEffect(() => { if (online && songAsks > 0 && songList) client.current?.send({ t: 'songs', v: JSON.parse(songList) as [string, string][] }); }, [online, songAsks, songList]);
@@ -314,7 +323,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
-      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null}>
+      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null} prep={idle && !following}>
         <RescueControls rescue={rescue} on={holding} onToggle={() => press(!holding)} />
         <ClipControls intros={line} shelf={clips} />
         <SongControls shelf={songs} />

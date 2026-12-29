@@ -483,7 +483,7 @@ for (const width of [320, 375]) {
     await consolePage.getByTestId('offline-confirm').click();
     const offlineArea = consolePage.getByTestId('offline-area');
     await openTab(consolePage, 'draw');
-    await expect(offlineArea.getByTestId('draw-panel')).toBeVisible({ timeout: 20_000 });
+    await expect(offlineArea.getByTestId('draw-prizes')).toBeVisible({ timeout: 20_000 });
     await expect(offlineArea.getByTestId('offline-backup')).toBeVisible();
     await openTab(consolePage, 'quiz');
     await expect(offlineArea.getByTestId('offline-team')).toBeVisible();

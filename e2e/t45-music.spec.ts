@@ -200,8 +200,7 @@ test('審查回歸：這台舞台不能再用了（登入或配對失效）就�
 test('舞台回報有沒有聲音：還沒點過是等人點、關掉是關著（AC-BGM-09）', async ({ context }) => {
   const { page, fake } = await openStage(context);
   await expect.poll(() => fake.shown.at(-1)).toMatchObject({ snd: 'on', bgm: 'starlight' });
-  await page.mouse.move(600, 300);
-  await page.mouse.move(640, 340);
+  await page.keyboard.press('KeyS');
   await page.getByTestId('stage-sound-toggle').click();
   await expect.poll(() => fake.shown.at(-1)).toMatchObject({ snd: 'off' });
   await expect.poll(() => level(page, 200)).toBeLessThan(0.0005);

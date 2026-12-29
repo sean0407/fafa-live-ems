@@ -60,16 +60,17 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   await putScene(consolePage, '得獎者總覽');
   await expect(stagePage.getByTestId('winners-empty')).toBeVisible();
 
-  // 音效（AC-LIV-05）：瀏覽器要點一下才讓網頁出聲；滑鼠一動出現開關與音量
+  // 音效（AC-LIV-05）：瀏覽器要點一下才讓網頁出聲；開場後滑鼠怎麼動都不出現設定列，按鍵盤 S 才叫得出來（AC-CON-09）
   const sound = stagePage.getByTestId('stage-sound');
   if ((await sound.getAttribute('data-ready')) !== 'true') {
-    await shot(stagePage, 't11d-stage-sound-unlock');
-    await stagePage.getByTestId('stage-sound-unlock').click();
+    await stagePage.mouse.click(400, 300);
   }
   await expect(sound).toHaveAttribute('data-ready', 'true');
   await expect(stagePage.getByTestId('stage-sound-unlock')).toHaveCount(0);
   await stagePage.mouse.move(400, 300);
   await stagePage.mouse.move(420, 320);
+  await expect(stagePage.getByTestId('stage-sound-panel')).not.toHaveAttribute('data-shown', 'true');
+  await stagePage.keyboard.press('KeyS');
   await expect(stagePage.getByTestId('stage-sound-panel')).toHaveAttribute('data-shown', 'true');
   await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('聲音：開');
   await expect(stagePage.getByTestId('stage-sound-panel')).toHaveCSS('opacity', '1');
@@ -86,7 +87,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   await expect(sound).toHaveAttribute('data-last', 'reveal');
   expect(Number(await sound.getAttribute('data-count'))).toBeGreaterThan(1);
   // 關掉音效後不再出聲（重新整理也記得）
-  await stagePage.mouse.move(430, 330);
+  await stagePage.keyboard.press('KeyS');
   await stagePage.getByTestId('stage-sound-toggle').click();
   await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('聲音：關');
   await expect(sound).toHaveAttribute('data-on', 'false');

@@ -33,8 +33,8 @@ async function openStage(context: BrowserContext, prepare?: (page: Page) => Prom
   await expect(scene).toHaveAttribute('data-online', 'true');
   return { page, fake, scene, clip: page.getByTestId('stage-rescue') };
 }
-/** 舞台右下角的控制平常藏著，動一下滑鼠才出現 */
-const wake = async (page: Page) => { await page.mouse.move(600, 300); await page.mouse.move(640, 340); };
+/** 舞台右下角的控制開場後藏著，按鍵盤 S 才出現 */
+const wake = async (page: Page) => { await page.keyboard.press('KeyS'); };
 
 test('控台：按救場換成救場畫面，再按一次回到原本的場景；只能看的控台按不動（AC-RES-01）', async ({ context }) => {
   const { page, fake, button } = await openConsole(context);
@@ -394,11 +394,17 @@ test('交叉審查回歸：斷線時按的救場，主控換過手就不補送�
   await expect(a.page.getByTestId('console-scene')).toHaveText('歡迎牆');
 });
 
-test('交叉審查回歸：觸控螢幕在舞台空白處點一下，也叫得出救場', async ({ browser }) => {
+test('交叉審查回歸：觸控螢幕在舞台空白處按住兩秒，也叫得出救場', async ({ browser }) => {
   const context = await browser.newContext({ hasTouch: true, viewport: { width: 375, height: 700 } });
   const s = await openStage(context);
   await s.page.setViewportSize({ width: 375, height: 700 });
   await s.page.touchscreen.tap(180, 120);
+  await s.page.waitForTimeout(300);
+  await expect(s.page.getByTestId('stage-sound-panel')).not.toHaveAttribute('data-shown', 'true');
+  await s.page.mouse.move(180, 120);
+  await s.page.mouse.down();
+  await s.page.waitForTimeout(2200);
+  await s.page.mouse.up();
   await expect(s.page.getByTestId('stage-sound-panel')).toHaveAttribute('data-shown', 'true');
   await s.page.getByTestId('stage-rescue-toggle').tap();
   await expect(s.scene).toHaveAttribute('data-scene', 'hold');

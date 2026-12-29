@@ -756,6 +756,7 @@ test('審查回歸：離線自動揭曉只換大螢幕，不把操作者正在�
   await big.click();
   for (const label of ['開始抽', '確定開始']) { await expect(big).toContainText(label); await expect(big).toBeEnabled(); await big.click(); }
   await putScene(page, '歡迎牆');
+  await page.getByTestId('air-ask-go').click();
   await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
   await expect(page.getByTestId('board')).toBeVisible();
   await expect(page.getByTestId('console-scene')).toHaveText('抽獎', { timeout: 15_000 });

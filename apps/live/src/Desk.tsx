@@ -26,12 +26,18 @@ export interface DeskState {
   /** 按鈕全部變灰時的原因（例如網路斷了） */
   hold?: string | null;
   put: (scene: Scene, image?: string | null) => void;
+  /** 會把大螢幕換成 scene 的動作：抽獎轉動中、問答作答中先問一次，按「繼續換」才做。key 認得是誰問的 */
+  leave: (scene: Scene, go: () => void, key?: string, image?: string | null) => void;
+  /** 問的那一項已經換掉了：不問了 */
+  forget: (key: string) => void;
+  /** 切到操作區的這個分頁 */
+  open: (tab: CueTab) => void;
   render: (view: CueView | null) => ReactNode;
   need: (tab: AirOwner, need: AirNeed) => void;
   /** 大螢幕沒收到這個環節的結果：狀態燈要說出來 */
   lost: (tab: AirOwner, lost: boolean) => void;
 }
-const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, render: () => null, need: () => undefined, lost: () => undefined };
+const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, leave: (_scene, go) => go(), forget: () => undefined, open: () => undefined, render: () => null, need: () => undefined, lost: () => undefined };
 export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null };
 export const Desk = createContext<DeskState>(DESK);
 /** 整塊鎖起來（只能看、離線中、還沒補傳）：畫到別處的部分脫離了原本的 fieldset，要自己帶著鎖 */
@@ -69,11 +75,16 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
   // 要在畫面更新前就鎖上：預覽換成下一項的那一格，按鈕不能是能按的
   useLayoutEffect(() => { if (pressed.current) { pressed.current = false; wait(); } }, [id]);
   const ownKeys = useNextFocus(desk.root, !just);
+  // 問「要換掉嗎」的時候預覽換成別項了：不能把後來那一項播出去
+  const key = `cue:${tab}`;
+  const put = useRef(onPut);
+  put.current = onPut;
+  const { forget } = desk;
+  useEffect(() => () => forget(key), [forget, key, id]);
   if (!desk.cue || desk.cueTab !== tab) return null;
   const go = () => {
-    pressed.current = true;
-    wait();
-    onPut();
+    const run = () => { pressed.current = true; wait(); put.current(); };
+    if (view) desk.leave(view.scene, run, key, view.intro?.id ?? null); else run();
   };
   return createPortal(
     <fieldset className="plain" disabled={locked} data-testid={testid} onClickCapture={onKeys ?? ownKeys}>

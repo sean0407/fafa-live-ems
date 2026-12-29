@@ -98,7 +98,7 @@ export function ClipCard({ intros, shelf, where }: { intros: StageIntro[]; shelf
         })}
       </ul>
       {error && !intros.some((i) => i.id === error.id) && <p className="error" role="alert" style={{ margin: 0 }}>{error.text}</p>}
-      <p className="muted" style={{ margin: 0 }}>{where === 'console' ? '影片只存在這台電腦，播完停在介紹頁。舞台是另一台電腦時，到那一台動一下滑鼠，從右下角選。' : '影片只存在這台電腦，沒有網路也能播，播完停在介紹頁。'}</p>
+      <p className="muted" style={{ margin: 0 }}>{where === 'console' ? '影片只存在這台電腦，播完停在介紹頁。舞台是另一台電腦時，開場前在那一台的舞台畫面右下角選；開場後按鍵盤 S 才會出現。' : '影片只存在這台電腦，沒有網路也能播，播完停在介紹頁。'}</p>
     </div>
   );
 }

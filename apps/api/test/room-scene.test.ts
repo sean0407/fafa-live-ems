@@ -497,6 +497,24 @@ describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
     expect(r.state()).not.toHaveProperty('sfx');
   });
 
+  it('遙控舞台：只有主控可以，只送給舞台、不記下來；等資料庫時又調一次，以後到的為準（AC-CON-08）', async () => {
+    const r = makeRoom();
+    const one = say(r, r.holder, { t: 'gear', v: { on: true, vol: 40 } });
+    const solid = say(r, r.holder, { t: 'gear', v: { solid: false } });
+    const two = say(r, r.holder, { t: 'gear', v: { on: false, vol: 40 } });
+    for (let i = 0; i < 3; i += 1) { await settle(); if (waiting.length) await answer('live', LIVE); }
+    await Promise.all([one, solid, two]);
+    expect(got(r.stage, 'gear')).toEqual([{ t: 'gear', v: { solid: false } }, { t: 'gear', v: { on: false, vol: 40 } }]);
+    for (const ws of [r.holder, r.viewer, r.station]) expect(got(ws, 'gear')).toEqual([]);
+    const other = say(r, r.viewer, { t: 'gear', v: { on: true, vol: 90 } });
+    await settle();
+    await answer('live', LIVE);
+    await other;
+    await say(r, r.stage, { t: 'gear', v: { on: true, vol: 90 } });
+    for (const v of [{ on: true, vol: 101 }, { on: true }, { vol: 50 }, null, { solid: 'x' }]) await say(r, r.holder, { t: 'gear', v });
+    expect(got(r.stage, 'gear')).toHaveLength(2);
+  });
+
   it('不是主控、是舞台或報到站：都不理，還把現在的狀態送回去；看不懂的內容不收', async () => {
     const r = makeRoom();
     for (const m of [{ t: 'music', v: V }, { t: 'sfx', k: 'applause' }]) {

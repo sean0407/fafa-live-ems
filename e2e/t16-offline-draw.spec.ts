@@ -158,7 +158,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(stage.getByTestId('stage-draw')).toBeVisible();
   // 沒有網路也有音效（AC-LIV-05：聲音是程式當場合成，沒有音檔要下載）
   const sound = stage.getByTestId('stage-sound');
-  if ((await sound.getAttribute('data-ready')) !== 'true') await stage.getByTestId('stage-sound-unlock').click();
+  if ((await sound.getAttribute('data-ready')) !== 'true') await stage.mouse.click(400, 300);
   await expect(sound).toHaveAttribute('data-ready', 'true');
   // 揭曉：就是當初抽的那一位，舞台也顯示
   await panel().getByRole('button', { name: '揭曉' }).click();

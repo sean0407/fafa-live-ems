@@ -330,7 +330,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   useEffect(() => {
     if (!redrawNext || busy) return;
     setRedrawNext(null);
-    if (draw?.phase === 'revealed' && draw.prize.id === redrawNext && !disabled) select(redrawNext, true);
+    if (draw?.phase === 'revealed' && draw.prize.id === redrawNext && !disabled) desk.leave('draw', () => select(redrawNext, true));
   });
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
@@ -372,7 +372,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
         {cueWhy === '獎項都抽完了' && !draw?.phase?.startsWith('spin') && (
           <div className="row" data-testid="draw-all-done">
             <button type="button" className={desk.acting ? undefined : 'primary'} disabled={!desk.canPut || desk.scene === 'winners'} onClick={() => desk.put('winners')}>放得獎者總覽</button>
-            <button type="button" disabled={disabled} onClick={() => openTool('bonus')}>現場加碼</button>
+            <button type="button" disabled={disabled} onClick={() => { desk.open('draw'); openTool('bonus'); }}>現場加碼</button>
           </div>
         )}
         {desk.owner !== 'draw' && problem}
@@ -522,7 +522,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
           </div>
         )}
         {!spinning && board && !closed && (
-          tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => void addBonus(v)} onCancel={() => setTool(null)} />
+          tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => (v.stage ? desk.leave('draw', () => void addBonus(v)) : void addBonus(v))} onCancel={() => setTool(null)} />
             : tool === 'assign' ? <AssignForm disabled={disabled} error={error} search={searchPeople} onSubmit={(v) => void assign(v)} onCancel={() => setTool(null)} />
               : (
                 <div className="row">

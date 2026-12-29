@@ -198,7 +198,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await expect(auto).toHaveAttribute('data-do', 'wait');
   // 倒數的時候控台、舞台、手機都沒有得獎者（手機上只有第 1 輪領過的那一個）
   await expect(stage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'spinning');
-  await expect(draw).not.toContainText('王小明');
+  await expect(consolePage.locator('main')).not.toContainText('王小明');
   await expect(stage.getByTestId('draw-winner')).toHaveCount(0);
   await expect(phone.getByTestId('attendee-prize').filter({ hasText: '二獎' })).toHaveCount(0);
   await consolePage.waitForTimeout(2_000);
@@ -209,7 +209,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
     await consolePage.setViewportSize({ width, height: 740 });
     await expectMobileLayoutOk(consolePage);
     for (const b of await draw.getByTestId('draw-spinning').getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await draw.scrollIntoViewIfNeeded();
+    await draw.first().scrollIntoViewIfNeeded();
     await shot(consolePage, `t27-console-auto-${width}`);
   }
   await consolePage.setViewportSize({ width: 1280, height: 900 });
@@ -412,7 +412,7 @@ test('自動揭曉（審查回歸）：停下來記不進 localStorage 時改記
   for (const width of [320, 375]) {
     await consolePage.setViewportSize({ width, height: 740 });
     await expectMobileLayoutOk(consolePage);
-    await draw.scrollIntoViewIfNeeded();
+    await draw.first().scrollIntoViewIfNeeded();
     await shot(consolePage, `t27-console-unsaved-${width}`);
   }
   await byHand();
@@ -453,7 +453,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await consolePage.waitForTimeout(1_500);
   await consolePage.reload();
   await expect(consolePage.getByTestId('draw-auto')).toHaveAttribute('data-do', 'wait');
-  await expect(consolePage.getByTestId('draw-panel')).not.toContainText('王小明');
+  await expect(consolePage.locator('main')).not.toContainText('王小明');
   await expect(consolePage.getByTestId('draw-result')).toContainText('王小明');
   await expect(consolePage.getByTestId('offline-area')).toHaveAttribute('data-records', '2');
   await expect(consolePage.getByTestId('offline-backup-remind')).toBeVisible();

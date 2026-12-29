@@ -5,7 +5,7 @@ export interface Lamp { k: 'ok' | 'wait' | 'warn' | 'bad'; text: string }
 /** 控台頂端那一個狀態燈：正常是一句話，有問題時只說最要緊的那一件（AC-CON-04）。 */
 export function lampOf(s: {
   fatal: boolean; status: ConnectionStatus; offline: boolean; holder: 'me' | 'other' | 'none' | null;
-  /** 連著幾台舞台；null 是還不知道 */ stages: number | null; /** 舞台沒有聲音等 */ sound: string | null; /** 斷網備援存好了 */ ready: boolean;
+  /** 連著幾台舞台；null 是還不知道 */ stages: number | null; /** 這次連上過 */ met?: boolean; /** 舞台沒有聲音等 */ sound: string | null; /** 斷網備援存好了 */ ready: boolean;
   /** 沒有權限操作這場活動了 */ denied?: boolean; /** 問過伺服器，確認這台現在還是主控 */ confirmed?: boolean;
   /** 離線紀錄還沒補傳完，線上抽獎先鎖著 */ unsynced?: boolean; /** 大螢幕的畫面有問題（沒收到、放的不一樣、圖片載不到） */ screen?: string | null;
 }): Lamp {
@@ -19,7 +19,7 @@ export function lampOf(s: {
   if (s.holder === null) return { k: 'wait', text: '連線中' };
   if (s.confirmed === false) return { k: 'wait', text: '確認主控中' };
   if (s.unsynced) return { k: 'warn', text: '離線紀錄補傳中' };
-  if (s.stages === 0) return { k: 'warn', text: '大螢幕還沒連上' };
+  if (s.stages === 0) return { k: 'warn', text: s.met ? '大螢幕斷線了' : '大螢幕還沒連上' };
   if (s.screen) return { k: 'warn', text: s.screen };
   if (s.sound) return { k: 'warn', text: '舞台沒有聲音' };
   if (!s.ready) return { k: 'wait', text: '斷網備援準備中' };

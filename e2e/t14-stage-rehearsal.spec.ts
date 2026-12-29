@@ -112,8 +112,7 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
   await expect(stage.getByTestId('stage-pairing')).toHaveCount(0);
 
   // 救場影片在那台電腦選（沒有登入也行）；控台按救場就播，收起回到原本的畫面（AC-RES-01、03）
-  await stage.mouse.move(600, 300);
-  await stage.mouse.move(640, 340);
+  await stage.keyboard.press('KeyS');
   await stage.getByTestId('stage-rescue-open').click();
   await stage.getByTestId('rescue-file').setInputFiles('e2e/fixtures/rescue.mp4');
   await expect(stage.getByTestId('rescue-name')).toHaveText('rescue.mp4');

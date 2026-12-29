@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /** 大螢幕的狀況，一次只說最要緊的一件（AC-CON-05 的 S2、S3、S12） */
-export function StageAlert({ count, sound, open }: { /** 連著幾台舞台；null 是還不知道 */ count: number | null; /** 沒有聲音的說明 */ sound: string; open: () => void }) {
+export function StageAlert({ active, count, sound, open }: { /** 現在要不要說。控台自己斷線時不說，但要記得連上過 */ active: boolean; /** 連著幾台舞台；null 是還不知道 */ count: number | null; /** 沒有聲音的說明 */ sound: string; open: () => void }) {
   /** 連著的舞台什麼時候不見的；這次還沒連過是 null */
   const [lostAt, setLostAt] = useState<number | null>(null);
   const [met, setMet] = useState(false);
@@ -11,7 +11,7 @@ export function StageAlert({ count, sound, open }: { /** 連著幾台舞台；nu
     if (count === null) return;
     if (count > 0) { setMet(true); setLostAt(null); } else if (met) setLostAt((v) => v ?? Date.now());
   }, [count, met]);
-  useEffect(() => { if (!sound) setQuiet(''); }, [sound]);
+  useEffect(() => { if (!sound && count !== null) setQuiet(''); }, [sound, count]);
   useEffect(() => {
     if (lostAt === null) return;
     setNow(Date.now());
@@ -20,6 +20,7 @@ export function StageAlert({ count, sound, open }: { /** 連著幾台舞台；nu
   }, [lostAt]);
   // 舞台重新整理時會斷一下：兩秒內回來就不說
   const gone = lostAt === null ? 0 : Math.floor((now - lostAt) / 1000);
+  if (!active) return null;
   if (count === 0 && (!met || gone >= 2)) {
     return (
       <div className="warn row con-alert" data-testid="stage-alert" data-k={met ? 'lost' : 'none'}>

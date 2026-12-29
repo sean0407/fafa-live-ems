@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
@@ -16,6 +16,7 @@ import { useSolid } from './solid';
 import { useSteady } from './steady';
 import { MUSIC_START, ownName, toMusicSettings, type MusicState, type OwnSong, type SfxId } from '@fafa/core/music';
 import { MusicPanel, soundTrouble } from './MusicPanel';
+import { gearOf, StageVolume, useGearHere } from './StageGear';
 import { IntroPanel, useIntroSeen } from './IntroPanel';
 import { AIR_NONE, CueSlot, Desk, DeskLock, type AirNeed, type AirOwner, type CueTab, type DeskState } from './Desk';
 import { lampOf } from './lamp';
@@ -176,6 +177,8 @@ export function Console({ eventId }: { eventId: string }) {
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
   const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); });
+  /** 這次打開之後，連上過大螢幕 */
+  const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
   const [heard, setHeard] = useState(false);
   const [feed, setFeed] = useState<CheckinFeed | null>(null);
@@ -694,6 +697,15 @@ export function Console({ eventId }: { eventId: string }) {
   // 彩排用的分身活動：控台也標示，免得和正式的搞混
   // 先看伺服器回的主控狀態（已經驗過身分），再看主視覺與這台存的資料：主視覺沒讀到時標示也不會不見
   const eventLook = useEventLook(eventId);
+  // 大螢幕的聲音與立體場景：連著房間時照舞台回報的；沒有網路時管同一台電腦的舞台
+  const gearLocal = status !== 'online';
+  const [gearHere, setGearHere] = useGearHere(gearLocal);
+  const gearNow = gearLocal ? { on: gearHere.on, vol: gearHere.vol, ...(eventLook.look.scene ? { solid: gearHere.solid } : {}) } : gearOf(stages);
+  function putGear(v: StageGear) {
+    if (!gearLocal) { client.current?.send({ t: 'gear', v }); return; }
+    setGearHere(v);
+    channel.current?.postMessage({ t: 'gear', v } satisfies LocalMessage);
+  }
   const lookRehearsal = eventLook.look.rehearsal;
   // 整頁跟著活動的主題與主辦主色（T02d）；還沒向伺服器確認主題前先用系統字型，不為了過時的主題抓字型檔
   useEffect(() => {
@@ -772,19 +784,28 @@ export function Console({ eventId }: { eventId: string }) {
   // 正在切換離線或回到線上、權限被收回、還沒向伺服器確認主控時，都先不給按
   const canPut = mine && !offBusy && !refusedNow && (status === 'online' ? confirmed : !!offline);
   // 抽獎轉動中、問答作答中要換大螢幕：先問一次，怕手滑（救場不問）
-  const [asking, setAsking] = useState<{ scene: Scene; image: string | null } | null>(null);
+  const [asking, setAsking] = useState<{ scene: Scene; image: string | null; go: () => void; key: string } | null>(null);
   const midway = draw?.phase === 'spinning' && scene === 'draw' ? '抽獎還在轉動'
     : scene === 'quiz' && (shownTeam ? shownTeam.phase === 'question' : !offlineHere && (quiz?.phase === 'open' || quiz?.phase === 'closing')) ? '問答還在作答' : null;
   useEffect(() => { if (!midway) setAsking(null); }, [midway]);
-  const askScene = (s: Scene, i: string | null = null) => {
-    if (midway && s !== scene) { setAsking({ scene: s, image: i }); return; }
+  /** 已經答應要換了：接下來那個動作裡不再問第二次 */
+  const agreed = useRef(false);
+  const leave = (s: Scene, go: () => void, key = '', i: string | null = null) => {
+    if (midway && s !== scene && !agreed.current) { setAsking({ scene: s, image: i, go, key }); return; }
     setAsking(null);
-    pickScene(s, i);
+    go();
   };
+  const forget = useRef((key: string) => setAsking((v) => (v?.key === key ? null : v)));
+  const askScene = (s: Scene, i: string | null = null) => leave(s, () => pickScene(s, i), '', i);
+  const agree = () => { const to = asking; setAsking(null); agreed.current = true; try { to?.go(); } finally { agreed.current = false; } };
+  // 手機上從下面的面板按的：問的那一塊在上面，要捲過去才看得到
+  const askBox = useRef<HTMLDivElement>(null);
+  const askNo = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
   const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline;
   const desk: DeskState = {
-    cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, put: (s, i = null) => askScene(s, i),
-    hold: mine && !offline && !fatal && !refusedNow && status !== 'online' ? '網路斷了，正在重新連線。連上就能播出。' : null, need: onNeed.current, lost: onLost.current,
+    cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, put: (s, i = null) => askScene(s, i), leave, forget: forget.current, open: showTab.current,
+    hold: mine && !offline && !fatal && !refusedNow && status !== 'online' ? (status === 'connecting' && !heard ? '連線中，連上就能播出。' : '網路斷了，正在重新連線。連上就能播出。') : null, need: onNeed.current, lost: onLost.current,
     acting: owner === 'quiz' || (owner === 'draw' && (draw?.phase !== 'revealed' || needs.draw !== null)),
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
       feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} board={stageLocal.board} skew={skew} flat clip={null} onGone={noop} getToken={getToken.current} />),
@@ -794,13 +815,13 @@ export function Console({ eventId }: { eventId: string }) {
     <section className="air" aria-label="大螢幕播出區" data-testid="air" data-live={!stale && !!scene || undefined}>
       <p className="desk-head"><span className="desk-tag" data-k="air">{stale ? '斷線前' : '播出中'}</span><strong data-testid="console-scene">{scene ? nameOf(scene, image) : '—'}</strong></p>
       {stageBox}
-      {!fatal && !refusedNow && control?.holder === 'me' && status === 'online' && !offline && <StageAlert count={seen ? seen.length : null} sound={musicTrouble} open={() => void openStage()} />}
+      {!fatal && <StageAlert active={!refusedNow && control?.holder === 'me' && status === 'online' && !offline} count={seen ? seen.length : null} sound={musicTrouble} open={() => void openStage()} />}
       {asking && midway && (
-        <div className="warn stack air-ask" role="alertdialog" aria-label="確認換畫面" data-testid="air-ask">
+        <div className="warn stack air-ask" role="alertdialog" aria-label="確認換畫面" data-testid="air-ask" ref={askBox}>
           <span>{midway}，要把大螢幕換成「{nameOf(asking.scene, asking.image)}」嗎？</span>
           <div className="row">
-            <button type="button" className="primary" disabled={!canPut} onClick={() => { const to = asking; setAsking(null); pickScene(to.scene, to.image); }} data-testid="air-ask-go">繼續換</button>
-            <button type="button" onClick={() => setAsking(null)} data-testid="air-ask-no">先不要</button>
+            <button type="button" className="primary" disabled={!canPut} onClick={agree} data-testid="air-ask-go">繼續換</button>
+            <button type="button" ref={askNo} onClick={() => setAsking(null)} data-testid="air-ask-no">先不要</button>
           </div>
         </div>
       )}
@@ -826,7 +847,7 @@ export function Console({ eventId }: { eventId: string }) {
           <div className="scenes scene-images" hidden={!showImages}>
             {images.map((i) => (
               <button key={i.id} className="scene-image" data-testid="scene-image" aria-label={`圖片：${i.name}`} aria-pressed={scene === 'image' && image === i.ref}
-                disabled={!canPut} onClick={() => pickScene('image', i.ref)}>
+                disabled={!canPut} onClick={() => askScene('image', i.ref)}>
                 <img src={i.image} alt="" /><span>{i.name}</span>
               </button>
             ))}
@@ -861,6 +882,12 @@ export function Console({ eventId }: { eventId: string }) {
           <div className="stack">
             <h2 style={{ margin: 0 }}>大螢幕</h2>
             <p className="muted" style={{ margin: 0 }}>按「開啟舞台視窗」，把新分頁拖出來變成視窗，拖到投影機或 LED 的螢幕，按 F11 全螢幕（Mac 按 Control＋Command＋F）。</p>
+            {!fatal && gearNow?.solid !== undefined && (
+              <label className="row" style={{ gap: 10 }}>
+                <input type="checkbox" checked={gearNow.solid} disabled={!mine} data-testid="gear-solid" onChange={(e) => putGear({ solid: e.target.checked })} />
+                <span>立體場景<span className="muted">（大螢幕會卡時關掉）</span></span>
+              </label>
+            )}
             {!fatal && <StagePairs eventId={eventId} online={status === 'online'} mine={mine} getToken={getToken.current} />}
           </div>
           {!fatal && <RescueCard rescue={rescue} where="console" />}
@@ -868,13 +895,14 @@ export function Console({ eventId }: { eventId: string }) {
       </WorkPanel>
     </WorkFrame>
   );
-  const lamp = lampOf({ fatal, status, offline: !!offline, holder: view?.holder ?? null, stages: seen ? seen.length : null, sound: musicTrouble && seen?.length ? musicTrouble : null, ready,
+  if (seen?.length && !metStage) setMetStage(true);
+  const lamp = lampOf({ fatal, status, offline: !!offline, holder: view?.holder ?? null, stages: seen ? seen.length : null, met: metStage, sound: musicTrouble && seen?.length ? musicTrouble : null, ready,
     denied: refusedNow, confirmed, unsynced, screen: lost ? '大螢幕沒收到' : scene === 'image' && imageLoad === 'failed' ? '圖片載不下來' : oddNote ? '大螢幕畫面不一樣' : null });
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-wait={(waiting && tab !== 'gear') || undefined}>
       <header className="con-top" data-testid="console-top">
-        <h1>控台{eventLook.name && <span className="con-event">{eventLook.name}</span>}{rehearsal && <span className="tag rehearsal-tag" data-testid="console-rehearsal">彩排</span>}</h1>
+        <h1>控台{eventLook.name && <span className="con-event" title={eventLook.name}>{eventLook.name}</span>}{rehearsal && <span className="tag rehearsal-tag" data-testid="console-rehearsal">彩排</span>}</h1>
         <details className="con-lamp" data-testid="console-lamp" data-k={lamp.k}>
           <summary><span className="lamp-dot" aria-hidden="true" />{lamp.text}</summary>
           <div className="con-lights">
@@ -886,6 +914,7 @@ export function Console({ eventId }: { eventId: string }) {
           </div>
         </details>
         <span className="con-gap" />
+        {!fatal && !waiting && <StageVolume now={gearNow} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
         <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? cueTab : 'gear')}>設備</button>
         <button className="con-open" onClick={() => void openStage()}>開啟舞台視窗</button>
@@ -937,7 +966,7 @@ export function Console({ eventId }: { eventId: string }) {
         </div>
       )}
       {/* 回到線上後補傳這台的離線紀錄（不是主控了也要傳：伺服器會列進對帳） */}
-      {!fatal && !offline && <ControlSync eventId={eventId} online={status === 'online'} local={data.local} getToken={getToken.current} onState={setUnsynced}
+      {!fatal && (!offline || control?.holder === 'other') && <ControlSync eventId={eventId} online={status === 'online'} local={data.local} getToken={getToken.current} onState={setUnsynced}
         refreshPack={() => data.refresh()} onDone={() => setSyncedRound((n) => n + 1)} />}
       {!fatal && !offline && mine && clash.map((of) => {
         const name = of === 'intros' ? '出場' : of === 'prizes' ? '獎項' : `題庫「${String((data.local?.pack.quizzes.find((z) => z.id === of.quiz) as { name?: string } | undefined)?.name ?? '')}」`;
