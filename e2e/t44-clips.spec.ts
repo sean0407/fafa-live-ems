@@ -3,6 +3,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, fakeIntro, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab } from './helpers';
+import { RECOMMENDED } from '../packages/core/src/music';
 
 // 出場影片（AC-ENT-06）：存在舞台這台電腦，那一頁放上大螢幕時播一次，播完停在介紹頁。
 // 真的沒有網路時由 t42-intros 對著伺服器測。設 SHOTS=資料夾 會存截圖。影片是自己產生的色塊與單音，6 秒。
@@ -55,7 +56,7 @@ test('控台選影片，同一台電腦的舞台馬上有；重新整理後照�
   await expect(c.page.getByTestId('scene-intro').nth(1)).toContainText('有影片');
   await expect(c.page.getByTestId('clip-more').locator('summary')).toHaveText('出場影片（1／3）');
   await s.page.reload();
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'starlight');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.standby[0]);
   s.fake.say({ t: 'scene', s: 'intro', i: fakeIntro(0) });
   await expect(s.panel).toContainText('王小明');
   // 下一位的影片先載好
@@ -102,7 +103,7 @@ test('控台選影片，同一台電腦的舞台馬上有；重新整理後照�
   // 播完：停在介紹頁，音樂接回來，不會自己重播
   await expect(s.clip(1)).not.toHaveAttribute('data-on', 'true', { timeout: 10_000 });
   await expect(s.panel).toContainText('勁舞社');
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'spotlight');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.show[0]);
   await expect.poll(() => (s.fake.shown.at(-1) as { video?: number }).video).toBeUndefined();
   s.fake.say({ t: 'scene', s: 'blackout' });
   await s.page.waitForTimeout(300);
@@ -119,7 +120,7 @@ test('控台選影片，同一台電腦的舞台馬上有；重新整理後照�
   await c.page.getByRole('button', { name: '移除 勁舞社 的影片' }).click();
   await expect(s.clip(1)).toHaveCount(0);
   await expect(s.panel).toContainText('勁舞社');
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'spotlight');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.show[0]);
 });
 
 test('播到一半按救場：停住，收起後從原本的地方接著播；沒有聲音的影片不停背景音樂；壞掉的檔直接放介紹頁', async ({ context }) => {
@@ -151,10 +152,10 @@ test('播到一半按救場：停住，收起後從原本的地方接著播；�
   expect(await at()).toBeGreaterThanOrEqual(paused - 0.05);
   s.fake.say({ t: 'scene', s: 'intro', i: fakeIntro(1) });
   await expect(s.clip(1)).toHaveAttribute('data-on', 'true');
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'spotlight');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.show[0]);
   s.fake.say({ t: 'scene', s: 'intro', i: fakeIntro(2) });
   await expect(s.panel).toContainText('林美華');
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'triumph');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.guest[0]);
   await expect(s.clip(2)).not.toHaveAttribute('data-on', 'true');
 });
 

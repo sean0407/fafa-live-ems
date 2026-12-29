@@ -5,6 +5,7 @@ import type { ViteDevServer } from 'vite';
 import { ADDONS, ntd, quote } from '../packages/core/src/pricing';
 import { FAKE_ADMIN_EVENT, fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { csvFile, expectMobileLayoutOk, openAdmin, worstTextContrast } from './helpers';
+import { RECOMMENDED } from '../packages/core/src/music';
 
 // 後台活動頁的版面與選單（改版計畫任務 1）：總覽一眼看得出還差什麼；五格選單；換頁不會弄丟填到一半的東西。
 // 不用後端：伺服器由 fake-admin.ts 假裝。設 SHOTS=資料夾 會存截圖。
@@ -179,7 +180,7 @@ for (const [width, height] of [[320, 640], [375, 812], [1366, 768]] as const) {
     await expect(box.getByRole('combobox')).toHaveCount(28);
     await expectMobileLayoutOk(page);
     await shot(page, `music-${width}`, true);
-    await expect(box.getByLabel('抽獎', { exact: true })).toHaveValue('suspense');
+    await expect(box.getByLabel('抽獎', { exact: true })).toHaveValue(RECOMMENDED.draw[0]);
     await box.getByLabel('抽獎', { exact: true }).selectOption({ label: '搶答' });
     await expect(box.getByLabel('抽獎', { exact: true })).toHaveValue('quickfire');
     await box.getByLabel('問答', { exact: true }).selectOption({ label: '不放音樂' });

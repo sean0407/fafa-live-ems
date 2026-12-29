@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { MUSIC_SPOTS, NO_MUSIC, RECOMMENDED, SPOT_LABELS, trackOf, TRACKS, type MusicMode, type MusicSettings } from '@fafa/core';
+import { MUSIC_SPOTS, NO_MUSIC, RECOMMENDED, SPOT_LABELS, TRACK_USES, trackOf, TRACKS, USE_LABELS, type MusicMode, type MusicSettings } from '@fafa/core';
 import type { StageIntro } from '@fafa/protocol';
 import { ListenButton, useListen, type Listen } from '@fafa/ui/listen';
 import { api } from './supabase';
@@ -19,7 +19,8 @@ function TrackSelect({ label, value, first, inherit, disabled, listen, onPick }:
         <select id={at} value={value} disabled={disabled} onChange={(e) => onPick(e.target.value || null)}>
           {inherit !== undefined && <option value="">照類型（{trackOf(inherit)?.name ?? '不放音樂'}）</option>}
           <optgroup label="推薦">{first.map(option)}</optgroup>
-          <optgroup label="其他">{TRACKS.filter((t) => !first.includes(t.id)).map((t) => option(t.id))}<option value={NO_MUSIC}>不放音樂</option></optgroup>
+          <option value={NO_MUSIC}>不放音樂</option>
+          {TRACK_USES.map((u) => <optgroup key={u} label={USE_LABELS[u]}>{TRACKS.filter((t) => t.use === u && !first.includes(t.id)).map((t) => option(t.id))}</optgroup>)}
         </select>
       </div>
       <ListenButton listen={listen} file={heard?.file ?? null} name={heard?.name ?? label} />

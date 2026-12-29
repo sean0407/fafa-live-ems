@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
 import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, openTab, takeControl, talk } from './helpers';
+import { RECOMMENDED } from '../packages/core/src/music';
 
 // 出場頁：後台新增 → 控台按「下一位」→ 舞台 1 秒內換好（照片一起）→ 手機只請他看大螢幕 → 刪掉正在放的那一頁回待機；
 // 沒有網路時同一台電腦的舞台視窗照樣能放。
@@ -38,7 +39,7 @@ const panel = (stage: Page) => stage.locator('.stage-panel');
 /** 舞台正在放哪一首背景音樂（曲子的代號；安靜時是空的） */
 const playing = (stage: Page) => expect(stage.locator('[data-bgm]'));
 /** 控台上的一首曲子（推薦的後面多了「推薦」兩個字） */
-const track = (page: Page, name: string) => page.locator('.con-track').filter({ hasText: new RegExp(`^${name}(推薦)?$`) });
+const track = (page: Page, name: string) => page.locator('.con-track').filter({ hasText: new RegExp(`^${name}(推薦|入場|抽獎|揭曉|問答|頒獎|出場|散場)?$`) });
 const photoReady = (stage: Page) => stage.locator('.stage-frame .intro-photo').evaluate((el) => { const i = (el.matches('img') ? el : el.querySelector('img')) as HTMLImageElement; return i.complete && i.naturalWidth > 0; });
 
 test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 → 手機只說請看大螢幕 → 刪掉正在放的那一頁回待機（AC-ENT-01、02、03）', async ({ browser }) => {
@@ -82,12 +83,12 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(stage.locator('.stage-frame .intro-photo')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('陳大文');
   // 背景音樂跟著換；控台暫停、換首、音效都經過真的房間到舞台（AC-BGM-03、04、06）
-  await playing(stage).toHaveAttribute('data-bgm', 'spotlight');
+  await playing(stage).toHaveAttribute('data-bgm', RECOMMENDED.host[0]);
   await openTab(consolePage, 'music');
   await consolePage.getByTestId('music-play').click();
   await playing(stage).toHaveAttribute('data-bgm', '');
   await consolePage.getByTestId('music-play').click();
-  await playing(stage).toHaveAttribute('data-bgm', 'spotlight');
+  await playing(stage).toHaveAttribute('data-bgm', RECOMMENDED.host[0]);
   await track(consolePage, '搶答').click();
   await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   // 後台指定下一位的曲子：開著的控台與舞台馬上照新的
@@ -228,7 +229,7 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   await consolePage.getByTestId('intro-next').click();
   await expect(panel(stage)).toContainText('林美華');
   await expect.poll(() => photoReady(stage)).toBe(true);
-  await playing(stage).toHaveAttribute('data-bgm', 'triumph');
+  await playing(stage).toHaveAttribute('data-bgm', RECOMMENDED.guest[0]);
   await openTab(consolePage, 'music');
   await track(consolePage, '搶答').click();
   await playing(stage).toHaveAttribute('data-bgm', 'quickfire');

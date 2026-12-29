@@ -3,6 +3,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab } from './helpers';
+import { RECOMMENDED } from '../packages/core/src/music';
 
 // 自己的音樂（AC-BGM-08）：存在舞台這台電腦，控台看得到、選得到。真的沒有網路時由 t14-offline 測。
 // 設 SHOTS=資料夾 會存截圖。音樂是自己產生的單音。
@@ -105,10 +106,10 @@ test('在舞台那台加 → 控台看得到、選得到 → 舞台放、循環�
   await s.page.keyboard.press('KeyS');
   await s.page.getByTestId('stage-song-open').click();
   await s.page.getByRole('button', { name: '移除 song-a' }).click();
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'starlight');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.standby[0]);
   await expect.poll(() => (s.fake.songs.at(-1) as Listed).map((x) => x[0])).toEqual([b]);
   c.fake.say({ t: 'songs', v: [{ id: b, name: 'song-b' }] });
-  c.fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', bgm: 'starlight' }] });
+  c.fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', bgm: RECOMMENDED.standby[0] }] });
   await expect(c.page.getByTestId('music-lost')).toContainText('放不出這首，先放推薦的');
   await other.close();
 });
@@ -129,7 +130,7 @@ test('存進去之後檔案壞了：舞台改放推薦的，也不再告訴控�
   const s = await openStage(context);
   await expect.poll(() => (s.fake.songs.at(-1) as Listed | undefined)?.length).toBe(1);
   s.fake.say({ t: 'music', v: { on: true, vol: 70, picks: { standby: id } } });
-  await expect(s.bgm).toHaveAttribute('data-bgm', 'starlight');
+  await expect(s.bgm).toHaveAttribute('data-bgm', RECOMMENDED.standby[0]);
   await expect.poll(() => s.fake.songs.at(-1)).toEqual([]);
 });
 

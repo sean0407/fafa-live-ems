@@ -8,22 +8,49 @@ export const MUSIC_SPOTS = ['welcome', 'standby', 'host', 'show', 'guest', 'draw
 export type MusicSpot = (typeof MUSIC_SPOTS)[number];
 export const SPOT_LABELS: Record<MusicSpot, string> = { welcome: '歡迎牆', standby: '待機', host: '主持人出場', show: '表演團體出場', guest: '貴賓出場', draw: '抽獎', quiz: '問答', winners: '得獎者總覽' };
 
+/** 內建曲子的用途分類，選曲時照這個分組（AC-CON-21） */
+export const TRACK_USES = ['enter', 'draw', 'reveal', 'quiz', 'award', 'intro', 'leave'] as const;
+export type TrackUse = (typeof TRACK_USES)[number];
+export const USE_LABELS: Record<TrackUse, string> = { enter: '入場', draw: '抽獎', reveal: '揭曉', quiz: '問答', award: '頒獎', intro: '出場', leave: '散場' };
 /** loop：循環一圈幾秒（檔案從 LOOP_FROM 秒開始循環，接頭就對得上） */
-export interface Track { id: string; name: string; by: string; file: string; loop: number }
+export interface Track { id: string; use: TrackUse; name: string; by: string; file: string; loop: number }
 export const LOOP_FROM = 0.25;
 const OURS = '程式合成';
 export const TRACKS: Track[] = [
-  { id: 'starlight', name: '星光', by: OURS, file: 'starlight-9a38a0f8.m4a', loop: 50.526327 },
-  { id: 'spotlight', name: '聚光燈', by: OURS, file: 'spotlight-7d49fd4a.m4a', loop: 31.47542 },
-  { id: 'triumph', name: '凱旋', by: OURS, file: 'triumph-f019b5fa.m4a', loop: 40 },
-  { id: 'suspense', name: '懸念', by: OURS, file: 'suspense-4c9a0cd7.m4a', loop: 30.967732 },
-  { id: 'quickfire', name: '搶答', by: OURS, file: 'quickfire-51eb932b.m4a', loop: 29.090907 },
+  { id: 'spring', use: 'enter', name: '春（四季）', by: '韋瓦第', file: 'spring-7cb378f4.m4a', loop: 70.836168 },
+  { id: 'morning', use: 'enter', name: '清晨（皮爾金）', by: '葛利格', file: 'morning-078a85ee.m4a', loop: 70.880295 },
+  { id: 'picnic', use: 'enter', name: '塞納河畔野餐', by: 'John Bartmann', file: 'picnic-32d1ff24.m4a', loop: 66.807937 },
+  { id: 'mountain-king', use: 'draw', name: '山魔王的宮殿', by: '葛利格', file: 'mountain-king-c2e1588a.m4a', loop: 104.784376 },
+  { id: 'anitra', use: 'draw', name: '安妮特拉之舞', by: '葛利格', file: 'anitra-31dbe8c6.m4a', loop: 62.814082 },
+  { id: 'jazzy-detective', use: 'draw', name: '爵士偵探', by: 'John Bartmann', file: 'jazzy-detective-11b5eb76.m4a', loop: 67.0 },
+  { id: 'sneaky', use: 'draw', name: '躡手躡腳', by: 'John Bartmann', file: 'sneaky-5bc46e4f.m4a', loop: 62.12746 },
+  { id: 'finale-1812', use: 'reveal', name: '1812 序曲', by: '柴可夫斯基', file: 'finale-1812-f5c7db67.m4a', loop: 78.755578 },
+  { id: 'magic-flute', use: 'reveal', name: '魔笛序曲', by: '莫札特', file: 'magic-flute-f4120c0a.m4a', loop: 73.351043 },
+  { id: 'gameshow', use: 'reveal', name: '綜藝開獎', by: 'John Bartmann', file: 'gameshow-6bf09ccc.m4a', loop: 66.044558 },
+  { id: 'mozart40', use: 'quiz', name: '第 40 號交響曲', by: '莫札特', file: 'mozart40-fda0d940.m4a', loop: 70.6839 },
+  { id: 'saltarello', use: 'quiz', name: '義大利交響曲', by: '孟德爾頌', file: 'saltarello-67390eb2.m4a', loop: 74.756757 },
+  { id: 'agent', use: 'quiz', name: '特務搖滾', by: 'John Bartmann', file: 'agent-8a9e3a2e.m4a', loop: 66.681905 },
+  { id: 'heroes', use: 'award', name: '英雄凱旋', by: 'John Bartmann', file: 'heroes-f3bde146.m4a', loop: 76.504036 },
+  { id: 'spring-dance', use: 'award', name: '春之舞（四季）', by: '韋瓦第', file: 'spring-dance-8fba27fc.m4a', loop: 62.492132 },
+  { id: 'vista', use: 'award', name: '壯麗遠景', by: 'John Bartmann', file: 'vista-fcd33d1e.m4a', loop: 54.976871 },
+  { id: 'can-can', use: 'intro', name: '康康舞曲', by: '奧芬巴哈', file: 'can-can-845e6035.m4a', loop: 77.173787 },
+  { id: 'figaro', use: 'intro', name: '費加洛婚禮序曲', by: '莫札特', file: 'figaro-94a0535b.m4a', loop: 68.882426 },
+  { id: 'boogie', use: 'intro', name: '布吉舞曲', by: 'John Bartmann', file: 'boogie-e629a202.m4a', loop: 70.550363 },
+  { id: 'disco', use: 'intro', name: '迪斯可派對', by: 'John Bartmann', file: 'disco-222c39bd.m4a', loop: 66.551088 },
+  { id: 'serenade', use: 'leave', name: '新星小夜曲', by: 'John Bartmann', file: 'serenade-3b473765.m4a', loop: 66.567052 },
+  { id: 'hopeful', use: 'leave', name: '充滿希望', by: 'John Bartmann', file: 'hopeful-527a6b91.m4a', loop: 60.625964 },
+  { id: 'bubbles', use: 'leave', name: '泡泡', by: 'HoliznaCC0', file: 'bubbles-2dcf324d.m4a', loop: 67.0 },
+  { id: 'starlight', use: 'enter', name: '星光', by: OURS, file: 'starlight-9a38a0f8.m4a', loop: 50.526327 },
+  { id: 'spotlight', use: 'intro', name: '聚光燈', by: OURS, file: 'spotlight-7d49fd4a.m4a', loop: 31.47542 },
+  { id: 'triumph', use: 'award', name: '凱旋', by: OURS, file: 'triumph-f019b5fa.m4a', loop: 40 },
+  { id: 'suspense', use: 'draw', name: '懸念', by: OURS, file: 'suspense-4c9a0cd7.m4a', loop: 30.967732 },
+  { id: 'quickfire', use: 'quiz', name: '搶答', by: OURS, file: 'quickfire-51eb932b.m4a', loop: 29.090907 },
 ];
 export const SFX = [
   { id: 'applause', name: '掌聲', file: 'applause-724c21da.m4a' },
   { id: 'cheer', name: '歡呼', file: 'cheer-02757bc9.m4a' },
   { id: 'drumroll', name: '鼓聲', file: 'drumroll-901b9105.m4a' },
-  { id: 'fanfare', name: '號角', file: 'fanfare-e169c29a.m4a' },
+  { id: 'fanfare', name: '號角', file: 'fanfare-787490c5.m4a' },
   { id: 'boom', name: '禮炮', file: 'boom-660c2b76.m4a' },
   { id: 'correct', name: '答對', file: 'correct-51b58020.m4a' },
   { id: 'wrong', name: '答錯', file: 'wrong-71cad432.m4a' },
@@ -43,14 +70,14 @@ export const isSfx = (v: unknown): v is SfxId => SFX.some((s) => s.id === v);
 export const musicUrl = (file: string): string => `/music/${file}`;
 /** 每種場景推薦的，最前面那一首是沒選時用的 */
 export const RECOMMENDED: Record<MusicSpot, [string, ...string[]]> = {
-  welcome: ['starlight', 'spotlight', 'triumph'],
-  standby: ['starlight', 'suspense', 'spotlight'],
-  host: ['spotlight', 'triumph', 'quickfire'],
-  show: ['spotlight', 'quickfire', 'triumph'],
-  guest: ['triumph', 'spotlight', 'starlight'],
-  draw: ['suspense', 'quickfire', 'spotlight'],
-  quiz: ['quickfire', 'suspense', 'spotlight'],
-  winners: ['triumph', 'spotlight', 'starlight'],
+  welcome: ['spring', 'morning', 'picnic'],
+  standby: ['spring', 'picnic', 'serenade'],
+  host: ['figaro', 'disco', 'boogie'],
+  show: ['can-can', 'boogie', 'disco'],
+  guest: ['heroes', 'figaro', 'vista'],
+  draw: ['mountain-king', 'anitra', 'jazzy-detective'],
+  quiz: ['mozart40', 'saltarello', 'agent'],
+  winners: ['spring-dance', 'heroes', 'vista'],
 };
 /** 選「不放音樂」 */
 export const NO_MUSIC = 'none';

@@ -38,7 +38,8 @@ async function openConsole(context: BrowserContext, page: Page): Promise<{ conso
 /** 選獎項、開始抽（按到「確定開始」為止）。 */
 async function start(consolePage: Page, prize: RegExp): Promise<void> {
   const draw = consolePage.getByTestId('draw-panel');
-  await openPrize(draw, prize);
+  // 剛取消一輪：同一個獎還在大螢幕上等著開始，不用再播一次
+  if (!(await draw.getByTestId('draw-ready').filter({ hasText: prize }).isVisible())) await openPrize(draw, prize);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByTestId('draw-spinning')).toBeVisible();

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isOwnTrack, musicNow, musicSpot, musicStops, NO_MUSIC, pickKey, RECOMMENDED, SFX, SPOT_LABELS, trackOf, TRACKS, withPick, type MusicAt, type MusicSettings, type MusicState, type OwnSong, type SfxId } from '@fafa/core/music';
+import { isOwnTrack, musicNow, musicSpot, musicStops, NO_MUSIC, pickKey, RECOMMENDED, SFX, SPOT_LABELS, TRACK_USES, trackOf, TRACKS, USE_LABELS, withPick, type MusicAt, type MusicSettings, type MusicState, type OwnSong, type SfxId } from '@fafa/core/music';
 import type { StageShown } from '@fafa/protocol';
 import { ListenButton, useListen } from '@fafa/ui/listen';
 import type { MediaShelf } from './local-media';
@@ -58,7 +58,8 @@ export function MusicPanel({ filming, songs, shelf, show, settings, state, at, p
   const now = musicNow(settings, state, at) ?? playing ?? null;
   const spot = settings.mode === 'manual' ? null : musicSpot(at);
   const first: readonly string[] = spot ? RECOMMENDED[spot] : [];
-  const rows: { id: string; name: string; file: string | null }[] = [...first.flatMap((id) => trackOf(id) ?? []), ...(songs ?? []).map((s) => ({ ...s, file: shelf.items?.find((x) => x.id === s.id)?.url ?? null })), ...TRACKS.filter((t) => !first.includes(t.id))];
+  const rows: { id: string; name: string; file: string | null }[] = [...first.flatMap((id) => trackOf(id) ?? []), ...(songs ?? []).map((s) => ({ ...s, file: shelf.items?.find((x) => x.id === s.id)?.url ?? null })), ...TRACK_USES.flatMap((u) => TRACKS.filter((t) => t.use === u && !first.includes(t.id)))];
+  const useOf = (id: string) => { const t = trackOf(id); return t && USE_LABELS[t.use]; };
   const lost = songs !== null && isOwnTrack(now) && !songs.some((s) => s.id === now);
   const mine = shelf.items?.length ?? 0;
   const pick = (id: string) => put(withPick(state, pickKey(settings.mode, at), id));
@@ -84,7 +85,7 @@ export function MusicPanel({ filming, songs, shelf, show, settings, state, at, p
           {[...rows, null].map((t) => (
             <li key={t?.id ?? NO_MUSIC}>
               <button className="con-track" data-testid="music-track" aria-pressed={now === (t?.id ?? NO_MUSIC)} disabled={disabled || (stopped && settings.mode === 'auto')} onClick={() => pick(t?.id ?? NO_MUSIC)}>
-                <span>{t ? t.name : trackName(NO_MUSIC)}</span>{t && first.includes(t.id) && <small>推薦</small>}{t && isOwnTrack(t.id) && <small>自己的</small>}
+                <span>{t ? t.name : trackName(NO_MUSIC)}</span>{t && (first.includes(t.id) ? <small>推薦</small> : <small>{useOf(t.id)}</small>)}{t && isOwnTrack(t.id) && <small>自己的</small>}
               </button>
               {t?.file && <ListenButton listen={listen} file={t.file} name={t.name} />}
             </li>

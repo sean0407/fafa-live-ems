@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { makePng } from '../apps/api/test/png';
-import { CUES, SFX, TRACKS } from '../packages/core/src/music';
+import { CUES, RECOMMENDED, SFX, trackOf, TRACKS } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab, worstTextContrast, putScene, openImages, runRound } from './helpers';
 
@@ -166,7 +166,7 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
     const fake = await open(page, { ...long, intros: 3, stages: [{ s: 'standby', snd: 'wait' }] });
     await page.getByTestId('work-music').click();
     const box = page.getByTestId('music-panel');
-    await expect(box.getByTestId('music-now')).toHaveText('星光');
+    await expect(box.getByTestId('music-now')).toHaveText(trackOf(RECOMMENDED.standby[0])!.name);
     await expect(box.getByTestId('music-trouble')).toContainText('在畫面上點一下');
     if (width >= 1000) await expectNoScroll(page, box.getByTestId('music-play'), '音樂');
     await expectMobileLayoutOk(page);
@@ -177,14 +177,14 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
     fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', bgm: 'starlight' }] });
     await expect(box.getByTestId('music-trouble')).toHaveCount(0);
     await box.getByTestId('sfx-applause').click();
-    await box.getByRole('button', { name: '凱旋', exact: true }).click();
+    await box.getByTestId('music-track').filter({ hasText: /^凱旋/ }).click();
     await expect(box.getByTestId('music-now')).toHaveText('凱旋');
     await box.getByTestId('music-play').click();
     await expect(box.getByTestId('music-play')).toContainText('播放');
     await expect.poll(() => fake.heard).toEqual(['sfx:applause', 'music', 'music']);
     // 換了場景就是那個場景的
     fake.say({ t: 'scene', s: 'draw' });
-    await expect(box.getByTestId('music-now')).toHaveText('懸念');
+    await expect(box.getByTestId('music-now')).toHaveText(trackOf(RECOMMENDED.draw[0])!.name);
     fake.say({ t: 'scene', s: 'hold' });
     await expect(box.getByTestId('music-track').first()).toBeDisabled();
     await expectMobileLayoutOk(page);
@@ -212,7 +212,7 @@ test('審查回歸：更新離線資料不會忘了音樂調成怎樣；離線�
   await expect(page.getByTestId('offline-saved')).toBeVisible();
   await page.getByTestId('work-music').click();
   const box = page.getByTestId('music-panel');
-  await box.getByRole('button', { name: '凱旋', exact: true }).click();
+  await box.getByTestId('music-track').filter({ hasText: /^凱旋/ }).click();
   await expect.poll(async () => (await kept()).music?.picks).toEqual({ standby: 'triumph' });
   const before = (await kept()).savedAt;
   await openTab(page, 'gear');
@@ -230,7 +230,7 @@ test('審查回歸：更新離線資料不會忘了音樂調成怎樣；離線�
   fake.drop();
   await page.getByTestId('work-music').click();
   await expect(box.getByTestId('music-play')).toBeEnabled();
-  await box.getByRole('button', { name: '搶答', exact: true }).click();
+  await box.getByTestId('music-track').filter({ hasText: /^搶答/ }).click();
   await expect.poll(async () => (await kept()).music?.picks).toEqual({ standby: 'quickfire' });
   expect(fake.lastMusic()).toMatchObject({ picks: { standby: 'triumph' } });
   fake.back();
@@ -785,3 +785,15 @@ for (const width of [320, 375, 768, 1366] as const) {
     expect(moved.reduce((n, m) => n + m.by, 0), JSON.stringify(moved)).toBeLessThanOrEqual(0.1);
   });
 }
+
+test('審查回歸：矮手機上捲到確認框的最後一顆按鈕，整顆都在畫面裡', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 480 });
+  await fakeConsole(page, { prizes: ['頭獎'] });
+  await page.goto(`${base}/live/console/${FAKE_EVENT}`);
+  await page.waitForTimeout(1500);
+  await openTab(page, 'gear');
+  await page.getByTestId('offline-enter').click();
+  const b = page.getByRole('alertdialog', { name: '確認切換離線' }).getByRole('button').last();
+  await b.scrollIntoViewIfNeeded();
+  await expect(b).toBeInViewport({ ratio: 1 });
+});

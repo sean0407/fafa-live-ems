@@ -115,9 +115,9 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   .adm-body[data-view="home"] .steps { margin-bottom: 14px; }
   [data-mode] .adm .steps > li > :is(button, div) { min-height: 50px; padding-block: 5px; }
   .hub-core { position: absolute; inset: 25%; border-radius: 50%; padding: 12px; }
-  .hub-core strong { font-size: clamp(30px, 9.4cqmin, 50px); }
+  .hub-core strong { font-size: clamp(28px, 8cqmin, 44px); }
   /* 有兩顆按鈕時字會被擠到圓的上緣，那裡比較窄 */
-  .hub-core:has(.hub-open + .hub-open, button + .hub-open) strong { font-size: clamp(26px, 7.4cqmin, 44px); }
+  .hub-core:has(.hub-open + .hub-open, button + .hub-open) strong { font-size: clamp(24px, 6.2cqmin, 38px); }
   .hub-seat b { font-size: clamp(20px, 5cqmin, 26px); }
   .hub-seat > span:last-child { font-size: clamp(14px, 3.1cqmin, 16px); }
   [data-mode] .adm .hub-seat { position: absolute; width: 24%; left: calc(50% + 38% * var(--x)); top: calc(50% + 38% * var(--y)); translate: -50% -50%; }
