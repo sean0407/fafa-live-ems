@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addAttendee, createEvent, loginAndCreateOrg, readLoginLink, talk, uniqueEmail, takeControl, openAdmin } from './helpers';
+import { addAttendee, createEvent, loginAndCreateOrg, readLoginLink, talk, uniqueEmail, takeControl, openAdmin, putScene } from './helpers';
 
 // T01 第一條貫穿路徑：登入 → 建活動 → 加參加者 → 手機用個人連結連上 → 控台切場景，舞台與手機同時變。
 test('主辦建立活動後，控台切場景，舞台與參加者手機同步變化', async ({ browser }) => {
@@ -40,7 +40,7 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
 
   // 控台切到歡迎牆：舞台與手機在 1 秒內同時變
   const t0 = Date.now();
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await Promise.all([
     expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome', { timeout: 1000 }),
     expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'welcome', { timeout: 1000 }),

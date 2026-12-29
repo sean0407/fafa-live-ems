@@ -116,7 +116,7 @@ test('慢速行動網路下 5 秒內可以操作；連線每幾秒斷一次仍�
     await takeControl(consolePage);
     await openTab(consolePage, 'quiz');
     const qc = consolePage.getByTestId('quiz-console');
-    await qc.getByRole('button', { name: '開始問答' }).click();
+    await qc.getByTestId('quiz-start').click();
     for (let q = 0; q < 3; q += 1) {
       await qc.getByTestId('quiz-main').click(); // 出題
       await slow.page.getByTestId('quiz-option').first().click(SLOW);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, openPrize, putScene } from './helpers';
 
 // T11c：舞台的「抽獎規則」「得獎者總覽」畫面（AC-DRW-13）；後台改規則文字。
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
@@ -51,13 +51,13 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true', { timeout: 15_000 });
 
   // 抽獎規則：舞台顯示自己寫的那兩條
-  await consolePage.getByRole('button', { name: '抽獎規則', exact: true }).click();
+  await putScene(consolePage, '抽獎規則');
   await expect(consolePage.getByTestId('console-scene')).toHaveText('抽獎規則');
   await expect(stagePage.getByTestId('rules-list').locator('li')).toHaveText(['得獎者請到服務台領獎', '每人限領一次']);
   await shot(stagePage, 't11c-stage-rules');
 
   // 得獎者總覽：還沒揭曉時是空的
-  await consolePage.getByRole('button', { name: '得獎者總覽', exact: true }).click();
+  await putScene(consolePage, '得獎者總覽');
   await expect(stagePage.getByTestId('winners-empty')).toBeVisible();
 
   // 音效（AC-LIV-05）：瀏覽器要點一下才讓網頁出聲；滑鼠一動出現開關與音量
@@ -77,7 +77,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
 
   // 抽完揭曉，再切回總覽：列出兩位
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByRole('button', { name: '揭曉' }).click();
@@ -90,7 +90,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   await stagePage.getByTestId('stage-sound-toggle').click();
   await expect(stagePage.getByTestId('stage-sound-toggle')).toHaveText('聲音：關');
   await expect(sound).toHaveAttribute('data-on', 'false');
-  await consolePage.getByRole('button', { name: '得獎者總覽', exact: true }).click();
+  await putScene(consolePage, '得獎者總覽');
   await expect(stagePage.getByTestId('winners-prize')).toHaveText('頭獎');
   await expect(stagePage.getByTestId('board-winner')).toHaveCount(2);
   expect((await stagePage.getByTestId('board-winner').locator(':scope > span').allTextContents()).sort()).toEqual(['林美君', '王小明']);

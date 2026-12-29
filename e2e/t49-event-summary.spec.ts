@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createEvent, dbAdmin, EVENT_DATE, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, OWN_EVENT, takeControl } from './helpers';
+import { createEvent, dbAdmin, EVENT_DATE, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, OWN_EVENT, takeControl, putScene } from './helpers';
 
 // 活動成果與抽獎說明（可列印、沒有姓名）；手機中獎畫面與舞台得獎者總覽標出加碼、指定頒獎、問答頒獎。
 // 用長獎項名、長部門名、很多獎項量 320、375、390、1366 四種寬度。設 SHOTS=資料夾 會存截圖。
@@ -238,7 +238,7 @@ test('得獎來源：手機中獎卡與舞台得獎者總覽標出加碼、指�
   await takeControl(consolePage);
   const [stage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true', { timeout: 15_000 });
-  await consolePage.getByRole('button', { name: '得獎者總覽', exact: true }).click();
+  await putScene(consolePage, '得獎者總覽');
   // 自動輪播：等每一種都出現過
   for (const [prize, tag] of [['三獎', null], ['加碼', '加碼'], ['年度特別貢獻獎', '指定頒獎'], ['知識王獎', '問答頒獎']] as const) {
     await stage.setViewportSize({ width: 1920, height: 1080 });

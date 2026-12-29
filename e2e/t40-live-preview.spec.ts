@@ -92,7 +92,7 @@ test('舞台回報什麼，縮圖就是什麼：自己按的救場、救場影�
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/none-1366.png` });
   // 斷線之後不說舞台怎樣，只說這是斷線前的
   fake.drop();
-  await expect(page.getByTestId('stage-mini')).toContainText('斷線前的舞台');
+  await expect(page.getByTestId('air')).toContainText('斷線前');
   await expect(odd).toHaveCount(0);
 });
 

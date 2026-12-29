@@ -195,18 +195,53 @@ export function csvFile(name: string, rows: string[][]): { name: string; mimeTyp
 
 /** 控台按「開場」取得主控權（AC-OFF-07）：之後才能切換舞台、抽獎、控制問答。 */
 export async function takeControl(consolePage: Page): Promise<void> {
+  // 主控權寫在狀態燈裡，平常收著
   const state = consolePage.getByTestId('control-state');
-  await expect(state).toBeVisible();
+  await expect(state).toBeAttached();
   // 同一個瀏覽器開的第二個分頁是同一台裝置，已經是主控了
   if ((await state.getAttribute('data-holder')) !== 'me') await consolePage.getByTestId('control-take').click();
   await expect(state).toHaveAttribute('data-holder', 'me');
 }
 
-/** 控台右邊的操作區一次只放一塊：先換到要用的那一塊（只有這台看得到，不會動到大螢幕）。 */
-export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'intro' | 'checkin' | 'claim' | 'gear'): Promise<void> {
+/** 控台左下的設定區一次只放一塊：先換到要用的那一塊（只有這台看得到，不會動到大螢幕）。設備在最上面那一排。 */
+export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'intro' | 'checkin' | 'music' | 'claim' | 'gear'): Promise<void> {
   const button = consolePage.getByTestId(`work-${tab}`);
-  await button.click();
-  await expect(button).toHaveAttribute('aria-selected', 'true');
+  const on = tab === 'gear' ? 'aria-pressed' : 'aria-selected';
+  // 設備再按一次會關起來：已經開著就不按
+  if (tab !== 'gear' || (await button.getAttribute(on)) !== 'true') await button.click();
+  await expect(button).toHaveAttribute(on, 'true');
+}
+
+/** 在清單上點一個獎項（只換預覽），再按「播出這一項」換到大螢幕。 */
+export async function openPrize(from: Page | Locator, name: string | RegExp): Promise<void> {
+  const page = 'page' in from ? from.page() : from;
+  await openTab(page, 'draw');
+  const row = page.getByTestId('draw-prizes').getByRole('button', { name });
+  await row.click();
+  await expect(row).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('draw-next').click();
+}
+
+/** 播出預覽裡的獎項，再按 more 次右邊的大按鈕（開始、確定、揭曉）。先等右邊接手，才不會按到還沒退下來的那一顆。 */
+export async function runRound(page: Page, more: number): Promise<void> {
+  await page.getByTestId('draw-next').click();
+  const big = page.locator('.air .next button.primary');
+  await expect(big).toHaveText(/^開始/);
+  for (let i = 0; i < more; i++) await big.click();
+}
+
+/** 先預覽、再播出沒有動作要做的畫面。 */
+export async function putScene(page: Page, name: '歡迎牆' | '抽獎規則' | '得獎者總覽'): Promise<void> {
+  if (name === '歡迎牆') { await openTab(page, 'checkin'); await page.getByTestId('welcome-put').click(); return; }
+  await openTab(page, 'draw');
+  await page.getByTestId(name === '抽獎規則' ? 'cue-rules' : 'cue-winners').click();
+  await page.getByTestId('draw-next').click();
+}
+
+/** 打開播出區的圖片清單（平常收著）。 */
+export async function openImages(page: Page): Promise<void> {
+  const button = page.getByTestId('scene-images-open');
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
 }
 
 /**

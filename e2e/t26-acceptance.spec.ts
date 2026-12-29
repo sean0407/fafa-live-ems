@@ -3,7 +3,7 @@ import jsQR from 'jsqr';
 import { DEFAULT_RULES } from '@fafa/core';
 import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
-import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin, OWN_EVENT } from './helpers';
+import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin, OWN_EVENT, openPrize, putScene } from './helpers';
 
 // T26：驗收對照時發現「功能有、測試沒量到」的幾條，補上直接的斷言。
 
@@ -142,7 +142,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await expect(stage.getByTestId('welcome-count')).toContainText('已報到 0');
 
   // 報到站：活動名稱、logo 真的載入、主色真的畫出來，手機寬度不超出
@@ -193,7 +193,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   // 問答：來賓的手機出現選項，按了算數
   await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await qc.getByTestId('quiz-main').click();
   await expect(phone.getByTestId('quiz-option')).toHaveCount(2, { timeout: 15_000 });
   for (const b of await phone.getByTestId('quiz-option').all()) expect((await b.boundingBox())!.height, '作答按鈕至少 56 像素（AC-UXD-05）').toBeGreaterThanOrEqual(56);
@@ -205,7 +205,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   // 抽獎：到場的 2 位都抽中，來賓的手機收到中獎通知與兌獎 QR
   await openTab(consolePage, 'draw');
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /普獎/ }).click();
+  await openPrize(draw, /普獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByRole('button', { name: '揭曉' }).click();
@@ -247,7 +247,7 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
     await consolePage.setViewportSize({ width, height: 480 });
     for (const tab of ['draw', 'quiz', 'checkin', 'gear'] as const) {
       await openTab(consolePage, tab);
-      const blocks = await consolePage.locator('.con > header, .con-scenes, .work-tabs, .stage-mini, .panel:not([hidden]) > *').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })));
+      const blocks = await consolePage.locator('.con > header, .air, .cue, .setup').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0).map((b) => ({ left: b.left, top: b.top, bottom: b.bottom })));
       expect(blocks.length, tab).toBeGreaterThan(3);
       for (const [i, b] of blocks.entries()) {
         expect(Math.abs(b.left - blocks[0]!.left), `${tab} 第 ${i + 1} 塊的左邊`).toBeLessThanOrEqual(1);

@@ -1,0 +1,95 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { DrawView, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
+
+/** 能放進預覽的環節（音樂、設備沒有畫面） */
+export type CueTab = 'draw' | 'quiz' | 'intro' | 'checkin';
+export type AirOwner = 'draw' | 'quiz';
+/** 預覽要畫的東西：用和大螢幕同一套元件畫 */
+export interface CueView { scene: Scene; intro?: StageIntro; draw?: DrawView; quiz?: QuizView; team?: TeamView }
+/** must：這一輪非處理完不可（轉動中）；act：正在播的這一項還有動作要做 */
+export type AirNeed = 'must' | 'act' | null;
+
+/**
+ * 控台的兩個畫面：左上是預覽（觀眾看不到），右邊是播出（大螢幕上的）。
+ * 各環節的面板自己管狀態；準備中的那一塊畫到預覽，進行中的那一塊畫到播出區。
+ */
+export interface DeskState {
+  cue: HTMLElement | null; air: HTMLElement | null; root: { current: HTMLElement | null };
+  cueTab: CueTab; owner: AirOwner | null;
+  /** 播出中的這一項還有動作：畫面上唯一一顆實心大按鈕在右邊，左邊的「播出這一項」退成外框 */
+  acting: boolean;
+  scene: Scene | null;
+  /** 現在能不能換大螢幕的畫面 */
+  canPut: boolean;
+  put: (scene: Scene, image?: string | null) => void;
+  render: (view: CueView | null) => ReactNode;
+  need: (tab: AirOwner, need: AirNeed) => void;
+}
+const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, render: () => null, need: () => undefined };
+export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null };
+export const Desk = createContext<DeskState>(DESK);
+/** 整塊鎖起來（只能看、離線中、還沒補傳）：畫到別處的部分脫離了原本的 fieldset，要自己帶著鎖 */
+export const DeskLock = createContext(false);
+export const useDesk = () => useContext(Desk);
+
+/** 告訴控台：播出中的這一項還有沒有事要做 */
+export function useAirNeed(tab: AirOwner, need: AirNeed): void {
+  const tell = useDesk().need;
+  useEffect(() => { tell(tab, need); }, [tell, tab, need]);
+  useEffect(() => () => tell(tab, null), [tell, tab]);
+}
+
+/** 按了播出之後多久才能再按。預覽會換成下一項：換好之後再重算一次，網路慢時第二下也不會把下一項播出去 */
+const AGAIN_MS = 1200;
+
+/** 左上的預覽：這個環節選到的那一項，與「播出這一項」。why 有值就是還不能播出的原因。 */
+export function CueSlot({ tab, testid, button, name, note, view, why, disabled = false, onPut, onKeys, children }: {
+  tab: CueTab; testid: string; button: string; name: string | null; note?: ReactNode; view: CueView | null; why?: string | null; disabled?: boolean; onPut: () => void; onKeys?: (e: MouseEvent) => void; children?: ReactNode;
+}) {
+  const desk = useDesk();
+  const locked = useContext(DeskLock);
+  const [just, setJust] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pressed = useRef(false);
+  const wait = () => { setJust(true); clearTimeout(timer.current); timer.current = setTimeout(() => setJust(false), AGAIN_MS); };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // 要在畫面更新前就鎖上：預覽換成下一項的那一格，按鈕不能是能按的
+  useLayoutEffect(() => { if (pressed.current) { pressed.current = false; wait(); } }, [name]);
+  if (!desk.cue || desk.cueTab !== tab) return null;
+  const go = () => {
+    pressed.current = true;
+    wait();
+    onPut();
+  };
+  return createPortal(
+    <fieldset className="plain" disabled={locked} data-testid={testid} onClickCapture={onKeys}>
+      <div className="next cue-body">
+      <div className="cue-shot">{desk.render(view)}</div>
+      <div className="cue-side">
+        {name !== null && <strong className="cue-name" data-testid="cue-name">{name}</strong>}
+        {note && <p className="cue-note">{note}</p>}
+        {why
+          ? <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled>{why}</button>
+          : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled={disabled || just} onClick={go}>播出這一項 →</button>}
+        {children}
+      </div>
+      </div>
+    </fieldset>, desk.cue);
+}
+
+/** 右邊播出區裡「正在進行的這一項」的按鈕。不管操作區現在是哪個分頁都在。 */
+export function AirSlot({ tab, testid, inner, phase, onKeys, children }: { tab: AirOwner; testid: string; inner?: string; phase?: string; onKeys?: (e: MouseEvent) => void; children: ReactNode }) {
+  const desk = useDesk();
+  const locked = useContext(DeskLock);
+  if (!desk.air || desk.owner !== tab) return null;
+  return createPortal(
+    <fieldset className="plain" disabled={locked} data-testid={testid} onClickCapture={onKeys}>
+      <div className="next" data-testid={inner} data-phase={phase}>{children}</div>
+    </fieldset>, desk.air);
+}
+
+/** 清單裡標明哪一項在預覽、哪一項在大螢幕上 */
+export function DeskTag({ air, cue }: { air: boolean; cue: boolean }) {
+  return air ? <span className="desk-tag" data-k="air">播出中</span> : cue ? <span className="desk-tag" data-k="cue">預覽中</span> : null;
+}

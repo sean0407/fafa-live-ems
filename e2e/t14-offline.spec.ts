@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dayAfterEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dayAfterEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin, putScene } from './helpers';
 
 // T14：離線就緒（AC-OFF-01）與切換離線（AC-OFF-02）。
 
@@ -164,7 +164,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0);
   // 場景按鈕在切換離線之前不能按（沒有連線、也還沒離線）
-  await expect(consolePage.getByRole('button', { name: '歡迎牆' })).toBeDisabled();
+  await expect(consolePage.getByRole('button', { name: '全黑' })).toBeDisabled();
   // 救場按得動；沒有網路時選的影片存在這台電腦，舞台重新整理後照樣播（AC-RES-03、04）
   await openTab(consolePage, 'gear');
   await consolePage.getByTestId('rescue-file').setInputFiles('e2e/fixtures/rescue.mp4');
@@ -206,7 +206,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(stage.getByTestId('offline-mark')).toHaveText('離線');
   expect(await localData(consolePage, eventId)).toMatchObject({ offline: { source: 'all', reported: false } });
   // 舞台（同一台電腦的第二個視窗）跟著控台換場景
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
   // 沒有網路也放得出自己的音樂；出場影片播一次、停在介紹頁
   await openTab(consolePage, 'music');
@@ -227,7 +227,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   // 重新整理兩個視窗：離線狀態與場景都還在
   await expect.poll(async () => (await localData(consolePage, eventId))?.scene).toBe('blackout');
   await consolePage.reload();
-  await expect(consolePage.getByTestId('console-offline')).toBeVisible();
+  await expect(consolePage.getByTestId('console-offline')).toHaveCount(1);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('全黑');
   await stage.reload();
   await expect(stage.getByTestId('offline-mark')).toBeVisible();
@@ -242,7 +242,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect.poll(async () => (await dbAdmin('select offline_source from events where id = $1', [eventId]))[0]!.offline_source, { timeout: 15_000 }).toBe('all');
   await openTab(consolePage, 'gear');
   await expect(card().getByTestId('offline-on')).not.toContainText('伺服器還不知道');
-  await expect(consolePage.getByTestId('console-offline')).toBeVisible();
+  await expect(consolePage.getByTestId('console-offline')).toHaveCount(1);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('全黑');
   await expect(consolePage.getByTestId('offline-hold')).toBeVisible();
   await card().getByTestId('offline-leave').click();
@@ -293,10 +293,10 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
   await consolePage.getByTestId('offline-confirm').click();
   await expect(card.getByTestId('offline-on')).toContainText('伺服器還不知道', { timeout: 15_000 });
   expect(await localData(consolePage, eventId)).toMatchObject({ offline: { source: 'synced', reported: false, epoch: 1 } });
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await consolePage.getByRole('button', { name: '全黑', exact: true }).click();
   await consolePage.getByRole('button', { name: '待機' }).click();
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await expect(consolePage.getByTestId('console-scene')).toHaveText('歡迎牆');
   // 連按四個，存進這台的是最後按的那一個（一個接一個寫，後按的後寫）
   await expect.poll(async () => (await localData(consolePage, eventId))?.scene).toBe('welcome');
@@ -403,7 +403,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   // 問答開始，第 1 題作答中
   await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'lobby');
   await qc.getByTestId('quiz-main').click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'open', { timeout: 25_000 });
@@ -445,7 +445,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   const otherConsole = await other.newPage();
   await otherConsole.goto(`/live/console/${eventId}`);
   await expect(otherConsole.getByTestId('control-state')).toHaveAttribute('data-holder', 'other');
-  await expect(otherConsole.getByTestId('console-offline')).toBeVisible();
+  await expect(otherConsole.getByTestId('console-offline')).toHaveCount(1);
   await expect(otherConsole.getByTestId('offline-leave')).toBeDisabled();
   await other.close();
 

@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab, openAdmin } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab, openAdmin, putScene, openImages } from './helpers';
 
 // 舞台圖片（AC-LIV-01）：後台上傳 → 控台一鍵切換 → 舞台 1 秒內顯示；刪掉後舞台回待機；沒有網路時也能切。
 // SHOTS=<資料夾> 時存截圖。
@@ -17,7 +17,8 @@ const upload = async (page: Page, file: ReturnType<typeof picture>, count: numbe
   await expect(page.getByTestId('stage-image-row')).toHaveCount(count);
 };
 const row = (page: Page, name: string) => page.getByTestId('stage-image-row').filter({ hasText: name });
-const button = (page: Page, name: string) => page.getByRole('button', { name: `圖片：${name}` });
+/** 圖片清單平常收著：先打開再找那一張 */
+const button = async (page: Page, name: string) => { await openImages(page); return page.getByRole('button', { name: `圖片：${name}` }); };
 
 async function openLive(context: BrowserContext, page: Page): Promise<{ consolePage: Page; stage: Page }> {
   const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
@@ -57,8 +58,9 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   await openAdmin(page, 'roster');
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   const { consolePage, stage } = await openLive(organizer, page);
-  // 沒有圖片：場景那一排不多出東西
-  await expect(consolePage.getByRole('button', { name: '抽獎規則', exact: true })).toBeEnabled();
+  // 沒有圖片：臨時換畫面那一排不多出東西
+  await expect(consolePage.getByRole('button', { name: '全黑', exact: true })).toBeEnabled();
+  await expect(consolePage.getByTestId('scene-images-open')).toHaveCount(0);
   await expect(consolePage.getByTestId('scene-image')).toHaveCount(0);
 
   // 名稱先用檔名；控台開著，不必重新整理就看得到新的圖
@@ -100,12 +102,12 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
       };
       look();
     }), name);
-    const clicked = await button(consolePage, name).evaluate((b: HTMLButtonElement) => { const at = Date.now(); b.click(); return at; });
+    const clicked = await (await button(consolePage, name)).evaluate((b: HTMLButtonElement) => { const at = Date.now(); b.click(); return at; });
     const got = await shown;
     expect(got.at - clicked, `切到「${name}」花的時間`).toBeLessThan(1000);
     expect(got.seen, '舞台上依序出現的畫面').toEqual([from, 'image・新的']);
     await expect(consolePage.getByTestId('console-scene')).toHaveText(name);
-    await expect(button(consolePage, name)).toHaveAttribute('aria-pressed', 'true');
+    await expect(await button(consolePage, name)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => consolePage.getByTestId('stage-mini-image').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
   };
   await switchTo('晚宴菜單', 'standby');
@@ -158,7 +160,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   { eventId, token: await accessToken(page), role, device });
   const mine = await consolePage.evaluate(() => localStorage.getItem('fafa-device')!);
   const path = `/ws/r/${eventId}`;
-  expect(await talk(page, path, await tokenOf('console', 'some-other-device-0001'), [{ t: 'scene', s: 'image', i: refs[1] }])).toEqual(['welcome', 'control', 'scene']);
+  expect((await talk(page, path, await tokenOf('console', 'some-other-device-0001'), [{ t: 'scene', s: 'image', i: refs[1] }])).filter((t) => t !== 'checkin.count')).toEqual(['welcome', 'control', 'scene']);
   expect((await talk(page, path, await tokenOf('stage'), [{ t: 'scene', s: 'image', i: refs[1] }])).at(-1)).toBe('error:forbidden');
   for (const i of [undefined, 'nope', `${refs[1]}x`]) expect((await talk(page, path, await tokenOf('console', mine), [{ t: 'scene', s: 'image', i }])).at(-1), String(i)).toBe('error:bad_message');
   expect((await talk(page, path, await tokenOf('console', mine), [{ t: 'scene', s: 'image', i: `${crypto.randomUUID()}-0123456789abcdef` }])).filter((t) => t !== 'checkin.count')).toEqual(['welcome', 'images', 'scene']);
@@ -209,9 +211,9 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   await stage.goto(`/live/stage/${eventId}`);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
-  await button(consolePage, '慢').click();
+  await (await button(consolePage, '慢')).click();
   await expect(consolePage.getByTestId('console-scene')).toHaveText('慢');
   await stage.waitForTimeout(1_500);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
@@ -221,7 +223,7 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   release();
   await expectPicture(stage, 800 / 450);
 
-  await button(consolePage, '壞').click();
+  await (await button(consolePage, '壞')).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await expect(stage.getByTestId('stage-picture')).toHaveCount(0);
   // 控台不能看起來像已經投出去了（審查回歸）
@@ -240,7 +242,7 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
 
   // 直接從資料庫刪掉（房間沒收到通知）：控台切過去時房間會發現它不在了，不切
   await dbAdmin('delete from stage_images where event_id = $1 and $2 like \'%\' || id || \'%\'', [eventId, gone]);
-  await button(consolePage, '刪').click();
+  await (await button(consolePage, '刪')).click();
   await expect(consolePage.getByTestId('scene-image')).toHaveText(['慢', '壞']);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('壞');
   await expectPicture(stage, 800 / 450);
@@ -298,10 +300,10 @@ test('審查回歸：離線時換的場景，回線補送 —— 等主控確認
   await card.getByTestId('offline-enter').click();
   await consolePage.getByText('全部名單都算已到（1 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
-  await expect(consolePage.getByTestId('console-offline')).toBeVisible({ timeout: 15_000 });
+  await expect(consolePage.getByTestId('console-offline')).toHaveCount(1, { timeout: 15_000 });
 
   // 一、離線時選了圖片；回線後主控的確認扣住，這時又按了全黑
-  await button(consolePage, '菜單').click();
+  await (await button(consolePage, '菜單')).click();
   await expect(now).toHaveText('菜單');
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
@@ -319,7 +321,7 @@ test('審查回歸：離線時換的場景，回線補送 —— 等主控確認
 
   // 二、離線時選了圖片；回線後補送的那一則沒到房間就又斷線：下次連上（還重新整理過）再送一次
   await disconnect();
-  await button(consolePage, '菜單').click();
+  await (await button(consolePage, '菜單')).click();
   await expect(now).toHaveText('菜單');
   picks.length = 0;
   swallow = true;
@@ -385,13 +387,13 @@ test('沒有網路時：圖片存在這台電腦，控台照樣能切，同一�
   await consolePage.getByText('全部名單都算已到（1 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
   await expect(stage.getByTestId('offline-mark')).toHaveText('離線', { timeout: 20_000 });
-  await button(consolePage, '節目表').click();
+  await (await button(consolePage, '節目表')).click();
   await expect(consolePage.getByTestId('console-scene')).toHaveText('節目表');
   await expectPicture(stage, 1600 / 900);
   await expect(stage.getByTestId('offline-mark')).toBeVisible();
   await shot(stage, 'stage-offline');
   // 兩個視窗都重開：清單、圖片、現在是哪一張都還在
-  await button(consolePage, '菜單').click();
+  await (await button(consolePage, '菜單')).click();
   await expectPicture(stage, 540 / 960);
   await expect.poll(() => saved('scene')).toBe('image');
   await expect.poll(async () => String(await saved('image'))).toMatch(/^[0-9a-f-]{36}-[0-9a-f]{16}$/);

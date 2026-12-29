@@ -6,6 +6,7 @@ import { INTRO_LABELS } from '@fafa/ui/stage-intro';
 import { ClipCard } from './Clips';
 import type { MediaShelf } from './local-media';
 import { hostPost } from './token';
+import { CueSlot, DeskTag } from './Desk';
 import { WorkPanel } from './Work';
 
 /** 上一位放過的是誰、排在第幾（那一頁後來被刪掉時，從那個位置接下去）、什麼時候放的 */
@@ -49,11 +50,14 @@ export function useIntroSeen(eventId: string, list: StageIntro[], on: string | n
 }
 
 /**
- * 控台的「出場」分頁（AC-ENT-01、03）：大按鈕是下一位，右邊照後台排的順序，也可以直接點要放的那一位。
+ * 控台的「出場」分頁（AC-ENT-01、03）：預覽的是下一位；清單照後台排的順序，點一位就換成預覽那一位。
  * 臨時多一位、名字要改：這裡就能新增、修改（AC-ENT-02）；沒拿到主控的控台也可以，但放不放上大螢幕由主控決定。
  */
 export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventId, online, changed }: { show: boolean; eventId: string; /** 連著房間才能新增、修改 */ online: boolean; /** 存好了：重新讀清單 */ changed: () => void; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void; /** 存在這台電腦的出場影片 */ clips: MediaShelf }) {
   const next = nextIntro(list, seen);
+  /** 清單上點了要預覽的那一位；沒點就是下一位。播出去之後回到「下一位」 */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const cued = list.find((i) => i.id === chosen) ?? next;
   const [open, setOpen] = useState<{ n: number; start: IntroDraft; Form: ComponentType<Parameters<typeof IntroForm>[0]> } | null>(null);
   const [trouble, setTrouble] = useState('');
   const [loading, setLoading] = useState(false);
@@ -81,11 +85,8 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   };
   return (
     <WorkPanel show={show} label="出場" testid="intro-panel">
-      <div className="next">
-        {next
-          ? <button className="primary next-btn next-named" data-testid="intro-next" disabled={disabled} onClick={() => pick(next.id)}><span className="next-what">{seen ? '下一位' : '第一位'}</span><span className="next-name">{next.name}</span></button>
-          : <button className="primary next-btn" data-testid="intro-next" disabled>{list.length ? '都出場過了' : '還沒有出場頁'}</button>}
-      </div>
+      <CueSlot tab="intro" testid="intro-panel" button="intro-next" name={cued?.name ?? null} note={cued && ([INTRO_LABELS[cued.kind], cued.title].filter(Boolean).join('・'))} view={cued ? { scene: 'intro', intro: cued } : null}
+        why={!cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '正在播出' : null} disabled={disabled} onPut={() => { if (cued) pick(cued.id); setChosen(null); }} />
       <div className="side stack" ref={box}>
         <h2 style={{ margin: 0 }}>出場</h2>
         {open && <open.Form key={open.n} start={open.start} latest={list.find((i) => i.id === open.start.id)} save={save} cancel={() => setOpen(null)} />}
@@ -98,9 +99,10 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
         <ol className="con-intros" data-testid="con-intros">
           {list.map((i, n) => (
             <li key={i.id}>
-              <button className="scene-intro" data-testid="scene-intro" aria-pressed={i.id === on} disabled={disabled} onClick={() => pick(i.id)}>
+              <button className="scene-intro" data-testid="scene-intro" aria-pressed={i.id === cued?.id} data-on={i.id === on || undefined} disabled={disabled} onClick={() => setChosen(i.id)}>
                 <span className="scene-intro-n">{n + 1}</span>
                 <span className="scene-intro-name">{i.name}</span>
+                <DeskTag air={i.id === on} cue={i.id === cued?.id} />
                 <small>{[INTRO_LABELS[i.kind], clips.items?.some((c) => c.id === i.id) ? '有影片' : '', i.title].filter(Boolean).join('・')}</small>
               </button>
               {!open && online && <button className="intro-edit" data-edit={i.id} disabled={loading} onClick={() => void begin(i)} aria-label={`修改 ${i.name}`}>修改</button>}

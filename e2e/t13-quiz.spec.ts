@@ -110,7 +110,7 @@ test('個人模式：重新整理、斷線、換手機都回到進度；頒獎�
   await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
   await expect(qc.getByTestId('quiz-top')).toHaveValue('5'); // 排行榜預設前 5 名
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await qc.getByTestId('quiz-main').click();
   await expect(stagePage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'open', SLOW);
   await p1.getByTestId('quiz-option').first().click(); // 對
@@ -224,7 +224,7 @@ test('舞台模式：依桌次分隊、出題、公布、勾選答對的隊伍�
   const qc = consolePage.getByTestId('quiz-console');
   await qc.getByTestId('quiz-mode-stage').check();
   await expect(qc).toContainText('依桌次（名單上有 3 桌）');
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   const st = stagePage.getByTestId('stage-team');
   await expect(st).toHaveAttribute('data-phase', 'lobby');
   await expect(st).toContainText('3 隊');
@@ -303,7 +303,7 @@ test('舞台模式：依桌次分隊、出題、公布、勾選答對的隊伍�
   await qc.getByTestId('quiz-mode-stage').check();
   await qc.getByTestId('quiz-teams-custom').check();
   await qc.getByTestId('quiz-team-names').fill(many.join('\n'));
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await expect(st).toHaveAttribute('data-phase', 'lobby');
   await main.click();
   await main.click();

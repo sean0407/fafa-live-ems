@@ -208,7 +208,8 @@ export function OrderPanel({ eventId, trial, refreshKey, onActivated }: { eventI
                   onChange={(e) => setAddons((s) => (e.target.checked ? [...s, a.key] : s.filter((k) => k !== a.key)))} />
                 <span style={{ minWidth: 0 }}>{a.label}｜{ntd(a.price)}</span>
               </label>
-              <Help label={`${a.short}做什麼`}>{a.note}</Help>
+              {/* 「?」的觸控範圍會往上收 12px：補回來，圓圈才和這一行的字對齊 */}
+              <span style={{ display: 'flex', paddingTop: 12 }}><Help label={`${a.short}做什麼`}>{a.note}</Help></span>
               </div>
             ))}
           </fieldset>

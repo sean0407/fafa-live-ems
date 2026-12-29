@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, csvFile, dbAdmin, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
+import { accessToken, addAttendee, createEvent, csvFile, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, putScene } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // T07：自助報到（員工編號＋姓名、掃過座位卡的人按「我到了」、動態 QR）、桌次與座位圖、控台報到看板、舞台歡迎牆。
@@ -21,7 +21,7 @@ async function openConsoleAndStage(ctx: BrowserContext, page: Page): Promise<{ c
   await takeControl(consolePage);
   const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
   return { consolePage, stagePage };
 }

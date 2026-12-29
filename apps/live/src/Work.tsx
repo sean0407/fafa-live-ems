@@ -1,7 +1,7 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode, Ref } from 'react';
 import type { Scene } from '@fafa/protocol';
 
-/** 控台右邊的面板。換面板只換操作區，大螢幕不會跟著變。 */
+/** 控台的操作面板。換面板只換操作區，大螢幕不會跟著變。 */
 export type WorkTab = 'draw' | 'quiz' | 'intro' | 'music' | 'checkin' | 'claim' | 'gear';
 /** 大螢幕放這個場景時，操作區用得到的面板 */
 export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', intro: 'intro', welcome: 'checkin' };
@@ -10,14 +10,16 @@ export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 
  * 別台可能已經換過了，所以先不算定下來（settled），聽到房間的再對一次。
  */
 export const firstTab = (scene: Scene, heard: boolean): { tab: WorkTab | null; settled: boolean } => ({ tab: TAB_OF[scene] ?? null, settled: heard });
-const TABS: [WorkTab, string][] = [['draw', '抽獎'], ['quiz', '問答'], ['intro', '出場'], ['music', '音樂'], ['checkin', '報到'], ['claim', '領獎'], ['gear', '設備']];
+const TABS: [WorkTab, string][] = [['checkin', '報到'], ['intro', '出場'], ['draw', '抽獎'], ['quiz', '問答'], ['music', '音樂'], ['claim', '領獎']];
 
 /**
- * 控台的操作區：左上是舞台縮圖、縮圖下面是目前面板的主要動作（.next）、右邊是分頁與清單（.side）。
+ * 控台的三塊：右邊是播出區（air）、左上是預覽（cue）、左下是各環節的設定。
  * 沒選到的面板只是藏起來，不會拿掉：自動揭曉的倒數、填到一半的表單都留著。
  */
-export function WorkFrame({ tab, claims, onTab, stage, children }: { tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; onTab: (tab: WorkTab) => void; stage: ReactNode; children: ReactNode }) {
+export function WorkFrame({ tab, claims, onTab, air, cue, root, children }: { tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; onTab: (tab: WorkTab) => void; air: ReactNode; cue: ReactNode; root: Ref<HTMLDivElement>; children: ReactNode }) {
   const tabs = TABS.filter(([k]) => k !== 'claim' || claims);
+  // 設備開著時五個環節都沒選到：鍵盤從第一個開始
+  const at = Math.max(0, tabs.findIndex(([k]) => k === tab));
   const move = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
@@ -27,15 +29,18 @@ export function WorkFrame({ tab, claims, onTab, stage, children }: { tab: WorkTa
     (e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus();
   };
   return (
-    <div className="work" data-tab={tab}>
-      <div className="work-tabs" role="tablist" aria-label="操作面板">
-        {tabs.map(([k, label], i) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} data-testid={`work-${k}`}
-            onClick={() => onTab(k)} onKeyDown={(e) => move(e, i)}>{label}</button>
-        ))}
+    <div className="work" data-tab={tab} ref={root}>
+      {air}
+      {cue}
+      <div className="setup">
+        <div className="work-tabs" role="tablist" aria-label="環節">
+          {tabs.map(([k, label], i) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} tabIndex={i === at ? 0 : -1} data-testid={`work-${k}`}
+              onClick={() => onTab(k)} onKeyDown={(e) => move(e, i)}>{label}</button>
+          ))}
+        </div>
+        {children}
       </div>
-      {stage}
-      {children}
     </div>
   );
 }

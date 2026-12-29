@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { rankTotals, teamPrimaryAction, TEAM_ADJUST_STEP } from '@fafa/core';
 import type { TeamPhase, TeamView } from '@fafa/protocol';
+import { AirSlot } from './Desk';
 import { OptionChip } from './QuizConsole';
 
 export const TEAM_PHASE_LABELS: Record<TeamPhase, string> = {
@@ -13,7 +14,7 @@ export type TeamSend = (body: { cmd: 'next' | 'end' } | { cmd: 'score'; correct:
  * 控台的舞台模式問答（AC-QUZ-08）：題目出在大螢幕，各桌舉牌作答；
  * 公布答案後勾選答對的隊伍按「計分」，隨時可以替某一隊加減分。正解只有控台先看得到。
  */
-export function TeamPanel({ view, ready, busy, send, note, head }: { view: TeamView; ready: boolean; busy: boolean; send: TeamSend; /** 放在主要按鈕下面的訊息 */ note?: ReactNode; /** 放在清單上面的標題 */ head?: ReactNode }) {
+export function TeamPanel({ testid, view, ready, busy, send, note, head }: { testid: string; view: TeamView; ready: boolean; busy: boolean; send: TeamSend; /** 放在主要按鈕下面的訊息 */ note?: ReactNode; /** 放在清單上面的標題 */ head?: ReactNode }) {
   const [picked, setPicked] = useState<number[]>(view.correct ?? []);
   const [confirmEnd, setConfirmEnd] = useState(false);
   // 換題、或計分之後：勾選改成伺服器記下的那一份
@@ -31,7 +32,7 @@ export function TeamPanel({ view, ready, busy, send, note, head }: { view: TeamV
 
   return (
     <>
-      <div className="next" data-testid="team-now" data-phase={view.phase}>
+      <AirSlot tab="quiz" testid={testid} inner="team-now" phase={view.phase}>
         <div className="row next-head">
           <strong>{view.name}・舞台模式{view.idx >= 0 ? `・第 ${view.idx + 1}／${view.total} 題` : `・共 ${view.total} 題`}</strong>
           <span className="tag" data-testid="team-phase">{TEAM_PHASE_LABELS[view.phase]}</span>
@@ -59,7 +60,7 @@ export function TeamPanel({ view, ready, busy, send, note, head }: { view: TeamV
           </div>
         )}
         {note}
-      </div>
+      </AirSlot>
       <div className="side stack">
         {head}
         {q && (

@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
 import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openAdmin } from './helpers';
+import { expectMobileLayoutOk, openAdmin, openTab, openImages } from './helpers';
 import { measure } from './stage-measure';
 
 // 全面體檢（畫面與易用性）找到的問題各一條檢查：修之前會失敗，修好後守著不再發生。
@@ -162,6 +162,7 @@ test('ui-12、16 控台：放 10 張舞台圖片，筆電整頁不用捲；手�
   await page.setViewportSize({ width: 1366, height: 768 });
   await openConsole(page, { images: 10 });
   await expect(page.getByTestId('scene-image')).toHaveCount(10);
+  await openImages(page);
   const m = await page.evaluate(() => ({ h: innerHeight, scroll: document.documentElement.scrollHeight }));
   expect(m.scroll, '整頁不用捲').toBeLessThanOrEqual(m.h);
   await shot(page, 'console-images-1366');
@@ -254,17 +255,17 @@ test('ui-17 控台報到分頁：還沒到的人這塊可以用鍵盤捲', async
   await expect(list).toHaveAttribute('aria-label', /.+/);
 });
 
-test('ui-18 控台離線（320 寬）：7 個分頁鈕每一顆都至少 44px 寬', async ({ page }) => {
+test('ui-18 控台離線（320 寬）：6 個分頁鈕每一顆都至少 44px 寬', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await openConsole(page);
-  await page.getByTestId('work-gear').click();
+  await openTab(page, 'gear');
   await expect(page.getByTestId('offline-saved')).toBeVisible();
   await page.getByTestId('offline-enter').click();
   await page.getByText(/全部名單都算已到/).click();
   await page.getByTestId('offline-confirm').click();
   await expect(page.getByTestId('offline-area')).toBeAttached();
   const tabs = page.locator('.work-tabs button');
-  await expect(tabs).toHaveCount(7);
+  await expect(tabs).toHaveCount(6);
   for (const b of await tabs.all()) { const r = (await b.boundingBox())!; expect(r.width).toBeGreaterThanOrEqual(44); expect(r.height).toBeGreaterThanOrEqual(44); }
   await expectMobileLayoutOk(page);
   await shot(page, 'console-offline-tabs-320', true);

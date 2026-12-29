@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, OWN_EVENT } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, OWN_EVENT, openPrize } from './helpers';
 
 // T09：整輪取消、作廢與重抽（AC-DRW-05）、現場加碼（AC-DRW-06）、指定頒獎（AC-DRW-07）。
 
@@ -69,7 +69,7 @@ test('整輪取消 → 重新抽 → 揭曉後作廢一位 → 重抽補缺額�
   const cancelBodies: string[] = [];
   consolePage.on('response', (res) => { if (res.url().includes('/draw/cancel')) void res.text().then((t) => cancelBodies.push(t), () => undefined); });
 
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ }).click();
+  await openPrize(draw, /頭獎 旅遊券/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(stage).toHaveAttribute('data-phase', 'spinning');
@@ -320,7 +320,7 @@ test('加碼的回應沒回來：提醒先看清單，照原內容重送不會�
   await expect(page.getByRole('button', { name: /^換圖片：/ })).toBeVisible();
   await draw.getByTestId('draw-reload').click();
   await draw.getByRole('button', { name: '收起抽獎畫面' }).click();
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: new RegExp(longName.slice(0, 8)) }).click();
+  await openPrize(draw, new RegExp(longName.slice(0, 8)));
   await expect(stage).toHaveAttribute('data-image', 'true');
   await expect(stage).toHaveAttribute('data-kind', 'bonus');
   await expect.poll(() => stagePage.evaluate(() => (document.querySelector('.draw-image') as HTMLImageElement | null)?.naturalWidth ?? 0)).toBeGreaterThan(0);
@@ -336,7 +336,7 @@ test('兩台控台：這一台開著「整輪取消」的確認時，另一台�
   await expect(other.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(other);
   const drawB = other.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /二獎/ }).click();
+  await openPrize(draw, /二獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByTestId('draw-cancel').click();

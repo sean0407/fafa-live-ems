@@ -104,15 +104,16 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
   }
 
   // 三個獎都抽完了，沒有下一個
-  await expect(next.getByTestId('draw-next')).toHaveCount(0);
+  await expect(next.getByTestId('draw-next')).toHaveText('獎項都抽完了');
+  await expect(next.getByTestId('draw-next')).toBeDisabled();
 
   // 4 問答：三題都用手機作答，一路按大按鈕到結束
   await openTab(desk, 'quiz');
   const quiz = desk.getByTestId('quiz-console');
   await quiz.getByTestId('quiz-start').click();
   /** 現在走到哪一步：按鈕的字一起算（頒獎時同一個階段會按好幾次） */
-  const step = () => quiz.evaluate((el) => {
-    if (el.querySelector('[data-testid="quiz-start"]')) return 'done';
+  const step = () => desk.getByTestId('air').evaluate((el) => {
+    if (!el.querySelector('[data-testid="quiz-now"]')) return 'done';
     const text = (at: string) => el.querySelector(at)?.textContent ?? '';
     return `${text('.next-head strong')} ${el.querySelector('[data-testid="quiz-now"]')?.getAttribute('data-phase')} ${text('.next-btn')}`;
   });
@@ -131,7 +132,7 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
     await expect.poll(step, { timeout: 45_000, message: `離開：${at}` }).not.toBe(at);
   }
   expect(answered).toBe(3);
-  await expect(quiz.getByTestId('quiz-start')).toBeVisible();
+  await expect(quiz.getByTestId('quiz-start')).toBeEnabled();
 
   // 5 結果：6 位得獎者都在清冊上
   await run.getByRole('button', { name: '看得獎清冊' }).click();

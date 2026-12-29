@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin, OWN_EVENT } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin, OWN_EVENT, openPrize, putScene, openImages } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // AC-UXD-02 的自動版面檢查。新頁面都要加進來。 @layout
@@ -158,6 +158,7 @@ for (const width of [320, 375]) {
     await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
     await expectMobileLayoutOk(stagePage);
     // 切到舞台圖片：控台的小預覽（縮圖加長名稱）與舞台都不超出畫面
+    await openImages(consolePage);
     await consolePage.getByTestId('scene-image').nth(1).click();
     await expect(stagePage.getByTestId('stage-picture')).toBeVisible();
     await expect(consolePage.getByTestId('stage-mini-image')).toBeVisible();
@@ -308,7 +309,7 @@ for (const width of [320, 375]) {
     await openTab(consolePage, 'checkin');
     await expect(consolePage.getByTestId('board-missing')).toBeVisible();
     await expectMobileLayoutOk(consolePage);
-    await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+    await putScene(consolePage, '歡迎牆');
     await expect(stagePage.getByTestId('welcome-qr')).toBeVisible({ timeout: 8000 });
     await expect(stagePage.getByTestId('welcome-recent')).toBeVisible();
     await expectMobileLayoutOk(stagePage);
@@ -339,7 +340,7 @@ for (const width of [320, 375]) {
     await openTab(consolePage, 'draw');
     await expect(drawPanel.getByTestId('draw-prizes').locator('li')).toHaveCount(3);
     await expectMobileLayoutOk(consolePage);
-    await drawPanel.getByTestId('draw-prizes').getByRole('button', { name: /第 1 獎/ }).click();
+    await openPrize(drawPanel, /第 1 獎/);
     await expect(stagePage.getByTestId('stage-draw')).toHaveAttribute('data-phase', 'ready');
     await expectMobileLayoutOk(consolePage);
     await expectMobileLayoutOk(stagePage);

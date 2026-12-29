@@ -7,6 +7,7 @@ import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
 import { groupsMoreText } from '@fafa/ui/stage-quiz';
 import { QuizAward, type EndedGame } from './QuizAward';
+import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
 import { WorkPanel } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
 
@@ -18,6 +19,9 @@ export const QUIZ_PHASE_LABELS: Record<QuizPhase, string> = {
   lobby: '大廳（還沒出題）', ready: '預備倒數', open: '作答中', closing: '時間到，收答案中', closed: '已截止',
   reveal: '公布答案', board: '排行榜', podium: '頒獎台', ended: '已結束',
 };
+
+/** 一次只能有一場問答：進行中時預覽就是它自己 */
+const RUNNING = '正在進行';
 
 /** 每秒重畫幾次倒數（只在有倒數的階段）。 */
 function useNow(active: boolean): number {
@@ -88,6 +92,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   /** 伺服器說沒有權限了：外面的舞台縮圖也要收起來 */
   onDenied?: (no: boolean) => void;
 }) {
+  const desk = useDesk();
   const [board, setBoard] = useState<Board | null>(null);
   const [pick, setPick] = useState('');
   // 開始前的選項：模式（個人／舞台）、排行榜列幾名、舞台模式的隊伍（依桌次或自訂）
@@ -125,7 +130,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   }, [post, fail, onDenied]);
   const soloRunning = !!view && view.phase !== 'ended';
   const teamRunning = !!team && team.phase !== 'ended';
-  const running = soloRunning || teamRunning;
+  useAirNeed('quiz', soloRunning || teamRunning ? 'act' : null);
   // 一連上就讀（進行中重新整理控台也要有主控權編號，不然按鈕都沒作用）；之後每 15 秒、回到分頁時再讀
   useEffect(() => {
     if (!online || gone) return;
@@ -216,7 +221,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
 
   const now = useNow(view?.phase === 'ready' || view?.phase === 'open');
   const serverNow = now + skew;
-  if (gone) return <WorkPanel show={shown} label="問答"><div className="next"><p className="error" role="alert" style={{ margin: 0 }}>{error}</p></div></WorkPanel>;
+  if (gone) return <WorkPanel show={shown} label="問答"><div className="side"><p className="error" role="alert" style={{ margin: 0 }}>{error}</p></div></WorkPanel>;
 
   const main = view && soloRunning ? primaryAction(view) : null;
   // 還沒讀到主控權編號：按了也送不出去，先不給按
@@ -236,7 +241,8 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   if (team && teamRunning) {
     return (
       <WorkPanel show={shown} label="問答" testid="quiz-console">
-        <TeamPanel view={team} ready={online && !busy && !!board} busy={busy} send={sendTeam}
+        <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={team.name} view={{ scene: 'quiz', team }} why={RUNNING} onPut={() => undefined} />
+        <TeamPanel testid="quiz-console" view={team} ready={online && !busy && !!board} busy={busy} send={sendTeam}
           note={<>{!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}{problem}</>} />
       </WorkPanel>
     );
@@ -244,7 +250,8 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   if (view && soloRunning) {
     return (
       <WorkPanel show={shown} label="問答" testid="quiz-console">
-        <div className="next" data-testid="quiz-now" data-phase={view.phase}>
+        <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={view.name} view={{ scene: 'quiz', quiz: view }} why={RUNNING} onPut={() => undefined} />
+        <AirSlot tab="quiz" testid="quiz-console" inner="quiz-now" phase={view.phase}>
           <div className="row next-head">
             <strong>{view.name}{view.idx >= 0 ? `・第 ${view.idx + 1}／${view.total} 題` : `・共 ${view.total} 題`}</strong>
             <span className="tag" data-testid="quiz-phase">{QUIZ_PHASE_LABELS[view.phase]}</span>
@@ -278,8 +285,9 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
             </div>
           )}
           {problem}
-        </div>
+        </AirSlot>
         <div className="side stack">
+          {!q && soloRunning && <p className="muted" style={{ margin: 0 }}>出題之後，這裡會顯示題目和各選項的人數。</p>}
           {view.voided && <p className="warn" style={{ margin: 0 }}>這一題已作廢，不計分。</p>}
           {view.missing !== undefined && view.missing > 0 && <p className="warn" style={{ margin: 0 }} data-testid="quiz-missing">有 {view.missing} 群手機的答案沒收到（連線出了問題），這些人這一題沒有分數。需要的話可以作廢本題。</p>}
           {q && (
@@ -309,17 +317,15 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   }
   return (
     <WorkPanel show={shown} label="問答" testid="quiz-console">
-      <div className="next">
-        {startWhy ? <button className="primary next-btn" disabled>{startWhy}</button> : (
-          <>
-            <button className="primary next-btn" disabled={!online || busy} onClick={() => void start()} data-testid="quiz-start">開始問答</button>
-            {picked && <p className="next-note">「{picked.name}」{picked.count} 題，{mode === 'solo' ? '每人用手機作答' : '各桌舉牌作答'}</p>}
-          </>
-        )}
+      <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={picked?.name ?? null} why={startWhy} disabled={!online || busy} onPut={() => void start()}
+        note={picked && <>{picked.count} 題，{mode === 'solo' ? '每人用手機作答' : '各桌舉牌作答'}</>}
+        view={!picked ? null : mode === 'solo' ? { scene: 'quiz', quiz: { game: '', name: picked.name, total: picked.count, step: 0, phase: 'lobby', idx: -1, round: 0 } }
+          : { scene: 'quiz', team: { game: '', name: picked.name, total: picked.count, step: 0, phase: 'lobby', idx: -1, teams: teamSource === 'custom' || (board?.tables ?? 0) < 2 ? teamNames : Array.from({ length: board?.tables ?? 0 }, () => ''), totals: [] } }}>
         {problem}
-      </div>
+      </CueSlot>
       <div className="side stack">
         {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{view.name}」已經結束。</p>}
+        {view?.phase === 'ended' && desk.scene !== 'quiz' && <div className="row"><button disabled={!desk.canPut || drawing} onClick={() => desk.put('quiz')} data-testid="quiz-back">大螢幕換回這場的結果</button></div>}
         {view?.phase === 'ended' && !!view.board?.length && board && <RankPicker view={view} board={board} ready={ready} drawing={drawing} show={(by) => void show(by)} />}
         {board && <QuizAward games={awardGames} epoch={board.epoch} ready={ready} post={post} onFail={awardFail} />}
         {team?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{team.name}」已經結束。</p>}

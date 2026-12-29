@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, EVENT_DATE, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, EVENT_DATE, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openAdmin, openPrize } from './helpers';
 
 // T10：揭曉後得獎者手機 3 秒內顯示中獎與兌獎 QR、報到站掃碼或搜尋後標示已領取、不能重複領取、
 // 中獎清冊與抽獎稽核紀錄匯出（AC-DRW-09、10）。
@@ -63,7 +63,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎 旅遊券/ }).click();
+  await openPrize(draw, /頭獎 旅遊券/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByRole('button', { name: '揭曉' })).toBeVisible();

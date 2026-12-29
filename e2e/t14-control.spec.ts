@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin, openTab } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin, openTab, openPrize, putScene } from './helpers';
 
 // T14：主控權（AC-OFF-07）。兩台電腦（兩個瀏覽器環境）各開一個控台。
 
@@ -32,12 +32,12 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
 
   // 還沒有人開場：場景、抽獎、問答都鎖著，舞台是預設畫面
   await expect(a.getByTestId('control-state')).toHaveAttribute('data-holder', 'none');
-  await expect(a.getByRole('button', { name: '歡迎牆' })).toBeDisabled();
+  await expect(a.getByRole('button', { name: '全黑' })).toBeDisabled();
   await expect(a.getByTestId('control-area')).toHaveJSProperty('disabled', true);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await takeControl(a);
   await expect(a.getByTestId('control-bar')).toHaveCount(0);
-  await a.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(a, '歡迎牆');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
 
   // 第二台電腦（同一個帳號在另一個瀏覽器登入）：只能看
@@ -66,7 +66,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   // 主控開始一輪抽獎（還沒揭曉）；第二台看得到進度
   const draw = a.getByTestId('draw-panel');
   await openTab(a, 'draw'); // 按「歡迎牆」時操作區換到了報到
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByTestId('draw-spinning')).toBeVisible();
@@ -107,13 +107,13 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await a.reload();
   await expect(a.getByTestId('control-state')).toHaveAttribute('data-holder', 'other');
-  await expect(a.getByRole('button', { name: '歡迎牆' })).toBeDisabled();
+  await expect(a.getByRole('button', { name: '全黑' })).toBeDisabled();
 
   // 審查回歸：主控在資料庫換人了，但房間沒收到通知（通知丟了、房間重啟）。
   // 房間每次放行場景切換前都問資料庫：舊主控切不動，而且馬上知道自己不是主控了
   await dbAdmin("update events set control_epoch = control_epoch + 1, control_device_hash = repeat('b', 64), control_at = now() where id = $1", [eventId]);
-  await expect(b.getByRole('button', { name: '歡迎牆' })).toBeEnabled();
-  await b.getByRole('button', { name: '歡迎牆' }).click();
+  await expect(b.getByRole('button', { name: '全黑' })).toBeEnabled();
+  await putScene(b, '歡迎牆');
   await expect(b.getByTestId('control-state')).toHaveAttribute('data-holder', 'other');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await expect(b.getByTestId('console-scene')).toHaveText('待機');
@@ -123,6 +123,6 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   await a.reload();
   await expect(a.getByTestId('console-status')).toHaveText('已連線');
   await expect(stage.getByTestId('offline-mark')).toHaveText('離線');
-  await expect(a.getByTestId('console-offline')).toBeVisible();
+  await expect(a.getByTestId('console-offline')).toHaveCount(1);
   for (const c of [ctxA, ctxB]) await c.close();
 });

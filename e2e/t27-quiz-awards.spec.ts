@@ -55,7 +55,7 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   const main = qc.getByTestId('quiz-main');
   const stage = stagePage.getByTestId('stage-quiz');
   await expect(qc.getByTestId('quiz-award-open')).toHaveCount(0); // 還沒辦過問答，沒有名次可以頒
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await main.click();
   await expect(stage).toHaveAttribute('data-phase', 'open', SLOW);
   await phone.getByTestId('quiz-option').first().click(); // 王小明答對

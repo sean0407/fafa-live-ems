@@ -153,7 +153,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await expect(qc.getByTestId('quiz-pick')).toContainText('暖身題（2 題）');
   // 排行榜選前 10 名（預設前 5 名），後面才看得到 12 位並列
   await qc.getByTestId('quiz-top').selectOption('10');
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'quiz');
   await expect(stagePage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'lobby');
   for (const phone of phones) await expect(phone.getByTestId('attendee-quiz')).toHaveAttribute('data-phase', 'lobby');
@@ -290,7 +290,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await qc.getByTestId('quiz-main').click();
   await expect(stagePage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'ended');
   await expect.poll(async () => (await dbAdmin('select status from quiz_games where event_id = $1', [eventId]))[0]!.status, SLOW).toBe('ended');
-  await expect(qc.getByRole('button', { name: '開始問答' })).toBeVisible();
+  await expect(qc.getByTestId('quiz-start')).toBeEnabled();
 
   // 手機的即時訊息從頭到尾都沒有題目文字
   for (const f of frames) {

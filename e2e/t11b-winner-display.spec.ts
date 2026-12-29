@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, OWN_EVENT } from './helpers';
+import { addAttendee, createEvent, dbAdmin, loginAndCreateOrg, takeControl, openAdmin, OWN_EVENT, openPrize } from './helpers';
 
 // T11b：後台設定舞台上得獎者的顯示格式（AC-DRW-12）；名單字型檢查。
 const shot = async (page: Page, name: string) => { if (process.env.FAFA_SHOT) await page.screenshot({ path: `${process.env.FAFA_SHOT}/${name}.png` }); };
@@ -69,7 +69,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await draw.getByRole('button', { name: '揭曉' }).click();

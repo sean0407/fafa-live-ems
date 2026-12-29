@@ -32,7 +32,7 @@ export function useNextFocus(box: RefObject<HTMLElement | null>, ready: boolean)
       if (held.current) return;
       if (lost(document.activeElement)) {
         const find = (q: string) => box.current?.querySelector<HTMLElement>(q) ?? null;
-        const next = find('[data-focus]:not(:disabled)') ?? find('button.primary:not(:disabled)');
+        const next = find('[data-focus]:not(:disabled)') ?? find('.next button.primary:not(:disabled)');
         if (!next) { if ((tries += 1) >= MAX_TRIES) setTurn(0); return; }
         next.focus({ preventScroll: true });
       }

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { offlineStageBoard, reconcileHref } from '@fafa/core';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { DrawPanel } from './Draw';
+import { CueSlot, useAirNeed } from './Desk';
 import { WorkPanel, type WorkTab } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
 import { syncControl, type SyncResult } from './control-sync';
@@ -198,6 +199,7 @@ function OfflineTeam({ show, call, epoch, changed, onStart, onNext }: { onStart:
   };
   const view = board?.view ?? null;
   const send: TeamSend = async (body) => { if (view) await run('team/command', { game: view.game, step: view.step, epoch, ...body }); };
+  useAirNeed('quiz', view && view.phase !== 'ended' ? 'act' : null);
   const quiz = board?.quizzes.find((z) => z.id === pick) ?? board?.quizzes[0];
   const start = () => {
     if (!quiz) return;
@@ -208,14 +210,13 @@ function OfflineTeam({ show, call, epoch, changed, onStart, onNext }: { onStart:
   const problem = error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-team-error">{error}</p>;
   return (
     <WorkPanel show={show} label="問答" testid="offline-team">
-      {view ? <TeamPanel view={view} ready={!busy} busy={busy} send={send} note={problem} head={heading} /> : (
+      {view ? <><CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={view.name} view={{ scene: 'quiz', team: view }} why="正在進行" onPut={() => undefined} /><TeamPanel testid="offline-team" view={view} ready={!busy} busy={busy} send={send} note={problem} head={heading} /></> : (
         <>
-          <div className="next">
-            {board && board.quizzes.length > 0
-              ? <button className="primary next-btn" disabled={busy} onClick={start} data-testid="offline-team-start">開始舞台模式問答</button>
-              : <button className="primary next-btn" disabled>{board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}</button>}
+          <CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={quiz?.name ?? null} disabled={busy} onPut={start} why={quiz ? null : board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}
+            note={quiz && <>{quiz.questions} 題，各桌舉牌作答</>}
+            view={quiz ? { scene: 'quiz', team: { game: '', name: quiz.name, total: quiz.questions, step: 0, phase: 'lobby', idx: -1, teams: from === 'custom' ? text.split('\n').filter((t) => t.trim()) : board?.tables ?? [], totals: [] } } : null}>
             {problem}
-          </div>
+          </CueSlot>
           <div className="side stack">
             {heading}
             <p className="muted" style={{ margin: 0 }}>離線時只能用舞台模式：題目出在大螢幕，各桌舉牌作答，在這裡勾選答對的隊伍。用手機作答的個人模式需要網路。</p>

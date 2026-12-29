@@ -71,10 +71,9 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
     await expect(html).toHaveAttribute('data-theme', theme);
     await expect(html).toHaveAttribute('data-mode', 'tool');
     await expect(consolePage.locator('body')).toHaveCSS('background-color', BG[theme]);
-    await consolePage.getByRole('button', { name: '歡迎牆' }).click();
-    const pressed = consolePage.locator('.scenes button[aria-pressed="true"]');
-    // 要等到選中的是「歡迎牆」：伺服器回來之前，選中的還是原本那一個
-    await expect(pressed).toHaveText('歡迎牆');
+    await consolePage.getByRole('button', { name: '待機' }).click();
+    const pressed = consolePage.locator('.air-quick button[aria-pressed="true"]');
+    await expect(pressed).toHaveText('待機');
     const nowBg = await consolePage.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
     await expect(pressed).toHaveCSS('background-color',
       `rgb(${parseInt(nowBg.slice(1, 3), 16)}, ${parseInt(nowBg.slice(3, 5), 16)}, ${parseInt(nowBg.slice(5, 7), 16)})`);

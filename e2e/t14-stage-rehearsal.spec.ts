@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin, OWN_EVENT } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin, OWN_EVENT, openPrize, putScene } from './helpers';
 
 // T14：舞台配對（AC-LIV-02）與彩排（AC-LIV-03）。
 
@@ -29,7 +29,7 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
 
   // 另一台電腦：沒有登入，直接開舞台網址
   await openTab(consolePage, 'gear');
@@ -125,7 +125,7 @@ test('舞台配對：另一台電腦顯示 6 碼配對碼 → 控台輸入後才
   await expect(stage.getByTestId('stage-rescue')).not.toHaveAttribute('data-on', 'true');
 
   // 解除配對：那台電腦停止顯示（回到配對畫面，換了一組新的碼）
-  await consolePage.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(consolePage, '歡迎牆');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');
   // 換大螢幕的場景時，操作區會跟著換到用得到的面板：回到設備
   await openTab(consolePage, 'gear');
@@ -184,7 +184,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await expect(stage.getByTestId('rehearsal-mark')).toHaveText('彩排');
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   // 名單上 4 個人都算已報到，所以「要已報到」的獎項抽得到
   await expect(draw.getByTestId('draw-confirm')).toContainText('頭獎');
@@ -203,7 +203,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
     .toEqual([{ clone: 1, real: 0 }]);
   await quiz.getByRole('button', { name: '結束問答' }).click();
   await quiz.getByRole('button', { name: /確定結束/ }).click();
-  await expect(quiz.getByTestId('quiz-start')).toBeVisible();
+  await expect(quiz.getByTestId('quiz-start')).toBeEnabled();
   // 抽獎、黑畫面時也標示彩排；標示不超出畫面
   await expect(stage.getByTestId('rehearsal-mark')).toBeVisible();
   await consolePage.getByRole('button', { name: '全黑', exact: true }).click();

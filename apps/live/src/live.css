@@ -82,33 +82,41 @@
 .board-missing li { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 @media (max-width: 480px) { .board-depts li { grid-template-columns: minmax(0, 1fr) auto; } .board-bar { grid-column: 1 / -1; order: 3; } }
 
-/* ===== 控台：左邊選大螢幕放什麼、中間是舞台縮圖加一顆最大的按鈕（下一步）、右邊是清單 ===== */
+/* ===== 控台：左上是預覽（藍，觀眾看不到）、左下是各環節的設定、右邊是播出區（紅，大螢幕上的） ===== */
 .con { max-width: 1680px; margin: 0 auto; padding: 12px var(--space) var(--space); display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .con > * { margin: 0; }
 .con [hidden] { display: none; }
 .con-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .con-top h1 { margin: 0; font-size: 24px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .con-event { font-size: 17px; font-weight: 600; font-family: var(--f-hei); overflow-wrap: anywhere; min-width: 0; }
-.con-lights { flex: 1 1 auto; }
-/* 手機與平板：標題、狀態、按鈕各佔固定的一列。狀態是一個一個讀到的，先留好位置，才不會每多一個就把下面往下推 */
-@media (max-width: 999px) {
-  .con-top > h1, .con-top > .con-lights { flex: 1 0 100%; }
-  .con-top > h1 { min-height: 1.5em; }
-  .con-lights { min-height: 30px; }
-}
-@media (max-width: 479px) { .con-lights { min-height: 62px; align-content: start; } }
+.con-gap { flex: 1 1 0; }
+/* 一個狀態燈，點開才列細節 */
+.con-lamp { position: relative; }
+.con-lamp > summary { list-style: none; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-weight: 700; white-space: nowrap; }
+.con-lamp > summary::-webkit-details-marker { display: none; }
+.lamp-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: #1c8a4a; box-shadow: 0 0 0 2px #fff; }
+.con-lamp:is([data-k="warn"], [data-k="wait"]) .lamp-dot { background: #e08a00; }
+.con-lamp[data-k="bad"] .lamp-dot { background: #c4121f; }
+.con-lights { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(320px, calc(100vw - 32px)); display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+.con-top > button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+@media (max-width: 999px) { .con-top > h1 { flex: 1 0 100%; min-height: 1.5em; } }
+/* 手機：狀態燈自己一行，字變長時不會把下面往下推 */
+@media (max-width: 480px) { .con-top > .con-lamp { flex: 1 0 100%; } .con-top > .con-gap { display: none; } .con-top > button { flex: 1 1 auto; } }
 .con-alert { justify-content: space-between; }
 .con-alert > span { flex: 1 1 260px; min-width: 0; }
 /* 要備份時：手機上捲到哪裡都看得到 */
 .con-stick { position: sticky; top: 8px; z-index: 5; }
-.con-main { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .con-scenes { min-width: 0; display: grid; gap: 8px; }
-.con-scenes h2 { margin: 0; font-size: 16px; }
-.con-scenes .scenes { grid-template-columns: repeat(auto-fill, minmax(min(100px, 100%), 1fr)); }
-.con-scenes .scenes button { padding-inline: 10px; }
-.con-scenes .scene-images { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); }
-/* 舞台圖片很多時自己捲：不把抽獎的大按鈕推到畫面外（手機露出第三排的上緣，看得出下面還有） */
-.con-scenes .scene-images { max-height: 146px; overflow-y: auto; padding: 4px; margin: -4px; }
+.con-scenes > .muted { font-size: 14px; }
+.air-quick { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); }
+/* 手機：四顆排成兩列兩顆，不會有一顆自己落單 */
+@media (max-width: 480px) { .air-quick:has(> button:nth-of-type(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.draw-sure { display: flex; gap: 8px; align-items: stretch; }
+.draw-sure > .next-btn { flex: 1 1 auto; min-width: 0; }
+.draw-sure > button:last-child { flex: none; }
+.air-quick button { padding-inline: 6px; white-space: nowrap; }
+.air-quick button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+.con-scenes .scene-images { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); max-height: 146px; overflow-y: auto; padding: 4px; margin: -4px; }
 
 /* 出場的清單：一位一列，照後台的順序 */
 .con-intros { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
@@ -136,30 +144,54 @@
 .scene-intro > small { grid-column: 2; font-size: 14px; }
 .scene-intro[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
 
-.work { position: relative; min-width: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); container-type: inline-size; }
+.work { min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.air, .cue, .setup { min-width: 0; border-radius: var(--radius); background: var(--bg); padding: 12px; }
+.air { border: 3px solid #d0121b; display: flex; flex-direction: column; gap: 10px; }
+.cue { border: 3px solid #1f5fa8; display: grid; gap: 10px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.setup { border: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
+.desk-head { margin: 0; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; }
+.desk-head > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-tag { flex: none; padding: 2px 10px; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.desk-tag[data-k="air"] { background: #c4121f; }
+.desk-tag[data-k="cue"] { background: #1f5fa8; }
+.air-act { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.air-slot:empty { display: none; }
+.air-idle { margin: 0; }
+.air-back { justify-content: space-between; }
+.air-back > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.air > .con-scenes { margin-top: auto; }
+/* 停用時不用透明度淡掉：字還是要看得清楚 */
+.air-quick button:disabled { opacity: 1; border-style: dashed; color: var(--muted); }
+.con-scenes .scene-images[hidden] { display: none; }
+/* 位置先留好：內容晚一點才到，不把下面往下推 */
+.cue-slot { min-height: 190px; }
+.cue-body { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.cue-shot { min-width: 0; }
+.cue-shot > .stage-live, .cue-blank { width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: 12px; }
+.cue-side { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.cue-name { font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cue-note { margin: 0; }
+.cue-side > .next-btn { margin-top: auto; }
 .work-tabs { display: flex; gap: 4px; min-width: 0; border-bottom: 2px solid var(--border); }
 .work-tabs button { flex: 1 1 0; min-width: 0; padding: 0; font-weight: 700; white-space: nowrap; }
-@media (max-width: 360px) { .work-tabs { gap: 2px; } }
-/* 離線時有 7 個分頁：最窄的手機排兩排，每一顆都有 44px 寬 */
-@media (max-width: 352px) { .work-tabs:has(> :nth-child(7)) { flex-wrap: wrap; } .work-tabs:has(> :nth-child(7)) button { flex: 1 0 calc(25% - 2px); } }
+@media (max-width: 360px) { .work-tabs { gap: 0; } .setup { padding: 10px 8px; } }
 [data-mode] .con .work-tabs button { border: 0; border-radius: 12px 12px 0 0; background: transparent; }
 [data-mode] .con .work-tabs button[aria-selected="true"] { background: var(--primary); color: var(--primary-text); box-shadow: inset 0 0 0 var(--field-w) var(--primary-edge, transparent); }
 [data-mode]:not([data-theme="roundtable"]) .con .work-tabs button { border-radius: 0; }
 /* 離線進行的面板：外框只給測試與狀態用，版面和線上的面板一樣；備份卡片排在現在的面板下面 */
-.work-off { display: contents; }
+.work-off, .setup > fieldset, .setup > fieldset > fieldset, .panel:not([hidden]) { display: contents; }
 .work-backup { order: 9; margin: 0; min-width: 0; }
 .con-notes { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .con-notes:empty { display: none; }
-.panel { min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .next, .side { min-width: 0; }
 .next { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .side h2 { font-size: 20px; }
 .next-head { gap: 4px 12px; }
 .next-note { flex: 1 1 200px; min-width: 0; margin: 0; }
 /* 一顆最大的按鈕：永遠是下一步 */
-.con button.next-btn, .con .next-pair button.primary, .con button[data-testid="draw-next"].primary { width: 100%; min-height: 68px; padding: 8px 20px; font-family: var(--f-hei); font-size: 26px; font-weight: 700; line-height: 1.2; }
-[data-mode][data-theme="roundtable"] .con button.next-btn, [data-mode][data-theme="roundtable"] .con .next-pair button.primary, [data-mode][data-theme="roundtable"] .con button[data-testid="draw-next"].primary { border-radius: 34px; }
-.con :is(button[data-testid="draw-next"], button.next-named) { display: flex; align-items: center; justify-content: center; gap: 4px 12px; min-width: 0; }
+.con button.next-btn, .con .next-pair button.primary { width: 100%; min-height: 68px; padding: 8px 20px; font-family: var(--f-hei); font-size: 26px; font-weight: 700; line-height: 1.2; }
+[data-mode][data-theme="roundtable"] .con button.next-btn, [data-mode][data-theme="roundtable"] .con .next-pair button.primary { border-radius: 34px; }
+.con button.next-named { display: flex; align-items: center; justify-content: center; gap: 4px 12px; min-width: 0; }
 /* 還不能按的時候，按鈕上寫的是原因：要看得清楚，不用淡掉的字 */
 [data-mode] .con button.next-btn:disabled { opacity: 1; background: transparent; color: var(--muted); border: 2px dashed var(--field, var(--border)); box-shadow: none; font-size: 20px; }
 .next-what { flex: none; }
@@ -183,26 +215,26 @@
 
 @media (min-width: 1000px) {
   .con { padding-inline: 24px; }
-  .con-main { grid-template-columns: 168px minmax(0, 1fr); gap: 20px; }
-  .con-scenes .scenes, .con-scenes .scene-images { grid-template-columns: minmax(0, 1fr); }
-  .con-scenes .scenes button { text-align: left; font-weight: 700; }
-  .con-scenes .scene-image { justify-content: flex-start; }
-  /* 左欄放不下的圖片自己捲，整頁不用捲 */
-  .con-scenes .scene-images { max-height: max(180px, calc(100vh - 536px)); }
-  /* 舞台的大小先算好（畫面矮就縮小，留位置給大按鈕），面板再照同一個尺寸讓出左上角 */
-  .work { --stage-w: min(56cqw, calc((100vh - 340px) * 16 / 9)); display: flex; flex-direction: column; align-items: stretch; gap: 0; }
-  .work-backup { margin-top: 16px; }
-  .work > .stage-mini { position: absolute; top: 0; left: 0; width: max(360px, var(--stage-w)); }
-  .stage-mini-note { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
-  /* 只有一行：名稱太長時縮名稱，紅字的提醒一定看得到 */
-  .stage-mini-note > :is(strong, span):not(.muted, .stage-mini-odd) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .stage-mini-note > .stage-mini-odd { flex: 0 0 auto; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
-  .work-tabs { margin-left: calc(max(360px, var(--stage-w)) + 24px); }
-  .panel { grid-template-columns: max(360px, var(--stage-w)) minmax(0, 1fr); gap: 24px; align-items: start; }
-  .panel > .next { grid-column: 1; margin-top: calc(max(360px, var(--stage-w)) * 9 / 16 + 30px - 46px + 12px); }
-  /* 清單自己捲：清單再長，舞台與大按鈕都留在畫面上 */
+  /* 右邊播出區佔滿兩列；左上預覽、左下設定。設定的清單自己捲，舞台、大按鈕與救場都留在畫面上 */
+  .work { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: calc(100vh - 92px); }
+  /* 名稱很長、說明很多時，只有按鈕下面那一段自己捲：監看畫面、大按鈕、救場都留在畫面上 */
+  .air { grid-column: 2; grid-row: 1 / span 2; max-height: calc(100vh - 92px); box-sizing: border-box; }
+  .air > :not(.air-act) { flex: none; }
+  .air-act { flex: 0 1 auto; min-height: 84px; overflow-y: auto; padding: 4px; margin: -4px; }
+  .cue { grid-column: 1; grid-row: 1; }
+  .setup { grid-column: 1; grid-row: 2; min-height: 330px; }
+  .setup .side { flex: 1 1 0; min-height: 200px; overflow-y: auto; padding: 4px 6px 4px 4px; }
+  .cue-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .cue-body.next { align-content: stretch; }
+  /* 音樂：播放鍵和音量排一排，下面的清單才有位置 */
+  .panel[data-testid="music-panel"] > .next { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px 16px; }
+  .panel[data-testid="music-panel"] > .next > .next-btn { min-height: 56px; font-size: 20px; }
+  .panel[data-testid="music-panel"] > .next > .next-note { grid-column: 1 / -1; }
+  .panel[data-testid="music-panel"] > .side { min-height: 120px; }
   .panel > .side .draw-winners { max-height: none; }
-  .panel > .side { grid-column: 2; margin-top: 12px; max-height: max(420px, calc(100vh - 170px)); overflow-y: auto; padding: 4px 6px 12px 4px; }
+  /* 畫面矮的時候縮小監看畫面，留位置給按鈕 */
+  .air .stage-live { max-width: calc((100vh - 520px) * 16 / 9); min-width: 280px; margin-inline: auto; }
+  .air:has(.scene-images:not([hidden])) .stage-live { max-width: calc((100vh - 640px) * 16 / 9); min-width: 240px; }
 }
 /* 自訂圖片：說明列的小圖＋名稱（最多一行）；場景按鈕前面有小縮圖，看得出是圖片 */
 .stage-mini-image { max-width: 60px; height: 24px; object-fit: contain; }

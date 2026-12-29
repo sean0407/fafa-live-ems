@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin, openPrize } from './helpers';
 
 // T17：整場離線演練（AC-OFF-09）與回線同步（AC-OFF-06）。
 // 2 台報到站離線報到 30 人 → 同步碼 → 控台離線抽 3 個獎（含一次重抽、一次加碼）→ 控台核銷 1 位 → 匯出備份
@@ -171,8 +171,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   // ---- 抽 3 個獎：頭獎（作廢一位後重抽）、二獎、現場加碼 ----
   await openTab(consolePage, 'draw');
   const area = consolePage.getByTestId('offline-area');
-  const draw = area.getByTestId('draw-panel');
-  await consolePage.getByRole('button', { name: '抽獎', exact: true }).click();
+  const draw = consolePage.getByTestId('draw-panel');
   const round = async (start: string) => {
     await draw.getByRole('button', { name: start }).click();
     await draw.getByTestId('draw-confirm').getByRole('button', { name: /^確定/ }).click();
@@ -181,7 +180,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
     await draw.getByRole('button', { name: '揭曉' }).click();
     await expect(draw.getByTestId('draw-result')).toBeVisible();
   };
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   const heard = Number(await sound.getAttribute('data-count'));
   await round('開始抽獎');
   await expect(draw.getByTestId('draw-winners').locator('li')).toHaveCount(2);
@@ -197,7 +196,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await round('開始重抽');
   await expect(draw.getByTestId('draw-winners').locator('li')).toHaveCount(1);
   // 二獎
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /二獎/ }).click();
+  await openPrize(draw, /二獎/);
   await round('開始抽獎');
   await expect(draw.getByTestId('draw-winners').locator('li')).toHaveCount(3);
   // 現場加碼：人人有獎（可以重複中獎），第一位來賓一定中
@@ -230,9 +229,8 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   await expect(backup.getByTestId('offline-backup-count')).toContainText('都已經備份');
 
   // ---- 舞台問答 3 題（紅隊每題都答對）----
-  await consolePage.getByRole('button', { name: '問答', exact: true }).click();
   await openTab(consolePage, 'quiz');
-  const team = area.getByTestId('offline-team');
+  const team = consolePage.getByTestId('offline-team');
   await team.getByTestId('offline-team-custom').check();
   await team.getByTestId('offline-team-names').fill('紅隊\n藍隊');
   await team.getByTestId('offline-team-start').click();

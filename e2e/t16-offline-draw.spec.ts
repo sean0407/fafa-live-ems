@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openTab, openAdmin, openPrize } from './helpers';
 
 // T16：離線抽獎（AC-OFF-05）、離線的舞台模式問答（AC-OFF-08）、備份與控台核銷領獎（AC-OFF-10）。
 
@@ -105,9 +105,9 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(panel().getByTestId('draw-assign-open')).toHaveCount(0);
 
   // ---- 抽獎：選獎項、開始 ----
-  await consolePage.getByRole('button', { name: '抽獎', exact: true }).click();
+  // 選好就播：大螢幕自己換到抽獎
+  await openPrize(panel(), /頭獎/);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'draw');
-  await panel().getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
   // 只算已報到的 4 位
   await expect(panel().getByTestId('draw-ready')).toContainText('符合資格 4');
   await expect(stage.getByTestId('stage-draw')).toContainText('頭獎');
@@ -222,14 +222,13 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(claims.getByTestId('offline-claim-empty')).toBeVisible();
 
   // ---- 舞台模式問答全程離線 ----
-  await consolePage.getByRole('button', { name: '問答', exact: true }).click();
-  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'quiz');
   await openTab(consolePage, 'quiz');
   const team = consolePage.getByTestId('offline-team');
   await team.getByTestId('offline-team-custom').check();
   await team.getByTestId('offline-team-names').fill('紅隊\n藍隊');
   await team.getByTestId('offline-team-start').click();
   await expect(team.getByTestId('team-now')).toHaveAttribute('data-phase', 'lobby');
+  await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'quiz');
   await expect(stage.getByTestId('stage-team')).toBeVisible();
   await team.getByTestId('team-main').click();
   await expect(team.getByTestId('team-question')).toHaveText('公司成立於哪一年？');
@@ -272,7 +271,7 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   await expect(consolePage.getByTestId('offline-card').getByTestId('offline-saved')).toContainText('名單 6 人', { timeout: 20_000 });
   // 切離線前先在線上抽一位：切過去之後，領獎清單要等離線資料重新下載完才有他（審查回歸：下載完清單要自己更新）
   const online = consolePage.getByTestId('draw-panel');
-  await online.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(online, /頭獎/);
   await online.getByRole('button', { name: '開始抽獎' }).click();
   await online.getByTestId('draw-confirm').getByRole('button', { name: '確定開始' }).click();
   await online.getByRole('button', { name: '揭曉' }).click();
@@ -290,15 +289,13 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   const second = await context.newPage();
   await second.goto(`/live/console/${eventId}`);
   await expect(second.getByTestId('offline-area')).toHaveAttribute('data-records', '0');
-  await consolePage.getByRole('button', { name: '抽獎', exact: true }).click();
-  await openTab(consolePage, 'draw');
-  await area.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
-  await area.getByRole('button', { name: '開始抽獎' }).click();
-  await area.getByTestId('draw-confirm').getByRole('button', { name: '確定開始' }).click();
+  await openPrize(consolePage, /頭獎/);
+  await consolePage.getByRole('button', { name: '開始抽獎' }).click();
+  await consolePage.getByTestId('draw-confirm').getByRole('button', { name: '確定開始' }).click();
   await expect(area).toHaveAttribute('data-records', '1');
   // 另一個視窗跟上了：看到還沒揭曉的那一輪
   await expect(second.getByTestId('offline-area')).toHaveAttribute('data-records', '1');
-  await expect(second.getByTestId('offline-area').getByTestId('draw-spinning')).toBeVisible();
+  await expect(second.getByTestId('draw-spinning')).toBeVisible();
   await expect(stage.getByTestId('stage-draw')).toBeVisible();
   await expect(stage.getByTestId('offline-mark')).toBeVisible();
 

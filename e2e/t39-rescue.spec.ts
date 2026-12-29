@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, fakeIntro, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openTab } from './helpers';
+import { expectMobileLayoutOk, openTab, putScene, openImages } from './helpers';
 
 // 救場畫面（T39）：控台與舞台都不用後端，房間由 fake-console.ts 假裝（控台、舞台各有各的假房間）。
 // 真的房間與配對由 t14-stage-rehearsal、t14-offline 對著伺服器測。設 SHOTS=資料夾 會存截圖。
@@ -38,7 +38,7 @@ const wake = async (page: Page) => { await page.mouse.move(600, 300); await page
 
 test('控台：按救場換成救場畫面，再按一次回到原本的場景；只能看的控台按不動（AC-RES-01）', async ({ context }) => {
   const { page, fake, button } = await openConsole(context);
-  await page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(page, '歡迎牆');
   await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
   await button.click();
   await expect(page.getByTestId('console-scene')).toHaveText('救場');
@@ -73,7 +73,7 @@ test('控台斷線、還沒切離線：救場按得動，同一台電腦還連�
   await expect(s.scene).toHaveAttribute('data-scene', 'welcome');
   c.fake.drop();
   await expect(c.page.getByTestId('console-status')).not.toHaveText('已連線');
-  await expect(c.page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' })).toBeDisabled();
+  await expect(c.page.locator('.con-scenes').getByRole('button', { name: '全黑' })).toBeDisabled();
   await c.button.click();
   await expect(c.button).toHaveText('收起救場');
   await expect(s.scene).toHaveAttribute('data-scene', 'hold');
@@ -298,6 +298,7 @@ test('審查回歸：連線看起來還在、其實送不到時，按救場也�
 
 test('審查回歸：原本那張圖片在救場時被刪掉，收起就回到待機，不會卡住', async ({ context }) => {
   const { page, fake, button } = await openConsole(context, { images: 1 });
+  await openImages(page);
   await page.getByTestId('scene-image').click();
   await expect.poll(() => fake.heard).toEqual(['image']);
   await button.click();
@@ -383,8 +384,8 @@ test('交叉審查回歸：斷線時按的救場，主控換過手就不補送�
   await card.getByTestId('offline-enter').click();
   await card.getByText(/全部名單都算已到/).click();
   await card.getByTestId('offline-confirm').click();
-  await expect(a.page.getByTestId('console-offline')).toBeVisible();
-  await a.page.locator('.con-scenes').getByRole('button', { name: '歡迎牆' }).click();
+  await expect(a.page.getByTestId('console-offline')).toHaveCount(1);
+  await putScene(a.page, '歡迎牆');
   await a.button.click();
   await expect(a.button).toHaveText('收起救場');
   a.fake.back();
@@ -416,7 +417,7 @@ test('審查回歸：離線問答出題、公布、計分都不會收掉救場�
   await card.getByTestId('offline-enter').click();
   await card.getByText(/全部名單都算已到/).click();
   await card.getByTestId('offline-confirm').click();
-  await expect(page.getByTestId('console-offline')).toBeVisible();
+  await expect(page.getByTestId('console-offline')).toHaveCount(1);
   await openTab(page, 'quiz');
   const team = page.getByTestId('offline-team');
   await team.getByTestId('offline-team-custom').check();
@@ -430,7 +431,7 @@ test('審查回歸：離線問答出題、公布、計分都不會收掉救場�
   };
   // 停在別的畫面：出題就換回問答；全黑是操作的人自己蓋的，不掀開
   const scenes = page.locator('.con-scenes');
-  await scenes.getByRole('button', { name: '歡迎牆' }).click();
+  await putScene(page, '歡迎牆');
   await openTab(page, 'quiz');
   await next('question');
   await expect(scene).toHaveText('問答');

@@ -54,6 +54,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   const link = (await page.getByTestId('personal-link').first().getAttribute('href'))!;
   // 開著控台再新增：不必重新整理就看得到
   const { consolePage, stage } = await openLive(organizer, page);
+  await openTab(consolePage, 'intro');
   await expect(consolePage.getByTestId('intro-next')).toHaveText('還沒有出場頁');
   await add(page, { kind: '主持人', name: '陳大文' });
   await add(page, { kind: '貴賓', name: '林美華', title: '總經理', line: '感謝大家這一年的努力', photo: portrait(230, 190, 90) });
@@ -72,7 +73,9 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
 
   // 只填名稱：沒有照片的空洞，用身分當小字
   const next = consolePage.getByTestId('intro-next');
-  await expect(next).toHaveText('第一位陳大文');
+  const cued = consolePage.getByTestId('cue-name');
+  await openTab(consolePage, 'intro');
+  await expect(cued).toHaveText('陳大文');
   await next.click();
   await expect(panel(stage)).toContainText('陳大文');
   await expect(panel(stage)).toContainText('主持人');
@@ -100,7 +103,8 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(panel(stage)).toContainText('開場熱舞');
 
   // 有照片的那一頁：按下去到照片和名字都在，不超過 1 秒（兩個視窗在同一台電腦，時鐘相同）
-  await expect(next).toHaveText('下一位林美華');
+  await expect(cued).toHaveText('林美華');
+  await expect(next).toBeEnabled();
   const shown = stage.evaluate(() => new Promise<{ at: number; seen: string[] }>((resolve, reject) => {
     const until = Date.now() + 10_000;
     const seen: string[] = [];
@@ -131,13 +135,17 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(quick.getByAltText('選好的照片')).toBeVisible();
   await quick.getByRole('button', { name: '新增', exact: true }).click();
   await expect(names).toHaveText(['陳大文', '勁舞社', '林美華', '臨時嘉賓']);
-  await expect(next).toHaveText('下一位臨時嘉賓');
+  await expect(cued).toHaveText('臨時嘉賓');
   await next.click();
   await expect(panel(stage)).toContainText('臨時嘉賓');
   await expect.poll(() => photoReady(stage)).toBe(true);
+  // 點清單只換預覽，按播出才上大螢幕
   await consolePage.getByTestId('scene-intro').nth(2).click();
+  await expect(cued).toHaveText('林美華');
+  await expect(panel(stage)).toContainText('臨時嘉賓');
+  await next.click();
   await expect(panel(stage)).toContainText('林美華');
-  await expect(next).toHaveText('下一位臨時嘉賓');
+  await expect(cued).toHaveText('臨時嘉賓');
 
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'intro');
   await expect(phonePage.getByTestId('attendee-scene')).toHaveText('請看大螢幕。');
@@ -151,7 +159,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await consolePage.reload();
   await expect(consolePage.getByTestId('console-scene')).toHaveText('林美華');
   await openTab(consolePage, 'intro');
-  await expect(consolePage.getByTestId('intro-next')).toHaveText('下一位臨時嘉賓');
+  await expect(cued).toHaveText('臨時嘉賓');
 
   // 只有主控能換；舞台的憑證、不存在的、格式不對的都不行
   const ids = (await dbAdmin('select id from intros where event_id = $1 order by position', [eventId])).map((r) => r.id as string);
@@ -160,7 +168,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   { eventId, token: await accessToken(page), role, device });
   const mine = await consolePage.evaluate(() => localStorage.getItem('fafa-device')!);
   const path = `/ws/r/${eventId}`;
-  expect(await talk(page, path, await tokenOf('console', 'some-other-device-0001'), [{ t: 'scene', s: 'intro', i: ids[0] }])).toEqual(['welcome', 'control', 'scene']);
+  expect((await talk(page, path, await tokenOf('console', 'some-other-device-0001'), [{ t: 'scene', s: 'intro', i: ids[0] }])).filter((t) => t !== 'checkin.count')).toEqual(['welcome', 'control', 'scene']);
   expect((await talk(page, path, await tokenOf('stage'), [{ t: 'scene', s: 'intro', i: ids[0] }])).at(-1)).toBe('error:forbidden');
   for (const i of [undefined, 'nope', `${ids[0]}x`]) expect((await talk(page, path, await tokenOf('console', mine), [{ t: 'scene', s: 'intro', i }])).at(-1), String(i)).toBe('error:bad_message');
   await expect(panel(stage)).toContainText('林美華');

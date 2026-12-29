@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, openTab, openAdmin } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, openTab, openAdmin, openPrize, putScene } from './helpers';
 
 // 領獎說明（AC-DRW-13）、每個獎項的自動揭曉、舞台的作答進度條。
 
@@ -38,7 +38,7 @@ async function openConsole(context: BrowserContext, page: Page): Promise<{ conso
 /** 選獎項、開始抽（按到「確定開始」為止）。 */
 async function start(consolePage: Page, prize: RegExp): Promise<void> {
   const draw = consolePage.getByTestId('draw-panel');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: prize }).click();
+  await openPrize(draw, prize);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await draw.getByRole('button', { name: '確定開始' }).click();
   await expect(draw.getByTestId('draw-spinning')).toBeVisible();
@@ -110,7 +110,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   await expect(phone.getByTestId('attendee-scene')).toHaveAttribute('data-scene', /.+/);
 
   const { consolePage, stage } = await openConsole(organizer, page);
-  await consolePage.getByRole('button', { name: '抽獎規則', exact: true }).click();
+  await putScene(consolePage, '抽獎規則');
   await expect(stage.getByTestId('rules-list').locator('li').last()).toHaveText(NOTE);
 
   // ---- 第 1 輪：不按，3 秒後自己揭曉，而且只送一次 ----
@@ -118,7 +118,7 @@ test('後台寫領獎說明、設自動揭曉 → 舞台規則與得獎者手機
   consolePage.on('request', (r) => { if (r.url().endsWith('/draw/reveal')) sent.push(r.url()); });
   const draw = consolePage.getByTestId('draw-panel');
   const auto = draw.getByTestId('draw-auto');
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await expect(draw.getByTestId('draw-confirm')).toContainText('開始後 3 秒會自動揭曉。');
   await draw.getByRole('button', { name: '確定開始' }).click();
@@ -295,7 +295,7 @@ test('自動揭曉（審查回歸）：等資料庫鎖的時間不算進倒數�
   test.setTimeout(120_000);
   const { context, page, eventId, stage, draw, marked } = await edge(browser);
   // 開始抽的時候資料庫的抽獎鎖被別人拿著 5 秒：畫面開始轉之後還是完整的 3 秒才揭曉
-  await draw.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ }).click();
+  await openPrize(draw, /頭獎/);
   await draw.getByRole('button', { name: '開始抽獎' }).click();
   await expect(draw.getByTestId('draw-confirm')).toBeVisible();
   const locked = dbAdmin("select pg_advisory_xact_lock(hashtextextended('fafa:draw:' || $1::text, 0)), pg_sleep(5), clock_timestamp() as free", [eventId]);
@@ -444,7 +444,7 @@ test('離線抽獎也會自動揭曉：重新整理後接著倒數，時間到�
   await expect(consolePage.getByTestId('console-offline')).toHaveText('離線');
   await expect(consolePage.getByTestId('offline-area')).toBeVisible();
 
-  await consolePage.getByRole('button', { name: '抽獎規則', exact: true }).click();
+  await putScene(consolePage, '抽獎規則');
   await expect(stage.getByTestId('rules-list').locator('li').last()).toHaveText(NOTE);
 
   await openTab(consolePage, 'draw');
@@ -490,7 +490,7 @@ test('舞台的作答進度條：分母是連著的手機數，隨作答往前�
   }
   await openTab(consolePage, 'quiz');
   const qc = consolePage.getByTestId('quiz-console');
-  await qc.getByRole('button', { name: '開始問答' }).click();
+  await qc.getByTestId('quiz-start').click();
   await expect(stage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'lobby');
   // 每一支都真的連上了（收到問答開始的通知）才出題
   for (const phone of phones) await expect(phone.getByTestId('attendee-quiz')).toHaveAttribute('data-phase', 'lobby');

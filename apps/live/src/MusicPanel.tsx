@@ -65,7 +65,7 @@ export function MusicPanel({ filming, songs, shelf, show, settings, state, at, p
   return (
     <WorkPanel show={show} label="音樂" testid="music-panel">
       <div className="next">
-        <button className="primary next-btn next-named" data-testid="music-play" disabled={disabled} onClick={() => put({ ...state, on: !state.on })}>
+        <button className="next-btn next-named" data-testid="music-play" disabled={disabled} onClick={() => put({ ...state, on: !state.on })}>
           <span className="next-what">{state.on ? '暫停' : '播放'}</span><span className="next-name" data-testid="music-now">{now ? trackName(now, songs) : '還沒選曲子'}</span>
         </button>
         <Volume vol={state.vol} disabled={disabled} put={(vol) => put({ ...state, vol })} />
