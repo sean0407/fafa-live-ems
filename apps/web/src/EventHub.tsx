@@ -67,7 +67,7 @@ function core(f: ReadyFacts, left: number): { big: string; small?: string } {
   return f.rehearsed ? { big: '可以開場' } : { big: '準備好了', small: '先彩排一次，正式那天就不慌' };
 }
 
-function ConsoleState({ facts, rehearsing }: { facts: ReadyFacts; rehearsing: boolean }) {
+function ConsoleState({ facts, rehearsing = false }: { facts: ReadyFacts; rehearsing?: boolean }) {
   const at = rehearsing ? facts.rehearsalConsole : facts.console;
   const open = facts.status !== 'draft' && facts.status !== 'ended' && facts.status !== 'readonly';
   const text = at === 'on' ? `${rehearsing ? '彩排' : ''}控台使用中` : at === 'away' && open ? '主控的電腦沒連著' : null;
@@ -130,7 +130,8 @@ export function EventOverview({ id, look, clone, rehearsal, onSeat, onWinners, o
         {error && !facts && <button onClick={() => void load()}>再試一次</button>}
         {over && <button onClick={onWinners}>看得獎清冊</button>}
         {/* 有人在用控台時先說：免得兩個人各開一台，不知道哪一台在主控 */}
-        {facts && <ConsoleState facts={facts} rehearsing={!!rehearsal && facts.status === 'draft'} />}
+        {facts && <ConsoleState facts={facts} />}
+        {facts && rehearsal && facts.status === 'draft' && <ConsoleState facts={facts} rehearsing />}
         {/* 下一步放第一顆；開啟控台一直都在 */}
         {now === 'prepare' && first && <button data-testid="next-step" onClick={() => onSeat(first)}>下一步：{SEATS[first].act}</button>}
         {now === 'rehearse' && !rehearsal && <button data-testid="next-step" onClick={() => onSeat('rehearsal')}>下一步：去彩排</button>}

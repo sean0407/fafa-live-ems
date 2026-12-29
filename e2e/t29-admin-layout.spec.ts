@@ -65,8 +65,10 @@ test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場�
   const all = { people: 120, prizes: 5, stations: 2 };
   for (const [name, o, states, texts, next, use] of [
     ['new', { self: 'off' }, 'now todo todo', ['還差 3 件', '還沒彩排', '還沒開場'], '下一步：放進名單', null],
-    ['ready', all, 'done now todo', ['準備好了', '還沒彩排', '還沒開場'], '下一步：去彩排', null],
-    ['rehearsing', { ...all, rehearsing: true, rehearsed: true, console: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '彩排控台使用中'],
+    ['ready', { ...all, console: 'on' }, 'done now todo', ['準備好了', '還沒彩排', '還沒開場'], '下一步：去彩排', '控台使用中'],
+    // 彩排的同時，正式的那一台也有人開著：兩個都要說
+    ['both', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '控台使用中,彩排控台使用中'],
+    ['rehearsing', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'off' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '彩排控台使用中'],
     ['rehearsed', { ...all, rehearsed: true, console: 'away' }, 'done done now', ['準備好了', '彩排過了', '還沒開場'], null, null],
     ['open', { ...all, rehearsed: true, status: 'checkin_open', console: 'on' }, 'done done now', ['準備好了', '彩排過了', '進行中'], null, '控台使用中'],
     ['away', { ...all, status: 'checkin_open', console: 'away' }, 'done todo now', ['準備好了', '沒有彩排', '進行中'], null, '主控的電腦沒連著'],
@@ -79,16 +81,17 @@ test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場�
     for (const [i, t] of texts.entries()) await expect(steps.nth(i), name).toContainText(t);
     await expect(page.getByTestId('next-step'), name).toHaveCount(next ? 1 : 0);
     if (next) await expect(page.getByTestId('next-step')).toHaveText(next);
-    await expect(page.getByTestId('console-use'), name).toHaveCount(use ? 1 : 0);
-    if (use) await expect(page.getByTestId('console-use')).toHaveText(use);
+    await expect(page.getByTestId('console-use'), name).toHaveText(use ? use.split(',') : []);
     if (name === 'rehearsing') await expect(page.getByRole('link', { name: '開啟彩排控台' })).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `${name} 不用捲`).toBe(true);
     await shot(page, `steps-${name}`);
     // 視窗矮（筆電加上瀏覽器工具列）：可以捲，但桌子不能縮成一團
-    await page.setViewportSize({ width: 1366, height: 620 });
-    expect((await page.getByTestId('overview').boundingBox())!.width, `${name} 矮視窗`).toBeGreaterThanOrEqual(360);
-    // 中間的字和按鈕都在主桌裡面，沒有被切掉
-    expect(await page.locator('.hub-core').evaluate((core) => { const c = core.getBoundingClientRect(); return [...core.children].filter((x) => { const r = x.getBoundingClientRect(); return r.top < c.top + 4 || r.bottom > c.bottom - 4 || r.left < c.left || r.right > c.right; }).length; }), `${name} 主桌放得下`).toBe(0);
+    for (const height of [700, 660, 620]) {
+      await page.setViewportSize({ width: 1366, height });
+      expect((await page.getByTestId('overview').boundingBox())!.width, `${name} 高 ${height}`).toBeGreaterThanOrEqual(360);
+      // 中間的字和按鈕都在主桌裡面，沒有被切掉
+      expect(await page.locator('.hub-core').evaluate((core) => { const c = core.getBoundingClientRect(); return [...core.children].filter((x) => { const r = x.getBoundingClientRect(); return r.top < c.top + 4 || r.bottom > c.bottom - 4 || r.left < c.left || r.right > c.right; }).length; }), `${name} 主桌放得下，高 ${height}`).toBe(0);
+    }
     await shot(page, `steps-${name}-low`);
     for (const width of [320, 375]) { await page.setViewportSize({ width, height: 700 }); await expectMobileLayoutOk(page); await shot(page, `steps-${name}-${width}`); }
     if (name === 'ready') { await page.getByTestId('step-rehearse').getByRole('button').click(); await expect(page.getByTestId('rehearsal-panel')).toBeVisible(); }

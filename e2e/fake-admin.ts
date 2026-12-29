@@ -49,7 +49,7 @@ export interface FakeAdminOptions {
   /** 揭曉過幾位得獎者（每三位一位已領、每五位一位作廢） */
   winners?: number;
   /** 主控的電腦連著沒有（正在彩排時是彩排控台的） */
-  console?: 'off' | 'on' | 'away' | 'unknown';
+  console?: 'off' | 'on' | 'away' | 'unknown'; /** 彩排時正式的那一台；沒寫就和 console 一樣 */ realConsole?: 'off' | 'on';
   /** 已經上傳背景圖 */
   bg?: string;
   /** 歡迎牆與座位圖已經設好 */
@@ -90,7 +90,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       attendees: Array.from({ length: Math.min(people, 200) }, (_, i) => ({ id: `a${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', table: `${i % 20}`, category: 'employee', source: 'import', hasVerifyCode: false, link: `https://example.test/a/ABCD2345#t=${i}` })),
     }),
     '/ready': () => ({
-      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: !!o.rehearsing, rehearsed: !!o.rehearsed, console: o.console ?? 'off', rehearsalConsole: o.rehearsing ? o.console ?? 'off' : null, purged: !!o.purged, reconcile: o.open ?? 0,
+      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: !!o.rehearsing, rehearsed: !!o.rehearsed, console: o.realConsole ?? o.console ?? 'off', rehearsalConsole: o.rehearsing ? o.console ?? 'off' : null, purged: !!o.purged, reconcile: o.open ?? 0,
     }),
     '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
     '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),

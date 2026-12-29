@@ -125,7 +125,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
       case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status: 'checkin', at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
-      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
+      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline }; // 和真的伺服器一樣，不帶彩排與原本是哪一場
       // 離線備援：名單、獎項存到這台（控台自己接手抽獎），圖片都沒有
       case 'offline/pack': return {
         v: 1, at: new Date().toISOString(),

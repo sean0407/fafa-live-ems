@@ -59,6 +59,8 @@ async function noWinnerYet(page: Page, name: string) {
     for (const x of copy.querySelectorAll('.stage-live, [data-testid="board-missing"]')) x.remove();
     return copy.textContent ?? '';
   });
+  // 縮圖裡輪播名字可以，但不能已經畫成得獎者
+  await expect(page.locator('.air .stage-live [data-testid="stage-draw"][data-phase="revealed"]')).toHaveCount(0);
   expect(text).toContain('揭曉');
   expect(text).not.toContain(name);
 }

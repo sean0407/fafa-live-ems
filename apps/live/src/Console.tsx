@@ -276,7 +276,9 @@ export function Console({ eventId }: { eventId: string }) {
     setControlBusy(true);
     setControlError('');
     try {
-      setControl(await livePost<Control>(eventId, 'control/take', expect === null ? {} : { expect }, getToken.current()));
+      // 接手的回應沒有「是不是彩排、是哪一場的」：留著原本知道的
+      const took = await livePost<Control>(eventId, 'control/take', expect === null ? {} : { expect }, getToken.current());
+      setControl((c) => ({ ...c, ...took }));
       setTakeover(null);
     } catch (e) {
       setControlError((e as Error).message);
@@ -797,8 +799,10 @@ export function Console({ eventId }: { eventId: string }) {
   const canPut = mine && !offBusy && !refusedNow && (status === 'online' ? confirmed : !!offline);
   // 抽獎轉動中、問答作答中要換大螢幕：先問一次，怕手滑（救場不問）
   const [asking, setAsking] = useState<{ scene: Scene; image: string | null; go: () => void; key: string } | null>(null);
+  /** 有一題還在作答（不管大螢幕現在放什麼） */
+  const answering = shownTeam ? shownTeam.phase === 'question' : !offlineHere && (quiz?.phase === 'open' || quiz?.phase === 'closing');
   const midway = draw?.phase === 'spinning' && scene === 'draw' ? '抽獎還在轉動'
-    : scene === 'quiz' && (shownTeam ? shownTeam.phase === 'question' : !offlineHere && (quiz?.phase === 'open' || quiz?.phase === 'closing')) ? '問答還在作答' : null;
+    : scene === 'quiz' && answering ? '問答還在作答' : null;
   useEffect(() => { if (!midway) setAsking(null); }, [midway]);
   /** 已經答應要換了：接下來那個動作裡不再問第二次 */
   const agreed = useRef(false);
@@ -915,8 +919,8 @@ export function Console({ eventId }: { eventId: string }) {
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-wait={(waiting && tab !== 'gear') || undefined}>
-      {!fatal && <ConsolePlace rehearsal={rehearsal} known={rehearsal || control !== null || eventLook.settled} home={`/app/${adminHash({ id: control?.of ?? eventId, tab: 'home' })}`} online={status === 'online'}
-        busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : midway ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : null} />}
+      {!fatal && <ConsolePlace rehearsal={rehearsal} known={rehearsal || control !== null || eventLook.loaded} home={`/app/${adminHash({ id: control?.of ?? eventId, tab: 'home' })}`} online={status === 'online'} offline={!!offline}
+        busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : null} />}
       <header className="con-top" data-testid="console-top">
         <h1>控台{eventLook.name && <span className="con-event" title={eventLook.name}>{eventLook.name}</span>}</h1>
         <details className="con-lamp" data-testid="console-lamp" data-k={lamp.k}>
