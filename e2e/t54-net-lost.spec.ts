@@ -177,6 +177,13 @@ test('S8：網路沒斷過、只是自己切成離線，不說「網路回來了
   await page.clock.fastForward(5_000);
   await expect(page.getByTestId('offline-hold')).toBeVisible();
   await expect(page.getByTestId('net-back')).toHaveCount(0);
+  // 重新整理（連線一開始也不是「已連線」）：網路沒斷過，照樣不說
+  await page.reload();
+  await expect(page.getByTestId('offline-hold')).toBeVisible();
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  await page.clock.fastForward(5_000);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('net-back')).toHaveCount(0);
 });
 
 for (const width of [1366, 320]) {
@@ -206,3 +213,45 @@ for (const width of [1366, 320]) {
     await expect(page.getByTestId('draw-next')).toBeEnabled();
   });
 }
+
+test('審查回歸：補傳失敗後網路又斷，說明和匯出都還在；主控換到別台，照樣匯得出來', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  const fake = await open(page);
+  await lose(page, fake);
+  await page.getByTestId('net-source').selectOption('all');
+  await page.getByTestId('net-go').click();
+  await expect(async () => { await page.clock.fastForward(2_000); await expect(page.getByTestId('offline-area')).toBeAttached({ timeout: 300 }); }).toPass({ timeout: 15_000 });
+  await offlineRound(page);
+  await expect(page.getByTestId('draw-panel').getByTestId('draw-winners')).toBeVisible();
+  Object.assign(fake.room, { syncError: '伺服器正忙。', seized: true });
+  await regain(page, fake);
+  const note = page.getByTestId('offline-unsynced');
+  await expect(async () => { await page.clock.fastForward(1_500); await expect(note).toContainText('補傳沒有成功', { timeout: 300 }); }).toPass({ timeout: 15_000 });
+  await expect(page.getByTestId('control-takeover')).toBeVisible();
+  fake.room.down = true;
+  fake.drop();
+  await expect(page.getByTestId('offline-sync-retry')).toBeDisabled();
+  await expect(note).toContainText('連上網路後會自動再試');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('offline-sync-backup').click()]);
+  expect(file.suggestedFilename()).toMatch(/^fafa-control-rescue-/);
+  await expect(page.getByTestId('offline-sync-saved')).toContainText('不能直接匯入');
+  await expectMobileLayoutOk(page);
+  await shot(page, 's9-other-375');
+});
+
+test('審查回歸：離線狀態存不進這台電腦，要說沒切成，不能按了沒反應', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const fake = await open(page);
+  await lose(page, fake);
+  await page.evaluate(() => { const real = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (v: unknown, k?: IDBValidKey) { if (JSON.stringify(v).includes('"reported":')) throw new DOMException('滿了', 'QuotaExceededError'); return k === undefined ? real.call(this, v) : real.call(this, v, k); }; });
+  await page.getByTestId('net-go').click();
+  await expect(async () => { await page.clock.fastForward(2_000); await expect(page.getByTestId('console-off-alert').getByText('存不下離線狀態')).toBeVisible({ timeout: 300 }); }).toPass({ timeout: 15_000 });
+  await expect(page.getByTestId('net-go')).toBeEnabled();
+  await expectMobileLayoutOk(page);
+});
+
+test('審查回歸：沒有活動資料，「設備」的切換離線也按不動', async ({ page }) => {
+  await open(page, {}, false);
+  await openTab(page, 'gear');
+  await expect(page.getByTestId('offline-enter')).toBeDisabled();
+});

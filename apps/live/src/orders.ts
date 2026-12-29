@@ -61,16 +61,22 @@ export async function sendOrders(eventId: string, orders: LocalOrders): Promise<
   };
   for (const of of allOrders(orders)) {
     const o = get(orders, of)!;
+    let read = o.was;
     if (o.now) { left = put(left, of, o); continue; }
     try {
       if (typeof of === 'string') {
         const now = (await hostPost<Record<typeof of, { id: string }[]>>(`${base}/${of}`, undefined, 'GET'))[of];
+        read = now.map((x) => x.id);
         await send(of, now, (to) => hostPost(`${base}/${of}/order`, { ids: to.map((x) => x.id), was: now.map((x) => x.id) }, 'PUT'));
       } else {
         const bank = (await getBanks(eventId)).find((z) => z.id === of.quiz);
         if (bank) await send(of, bank.questions.map((q) => ({ ...q, id: q.id ?? '' })), (to) => putBank(eventId, bank, to as BankQuestion[]));
       }
-    } catch (e) { if (!hopeless(e)) left = put(left, of, o); }
+    } catch (e) {
+      if (hopeless(e)) continue;
+      // 讀完到寫入之間別人剛換過：記下這次看到的完整順序，下一次一比就知道換過，會問人，不會默默蓋掉
+      left = put(left, of, (e as { code?: string }).code === 'sort_changed' ? { ...o, was: read } : o);
+    }
   }
   return left;
 }

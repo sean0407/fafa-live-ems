@@ -23,6 +23,8 @@ export interface DeskState {
   scene: Scene | null;
   /** 現在能不能換大螢幕的畫面 */
   canPut: boolean;
+  /** 按鈕全部變灰時的原因（例如網路斷了） */
+  hold?: string | null;
   put: (scene: Scene, image?: string | null) => void;
   render: (view: CueView | null) => ReactNode;
   need: (tab: AirOwner, need: AirNeed) => void;
@@ -83,6 +85,7 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
         {why
           ? <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled>{why}</button>
           : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled={disabled || just} onClick={go}>播出這一項 →</button>}
+        {desk.hold && <p className="muted cue-note" role="status" data-testid="cue-hold">{desk.hold}</p>}
         {children}
       </div>
       </div>

@@ -331,3 +331,11 @@ export function backupDue(snap: EngineSnapshot): { count: number; round: boolean
   return { count: fresh.length, round: fresh.some((r) => r.kind === 'reveal' || r.kind === 'cancel') };
 }
 export type { ClaimRow };
+
+/** 這台已經沒有活動資料（主控換到別台時會清掉），離線紀錄還在：把每一列原樣匯出，交給人處理 */
+export async function rawBackup(eventId: string): Promise<{ text: string; name: string; count: number; seq: number; rescue: boolean }> {
+  const { raw, meta } = await loadControl(eventId);
+  if (raw.length === 0) throw new Error('這台電腦上沒有離線紀錄。');
+  const made = new Date().toISOString();
+  return { text: JSON.stringify({ v: 1, kind: 'fafa-control-rescue', event: eventId, code: null, made, meta, rows: raw }), name: `fafa-control-rescue-${made.slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}.json`, count: raw.length, seq: 0, rescue: true };
+}

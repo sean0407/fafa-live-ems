@@ -220,7 +220,7 @@ test('揭曉 → 得獎者手機 3 秒內出現中獎與兌獎 QR → 報到站�
 
   // 已經領取的不能作廢：控台會說明原因
   await draw.getByTestId('draw-winners').getByRole('button', { name: '作廢' }).first().click();
-  await draw.getByRole('button', { name: '確定作廢' }).click();
+  await draw.getByRole('button', { name: /^只作廢/ }).click();
   await expect(draw.getByTestId('draw-void-error')).toContainText('已經領獎了');
   expect(await dbAdmin('select 1 as x from winner_actions where event_id = $1', [eventId])).toEqual([]);
 

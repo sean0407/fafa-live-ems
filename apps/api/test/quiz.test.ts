@@ -396,7 +396,7 @@ describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
       const body = { game, epoch: 0, fixed: 1, rev: 'r1', rest: [Q1] };
       const ask = async (tk: string, more: object = {}) => { const r = await live(ev.id, path, { ...body, ...more }, tk); return [r.status, r.json.code]; };
       for (const tk of [await sign({ r: 'stage' }), await sign({ e: elsewhere.id }), await sign({ u: other.user.id })]) expect([401, 403, 404]).toContain((await ask(tk))[0]);
-      expect(await ask(await sign({ d: 'device-other-000001' }))).toEqual([409, 'control_lost']);
+      expect(await ask(await sign({ d: 'device-other-000001' }))).toEqual([409, 'not_holder']);
       expect(await ask(await sign({}), { epoch: 3 })).toEqual([409, 'control_lost']);
     }
     expect(quizzes.edits).toEqual([]);

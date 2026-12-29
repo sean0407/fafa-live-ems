@@ -252,13 +252,16 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
     void run();
   };
   /** 作廢一位已經揭曉的得獎者。 */
-  const voidWinner = async (winner: string, reason: string, returnToPool: boolean) => {
+  /** 作廢成功後要準備重抽的獎：等這次送完（busy 放開）再送 */
+  const [redrawNext, setRedrawNext] = useState<string | null>(null);
+  const voidWinner = async (winner: string, reason: string, returnToPool: boolean, redraw: string | null = null) => {
     if (busy) return;
     const b = board ?? await loadBoard();
     if (!b) return;
     const run = async (): Promise<void> => act(() => post<Reply>('void', { winner, epoch: b.epoch, reason, returnToPool }), run, (r) => {
       const v = r.view;
       if (v?.phase === 'revealed') setHistory((h) => (h ? { ...h, rounds: h.rounds.map((x) => (x.id === v.id ? keepVoids(x, v) : x)) } : h));
+      setRedrawNext(redraw);
     });
     void run();
   };
@@ -323,6 +326,12 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   }, [revealedId]);
   const hold = disabled || (revealedId !== null && settled !== revealedId);
   const followKeys = useNextFocus(desk.root, !hold);
+  // 作廢並重抽的第二步：只把重抽放上大螢幕，開始還是要人按。送的時候畫面已經不是那個獎就算了
+  useEffect(() => {
+    if (!redrawNext || busy) return;
+    setRedrawNext(null);
+    if (draw?.phase === 'revealed' && draw.prize.id === redrawNext && !disabled) select(redrawNext, true);
+  });
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
   const contest = draw?.prize.kind === 'contest';
@@ -360,6 +369,12 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
       {gone ? <div className="side"><p className="error" role="alert" style={{ margin: 0 }}>{error || '沒有權限操作這場活動的抽獎。'}</p></div> : <>
       <CueSlot id={cued ? `${cued.id}${cuedRedraw ? ':redraw' : ''}` : pick && 'board' in pick ? pick.board : null} tab="draw" testid="draw-panel" button="draw-next" onKeys={followKeys} disabled={cued ? hold : !desk.canPut} onPut={putCue} name={cued ? cued.name : pick && 'board' in pick ? BOARD_SCENES[pick.board] : null}
         view={cueView} why={cueWhy} note={cued ? <>{cuedRedraw && <span className="draw-tag">重抽</span>}{cued.kind === 'bonus' && <span className="draw-tag">加碼</span>}抽 {cuedCount} 位</> : null}>
+        {cueWhy === '獎項都抽完了' && !draw?.phase?.startsWith('spin') && (
+          <div className="row" data-testid="draw-all-done">
+            <button type="button" className={desk.acting ? undefined : 'primary'} disabled={!desk.canPut || desk.scene === 'winners'} onClick={() => desk.put('winners')}>放得獎者總覽</button>
+            <button type="button" disabled={disabled} onClick={() => openTool('bonus')}>現場加碼</button>
+          </div>
+        )}
         {desk.owner !== 'draw' && problem}
       </CueSlot>
       <AirSlot tab="draw" testid="draw-panel" onKeys={followKeys}>
@@ -417,7 +432,12 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
                   <p className="error" style={{ margin: 0 }}>這個獎項剩下的名額是作廢空出來的，要用重抽來補。</p>
                   <div className="row"><button className="primary" disabled={disabled} onClick={() => select(draw.prize.id, true)}>重抽補缺額（{Math.min(boardPrize.vacant, boardPrize.left)} 位）</button></div>
                 </div>
-              ) : <p className="error" style={{ margin: 0 }}>現在沒有符合資格的人可以抽。請確認報到人數與這個獎項的資格設定。</p>)}
+              ) : <div className="stack" data-testid="draw-nobody">
+                <p className="error" style={{ margin: 0 }}>現在沒有符合資格的人可以抽。</p>
+                <details><summary>看原因</summary>
+                  <ul><li>還沒有人報到：到「報到」看人數。</li><li>報到的人都中過獎了：這個獎項沒有開放重複中獎。</li><li>這個獎項只給特定的人：到後台「節目」看資格設定。</li></ul>
+                </details>
+              </div>)}
             </div>
           )
         ) : draw?.phase === 'revealed' ? (
@@ -448,7 +468,8 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
               {assigned ? <><span className="draw-tag">{contest ? '問答頒獎' : '指定頒獎'}</span>「{draw.prize.name}」頒給：</>
                 : <>{draw.redraw && <span className="draw-tag">重抽</span>}「{draw.prize.name}」第 {draw.round} 輪的得獎者（{draw.winners.length - voidedNow} 位{voidedNow > 0 ? `，另有 ${voidedNow} 位已作廢` : ''}）：</>}
             </p>
-            <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+            <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)}
+              onRedraw={assigned || !boardPrize ? undefined : (w, reason, back) => void voidWinner(w, reason, back, draw.prize.id)} />
           </div>
         )}
         {board && !closed && board.prizes.length > 1 && <div className="row">{sort.toggle('prize-sort', gone || !online)}</div>}

@@ -13,7 +13,7 @@ import { syncControl, type SyncResult } from './control-sync';
 import { livePost } from './token';
 import { loadControl } from './control-store';
 import { deviceId } from './device';
-import { backupDue, blocked, consoleResume, PACK_BEHIND, createEngine, stageTeam, type ClaimRow, type EngineSnapshot, type Failure } from './offline-engine';
+import { backupDue, blocked, consoleResume, PACK_BEHIND, createEngine, rawBackup, stageTeam, type ClaimRow, type EngineSnapshot, type Failure } from './offline-engine';
 import type { LocalEvent } from './offline-store';
 
 interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]; tables: string[]; view: TeamView | null; last: TeamView | null }
@@ -347,9 +347,9 @@ export function ControlSync({ eventId, online, local, getToken, onState, onDone,
   /** 補傳不成：先把紀錄存成檔案，結果不會只剩這台電腦有 */
   const backup = async () => {
     try {
-      const f = await createEngine({ eventId, device: deviceId(), local: () => local, source: () => 'synced', epoch: () => local?.epoch ?? 0 }).backup();
+      const f = local ? await createEngine({ eventId, device: deviceId(), local: () => local, source: () => 'synced', epoch: () => local.epoch }).backup() : await rawBackup(eventId);
       download(f);
-      setSaved(`已匯出 ${f.count} 筆紀錄（${f.name}）。檔案裡有得獎者的姓名，請留在這台電腦或隨身碟，不要傳給別人。`);
+      setSaved(`已匯出 ${f.count} 筆紀錄（${f.name}）。${f.rescue ? '這是原始紀錄，不能直接匯入，裡面可能有還沒揭曉的結果：不要打開看，直接交給主辦。' : ''}檔案裡有得獎者的姓名，請留在這台電腦或隨身碟，不要傳給別人。`);
     } catch (e) { setSaved(`沒有匯出：${(e as Error).message}`); }
   };
   const save = <button type="button" onClick={() => void backup()} data-testid="offline-sync-backup">匯出備份</button>;
@@ -364,7 +364,7 @@ export function ControlSync({ eventId, online, local, getToken, onState, onDone,
       if (stop) return;
       const n = r.records.length + r.damaged + (r.cut ? 1 : 0);
       setCount(n);
-      setPhase((p) => (p === 'sending' ? p : 'idle'));
+      setPhase((p) => (p === 'sending' || p === 'failed' ? p : 'idle'));
       // 上次已經送完、但伺服器拿到的不完整（kept）：不再鎖線上操作，警告留著
       cb.current.onState(n > 0 && result?.state !== 'kept');
     }, () => {
@@ -428,7 +428,7 @@ export function ControlSync({ eventId, online, local, getToken, onState, onDone,
       {count > 0 && phase === 'sending' && <span>正在補傳這台電腦的離線紀錄{progress ? `（${progress.sent}／${progress.total}）` : ''}…補傳完成之前，線上的抽獎與問答先停用。</span>}
       {count > 0 && (phase === 'idle' || phase === 'checking') && !result && <span>這台電腦有 {count} 筆離線紀錄還沒補傳到伺服器。{online ? '' : '連上網路後會自動補傳；'}補傳完成之前，線上的抽獎與問答先停用。</span>}
       {count > 0 && phase === 'failed' && (
-        <div className="row con-alert"><span><strong>離線紀錄補傳沒有成功。</strong>{error}紀錄還在這台電腦，補傳完成之前，線上的抽獎與問答先停用。</span><button type="button" className="primary" onClick={() => setRound((n) => n + 1)} data-testid="offline-sync-retry">再試一次</button>{save}</div>
+        <div className="row con-alert"><span><strong>離線紀錄補傳沒有成功。</strong>{error}紀錄還在這台電腦，補傳完成之前，線上的抽獎與問答先停用。{!online && '連上網路後會自動再試。'}</span><button type="button" className="primary" disabled={!online} onClick={() => setRound((n) => n + 1)} data-testid="offline-sync-retry">再試一次</button>{save}</div>
       )}
       {result?.state === 'kept' && (
         <span data-testid="offline-sync-kept">讀得到的離線紀錄都送出了，線上操作已經恢復；但這台的紀錄有讀不進來、缺少或和伺服器對不上的部分，伺服器拿到的不完整。請匯出檔案交給主辦。{save}</span>

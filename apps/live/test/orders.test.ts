@@ -39,6 +39,15 @@ describe('離線時換的順序，回線後補傳（AC-CON-18）', () => {
     expect(await sendOrders('e', { intros: o(['c', 'a', 'b']) })).toBeUndefined();
     expect(puts()[0]!.body).toEqual({ ids: ['c', 'b', 'x'], was: ['b', 'x', 'c'] });
   });
+  it('讀完到寫入之間別人換過（409），再加上新增的項目：重試時要問人，不能默默蓋掉', async () => {
+    let now = rows('a', 'b', 'c', 'd');
+    answer = (_path, method) => { if (method === 'PUT') { now = rows('d', 'a', 'b', 'c'); throw fail(409, 'sort_changed'); } return { intros: now }; };
+    const left = await sendOrders('e', { intros: o(['b', 'a', 'c']) });
+    expect(clashes(left)).toEqual([]);
+    calls.length = 0;
+    expect(clashes(await sendOrders('e', left!))).toEqual(['intros']);
+    expect(puts()).toEqual([]);
+  });
   it('讀和寫之間清單剛好變了（404）、題庫正在用、連不上：留著再送；活動結束、題庫刪掉了：不再送', async () => {
     answer = (_p, method) => { if (method === 'PUT') throw fail(404, 'prize_not_found'); return { prizes: rows('a', 'b') }; };
     expect(await sendOrders('e', { prizes: o(['b', 'a']) })).toEqual({ prizes: o(['b', 'a']) });

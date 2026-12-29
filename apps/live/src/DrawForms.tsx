@@ -8,8 +8,9 @@ export const VOID_REASON_LABELS: Record<VoidReason, string> = { absent: '不在�
  * 已揭曉的得獎者名單，每一位可以作廢（AC-DRW-05）。
  * 作廢要選原因與要不要放回獎池；原本的得獎紀錄會留著，只是標成作廢。
  */
-export function WinnerList({ winners, disabled, error, onVoid }: {
-  winners: DrawWinner[]; disabled: boolean; error?: string; onVoid: (winner: string, reason: VoidReason, returnToPool: boolean) => void;
+/** onRedraw：剛揭曉的這一輪才給。作廢之後直接準備重抽，補這一位的名額 */
+export function WinnerList({ winners, disabled, error, onVoid, onRedraw }: {
+  winners: DrawWinner[]; disabled: boolean; error?: string; onVoid: (winner: string, reason: VoidReason, returnToPool: boolean) => void; onRedraw?: (winner: string, reason: VoidReason, returnToPool: boolean) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   // 名單很長時表單開在會捲動的框裡：打開就捲到看得到「確定作廢」
@@ -24,7 +25,7 @@ export function WinnerList({ winners, disabled, error, onVoid }: {
         <li key={w.id} data-voided={w.v ? 'true' : undefined}>
           <strong>{cutName(w.n)}</strong>{w.d && <span className="muted">{cutDept(w.d)}</span>}
           {w.v ? <span className="draw-tag" data-testid="draw-voided">已作廢</span>
-            : open !== w.id && <button className="draw-small" disabled={disabled} onClick={() => begin(w.id)} aria-label={`作廢 ${w.n}${w.d ? `（${w.d}）` : ''}`}>作廢</button>}
+            : open !== w.id && <button className="draw-small" disabled={disabled} onClick={() => begin(w.id)} aria-label={`${onRedraw ? '作廢並重抽' : '作廢'} ${w.n}${w.d ? `（${w.d}）` : ''}`}>{onRedraw ? '作廢並重抽' : '作廢'}</button>}
           {open === w.id && !w.v && (
             <div className="warn stack draw-void" data-testid="draw-void-form" ref={form}>
               <label className="stack">
@@ -40,7 +41,8 @@ export function WinnerList({ winners, disabled, error, onVoid }: {
               {error && <p className="error" style={{ margin: 0 }} data-testid="draw-void-error">{error}</p>}
               <div className="row">
                 {/* 作廢成功（這一位變成已作廢）表單才會消失；失敗時表單留著，原因寫在上面 */}
-                <button className="primary" disabled={disabled} onClick={() => onVoid(w.id, reason, back)} aria-label={`確定作廢 ${w.n}`}>確定作廢</button>
+                {onRedraw && <button className="primary" disabled={disabled} onClick={() => onRedraw(w.id, reason, back)} aria-label={`確定作廢並重抽 ${w.n}`}>確定作廢並重抽</button>}
+                <button className={onRedraw ? undefined : 'primary'} disabled={disabled} onClick={() => onVoid(w.id, reason, back)} aria-label={`${onRedraw ? '只作廢' : '確定作廢'} ${w.n}`}>{onRedraw ? '只作廢' : '確定作廢'}</button>
                 <button onClick={() => setOpen(null)}>先不要</button>
               </div>
             </div>

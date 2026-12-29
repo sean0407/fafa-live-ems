@@ -279,7 +279,7 @@ export function OfflineCard(props: {
         <div className="row">
           {offline
             ? <button className="primary" disabled={props.busy || !mine} onClick={props.onOnline} data-testid="offline-leave">回到線上</button>
-            : <button disabled={props.busy || !mine} onClick={() => { setSource(null); setAsking(true); }} data-testid="offline-enter">切換離線…</button>}
+            : <button disabled={props.busy || !mine || !local} onClick={() => { setSource(null); setAsking(true); }} data-testid="offline-enter">切換離線…</button>}
           {mine && online && <button disabled={data.saving} onClick={() => void data.refresh()}>{data.saving ? '更新中…' : '立即更新離線資料'}</button>}
           {local && !offline && <button onClick={() => setClearing(true)}>清除這台電腦的離線資料…</button>}
         </div>

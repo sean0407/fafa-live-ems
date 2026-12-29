@@ -436,6 +436,7 @@ test('審查回歸：離線問答出題、公布、計分都不會收掉救場�
   await next('question');
   await expect(scene).toHaveText('問答');
   await scenes.getByRole('button', { name: '全黑' }).click();
+  await page.getByTestId('air-ask-go').click();
   await openTab(page, 'quiz');
   await next('answer');
   await expect(scene).toHaveText('全黑');

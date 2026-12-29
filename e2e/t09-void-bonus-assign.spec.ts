@@ -119,7 +119,7 @@ test('整輪取消 → 重新抽 → 揭曉後作廢一位 → 重抽補缺額�
   await expect(draw.getByTestId('draw-void-form')).toBeVisible();
   await draw.getByTestId('draw-void-form').getByRole('combobox').selectOption('declined');
   await shot(consolePage, 't09-console-void');
-  await draw.getByRole('button', { name: '確定作廢' }).click();
+  await draw.getByRole('button', { name: /^只作廢/ }).click();
   await expect(row.getByTestId('draw-voided')).toBeVisible();
   // 舞台：那一位留在畫面上，劃掉並寫明已作廢；另一位不變
   const voided = stagePage.locator('[data-testid="draw-winner"][data-voided="true"]');

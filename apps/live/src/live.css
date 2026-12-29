@@ -194,6 +194,11 @@
 .air-act { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .air-slot:empty { display: none; }
 .air-idle { margin: 0; }
+.air-ask { margin: 0; }
+/* 還沒開場：只留「開場」那張卡片（設備還是打得開，先接舞台、下載備援） */
+.con[data-wait] .work { display: none; }
+.con[data-wait] .control-bar { padding: 28px; font-size: 18px; }
+.stage-resend { min-height: 44px; }
 .air-back { justify-content: space-between; }
 .air-back > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .air > .con-scenes { margin-top: auto; }

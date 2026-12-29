@@ -190,7 +190,7 @@ test('整場離線演練：2 台報到站離線報到 30 人 → 同步碼 → �
   expect(Number(await sound.getAttribute('data-count')), '這一輪除了揭曉，轉動時也有聲音').toBeGreaterThan(heard + 1);
   // 第一位不在場：作廢，重抽補上
   await draw.getByTestId('draw-winners').locator('li').first().getByRole('button', { name: '作廢' }).click();
-  await draw.getByRole('button', { name: '確定作廢' }).click();
+  await draw.getByRole('button', { name: /^只作廢/ }).click();
   await expect(draw.getByTestId('draw-winners').locator('li').first().getByTestId('draw-voided')).toBeVisible();
   await draw.getByTestId('draw-redraw').click();
   await round('開始重抽');

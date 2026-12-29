@@ -364,7 +364,7 @@ for (const width of [320, 375]) {
     // 名單上的人都中獎了：選「操作錯誤」並放回獎池，重抽才有人可以抽
     await drawPanel.getByTestId('draw-void-form').getByRole('combobox').selectOption('mistake');
     await drawPanel.getByTestId('draw-void-form').getByRole('checkbox').check();
-    await drawPanel.getByRole('button', { name: '確定作廢' }).click();
+    await drawPanel.getByRole('button', { name: /^只作廢/ }).click();
     await expect(stagePage.locator('[data-testid="draw-winner"][data-voided="true"]')).toHaveCount(1);
     await expectMobileLayoutOk(consolePage);
     await expectMobileLayoutOk(stagePage);
