@@ -255,3 +255,34 @@ test('審查回歸：沒有活動資料，「設備」的切換離線也按不�
   await openTab(page, 'gear');
   await expect(page.getByTestId('offline-enter')).toBeDisabled();
 });
+
+for (const [width, height] of [[1280, 800], [1366, 768], [1024, 700], [375, 700]] as const) {
+  test(`審查回歸（${width}×${height}）：離線的舞台問答，每一隊都看得到、勾得到，不會被備份卡片擠掉`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const fake = await open(page);
+    await lose(page, fake);
+    await page.getByTestId('net-go').click();
+    await expect(async () => { await page.clock.fastForward(2_000); await expect(page.getByTestId('offline-area')).toBeAttached({ timeout: 300 }); }).toPass({ timeout: 15_000 });
+    await openTab(page, 'quiz');
+    const team = page.getByTestId('offline-team');
+    await team.getByTestId('offline-team-custom').check();
+    const names = Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 隊 業務部南區與客服中心聯隊`.slice(0, 20));
+    await team.getByTestId('offline-team-names').fill(names.join('\n'));
+    await team.getByTestId('offline-team-start').click();
+    const now = page.getByTestId('team-now');
+    for (const phase of ['question', 'answer']) { await page.getByTestId('team-main').click(); await expect(now).toHaveAttribute('data-phase', phase); }
+    const rows = page.getByTestId('team-row');
+    await expect(rows).toHaveCount(8);
+    // 設定那一塊不用自己捲，就看得到前兩隊
+    if (width >= 1000) for (const i of [0, 1]) {
+      const [row, box] = await Promise.all([rows.nth(i).boundingBox(), page.locator('.setup .side:visible').first().boundingBox()]);
+      expect(row!.y + row!.height, `第 ${i + 1} 隊`).toBeLessThanOrEqual(box!.y + box!.height + 1);
+    }
+    await shot(page, `team-${width}`);
+    for (const i of [0, 7]) {
+      await rows.nth(i).getByRole('checkbox').check({ timeout: 3_000 });
+      expect((await rows.nth(i).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expectMobileLayoutOk(page);
+  });
+}

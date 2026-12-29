@@ -67,7 +67,8 @@ export function TeamPanel({ testid, view, ready, busy, send, note, head, foot }:
           <div className="stack" style={{ gap: 8 }}>
             <p style={{ margin: 0, fontWeight: 700 }} data-testid="team-question">{q.text}</p>
             <div className="quiz-opts">
-              {q.options.map((o, i) => (
+              {/* 計分時只留正解：隊伍要緊接在下面，不用捲就勾得到（全部選項在左右的畫面上看得到） */}
+              {q.options.map((o, i) => (!marking || view.answer === i) && (
                 <div key={i} className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                   <OptionChip i={i} text={o} />
                   {view.answer === i && <span className="tag" data-testid="team-answer">正解</span>}

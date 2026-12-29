@@ -107,7 +107,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await a.reload();
   await expect(a.getByTestId('control-state')).toHaveAttribute('data-holder', 'other');
-  await expect(a.getByRole('button', { name: '全黑' })).toHaveCount(0);
+  await expect(a.getByRole('button', { name: '全黑' })).toBeDisabled();
 
   // 審查回歸：主控在資料庫換人了，但房間沒收到通知（通知丟了、房間重啟）。
   // 房間每次放行場景切換前都問資料庫：舊主控切不動，而且馬上知道自己不是主控了

@@ -320,6 +320,10 @@
   .setup { grid-column: 1; grid-row: 2; min-height: 330px; }
   /* 夠寬時流程一直在設定的左邊，不用切分頁 */
   .setup .side { flex: 1 1 0; min-height: 200px; overflow-y: auto; padding: 4px 6px 4px 4px; }
+  /* 地方不夠時這一塊自己捲，裡面的清單不能被壓扁（自己會捲的清單會被壓到看不見） */
+  .setup .side > .team-list { max-height: none; }
+  /* 離線時下面多一張備份卡片：把它往下推，不從操作的地方扣高度 */
+  .setup:has(.work-backup) .side { min-height: 380px; }
   .cue-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .cue-body.next { align-content: stretch; }
   /* 音樂：播放鍵和音量排一排，下面的清單才有位置 */
