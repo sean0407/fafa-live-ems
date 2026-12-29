@@ -33,17 +33,19 @@ async function request(path: string, init: RequestInit): Promise<Record<string, 
  * 送出一個報到站的請求。網路斷了會自動再送一次：報到、取消、現場新增都帶著裝置產生的編號，
  * 重送不會變成兩筆。
  */
-export async function stationCall(token: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+export async function stationCall(token: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const init: RequestInit = {
     method: body === undefined ? 'GET' : 'POST',
     headers: { authorization: `Station ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal ? { signal } : {}),
   };
   try {
     return await send(path, init);
   } catch (e) {
-    if (!(e instanceof StationError) || e.code !== 'network') throw e;
+    if (!(e instanceof StationError) || e.code !== 'network' || signal?.aborted) throw e;
     await new Promise((r) => setTimeout(r, 700));
+    if (signal?.aborted) throw e;
     return send(path, init);
   }
 }

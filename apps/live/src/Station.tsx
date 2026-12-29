@@ -10,7 +10,7 @@ import { StationError, saved, stationCall, stationLogin, stationLogout, takeKeyF
 import { forgetPin, isUnlocked, lockedFor, markUnlocked, rememberPin, unlock } from './station-lock';
 import { LeftoverCard, StationOfflineCard, offlineAttention, fromOtherTab, openNow, stationChannel, tellTabs, useStationOffline, type StationOffline } from './station-offline';
 import { clearStation, closeStation, hasStationPack, onlyUnsent, readStation, sweepStations } from './station-store';
-import { atDoor, setAtDoor, StationDoor, StationQr } from './station-qr';
+import { atDoor, onDoorChange, setAtDoor, StationDoor, StationQr } from './station-qr';
 import { walkInLabels, type Attendee, type Result, type ResultKind, type SearchRow } from './station-types';
 
 interface Counts { checkedIn: number; total: number }
@@ -73,6 +73,10 @@ export function Station({ eventCode }: { eventCode: string }) {
   const [uncleared, setUncleared] = useState<{ how: 'close' | 'clear'; said: string } | null>(null);
   const [unlocked, setUnlocked] = useState(() => isUnlocked(eventCode));
   const storedRef = useRef<boolean | null>(null);
+  /** 正在放大給來賓掃。這台的每個分頁都一起：不然來賓換到另一個分頁就看得到名單 */
+  const [door, setDoor] = useState(() => atDoor(eventCode));
+  useEffect(() => onDoorChange(eventCode, () => setDoor(atDoor(eventCode))), [eventCode]);
+  const changeDoor = useCallback((on: boolean) => { const kept = setAtDoor(eventCode, on); if (kept) setDoor(on); return kept; }, [eventCode]);
   const look = useCallback(() => {
     setStoreError(false);
     // 活動日過了的名單，開啟時就清掉（PIN 的驗證值一起）
@@ -128,6 +132,7 @@ export function Station({ eventCode }: { eventCode: string }) {
   const clean = useCallback(async (how: 'close' | 'clear', said: string) => {
     setEnded(said);
     forgetPin(eventCode);
+    changeDoor(false);
     try {
       await (how === 'close' ? closeStation(eventCode) : clearStation(eventCode));
       setUncleared(null);
@@ -135,7 +140,7 @@ export function Station({ eventCode }: { eventCode: string }) {
     } catch { setUncleared({ how, said }); }
     tellTabs(eventCode, { t: 'signed-out' });
     await look();
-  }, [eventCode, look]);
+  }, [eventCode, look, changeDoor]);
   // 伺服器不認這台了。expired：只是登入過期，重新輸入 PIN 就好，名單和還沒上傳的紀錄要留著；
   // 其他（連結被停用）：主辦不讓這台再用，名單馬上清掉。
   const signOut = useCallback((message: string, code?: string) => {
@@ -159,10 +164,13 @@ export function Station({ eventCode }: { eventCode: string }) {
     setStored(has);
   }, [eventCode]);
 
+  /** 登入成功：工作人員就在這台前面，從報到站開始，不停在給來賓掃的畫面 */
+  const signedIn = (t: string, pin: string) => { changeDoor(false); void rememberPin(eventCode, pin); setUnlocked(true); saved.setToken(eventCode, t); setEnded(''); setUncleared(null); setToken(t); };
+
   if (!token) {
     return (
       <Login eventCode={eventCode} linkKey={key} notice={ended} stored={stored === true && !leftover && !uncleared}
-        onDone={(t, pin) => { void rememberPin(eventCode, pin); setUnlocked(true); saved.setToken(eventCode, t); setEnded(''); setUncleared(null); setToken(t); }}>
+        onDone={signedIn}>
         {uncleared && (
           <div className="warn stack" role="alert" data-testid="station-uncleared">
             <strong>這台裝置可能還留著名單，沒有清掉</strong>
@@ -186,10 +194,11 @@ export function Station({ eventCode }: { eventCode: string }) {
     );
   }
   if (stored === null) return <main className="page station stack"><h1 style={{ margin: 0 }}>報到站</h1><p className="muted" role="status">載入中…</p></main>;
-  if (stored && !unlocked) {
+  // 正在給來賓掃：不換成 PIN 畫面（那裡有「清除」），QR 留著；要回報到站時一樣要 PIN
+  if (stored && !unlocked && !door) {
     return <Lock eventCode={eventCode} token={token} onRevoked={signOut} onUnlocked={() => setUnlocked(true)} onRelogin={() => signOut('請重新輸入 PIN 登入。', 'station_expired')} onClear={forget} />;
   }
-  return <Desk key={token} token={token} eventCode={eventCode} onRevoked={signOut} onLogout={forget} onStored={onStored} />;
+  return <Desk key={token} token={token} eventCode={eventCode} door={door} setDoor={changeDoor} onRevoked={signOut} onLogout={forget} onStored={onStored} onUnlocked={() => setUnlocked(true)} onSignedIn={signedIn} />;
 }
 
 /**
@@ -313,18 +322,15 @@ function Login({ eventCode, linkKey, notice, stored, onDone, children }: { child
 /** 要輸入個人資料的地方都放這一行；另開一頁，填到一半的不會不見 */
 const PrivacyNotice = () => <p className="muted" style={{ margin: 0 }} data-testid="privacy-notice">{PRIVACY_NOTICE}<a href="/privacy" target="_blank" rel="noopener" style={{ whiteSpace: 'nowrap' }}>隱私權說明</a></p>;
 
-type Call = (path: string, body?: unknown) => Promise<Record<string, unknown>>;
+type Call = (path: string, body?: unknown, signal?: AbortSignal) => Promise<Record<string, unknown>>;
 /** 送出一個會改資料的動作。id 是這個動作的編號：同一個編號重送，伺服器只會做一次。 */
 type Act = (path: string, body: Record<string, unknown>, id?: string) => Promise<Result>;
 
-function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: string; eventCode: string; onRevoked: (message: string, code?: string) => void; onLogout: () => void; onStored: (stored: boolean) => void }) {
+function Desk({ door, setDoor, token, eventCode, onRevoked, onLogout, onStored, onUnlocked, onSignedIn }: { door: boolean; /** 記不住（儲存空間不能寫）就回 false，不放大 */ setDoor: (on: boolean) => boolean; onUnlocked: () => void; onSignedIn: (token: string, pin: string) => void; token: string; eventCode: string; onRevoked: (message: string, code?: string) => void; onLogout: () => void; onStored: (stored: boolean) => void }) {
   const [state, setState] = useState<State | null>(null);
   const [loadError, setLoadError] = useState('');
   const [stale, setStale] = useState(false);
   const [tab, setTab] = useState<Tab>('scan');
-  /** 正在放大給來賓掃 */
-  const [door, setDoor] = useState(() => atDoor(eventCode));
-  const showDoor = (on: boolean) => { setAtDoor(eventCode, on); setDoor(on); if (on) { setResult(null); setWalkIn(null); } };
   const [result, setResult] = useState<Result | null>(null);
   /** 剛現場新增的來賓（含個人 QR）。另外存，切到別的分頁再回來還在。 */
   const [walkIn, setWalkIn] = useState<Result | null>(null);
@@ -337,10 +343,10 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   const applied = useRef(0);
   const lastOk = useRef(Date.now());
   /** 所有請求共用：連結被停用就回到登入畫面；其他錯誤交給呼叫的地方顯示。 */
-  const call = useCallback<Call>(async (path, body) => {
+  const call = useCallback<Call>(async (path, body, signal) => {
     const mine = ++sent.current;
     try {
-      const r = await stationCall(token, path, body);
+      const r = await stationCall(token, path, body, signal);
       lastOk.current = Date.now();
       if (alive.current) {
         setStale(false);
@@ -472,6 +478,11 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   useEffect(() => { if (viewTheme !== undefined) applyStationLook(eventCode, { theme: viewTheme, primary: viewPrimary }); }, [eventCode, viewTheme, viewPrimary]);
   // 名單清掉了、只剩沒上傳的：平常在離線備援面板裡；連不上而看不到面板時直接放在畫面上
   const rest = off.local && !off.usable && off.pending > 0 ? <LeftoverCard code={eventCode} pending={off.pending} closed={off.local.closedAt !== undefined} /> : null;
+  // 給來賓掃的畫面排在最前面：還沒讀到資料、連不上時也不換成有「登出」的畫面
+  if (door) {
+    const seen = off.localFirst && off.local && off.counts ? off.counts : view?.counts ?? null;
+    return <StationDoor eventCode={eventCode} name={view?.event.name ?? null} counts={seen} call={call} ended={view?.event.status === 'ended' || view?.event.status === 'readonly'} onBack={() => { setDoor(false); onUnlocked(); }} onSignedIn={onSignedIn} />;
+  }
   if (!view) {
     return (
       <main className="page station stack">
@@ -490,7 +501,6 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   const notOpen = gate === 'not_open';
   const over = gate === 'over';
   const counts = local && off.counts ? off.counts : view.counts;
-  if (door) return <StationDoor eventCode={eventCode} name={view.event.name} counts={counts} call={call} onBack={() => showDoor(false)} onRelogin={() => { showDoor(false); onRevoked('請重新輸入 PIN 登入。', 'station_expired'); }} />;
   return (
     <main className="page station stack">
       <header className="look-band station-header" data-testid="station-header">
@@ -559,7 +569,7 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
             </>
           )}
           {tab === 'search' && <Search call={call} act={act} busy={busy} result={result} off={off} />}
-          {tab === 'qr' && <StationQr eventCode={eventCode} call={call} onDoor={() => showDoor(true)} />}
+          {tab === 'qr' && <StationQr eventCode={eventCode} call={call} onDoor={() => { setResult(null); setWalkIn(null); return setDoor(true); }} />}
           {tab === 'walkin' && <WalkIn act={act} busy={busy} result={result} done={walkIn} onDone={setWalkIn} />}
           {tab === 'claim' && local && <p className="warn" role="status" style={{ margin: 0 }} data-testid="claim-offline">領獎要連線才能標示。沒有網路時，請到控台核銷。</p>}
           {tab === 'claim' && <Claim call={call} busy={busy} busyRef={busyRef} setBusy={setBusy} />}
