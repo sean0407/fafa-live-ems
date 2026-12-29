@@ -5,7 +5,7 @@ import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
 import { MANUAL_TEXT, UNSAVED_TEXT, useAutoReveal } from './auto-reveal';
 import { useNextFocus } from './next-focus';
-import { AirSlot, CueSlot, DeskTag, useAirNeed, useDesk, type CueView } from './Desk';
+import { AirSlot, CueSlot, DeskTag, useAirLost, useAirNeed, useDesk, type CueView } from './Desk';
 import { WorkPanel } from './Work';
 import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
 
@@ -327,13 +327,16 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
   useAirNeed('draw', spinning ? 'must' : draw && (draw.phase === 'ready' || again) ? 'act' : null);
   // 預覽的那一項：自己點的；沒點、或點的那個已經抽完了，就是接下來要抽的獎
   const picked = pick && 'prize' in pick && !closed ? board?.prizes.find((p) => p.id === pick.prize && p.left > 0) ?? null : null;
-  const cued = pick && 'board' in pick ? null : picked ?? nextPrize;
+  /** 自己點的那個獎不見了（別台刪掉、抽完）：不能默默換成別的獎，請操作的人重新選 */
+  const pickLost = !!pick && 'prize' in pick && !!board && !closed && !picked && !!nextPrize;
+  const cued = pickLost || (pick && 'board' in pick) ? null : picked ?? nextPrize;
+  useAirLost('draw', resend !== null);
   const cuedRedraw = !!cued && cued.vacant > 0 && (onlyRedraw(cued) || (picked !== null && pick !== null && 'prize' in pick && pick.redraw));
   const cuedCount = !cued ? 0 : cuedRedraw ? Math.min(cued.vacant, cued.left) : Math.min(cued.perDraw, cued.left - cued.vacant);
   const cueView: CueView | null = pick && 'board' in pick ? { scene: pick.board } : cued ? { scene: 'draw', draw: { phase: 'ready', prize: cued, count: cuedCount, eligible: 0, ...(cuedRedraw ? { redraw: true } : {}) } } : null;
   const onAir = pick && 'board' in pick ? desk.scene === pick.board : !!cued && desk.scene === 'draw' && draw?.phase === 'ready' && draw.prize.id === cued.id && (draw.redraw === true) === cuedRedraw;
   /** 預覽的這一項還不能播出的原因 */
-  const cueWhy = onAir ? '正在播出' : spinning && (cued || !(pick && 'board' in pick)) ? '先做完右邊這一輪' : cued || (pick && 'board' in pick) ? null
+  const cueWhy = pickLost && !spinning ? '選的獎沒有名額了，請重新選' : onAir ? '正在播出' : spinning && (cued || !(pick && 'board' in pick)) ? '先做完右邊這一輪' : cued || (pick && 'board' in pick) ? null
     : !board ? '讀取獎項中⋯' : board.status === 'draft' ? '開放報到後才能抽獎' : closed ? '活動已經結束' : board.prizes.length === 0 ? '還沒有獎項' : draw && boardPrize && boardPrize.left > 0 ? '沒有下一個獎了' : '獎項都抽完了';
   const putCue = () => {
     if (pick && 'board' in pick) { desk.put(pick.board); setPick(null); } else if (cued) select(cued.id, cuedRedraw, () => setPick(null));
@@ -347,7 +350,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     <WorkPanel show={show} label="抽獎" testid="draw-panel" phase={spinning ? 'spinning' : draw?.phase ?? 'none'}>
       {/* 沒有權限了：只留下說明，不再顯示獎項與名單 */}
       {gone ? <div className="side"><p className="error" role="alert" style={{ margin: 0 }}>{error || '沒有權限操作這場活動的抽獎。'}</p></div> : <>
-      <CueSlot tab="draw" testid="draw-panel" button="draw-next" onKeys={followKeys} disabled={cued ? hold : !desk.canPut} onPut={putCue} name={cued ? cued.name : pick && 'board' in pick ? BOARD_SCENES[pick.board] : null}
+      <CueSlot id={cued ? `${cued.id}${cuedRedraw ? ':redraw' : ''}` : pick && 'board' in pick ? pick.board : null} tab="draw" testid="draw-panel" button="draw-next" onKeys={followKeys} disabled={cued ? hold : !desk.canPut} onPut={putCue} name={cued ? cued.name : pick && 'board' in pick ? BOARD_SCENES[pick.board] : null}
         view={cueView} why={cueWhy} note={cued ? <>{cuedRedraw && <span className="draw-tag">重抽</span>}{cued.kind === 'bonus' && <span className="draw-tag">加碼</span>}抽 {cuedCount} 位</> : null}>
         {desk.owner !== 'draw' && problem}
       </CueSlot>

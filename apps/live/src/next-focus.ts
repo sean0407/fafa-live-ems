@@ -11,7 +11,7 @@ const lost = (el: Element | null): boolean => !el || el === document.body || !el
 /**
  * 鍵盤按完一步，焦點接到下一步：box 裡標了 data-focus 的那一格，沒有就是主要按鈕。
  * 兩種都沒有就不接（不能接到「收起」「作廢」這類按鈕：多按一次 Enter 會把得獎者收掉），等一下還是沒有就算了。
- * 只在鍵盤操作、而且焦點真的掉了的時候才動；用滑鼠的、焦點已經在別處的都不動，也不捲動畫面。
+ * 只在鍵盤操作、而且焦點真的掉了的時候才動；用滑鼠的、焦點已經在別處的都不動；下一步在畫面外才捲過去。
  * ready：伺服器回應了、按鈕可以按了。Enter 還按著時不動（按著會一直重複觸發）。
  */
 export function useNextFocus(box: RefObject<HTMLElement | null>, ready: boolean): (e: MouseEvent) => void {
@@ -35,6 +35,10 @@ export function useNextFocus(box: RefObject<HTMLElement | null>, ready: boolean)
         const next = find('[data-focus]:not(:disabled)') ?? find('.next button.primary:not(:disabled)');
         if (!next) { if ((tries += 1) >= MAX_TRIES) setTurn(0); return; }
         next.focus({ preventScroll: true });
+        // 手機上下排、右邊自己捲的時候，下一步可能在畫面外：看不到就不能讓人按 Enter
+        const at = next.getBoundingClientRect();
+        const seen = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+        if (!seen || !next.contains(seen)) next.scrollIntoView({ block: 'center' });
       }
       setTurn(0);
     }, NEXT_FOCUS_MS);

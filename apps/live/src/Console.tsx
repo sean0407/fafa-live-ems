@@ -148,12 +148,11 @@ export function Console({ eventId }: { eventId: string }) {
   const workBox = useRef<HTMLDivElement>(null);
   const [needs, setNeeds] = useState<Record<AirOwner, AirNeed>>(AIR_NONE);
   const onNeed = useRef((t: AirOwner, need: AirNeed) => setNeeds((n) => (n[t] === need ? n : { ...n, [t]: need })));
+  const [lost, setLost] = useState(false);
+  const onLost = useRef((_t: AirOwner, v: boolean) => setLost(v));
   const [showImages, setShowImages] = useState(false);
   /** 大螢幕上一個放的是什麼（「回上一個」用；救場不算，它有自己的收起） */
   const [trail, setTrail] = useState<{ now: Shown | null; prev: Shown | null }>({ now: null, prev: null });
-  useEffect(() => {
-    if (scene && scene !== 'hold') setTrail((t) => (t.now && t.now.scene === scene && t.now.image === image ? t : { now: { scene, image }, prev: t.now }));
-  }, [scene, image]);
   /** 房間記得的上一位出場：別台主控放過的也接得下去 */
   const [introLast, setIntroLast] = useState<IntroLast | null>(null);
   /** 背景音樂調成怎樣。房間記著；沒有網路時調的先記在這台（owedMusic），連上再送 */
@@ -661,6 +660,12 @@ export function Console({ eventId }: { eventId: string }) {
   const lastShown = useRef<Shown>({ scene: 'standby', image: null });
   const stageNowShown = sceneToShow({ scene: scene ?? 'standby', image }, scene === 'intro' ? 'ready' : imageLoad, lastShown.current, shownIntro ?? undefined);
   useEffect(() => { lastShown.current = stageNowShown; });
+  // 只記真的放上去的：還在載入的圖片、重連後等著補送時房間暫時的舊畫面都不算
+  const { scene: shownNow, image: shownRef } = stageNowShown;
+  const settling = scene === null || resend !== null || shownNow !== scene;
+  useEffect(() => {
+    if (!settling && shownNow !== 'hold') setTrail((t) => (t.now && t.now.scene === shownNow && t.now.image === shownRef ? t : { now: { scene: shownNow, image: shownRef }, prev: t.now }));
+  }, [settling, shownNow, shownRef]);
   // 個人問答只有房間有：離線進行但還連得上時，舞台停在目前的進度；連不上就收起來
   const stageQuiz = offlineHere && status !== 'online' ? null : quiz;
   const stageDrawNow = offlineHere ? stageLocal.draw : stageDraw;
@@ -682,6 +687,7 @@ export function Console({ eventId }: { eventId: string }) {
   // 剛換畫面時舞台會慢一點點：真的不一樣一陣子才說
   const stageNote = useSteady(seen === null ? '' : seen.length === 0 ? '沒有舞台連線，這是預覽'
     : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${nameOf(odd.s, odd.i)}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
+  const oddNote = useSteady(odd ? 'odd' : '', 1500);
   // 剛打開舞台、剛點下去的那一秒不提醒
   const musicTrouble = useSteady(soundTrouble(seen), 1500);
   const stageBox = (
@@ -706,9 +712,11 @@ export function Console({ eventId }: { eventId: string }) {
   // 播出區在操作的是哪一個：轉動中的抽獎最優先，再來是大螢幕上的那一個，再來是還沒做完的
   const quizRunning = shownTeam ? shownTeam.phase !== 'ended' : !offlineHere && !!quiz && quiz.phase !== 'ended';
   const owner: AirOwner | null = fatal ? null : draw?.phase === 'spinning' || needs.draw === 'must' ? 'draw' : scene === 'quiz' && quizRunning ? 'quiz' : scene === 'draw' && draw ? 'draw' : quizRunning ? 'quiz' : draw ? 'draw' : null;
-  const canPut = mine && (status === 'online' || !!offline);
+  const refusedNow = denied.draw || denied.quiz;
+  // 正在切換離線或回到線上、權限被收回、還沒向伺服器確認主控時，都先不給按
+  const canPut = mine && !offBusy && !refusedNow && (status === 'online' ? confirmed : !!offline);
   const desk: DeskState = {
-    cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, put: (s, i = null) => pickScene(s, i), need: onNeed.current,
+    cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, put: (s, i = null) => pickScene(s, i), need: onNeed.current, lost: onLost.current,
     acting: owner === 'quiz' || (owner === 'draw' && (draw?.phase !== 'revealed' || needs.draw !== null)),
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
       feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} board={stageLocal.board} skew={skew} flat clip={null} onGone={noop} getToken={getToken.current} />),
@@ -721,6 +729,9 @@ export function Console({ eventId }: { eventId: string }) {
       <div className="air-act">
         {owner && scene !== owner && scene !== 'hold' && (
           <div className="air-back row" data-testid="air-back-note"><span>大螢幕現在放的是「{scene ? nameOf(scene, image) : '—'}」</span><button data-testid="air-back" disabled={!canPut} onClick={() => pickScene(owner)}>換回{SCENE_LABELS[owner]}</button></div>
+        )}
+        {owner === 'draw' && quizRunning && draw?.phase !== 'spinning' && needs.draw !== 'must' && (
+          <div className="air-back row" data-testid="air-quiz-note"><span>問答還在進行</span><button data-testid="air-quiz-back" disabled={!canPut} onClick={() => pickScene('quiz')}>換回問答</button></div>
         )}
         <div className="air-slot" ref={setAirBox} />
         {!owner && <p className="muted air-idle">先在「預覽」準備好，按「播出這一項」換到大螢幕。</p>}
@@ -744,7 +755,7 @@ export function Console({ eventId }: { eventId: string }) {
           </div>
         )}
         {/* 出狀況時先按這個：斷線、還沒切離線時也按得動，同一台電腦的舞台會跟著換 */}
-        <button className="scene-rescue" data-testid="scene-rescue" data-on={scene === 'hold' || undefined} disabled={!mine} onClick={() => putRescue.current(scene !== 'hold')}>{scene === 'hold' ? '收起救場' : '救場'}</button>
+        <button className="scene-rescue" data-testid="scene-rescue" data-on={scene === 'hold' || undefined} disabled={!mine || refusedNow} onClick={() => putRescue.current(scene !== 'hold')}>{scene === 'hold' ? '收起救場' : '救場'}</button>
       </nav>
     </section>
   );
@@ -759,7 +770,7 @@ export function Console({ eventId }: { eventId: string }) {
     <WorkFrame tab={tab} claims={offlineHere} onTab={showTab.current} air={airNode} cue={cueNode} root={workBox}>
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
-      <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '正在播出' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
+      <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot id="welcome" tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '正在播出' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!canPut} pick={(id) => pickScene('intro', id)}
         clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)} />
       <MusicPanel filming={!!sounding && !sounding.bgm && sounding.s === 'intro' && sounding.video !== undefined} songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
@@ -778,7 +789,8 @@ export function Console({ eventId }: { eventId: string }) {
       </WorkPanel>
     </WorkFrame>
   );
-  const lamp = lampOf({ fatal, status, offline: !!offline, holder: view?.holder ?? null, stages: seen ? seen.length : null, sound: musicTrouble && seen?.length ? musicTrouble : null, ready });
+  const lamp = lampOf({ fatal, status, offline: !!offline, holder: view?.holder ?? null, stages: seen ? seen.length : null, sound: musicTrouble && seen?.length ? musicTrouble : null, ready,
+    denied: refusedNow, confirmed, unsynced, screen: lost ? '大螢幕沒收到' : scene === 'image' && imageLoad === 'failed' ? '圖片載不下來' : oddNote ? '大螢幕畫面不一樣' : null });
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con">
@@ -835,7 +847,7 @@ export function Console({ eventId }: { eventId: string }) {
             ? '離線進行中：線上的抽獎與問答先停用。這裡的抽獎、舞台模式問答與領獎核銷在這台電腦上進行，結果標示「離線產生」，回到線上後補傳。'
             : '離線進行中：線上的抽獎與問答先停用。回到線上後再操作。'}</span>
           {offlineHere && backupDue
-            ? <button className="primary" data-testid="offline-backup-go" onClick={() => { const b = document.querySelector<HTMLElement>('[data-testid="offline-backup-save"]'); b?.scrollIntoView({ block: 'center' }); b?.focus(); }}>匯出備份</button>
+            ? <button data-testid="offline-backup-go" onClick={() => { const b = document.querySelector<HTMLElement>('[data-testid="offline-backup-save"]'); b?.scrollIntoView({ block: 'center' }); b?.focus(); }}>匯出備份</button>
             : tab !== 'gear' && <button onClick={() => showTab.current('gear')}>看離線備援</button>}
         </div>
       )}
@@ -846,12 +858,12 @@ export function Console({ eventId }: { eventId: string }) {
       <div className="con-notes" ref={setNotes} />
       <Desk.Provider value={desk}>
         {frame(!fatal && offlineHere && offline && data.local && view
-          ? <OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
-              resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} />
+          ? <DeskLock.Provider value={offBusy}><fieldset className="plain" disabled={offBusy}><OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
+              resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} /></fieldset></DeskLock.Provider>
           : !fatal && (
-            <DeskLock.Provider value={!mine || !!offline || unsynced}>
+            <DeskLock.Provider value={!mine || !!offline || unsynced || offBusy || refusedNow}>
             {/* 不是主控的控台只能看：整塊操作區鎖起來。主控換人（世代編號變了）時整塊重讀 */}
-            <fieldset className="plain" disabled={!mine || !!offline} data-testid="control-area" key={control?.epoch ?? -1}>
+            <fieldset className="plain" disabled={!mine || !!offline || offBusy} data-testid="control-area" key={control?.epoch ?? -1}>
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
                 {!offline && <QuizConsole show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}

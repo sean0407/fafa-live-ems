@@ -125,7 +125,8 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
       if (!alive.current) return;
       if (!refused.current) onDenied?.(false);
       setBoard(b);
-      setPick((p) => (p && b.quizzes.some((z) => z.id === p) ? p : b.quizzes.find((z) => z.count > 0)?.id ?? ''));
+      // 選好的題庫被刪掉時留著原本的選擇，請操作的人重新選，不默默換成別的
+      setPick((p) => (p ? p : b.quizzes.find((z) => z.count > 0)?.id ?? ''));
     } catch (e) { fail(e as Failure); }
   }, [post, fail, onDenied]);
   const soloRunning = !!view && view.phase !== 'ended';
@@ -236,12 +237,12 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
 
   /** 還不能開始的原因，直接寫在大按鈕上 */
   const picked = board?.quizzes.find((z) => z.id === pick);
-  const startWhy = !board ? '讀取題庫中⋯' : board.status === 'draft' ? '開放報到後才能開始問答' : board.quizzes.length === 0 ? '還沒有題庫' : !pick ? '題庫裡還沒有題目' : null;
+  const startWhy = !board ? '讀取題庫中⋯' : board.status === 'draft' ? '開放報到後才能開始問答' : board.quizzes.length === 0 ? '還沒有題庫' : !pick ? '題庫裡還沒有題目' : !picked ? '選的題庫不見了，請重新選' : null;
   const problem = error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>;
   if (team && teamRunning) {
     return (
       <WorkPanel show={shown} label="問答" testid="quiz-console">
-        <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={team.name} view={{ scene: 'quiz', team }} why={RUNNING} onPut={() => undefined} />
+        <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={team.name} id={team.game} view={{ scene: 'quiz', team }} why={RUNNING} onPut={() => undefined} />
         <TeamPanel testid="quiz-console" view={team} ready={online && !busy && !!board} busy={busy} send={sendTeam}
           note={<>{!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}{problem}</>} />
       </WorkPanel>
@@ -250,7 +251,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   if (view && soloRunning) {
     return (
       <WorkPanel show={shown} label="問答" testid="quiz-console">
-        <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={view.name} view={{ scene: 'quiz', quiz: view }} why={RUNNING} onPut={() => undefined} />
+        <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={view.name} id={view.game} view={{ scene: 'quiz', quiz: view }} why={RUNNING} onPut={() => undefined} />
         <AirSlot tab="quiz" testid="quiz-console" inner="quiz-now" phase={view.phase}>
           <div className="row next-head">
             <strong>{view.name}{view.idx >= 0 ? `・第 ${view.idx + 1}／${view.total} 題` : `・共 ${view.total} 題`}</strong>
@@ -317,7 +318,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   }
   return (
     <WorkPanel show={shown} label="問答" testid="quiz-console">
-      <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={picked?.name ?? null} why={startWhy} disabled={!online || busy} onPut={() => void start()}
+      <CueSlot id={picked?.id ?? null} tab="quiz" testid="quiz-console" button="quiz-start" name={picked?.name ?? null} why={startWhy} disabled={!online || busy} onPut={() => void start()}
         note={picked && <>{picked.count} 題，{mode === 'solo' ? '每人用手機作答' : '各桌舉牌作答'}</>}
         view={!picked ? null : mode === 'solo' ? { scene: 'quiz', quiz: { game: '', name: picked.name, total: picked.count, step: 0, phase: 'lobby', idx: -1, round: 0 } }
           : { scene: 'quiz', team: { game: '', name: picked.name, total: picked.count, step: 0, phase: 'lobby', idx: -1, teams: teamSource === 'custom' || (board?.tables ?? 0) < 2 ? teamNames : Array.from({ length: board?.tables ?? 0 }, () => ''), totals: [] } }}>
@@ -334,6 +335,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
           <div className="stack">
             <label>題庫
               <select value={pick} onChange={(e) => setPick(e.target.value)} data-testid="quiz-pick">
+                {pick && !picked && <option value={pick} disabled>請重新選題庫</option>}
                 {board.quizzes.map((z) => <option key={z.id} value={z.id} disabled={z.count === 0}>{z.name}（{z.count} 題）</option>)}
               </select>
             </label>

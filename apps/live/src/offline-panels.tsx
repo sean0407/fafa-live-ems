@@ -162,7 +162,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
       </p>
       {due.round && <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-backup-remind">剛完成一輪抽獎，還沒備份。建議現在匯出一份：這台電腦如果壞了，離線抽出的結果只剩備份檔可以救回來。</p>}
       {!hasKey && <p className="error" style={{ margin: 0 }}>這台電腦上的離線資料是舊版，不能匯出備份。請連上網路按「立即更新離線資料」。</p>}
-      <div className="row"><button className={due.round ? 'primary' : undefined} disabled={busy || !hasKey} onClick={() => void save()} data-testid="offline-backup-save">匯出同步檔備份</button></div>
+      <div className="row"><button disabled={busy || !hasKey} onClick={() => void save()} data-testid="offline-backup-save">匯出同步檔備份</button></div>
       {note && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-backup-note">{note}</p>}
       {made && (
         <div className="warn row" role="status" data-testid="offline-backup-confirm">
@@ -210,9 +210,9 @@ function OfflineTeam({ show, call, epoch, changed, onStart, onNext }: { onStart:
   const problem = error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="offline-team-error">{error}</p>;
   return (
     <WorkPanel show={show} label="問答" testid="offline-team">
-      {view ? <><CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={view.name} view={{ scene: 'quiz', team: view }} why="正在進行" onPut={() => undefined} /><TeamPanel testid="offline-team" view={view} ready={!busy} busy={busy} send={send} note={problem} head={heading} /></> : (
+      {view ? <><CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={view.name} id={view.game} view={{ scene: 'quiz', team: view }} why="正在進行" onPut={() => undefined} /><TeamPanel testid="offline-team" view={view} ready={!busy} busy={busy} send={send} note={problem} head={heading} /></> : (
         <>
-          <CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={quiz?.name ?? null} disabled={busy} onPut={start} why={quiz ? null : board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}
+          <CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={quiz?.name ?? null} id={quiz?.id ?? null} disabled={busy} onPut={start} why={quiz ? null : board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}
             note={quiz && <>{quiz.questions} 題，各桌舉牌作答</>}
             view={quiz ? { scene: 'quiz', team: { game: '', name: quiz.name, total: quiz.questions, step: 0, phase: 'lobby', idx: -1, teams: from === 'custom' ? text.split('\n').filter((t) => t.trim()) : board?.tables ?? [], totals: [] } } : null}>
             {problem}

@@ -435,9 +435,125 @@ test('網路慢時連點「播出這一項」：預覽換成下一個獎之後�
   await expect(page.getByTestId('draw-next')).toBeEnabled();
 });
 
+test('審查回歸：兩個獎名稱一樣，網路慢時連點也不會把下一個獎播出去', async ({ page }) => {
+  await open(page, { prizes: ['現金', '現金', '現金'] });
+  let sent = 0;
+  await page.route('**/draw/select', async (r) => { sent += 1; await new Promise((ok) => setTimeout(ok, 1600)); await r.fallback(); });
+  await page.getByTestId('draw-next').click();
+  await expect(page.locator('.air').getByRole('button', { name: '開始抽獎' })).toBeVisible();
+  // 回來的那一刻，預覽已經是下一個「現金」：還要鎖一下
+  await expect(page.getByTestId('draw-next')).toBeDisabled();
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('draw-next')).toBeDisabled();
+  expect(sent).toBe(1);
+  await expect(page.getByTestId('draw-next')).toBeEnabled();
+});
+
+test('審查回歸：自己挑的獎被別台抽完，不會默默換成別的獎，要重新選', async ({ page }) => {
+  await open(page);
+  const row = page.getByTestId('draw-prizes').getByRole('button', { name: /頭獎/ });
+  await row.click();
+  await expect(page.getByTestId('cue-name')).toHaveText('頭獎 旅遊券');
+  await page.route('**/draw/board', (r) => r.fulfill({ json: { epoch: 1, status: 'checkin', pending: null, prizes: ['三獎', '二獎', '頭獎'].map((name, i) => ({
+    id: `p${i}`, name, kind: 'normal', animation: 'slot', image: null, provider: null, quantity: 1, perDraw: 1, left: i === 2 ? 0 : 1, vacant: 0, rounds: 0, next: 1, version: 1 })) } }));
+  await page.getByTestId('draw-reload').click();
+  await expect(page.getByTestId('draw-next')).toHaveText('選的獎沒有名額了，請重新選');
+  await expect(page.getByTestId('draw-next')).toBeDisabled();
+  await page.getByTestId('draw-prizes').getByRole('button', { name: /二獎/ }).click();
+  await expect(page.getByTestId('draw-next')).toBeEnabled();
+});
+
+test('審查回歸：挑好的出場沒播成功時，再按一次還是同一位', async ({ page }) => {
+  const fake = await open(page, { intros: 4 });
+  await openTab(page, 'intro');
+  await page.getByTestId('scene-intro').nth(2).click();
+  await expect(page.getByTestId('cue-name')).toHaveText('林美華');
+  fake.room.refuse = 'intro';
+  await page.getByTestId('intro-next').click();
+  await expect(page.getByTestId('intro-next')).toBeDisabled();
+  await expect(page.getByTestId('intro-next')).toBeEnabled();
+  await expect(page.getByTestId('cue-name')).toHaveText('林美華');
+  fake.room.refuse = undefined;
+  await page.getByTestId('intro-next').click();
+  await expect(page.getByTestId('console-scene')).toHaveText('林美華');
+  await expect(page.getByTestId('cue-name')).toHaveText('王小明 4');
+});
+
+for (const width of [1366, 375, 320]) test(`審查回歸（${width} 寬）：問答進行中插播抽獎，右邊有「換回問答」；轉動中不能換`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 768 });
+  await open(page);
+  await openTab(page, 'quiz');
+  await page.getByTestId('quiz-start').click();
+  await expect(page.getByTestId('quiz-main')).toBeVisible();
+  await openTab(page, 'draw');
+  await page.getByTestId('draw-next').click();
+  const back = page.getByTestId('air-quiz-back');
+  await expect(back).toBeEnabled();
+  await expect(page.getByTestId('quiz-main')).toHaveCount(0);
+  await expectMobileLayoutOk(page);
+  await shot(page, `quiz-back-${width}`);
+  const big = page.locator('.air .next button.primary');
+  await expect(big).toHaveText('開始抽獎');
+  await big.click();
+  await expect(big).toHaveText('確定開始');
+  await big.click();
+  await expect(big).toHaveText('揭曉');
+  await expect(back).toHaveCount(0);
+  await big.click();
+  await back.click();
+  await expect(page.getByTestId('console-scene')).toHaveText('問答');
+  await expect(page.getByTestId('quiz-main')).toBeEnabled();
+});
+
+test('審查回歸：正在切換離線、回到線上時，播出和抽獎都先鎖著；救場照樣能按', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('draw-next').click();
+  const start = page.locator('.air').getByRole('button', { name: '開始抽獎' });
+  await expect(start).toBeEnabled();
+  await openTab(page, 'gear');
+  await expect(page.getByTestId('offline-saved')).toBeVisible();
+  let release = () => {};
+  let held = new Promise<void>((r) => { release = r; });
+  await page.route('**/offline/set', async (r) => { await held; await r.fallback(); });
+  await page.getByTestId('offline-enter').click();
+  await page.getByText(/全部名單都算已到/).click();
+  await page.getByTestId('offline-confirm').click();
+  await expect(start).toBeDisabled();
+  await expect(page.getByRole('button', { name: '全黑' })).toBeDisabled();
+  await expect(page.getByTestId('scene-rescue')).toBeEnabled();
+  release();
+  await expect(page.getByTestId('offline-area')).toBeAttached();
+  await expect(page.getByRole('button', { name: '全黑' })).toBeEnabled();
+  await openTab(page, 'draw');
+  await expect(page.getByTestId('draw-next')).toBeEnabled();
+  held = new Promise<void>((r) => { release = r; });
+  await openTab(page, 'gear');
+  await page.getByTestId('offline-leave').click();
+  const sure = page.getByTestId('offline-leave-confirm');
+  if (await sure.count()) await sure.click();
+  await openTab(page, 'draw');
+  await expect(page.getByTestId('draw-next')).toBeDisabled();
+  release();
+  await expect(page.getByTestId('offline-area')).toHaveCount(0);
+});
+
+test('審查回歸：只用鍵盤、手機寬度播出後，下一步的按鈕會捲進畫面', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await open(page);
+  await expect(page.getByTestId('draw-next')).toBeEnabled();
+  await expect(page.getByTestId('draw-prizes')).toBeVisible();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await page.getByTestId('draw-next').evaluate((b: HTMLElement) => b.focus({ preventScroll: true }));
+  await page.keyboard.press('Enter');
+  const start = page.locator('.air').getByRole('button', { name: '開始抽獎' });
+  await expect(start).toBeFocused();
+  await expect(start).toBeInViewport({ ratio: 1 });
+});
+
 test('臨時換畫面馬上播出、操作區不跟著跑；回上一個；抽到一半換走時說得出來，一鍵換回（AC-CON-14）', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fake = await open(page, { images: 2 });
+  await page.route('**/stage-*', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(makePng(16, 9, () => [30, 120, 200])) }));
   const now = page.getByTestId('console-scene');
   await expect(page.getByTestId('scene-back')).toBeDisabled();
   await page.getByTestId('draw-next').click();
@@ -454,6 +570,7 @@ test('臨時換畫面馬上播出、操作區不跟著跑；回上一個；抽�
   await openImages(page);
   await page.getByTestId('scene-image').nth(1).click();
   await expect(now).toHaveText('贊助商感謝頁 2');
+  await expect(page.getByTestId('stage-live').getByTestId('stage-scene')).toHaveAttribute('data-view', 'image');
   await page.getByTestId('scene-back').click();
   await expect(now).toHaveText('抽獎');
   await page.getByTestId('scene-back').click();
@@ -549,6 +666,10 @@ test('審查回歸：伺服器說沒有權限後，縮圖也收起來，不留�
   await page.route('**/draw/board', (route) => route.fulfill({ status: 403, json: { error: '你已經不是這家公司的成員。' } }));
   await page.getByTestId('draw-reload').click();
   await expect(page.getByTestId('draw-panel').getByRole('alert')).toContainText('不是這家公司的成員');
+  // 別的操作也一起鎖上，狀態燈說得出來（審查回歸）
+  await expect(page.getByRole('button', { name: '全黑' })).toBeDisabled();
+  await expect(page.getByTestId('scene-rescue')).toBeDisabled();
+  await expect(page.getByTestId('console-lamp').locator('summary')).toHaveText('沒有操作權限');
   await expect(page.getByTestId('stage-live')).toHaveCount(0);
 });
 
@@ -564,6 +685,12 @@ test('審查回歸：換到還沒載好的圖片時，縮圖先留著上一個�
   await page.getByTestId('scene-image').click();
   await expect(page.getByTestId('console-scene')).toHaveText('贊助商感謝頁 1');
   await expect(frame).toHaveAttribute('data-view', 'rules');
+  // 還沒載好就換走：「回上一個」不會回到觀眾沒看過的圖片（審查回歸）
+  await page.getByRole('button', { name: '全黑' }).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('全黑');
+  await page.getByTestId('scene-back').click();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎規則');
+  await page.getByTestId('scene-image').click();
   release();
   await expect(frame).toHaveAttribute('data-view', 'image');
 });

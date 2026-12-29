@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useNextFocus } from './next-focus';
 import type { DrawView, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
 
 /** 能放進預覽的環節（音樂、設備沒有畫面） */
@@ -25,8 +26,10 @@ export interface DeskState {
   put: (scene: Scene, image?: string | null) => void;
   render: (view: CueView | null) => ReactNode;
   need: (tab: AirOwner, need: AirNeed) => void;
+  /** 大螢幕沒收到這個環節的結果：狀態燈要說出來 */
+  lost: (tab: AirOwner, lost: boolean) => void;
 }
-const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, render: () => null, need: () => undefined };
+const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, render: () => null, need: () => undefined, lost: () => undefined };
 export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null };
 export const Desk = createContext<DeskState>(DESK);
 /** 整塊鎖起來（只能看、離線中、還沒補傳）：畫到別處的部分脫離了原本的 fieldset，要自己帶著鎖 */
@@ -40,12 +43,19 @@ export function useAirNeed(tab: AirOwner, need: AirNeed): void {
   useEffect(() => () => tell(tab, null), [tell, tab]);
 }
 
+/** 告訴控台：這個環節有東西沒送到大螢幕，等著重送 */
+export function useAirLost(tab: AirOwner, lost: boolean): void {
+  const tell = useDesk().lost;
+  useEffect(() => { tell(tab, lost); }, [tell, tab, lost]);
+  useEffect(() => () => tell(tab, false), [tell, tab]);
+}
+
 /** 按了播出之後多久才能再按。預覽會換成下一項：換好之後再重算一次，網路慢時第二下也不會把下一項播出去 */
 const AGAIN_MS = 1200;
 
-/** 左上的預覽：這個環節選到的那一項，與「播出這一項」。why 有值就是還不能播出的原因。 */
-export function CueSlot({ tab, testid, button, name, note, view, why, disabled = false, onPut, onKeys, children }: {
-  tab: CueTab; testid: string; button: string; name: string | null; note?: ReactNode; view: CueView | null; why?: string | null; disabled?: boolean; onPut: () => void; onKeys?: (e: MouseEvent) => void; children?: ReactNode;
+/** 左上的預覽：這個環節選到的那一項，與「播出這一項」。why 有值就是還不能播出的原因。id 認得出是哪一項：名稱可能一樣。 */
+export function CueSlot({ id, tab, testid, button, name, note, view, why, disabled = false, onPut, onKeys, children }: {
+  id: string | null; tab: CueTab; testid: string; button: string; name: string | null; note?: ReactNode; view: CueView | null; why?: string | null; disabled?: boolean; onPut: () => void; onKeys?: (e: MouseEvent) => void; children?: ReactNode;
 }) {
   const desk = useDesk();
   const locked = useContext(DeskLock);
@@ -55,7 +65,8 @@ export function CueSlot({ tab, testid, button, name, note, view, why, disabled =
   const wait = () => { setJust(true); clearTimeout(timer.current); timer.current = setTimeout(() => setJust(false), AGAIN_MS); };
   useEffect(() => () => clearTimeout(timer.current), []);
   // 要在畫面更新前就鎖上：預覽換成下一項的那一格，按鈕不能是能按的
-  useLayoutEffect(() => { if (pressed.current) { pressed.current = false; wait(); } }, [name]);
+  useLayoutEffect(() => { if (pressed.current) { pressed.current = false; wait(); } }, [id]);
+  const ownKeys = useNextFocus(desk.root, !just);
   if (!desk.cue || desk.cueTab !== tab) return null;
   const go = () => {
     pressed.current = true;
@@ -63,7 +74,7 @@ export function CueSlot({ tab, testid, button, name, note, view, why, disabled =
     onPut();
   };
   return createPortal(
-    <fieldset className="plain" disabled={locked} data-testid={testid} onClickCapture={onKeys}>
+    <fieldset className="plain" disabled={locked} data-testid={testid} onClickCapture={onKeys ?? ownKeys}>
       <div className="next cue-body">
       <div className="cue-shot">{desk.render(view)}</div>
       <div className="cue-side">

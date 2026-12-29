@@ -13,6 +13,13 @@ describe('控台的狀態燈（AC-CON-04）', () => {
     let now = all as Parameters<typeof lampOf>[0];
     for (const [fix, text] of steps) { now = { ...now, ...fix }; expect(lampOf(now).text).toBe(text); }
   });
+  it('沒有權限、還沒確認主控、離線紀錄沒補傳、大螢幕畫面有問題時，不會說正常', () => {
+    const all = { ...fine, denied: true, confirmed: false, unsynced: true, screen: '大螢幕沒收到' };
+    expect(lampOf(all)).toEqual({ k: 'bad', text: '沒有操作權限' });
+    expect(lampOf({ ...all, denied: false }).text).toBe('確認主控中');
+    expect(lampOf({ ...all, denied: false, confirmed: true }).text).toBe('離線紀錄補傳中');
+    expect(lampOf({ ...all, denied: false, confirmed: true, unsynced: false })).toEqual({ k: 'warn', text: '大螢幕沒收到' });
+  });
   it('還不知道有沒有舞台、還沒問到主控時，不說有問題', () => {
     expect(lampOf({ ...fine, stages: null }).k).toBe('ok');
     expect(lampOf({ ...fine, holder: null }).k).toBe('wait');

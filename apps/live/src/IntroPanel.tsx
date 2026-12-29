@@ -57,7 +57,11 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   const next = nextIntro(list, seen);
   /** 清單上點了要預覽的那一位；沒點就是下一位。播出去之後回到「下一位」 */
   const [chosen, setChosen] = useState<string | null>(null);
-  const cued = list.find((i) => i.id === chosen) ?? next;
+  // 大螢幕真的換到那一位才回到「下一位」：沒送成功時，再按一次還是同一位
+  useEffect(() => { setChosen((c) => (c === on ? null : c)); }, [on]);
+  /** 點的那一位被刪掉了：請操作的人重新選，不默默換人 */
+  const chosenLost = chosen !== null && !list.some((i) => i.id === chosen);
+  const cued = chosenLost ? null : list.find((i) => i.id === chosen) ?? next;
   const [open, setOpen] = useState<{ n: number; start: IntroDraft; Form: ComponentType<Parameters<typeof IntroForm>[0]> } | null>(null);
   const [trouble, setTrouble] = useState('');
   const [loading, setLoading] = useState(false);
@@ -85,8 +89,8 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   };
   return (
     <WorkPanel show={show} label="出場" testid="intro-panel">
-      <CueSlot tab="intro" testid="intro-panel" button="intro-next" name={cued?.name ?? null} note={cued && ([INTRO_LABELS[cued.kind], cued.title].filter(Boolean).join('・'))} view={cued ? { scene: 'intro', intro: cued } : null}
-        why={!cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '正在播出' : null} disabled={disabled} onPut={() => { if (cued) pick(cued.id); setChosen(null); }} />
+      <CueSlot id={cued?.id ?? null} tab="intro" testid="intro-panel" button="intro-next" name={cued?.name ?? null} note={cued && ([INTRO_LABELS[cued.kind], cued.title].filter(Boolean).join('・'))} view={cued ? { scene: 'intro', intro: cued } : null}
+        why={chosenLost && list.length ? '選的那一位已經刪掉，請重新選' : !cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '正在播出' : null} disabled={disabled} onPut={() => { if (cued) { setChosen(cued.id); pick(cued.id); } }} />
       <div className="side stack" ref={box}>
         <h2 style={{ margin: 0 }}>出場</h2>
         {open && <open.Form key={open.n} start={open.start} latest={list.find((i) => i.id === open.start.id)} save={save} cancel={() => setOpen(null)} />}
