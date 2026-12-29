@@ -48,7 +48,7 @@ export async function fetchRoomToken(eventId: string, role: 'console' | 'stage')
 }
 
 /** 用主辦的登入呼叫後台 API（控台的報到看板、出場頁）。FormData 照原樣送（照片）。 */
-export async function hostPost<T>(path: string, body: unknown, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
+export async function hostPost<T>(path: string, body: unknown, method: 'GET' | 'POST' | 'PUT' = 'POST'): Promise<T> {
   const { data, error } = await (await supabase()).auth.getSession();
   if (!data.session && (error || !navigator.onLine)) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' });
   if (!data.session) throw new Error('請先在後台登入，再重新整理這一頁。');
@@ -58,14 +58,14 @@ export async function hostPost<T>(path: string, body: unknown, method: 'POST' | 
   const res = await netFetch(`/api${path}`, {
     method,
     signal: stop.signal,
-    headers: { authorization: `Bearer ${data.session.access_token}`, ...(form ? {} : { 'content-type': 'application/json' }) },
-    body: form ? body : JSON.stringify(body),
+    headers: { authorization: `Bearer ${data.session.access_token}`, ...(form || method === 'GET' ? {} : { 'content-type': 'application/json' }) },
+    ...(method === 'GET' ? {} : { body: form ? body : JSON.stringify(body) }),
   }).catch((e: Error) => {
     if (stop.signal.aborted) throw Object.assign(new Error(form ? '等太久沒有回應，不確定有沒有存到。先看清單上有沒有，沒有再按一次。' : NETWORK_MESSAGE), { code: 'network' });
     throw e;
   }).finally(() => clearTimeout(timer));
-  const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !json) throw Object.assign(new Error(json?.error ?? (form ? '沒有存成，請再試一次。' : '讀取失敗，請稍後再試。')), { status: res.status });
+  const json = (await res.json().catch(() => null)) as (T & { error?: string; code?: string }) | null;
+  if (!res.ok || !json) throw Object.assign(new Error(json?.error ?? (method === 'GET' ? '讀取失敗，請稍後再試。' : '沒有存成，請再試一次。')), { status: res.status, code: json?.code });
   return json;
 }
 

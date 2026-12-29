@@ -8,6 +8,7 @@ import { livePost } from './token';
 import { groupsMoreText } from '@fafa/ui/stage-quiz';
 import { QuizAward, type EndedGame } from './QuizAward';
 import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
+import { QuizBank } from './QuestionList';
 import { WorkPanel } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
 
@@ -84,7 +85,9 @@ function RankPicker({ view, board, ready, drawing, show }: { view: QuizView; boa
  * 每個指令都帶著這台看到的步驟編號：連點兩下、或兩台控台同時按，只有第一下會做。
  * 正解只有控台看得到（舞台與手機要到公布答案）。
  */
-export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, getToken, onDenied }: {
+export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, getToken, onDenied, changed = 0, onBank }: {
+  /** 題庫在別的地方變了（補傳了離線時改的順序）：變了就重讀 */ changed?: number;
+  /** 在這裡改了題庫 */ onBank?: () => void;
   /** 操作區現在是不是問答；不是的話只是藏起來 */
   show: boolean;
   /** drawing：有抽獎還沒揭曉 */
@@ -140,7 +143,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
     const onShow = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', onShow);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow); };
-  }, [online, gone, load]);
+  }, [online, gone, load, changed]);
   // 換了階段：收掉確認框
   const step = (view?.step ?? 0) + (team?.step ?? 0);
   useEffect(() => setConfirm(null), [step]);
@@ -235,6 +238,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const justEnded = view?.phase === 'ended' && !!view.board?.length && !board?.games?.some((g) => g.id === view.game) ? [{ id: view.game, name: view.name }] : [];
   const awardGames: EndedGame[] = [...justEnded, ...(board?.games ?? [])];
 
+  const bankOf = (v: { game: string; idx: number; total: number; phase: string }) => board && online && <QuizBank eventId={eventId} game={{ id: v.game, mark: `${v.idx}:${v.total}:${v.phase === 'podium' || v.phase === 'final'}` }} epoch={board.epoch} post={post} />;
   /** 還不能開始的原因，直接寫在大按鈕上 */
   const picked = board?.quizzes.find((z) => z.id === pick);
   const startWhy = !board ? '讀取題庫中⋯' : board.status === 'draft' ? '開放報到後才能開始問答' : board.quizzes.length === 0 ? '還沒有題庫' : !pick ? '題庫裡還沒有題目' : !picked ? '選的題庫不見了，請重新選' : null;
@@ -244,6 +248,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
       <WorkPanel show={shown} label="問答" testid="quiz-console">
         <CueSlot tab="quiz" testid="quiz-console" button="quiz-start" name={team.name} id={team.game} view={{ scene: 'quiz', team }} why={RUNNING} onPut={() => undefined} />
         <TeamPanel testid="quiz-console" view={team} ready={online && !busy && !!board} busy={busy} send={sendTeam}
+          foot={bankOf(team)}
           note={<>{!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}{problem}</>} />
       </WorkPanel>
     );
@@ -312,6 +317,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
               {view.board.map((r, i) => <li key={i}><span>{r.r}.</span> <span>{cutQuizName(r.n)}</span> <strong>{r.s}</strong></li>)}
             </ol>
           )}
+          {bankOf(view)}
         </div>
       </WorkPanel>
     );
@@ -339,6 +345,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
                 {board.quizzes.map((z) => <option key={z.id} value={z.id} disabled={z.count === 0}>{z.name}（{z.count} 題）</option>)}
               </select>
             </label>
+            {picked && online && <QuizBank eventId={eventId} quiz={picked.id} epoch={board.epoch} post={post} changed={() => { void load(); onBank?.(); }} />}
             <fieldset className="stack" style={{ gap: 6 }}>
               <legend>玩法</legend>
               <label className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>

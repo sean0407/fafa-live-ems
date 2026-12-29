@@ -6,6 +6,7 @@ import { livePost } from './token';
 import { MANUAL_TEXT, UNSAVED_TEXT, useAutoReveal } from './auto-reveal';
 import { useNextFocus } from './next-focus';
 import { AirSlot, CueSlot, DeskTag, useAirLost, useAirNeed, useDesk, type CueView } from './Desk';
+import { useSort } from './Sort';
 import { WorkPanel } from './Work';
 import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
 
@@ -40,8 +41,10 @@ const BOARD_REFRESH_MS = 15_000;
  * 獎項設了自動揭曉時，由主控的這台倒數，到了送出和按「揭曉」一樣的請求；隨時可以提早按，或停下來改成手動。
  * 揭曉之後才能作廢某一位、重抽補缺額（AC-DRW-05）。另有現場加碼（AC-DRW-06）與指定頒獎（AC-DRW-07）。
  */
-export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local, epoch, clock, held, stageHeld = false, onDenied }: {
+export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw, onDraw, getToken, local, epoch, clock, held, stageHeld = false, onDenied }: {
   /** 大螢幕正在放救場畫面：轉動中的這一輪改成手動揭曉 */ held: boolean; /** 有一台舞台在這一輪轉動時按了救場（舞台回報的） */ stageHeld?: boolean;
+  /** 換獎項的順序 */ saveOrder: (ids: string[]) => Promise<void>;
+  /** 獎項清單在別的地方變了（離線時換過順序、補傳了順序）：變了就重讀 */ changed?: string;
   /** 操作區現在是不是抽獎；不是的話只是藏起來，自動揭曉照樣倒數 */
   show: boolean;
   eventId: string; online: boolean; draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void; getToken: () => Promise<string>;
@@ -134,7 +137,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     if (!online || gone) return;
     void loadBoard();
     if (historyPrize) void loadHistory(historyPrize);
-  }, [online, gone, drawKey, historyPrize, loadBoard, loadHistory]);
+  }, [online, gone, drawKey, changed, historyPrize, loadBoard, loadHistory]);
   // 開放報到、後台新增獎項都不會通知控台：定時重讀，回到這個分頁時也重讀
   useEffect(() => {
     if (!online || gone) return;
@@ -277,7 +280,7 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     const body = { name: v.name, quantity: v.quantity, provider: v.provider || null, repeat: v.repeat };
     const request = requestFor({ t: 'bonus', ...body });
     const run = async (): Promise<void> => act(
-      () => post<Reply>('bonus', { epoch: b.epoch, request, ...body }),
+      () => post<Reply>('bonus', { epoch: b.epoch, request, ...body, ...(v.stage ? {} : { stage: false }) }),
       run, () => { toolRequest.current = null; setTool(null); },
       '這一次加碼可能已經建立了：請先看上面的獎項清單有沒有出現（有的話直接點它），沒有再送一次。');
     void run();
@@ -295,6 +298,8 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
     void run();
   };
   const searchPeople = useCallback((q: string) => send<{ rows: Person[]; more: boolean }>('award/search', { q }), [send]);
+
+  const sort = useSort((board?.prizes ?? []).map((p) => p.id), async (ids) => { await saveOrder(ids); void loadBoard(true); });
 
   const pendingId = draw?.phase === 'spinning' ? draw.id : board?.pending ?? null;
   const spinning = pendingId !== null;
@@ -443,19 +448,23 @@ export function DrawPanel({ show, eventId, online, draw, onDraw, getToken, local
             <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
           </div>
         )}
+        {board && !closed && board.prizes.length > 1 && <div className="row">{sort.toggle('prize-sort', gone || !online)}</div>}
+        {sort.problem}
         {board && board.prizes.length > 0 && (
-          <ul className="draw-prizes" data-testid="draw-prizes">
+          <ul className="draw-prizes" data-testid="draw-prizes" data-reorder="">
             {board.prizes.map((p) => {
               const air = desk.scene === 'draw' && draw !== null && draw.prize.id === p.id;
               const only = onlyRedraw(p);
               return (
-                <li key={p.id}>
+                <li key={p.id} {...sort.item(p.id)}>
+                  {sort.grip(p.id)}
                   <button aria-pressed={cued?.id === p.id} disabled={gone || !online || p.left <= 0 || closed} onClick={() => setPick({ prize: p.id, redraw: only })}>
                     <strong>{p.kind === 'bonus' && <span className="draw-tag">加碼</span>}{p.name}</strong>
                     <DeskTag air={air} cue={cued?.id === p.id} />
                     <span>{p.left <= 0 ? '已抽完' : only ? `缺額 ${Math.min(p.vacant, p.left)} 位，待重抽` : `剩 ${p.left - p.vacant}／${p.quantity} 個，每次抽 ${p.perDraw} 位`}</span>
                   </button>
-                  {!spinning && (p.rounds > 0 || (p.vacant > 0 && !only)) && (
+                  {sort.arrows(p.id, p.name)}
+                  {!spinning && !sort.on && (p.rounds > 0 || (p.vacant > 0 && !only)) && (
                     <div className="row draw-prize-more">
                       {p.vacant > 0 && !only && p.left > 0 && <button className="draw-small" disabled={disabled || closed} onClick={() => setPick({ prize: p.id, redraw: true })}>重抽缺額 {Math.min(p.vacant, p.left)} 位</button>}
                       {p.rounds > 0 && <button className="draw-small" disabled={disabled} onClick={() => void showWinners(p)}>得獎者／作廢</button>}

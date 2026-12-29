@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, applyTeamCommand, closeFlow, newFlow, newTeamFlow, tickFlow, type QuizFlow, type TeamCommand, type TeamFlow } from '@fafa/core';
-import { boardOf, currentGame, decideStart, isTeamFlow, noteWaiting, phonesTotal, podiumOf, quizView, quizWindow, resultsOf, sendsResults, scoreAnswers, teamView, waitingFrom, type RoomQuiz, type RoomTeam, type Standings } from '../src/quiz-room';
+import { boardOf, currentGame, decideStart, editRest, fixedCount, resizeTeam, isTeamFlow, noteWaiting, phonesTotal, podiumOf, quizView, quizWindow, resultsOf, sendsResults, scoreAnswers, teamView, waitingFrom, type RoomQuiz, type RoomTeam, type Standings } from '../src/quiz-room';
 
 const questions: RoomQuiz['questions'] = [
   { id: '11111111-1111-4111-8111-111111111111', kind: 'single', text: '公司幾歲？', options: ['10', '15', '20'], answer: 1, limit: 10, points: 'standard', image: 'abcdef0123456789' },
@@ -308,5 +308,42 @@ describe('作答進度的分母：已作答的人加上連著還沒作答的人'
     expect(noteWaiting(w, 3, 0, undefined, 400)).toBe(false);
     expect(noteWaiting(null, 3, 0, 99, 400)).toBe(false);
     expect(phonesTotal(w, 3, 0)).toBe(12);
+  });
+});
+
+describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
+  const id = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+  const list: RoomQuiz['questions'] = [1, 2, 3].map((n) => ({ id: id(n), kind: 'single', text: `第${n}題`, options: ['甲', '乙'], answer: 0, limit: 20, points: 'standard', image: `hash${n}` }));
+  const body = (n: number, text = `第${n}題`) => ({ id: id(n), kind: 'single' as const, text, options: ['甲', '乙'], answer: 1, limit: 20, points: 'standard' as const });
+  const fresh = { kind: 'truefalse' as const, text: '新的', options: ['對', '錯'], answer: 0, limit: 10, points: 'double' as const };
+  const newId = () => id(9);
+
+  it('出過的照原樣，後面可以改字、換順序、加題、刪題；原本的圖片留著', () => {
+    const flow = { phase: 'reveal' as const, idx: 0 };
+    const out = editRest(list, flow, 1, [body(3, '改過'), fresh], newId);
+    expect(out).toEqual([list[0], { ...body(3, '改過'), image: 'hash3' }, { ...fresh, id: id(9), image: null }]);
+    expect(list[2]!.text).toBe('第3題');
+    expect(editRest(list, flow, 1, [], newId)).toEqual([list[0]]);
+  });
+
+  it('不能動出過的、正在出的；剛出了下一題就不存；做完之後不能改；不認得或重複的編號擋下', () => {
+    const flow = { phase: 'open' as const, idx: 1 };
+    expect(editRest(list, flow, 1, [body(2), body(3)], newId)).toBe('stale');
+    expect(editRest(list, flow, 2, [body(1)], newId)).toBe('bad_question');
+    expect(editRest(list, flow, 2, [body(3), body(3)], newId)).toBe('bad_question');
+    expect(editRest(list, { phase: 'lobby', idx: -1 }, 0, [], newId)).toBe('bad_question');
+    expect(editRest(list, flow, 2, Array.from({ length: 99 }, () => fresh), newId)).toBe('bad_question');
+    for (const phase of ['podium', 'ended', 'final'] as const) expect(editRest(list, { phase, idx: 2 } as QuizFlow, 3, [], newId)).toBe('bad_state');
+    expect(fixedCount({ phase: 'ready', idx: 1 })).toBe(2);
+  });
+
+  it('舞台模式：總題數跟著變，已經計的分不動；最後一題之後加題，下一步就是出新的那一題', () => {
+    let f = newTeamFlow(1, ['A', 'B']);
+    const run = (c: TeamCommand) => { f = applyTeamCommand(f, c, f.step, () => 10) as TeamFlow; };
+    run({ cmd: 'next' }); run({ cmd: 'next' }); run({ cmd: 'score', correct: [1] });
+    const more = resizeTeam(f, 2);
+    expect(more).toMatchObject({ total: 2, points: [f.points[0], null], correct: [f.correct[0], null] });
+    expect(isTeamFlow(more, 2, 2)).toBe(true);
+    expect(applyTeamCommand(more, { cmd: 'next' }, more.step, () => 10)).toMatchObject({ phase: 'question', idx: 1 });
   });
 });

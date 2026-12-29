@@ -7,6 +7,7 @@ import { ClipCard } from './Clips';
 import type { MediaShelf } from './local-media';
 import { hostPost } from './token';
 import { CueSlot, DeskTag } from './Desk';
+import { useSort } from './Sort';
 import { WorkPanel } from './Work';
 
 /** 上一位放過的是誰、排在第幾（那一頁後來被刪掉時，從那個位置接下去）、什麼時候放的 */
@@ -53,7 +54,7 @@ export function useIntroSeen(eventId: string, list: StageIntro[], on: string | n
  * 控台的「出場」分頁（AC-ENT-01、03）：預覽的是下一位；清單照後台排的順序，點一位就換成預覽那一位。
  * 臨時多一位、名字要改：這裡就能新增、修改（AC-ENT-02）；沒拿到主控的控台也可以，但放不放上大螢幕由主控決定。
  */
-export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventId, online, changed }: { show: boolean; eventId: string; /** 連著房間才能新增、修改 */ online: boolean; /** 存好了：重新讀清單 */ changed: () => void; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void; /** 存在這台電腦的出場影片 */ clips: MediaShelf }) {
+export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventId, online, changed, saveOrder }: { show: boolean; eventId: string; /** 連著房間才能新增、修改 */ online: boolean; /** 存好了：重新讀清單 */ changed: () => void; /** 換順序；null 是現在不能換 */ saveOrder: ((ids: string[]) => Promise<void>) | null; list: StageIntro[]; /** 大螢幕上的那一頁 */ on: string | null; seen: IntroSeen | null; disabled: boolean; pick: (id: string) => void; /** 存在這台電腦的出場影片 */ clips: MediaShelf }) {
   const next = nextIntro(list, seen);
   /** 清單上點了要預覽的那一位；沒點就是下一位。播出去之後回到「下一位」 */
   const [chosen, setChosen] = useState<string | null>(null);
@@ -66,6 +67,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   const [trouble, setTrouble] = useState('');
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const sort = useSort(list.map((i) => i.id), async (ids) => { await saveOrder?.(ids); });
   /** 表單關掉後，鍵盤的位置還給原本按的那一顆 */
   const from = useRef<string | null>(null);
   useEffect(() => {
@@ -93,23 +95,29 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
         why={chosenLost && list.length ? '選的那一位已經刪掉，請重新選' : !cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '正在播出' : null} disabled={disabled} onPut={() => { if (cued) { setChosen(cued.id); pick(cued.id); } }} />
       <div className="side stack" ref={box}>
         <h2 style={{ margin: 0 }}>出場</h2>
+        {open && open.start.id !== null && open.start.id === on && <p className="warn" role="status" style={{ margin: 0 }} data-testid="intro-on-air">這一位正在大螢幕上：存檔後，大螢幕會馬上換成新的內容。</p>}
         {open && <open.Form key={open.n} start={open.start} latest={list.find((i) => i.id === open.start.id)} save={save} cancel={() => setOpen(null)} />}
-        {!open && (!online
-          ? <p className="muted" style={{ margin: 0 }}>連上網路後才能新增或修改。</p>
-          : list.length < INTRO_LIMIT
-            ? <div className="row"><button data-testid="intro-add" disabled={loading} onClick={() => void begin(null)}>新增出場</button></div>
-            : <p className="muted" style={{ margin: 0 }}>已經 {INTRO_LIMIT} 頁了。要加請先到後台刪除一頁。</p>)}
+        {!open && (
+          <div className="row">
+            {online && list.length < INTRO_LIMIT && <button data-testid="intro-add" disabled={loading} onClick={() => void begin(null)}>新增出場</button>}
+            {saveOrder && sort.toggle('intro-sort')}
+            {!online ? <span className="muted">連上網路後才能新增或修改。</span> : list.length >= INTRO_LIMIT && <span className="muted">已經 {INTRO_LIMIT} 頁了。要加請先到後台刪除一頁。</span>}
+          </div>
+        )}
+        {sort.problem}
         {trouble && <p className="error" role="alert" style={{ margin: 0 }}>{trouble}</p>}
-        <ol className="con-intros" data-testid="con-intros">
-          {list.map((i, n) => (
-            <li key={i.id}>
+        <ol className="con-intros" data-testid="con-intros" data-reorder="">
+          {list.map((i) => (
+            <li key={i.id} {...sort.item(i.id)}>
+              {sort.grip(i.id)}
               <button className="scene-intro" data-testid="scene-intro" aria-pressed={i.id === cued?.id} data-on={i.id === on || undefined} disabled={disabled} onClick={() => setChosen(i.id)}>
-                <span className="scene-intro-n">{n + 1}</span>
+                <span className="scene-intro-n">{sort.order.indexOf(i.id) + 1}</span>
                 <span className="scene-intro-name">{i.name}</span>
                 <DeskTag air={i.id === on} cue={i.id === cued?.id} />
                 <small>{[INTRO_LABELS[i.kind], clips.items?.some((c) => c.id === i.id) ? '有影片' : '', i.title].filter(Boolean).join('・')}</small>
               </button>
-              {!open && online && <button className="intro-edit" data-edit={i.id} disabled={loading} onClick={() => void begin(i)} aria-label={`修改 ${i.name}`}>修改</button>}
+              {sort.arrows(i.id, i.name)}
+              {!open && !sort.on && online && <button className="intro-edit" data-edit={i.id} disabled={loading} onClick={() => void begin(i)} aria-label={`修改 ${i.name}`}>修改</button>}
             </li>
           ))}
         </ol>

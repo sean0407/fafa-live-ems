@@ -8,7 +8,7 @@ import { api } from './supabase';
 import { useAsync } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
 import { Help } from './Help';
-import { useReorder } from './Previews';
+import { useReorder } from '@fafa/ui/reorder';
 
 interface IntroList { intros: Intro[] }
 

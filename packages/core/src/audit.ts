@@ -55,6 +55,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'quiz.create': '新增題庫',
   'quiz.copy': '複製題庫',
   'quiz.questions': '修改題庫的題目',
+  'quiz.live_edit': '問答進行中修改還沒出的題目',
   'quiz.delete': '刪除題庫',
   'quiz.start': '開始問答',
   'quiz.void': '作廢問答題目',

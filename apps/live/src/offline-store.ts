@@ -4,6 +4,7 @@ import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { MusicSettings, MusicState } from '@fafa/core/music';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
 import type { DrawView, OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
+import type { LocalOrders } from './orders';
 
 /**
  * 這台電腦上的離線資料（AC-OFF-01）：主控的控台把現場要用的資料存在瀏覽器的 IndexedDB，圖片存在快取。
@@ -81,6 +82,8 @@ export interface LocalEvent {
   musicDirty?: boolean;
   /** 離線時從各報到站收來的報到狀態（同步碼、同步檔）：每站只留最新的一份，鍵是報到站的裝置編號 */
   stations?: Record<string, StationSnapshot>;
+  /** 離線時在這台改的順序（出場、獎項、題目），還沒送給伺服器 */
+  orders?: LocalOrders;
 }
 
 const DB = 'fafa-live';

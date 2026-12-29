@@ -223,11 +223,6 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 /* 身分、部門、標籤：一顆一顆點 */
 .prize-options label.check { padding: 4px 14px; border: 1px solid var(--field); border-radius: 22px; }
 .prize-options label.check:has(input:checked) { background: var(--side); color: var(--on-side); }
-/* 拖拉的把手：六個點 */
-.grip { flex: none; width: 44px; height: 44px; margin: -8px 0 0 -10px; cursor: grab; touch-action: none; padding: 8px 13px;
-  background: radial-gradient(circle, currentColor 2.2px, transparent 2.6px) 0 0 / 9px 9px content-box content-box; }
-[data-dragging] { position: relative; z-index: 2; box-shadow: 0 6px 18px #0003; cursor: grabbing; }
-[data-reorder]:has([data-dragging]) { user-select: none; }
 
 /* 登入：Google 按鈕的底色、框線、字色照 Google 的品牌規定，四種外觀都一樣 */
 [data-mode][data-theme] button.google, [data-mode][data-theme] button.google:not(:disabled):hover { background: #fff; color: #1f1f1f; border: 1px solid #747775; }

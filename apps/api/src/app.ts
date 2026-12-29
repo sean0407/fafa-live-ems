@@ -16,7 +16,7 @@ import {
 } from '@fafa/core';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@fafa/protocol';
 import type { GameQuestion } from './quiz-room.js';
-import type { QuizCommandResult, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
+import type { QuizCommandResult, QuizEditResult, QuizQuestions, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
@@ -1053,7 +1053,8 @@ app.post('/api/live/:eventId/draw/bonus', async (c) => {
     [eventId, user, body.epoch, body.request, body.name, body.quantity, body.provider ?? null, body.repeat === true, held.device]);
   if (p instanceof Response) return p;
   // 晚到的重送（已經有抽獎在進行、或之後抽過別的）：獎項已經建好了，不動舞台
-  if (p.stale) return noStore(c.json({ view: null, stage: true, stale: true }));
+  // stage: false 是只加到清單：大螢幕留在現在的畫面
+  if (p.stale || body.stage === false) return noStore(c.json({ view: null, stage: true, stale: true }));
   const view = readyView(eventId, p);
   const base = Number(p.base);
   return noStore(c.json({ view, base, version: p.version, stage: await stageDraw(c, eventId, view, base) }));
@@ -1212,6 +1213,42 @@ app.post('/api/live/:eventId/quiz/command', async (c) => {
   if (r.error === 'control_lost' || r.error === 'event_offline') return err(RULE_ERRORS[r.error]![0], 409, r.error);
   const code = r.error === 'stale' ? 'quiz_stale' : 'quiz_state';
   return noStore(c.json({ error: RULE_ERRORS[code]![0], code, view: r.view as QuizView | undefined }, 409));
+});
+
+/** 進行中這一場的題目（含正解）與出過幾題：只給主控的控台，用來改還沒出的題目。 */
+app.post('/api/live/:eventId/quiz/questions', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const eventId = c.req.param('eventId');
+  const body = await jsonBody(c, 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
+  if (!INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const ok = await liveCall<boolean>(c, `select app.live_quiz_check($1, $2, ${gate(4, 3)}) as v`, [eventId, held.user, body.epoch, held.device]);
+  if (ok instanceof Response) return ok;
+  let r: QuizQuestions | null;
+  try { r = (await roomCall(c, eventId, (room) => room.quizQuestions(eventId, body.game as string) as Promise<QuizQuestions | null>)) as QuizQuestions | null; } catch { return roomDown(); }
+  if (!r) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
+  return noStore(c.json(gameQuestions(eventId, r)));
+});
+const gameQuestions = (eventId: string, r: QuizQuestions) => ({ fixed: r.fixed, questions: r.questions.map((q) => ({ ...q, image: q.id && q.image ? questionImageUrl(eventId, q.id, q.image) : null })) });
+
+/** 問答進行中改還沒出的題目：fixed 是控台看到的「出過幾題」，rest 是後面整段（順序就是出題順序）。題庫不動。 */
+app.post('/api/live/:eventId/quiz/edit', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const eventId = c.req.param('eventId');
+  const body = await jsonBody(c, 256 * 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
+  if (!INT4(body.epoch) || !INT4(body.fixed) || body.fixed < 0) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const rest = questionList(body.rest, body.fixed);
+  if (rest instanceof Response) return rest;
+  const ok = await liveCall<boolean>(c, `select app.live_quiz_check($1, $2, ${gate(4, 3)}) as v`, [eventId, held.user, body.epoch, held.device]);
+  if (ok instanceof Response) return ok;
+  let r: QuizEditResult;
+  try { r = (await roomCall(c, eventId, (room) => room.quizEdit(eventId, body.game as string, body.fixed as number, rest, held.user, held.epoch) as Promise<QuizEditResult>, 9000)) as QuizEditResult; } catch { return roomDown(); }
+  if (r.ok) return noStore(c.json(gameQuestions(eventId, r)));
+  const code = { stale: 'quiz_edit_stale', bad_state: 'quiz_edit_done', no_game: 'quiz_not_found' }[r.error as string] ?? r.error;
+  return err(RULE_ERRORS[code]![0], RULE_ERRORS[code]![1], code);
 });
 
 /** 舞台換一種排行（個人、各桌平均、各部門平均；null 是原本的畫面）。只在排行榜階段與結束後，不影響計分與流程。 */
@@ -2878,6 +2915,22 @@ orgScoped.delete('/events/:id/quizzes/:quizId', async (c) => {
   return c.json(out);
 });
 
+/** 帶來的題目用 packages/core 的規則檢查；有問題就指出第幾題。before：前面還有幾題（題號從那裡接著算）。 */
+function questionList(raw: unknown, before: number): Question[] | Response {
+  if (!Array.isArray(raw)) return err(RULE_ERRORS.bad_question![0], 400, 'bad_question');
+  if (before + raw.length > MAX_QUESTIONS) return err(`一份題庫最多 ${MAX_QUESTIONS} 題，請分成兩份。`, 400, 'bad_question');
+  const list: Question[] = [];
+  for (const [i, one] of (raw as unknown[]).entries()) {
+    const n = before + i + 1;
+    const r = checkQuestion(one);
+    if (!r.ok) return err(`第 ${n} 題：${r.error}`, 400, 'bad_question');
+    if (r.q.id !== undefined && !UUID.test(r.q.id)) return err(RULE_ERRORS.bad_question![0], 400, 'bad_question');
+    if (containsTwId(r.q.text) || r.q.options.some(containsTwId)) return err(`第 ${n} 題：題目裡不能放身分證字號，請刪掉後再存。`, 400, 'bad_question');
+    list.push(r.q);
+  }
+  return list;
+}
+
 /** 整份題目一次存（順序就是出題順序）。每一題都用 packages/core 的規則檢查；有問題就指出第幾題。 */
 orgScoped.put('/events/:id/quizzes/:quizId/questions', async (c) => {
   const id = c.req.param('id');
@@ -2886,16 +2939,8 @@ orgScoped.put('/events/:id/quizzes/:quizId/questions', async (c) => {
   if (!UUID.test(quizId)) return err(RULE_ERRORS.quiz_not_found![0], 404, 'quiz_not_found');
   const body = await jsonBody(c, 256 * 1024);
   if (!INT4(body.version)) return err(RULE_ERRORS.quiz_changed![0], 409, 'quiz_changed');
-  if (!Array.isArray(body.questions)) return err(RULE_ERRORS.bad_question![0], 400, 'bad_question');
-  if (body.questions.length > MAX_QUESTIONS) return err(`一份題庫最多 ${MAX_QUESTIONS} 題，請分成兩份。`, 400, 'bad_question');
-  const list: Question[] = [];
-  for (const [i, raw] of (body.questions as unknown[]).entries()) {
-    const r = checkQuestion(raw);
-    if (!r.ok) return err(`第 ${i + 1} 題：${r.error}`, 400, 'bad_question');
-    if (r.q.id !== undefined && !UUID.test(r.q.id)) return err(RULE_ERRORS.bad_question![0], 400, 'bad_question');
-    if (containsTwId(r.q.text) || r.q.options.some(containsTwId)) return err(`第 ${i + 1} 題：題目裡不能放身分證字號，請刪掉後再存。`, 400, 'bad_question');
-    list.push(r.q);
-  }
+  const list = questionList(body.questions, 0);
+  if (list instanceof Response) return list;
   const out = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.quiz_set_questions($1, $2, $3::jsonb, $4)', [id, quizId, JSON.stringify(list), body.version]);
     return quizList(q, id);

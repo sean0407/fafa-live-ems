@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  checkQuestion, KIND_LABELS, LIMIT_MAX, LIMIT_MIN, MAX_QUESTIONS, MAX_QUIZZES, OPTION_LETTERS, OPTION_TEXT_MAX, parseQuizTable, POINT_LABELS,
-  POINT_MODES, QUESTION_TEXT_MAX, QUIZ_NAME_MAX, QUIZ_TEMPLATE_EXAMPLE, QUIZ_TEMPLATE_HEADER, tableFileMessage, TableFileError, TABLE_FILE_MESSAGES, TRUE_FALSE,
+  checkQuestion, LIMIT_MAX, LIMIT_MIN, MAX_QUESTIONS, MAX_QUIZZES, OPTION_TEXT_MAX, parseQuizTable,
+  QUESTION_TEXT_MAX, QUIZ_NAME_MAX, QUIZ_TEMPLATE_EXAMPLE, QUIZ_TEMPLATE_HEADER, tableFileMessage, TableFileError, TABLE_FILE_MESSAGES,
   type Look, type PointMode, type QuestionKind, type QuizImportProblem,
 } from '@fafa/core';
 import { ApiError, api, download, upload } from './supabase';
@@ -10,19 +10,21 @@ import { useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from '@fafa/ui/image';
 import { readTable } from './RosterImport';
 import { Help } from './Help';
-import { QuestionPreview, useReorder } from './Previews';
+import { blankQuestion, questionBody, questionDraft, QuestionFields, type QuestionDraft } from '@fafa/ui/question-form';
+import { useReorder } from '@fafa/ui/reorder';
+import { QuestionPreview } from './Previews';
 
 interface SavedQuestion { id: string; kind: QuestionKind; text: string; options: string[]; answer: number; limit: number; points: PointMode; image: string | null }
 interface Quiz { id: string; name: string; version: number; questions: SavedQuestion[] }
 interface QuizList { quizzes: Quiz[] }
 /** 編輯中的一題（key 只給畫面用；id 是已經存過的題目編號） */
-interface DraftQuestion { key: string; id?: string; kind: QuestionKind; text: string; options: string[]; answer: number; limit: string; points: PointMode; image: string | null }
+interface DraftQuestion extends QuestionDraft { key: string; image: string | null }
 
 let keySeq = 0;
 const newKey = () => `q${++keySeq}`;
-const fromSaved = (q: SavedQuestion): DraftQuestion => ({ key: newKey(), id: q.id, kind: q.kind, text: q.text, options: [...q.options], answer: q.answer, limit: String(q.limit), points: q.points, image: q.image });
-const blank = (): DraftQuestion => ({ key: newKey(), kind: 'single', text: '', options: ['', ''], answer: 0, limit: '20', points: 'standard', image: null });
-const toBody = (q: DraftQuestion) => ({ ...(q.id ? { id: q.id } : {}), kind: q.kind, text: q.text, options: q.kind === 'truefalse' ? [...TRUE_FALSE] : q.options, answer: q.answer, limit: Number(q.limit), points: q.points });
+const fromSaved = (q: SavedQuestion): DraftQuestion => ({ key: newKey(), image: q.image, ...questionDraft(q) });
+const blank = (): DraftQuestion => ({ key: newKey(), image: null, ...blankQuestion() });
+const toBody = questionBody;
 
 async function downloadQuizTemplate(): Promise<void> {
   const { writeXlsx } = await import('@fafa/core/xlsx');
@@ -336,38 +338,7 @@ function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, o
                 <button type="button" disabled={busy} onClick={() => remove(q.key)} aria-label={`刪除第 ${i + 1} 題`}>刪除</button>
               </div>
             </div>
-            <label>題目<input value={q.text} maxLength={QUESTION_TEXT_MAX} onChange={(e) => change(q.key, { text: e.target.value })} aria-label={`第 ${i + 1} 題的題目`} /></label>
-            <div className="fields">
-              <label>題型
-                <select value={q.kind} onChange={(e) => change(q.key, { kind: e.target.value as QuestionKind, answer: 0 })} aria-label={`第 ${i + 1} 題的題型`}>
-                  {Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
-              <label>作答時間（秒）<input type="number" inputMode="numeric" min={LIMIT_MIN} max={LIMIT_MAX} value={q.limit} onChange={(e) => change(q.key, { limit: e.target.value })} aria-label={`第 ${i + 1} 題的作答時間`} /></label>
-              <label>分數
-                <select value={q.points} onChange={(e) => change(q.key, { points: e.target.value as PointMode })} aria-label={`第 ${i + 1} 題的分數`}>
-                  {POINT_MODES.map((p) => <option key={p} value={p}>{POINT_LABELS[p]}</option>)}
-                </select>
-              </label>
-            </div>
-            <fieldset className="question-options">
-              <legend>選項（勾選正確答案）</legend>
-              {(q.kind === 'truefalse' ? TRUE_FALSE : q.options).map((o, j) => (
-                <div className="question-option" key={j}>
-                  <span className="letter" aria-hidden="true">{OPTION_LETTERS[j]}</span>
-                  {q.kind === 'truefalse'
-                    ? <span>{o}</span>
-                    : <input value={o} maxLength={OPTION_TEXT_MAX} onChange={(e) => change(q.key, { options: q.options.map((x, k) => (k === j ? e.target.value : x)) })} aria-label={`第 ${i + 1} 題的選項 ${OPTION_LETTERS[j]}`} />}
-                  <label className="check"><input type="radio" name={`answer-${q.key}`} checked={q.answer === j} onChange={() => change(q.key, { answer: j })} aria-label={`第 ${i + 1} 題的正確答案是 ${OPTION_LETTERS[j]}`} />正解</label>
-                </div>
-              ))}
-              {q.kind === 'single' && (
-                <div className="row">
-                  {q.options.length < 4 && <button type="button" onClick={() => change(q.key, { options: [...q.options, ''] })}>加一個選項</button>}
-                  {q.options.length > 2 && <button type="button" onClick={() => change(q.key, { options: q.options.slice(0, -1), answer: Math.min(q.answer, q.options.length - 2) })}>拿掉最後一個選項</button>}
-                </div>
-              )}
-            </fieldset>
+            <QuestionFields q={q} n={i + 1} change={(patch) => change(q.key, patch)} />
             <div className="row">
               {q.image && <img className="thumb" src={q.image} alt="" />}
               {q.id && !dirty

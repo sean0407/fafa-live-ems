@@ -303,6 +303,54 @@ describe('控台的問答指令（AC-QUZ-06）', () => {
   });
 });
 
+describe('問答進行中改還沒出的題目（AC-CON-17、18）', () => {
+  const edit = (event: string, epoch: number, game: string, fixed: number, questions: unknown[], state: unknown = null) =>
+    one<{ v: boolean }>({}, 'select app.quiz_game_edit($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb) as v', [event, epoch, owner.id, game, fixed, JSON.stringify(questions), state ? JSON.stringify(state) : null]);
+  async function started() {
+    const ev = await makeEvent();
+    const { id } = await makeQuiz(ev.id);
+    const game = (await live(ev.id, 'start', { quiz: id, epoch: 0, request: uuid() })).json.game as string;
+    const [row] = await admin<{ questions: { text: string }[] }>('select questions from quiz_games where id = $1', [game]);
+    return { ev, quiz: id, game, questions: row!.questions };
+  }
+
+  it('資料庫只讓還沒出的題目變；題庫不動；留下稽核紀錄；主控換人、切到離線、結束後都擋下', async () => {
+    const { ev, quiz, game, questions } = await started();
+    const next = [questions[0], { ...questions[1], text: '改過的第二題' }, { ...questions[1], id: uuid(), text: '新加的' }];
+    expect((await edit(ev.id, 0, game, 1, next)).v).toBe(true);
+    expect((await admin<{ questions: unknown }>('select questions from quiz_games where id = $1', [game]))[0]!.questions).toEqual(next);
+    expect((await admin<{ text: string }>('select text from questions where quiz_id = $1 order by position', [quiz])).map((q) => q.text)).toEqual(['公司幾歲？', '尾牙在晚上']);
+    expect(await admin("select count(*)::int as n from audit_log where event_id = $1 and action = 'quiz.live_edit'", [ev.id])).toEqual([{ n: 1 }]);
+    await expect(edit(ev.id, 0, game, 1, [{ ...questions[0], answer: 0 }, questions[1]])).rejects.toThrow('quiz_state');
+    await expect(edit(ev.id, 0, game, 1, [])).rejects.toThrow('bad_question');
+    await expect(edit(ev.id, 1, game, 1, next)).rejects.toThrow('control_lost');
+    const other = await started();
+    await expect(edit(other.ev.id, 0, game, 1, next)).rejects.toThrow('quiz_not_found');
+    await admin("update events set offline_since = now(), offline_source = 'all' where id = $1", [ev.id]);
+    await expect(edit(ev.id, 0, game, 1, next)).rejects.toThrow('event_offline');
+    await admin("update events set offline_since = null, offline_source = null where id = $1", [ev.id]);
+    await admin("update quiz_games set status = 'ended' where id = $1", [game]);
+    await expect(edit(ev.id, 0, game, 1, next)).rejects.toThrow('quiz_state');
+  });
+
+  it('API：要是主控的控台；題目有問題指出是第幾題；別人的憑證、舞台都擋下', async () => {
+    const { ev, game } = await started();
+    const bad = await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rest: [{ ...Q1, text: '' }] });
+    expect(bad.status).toBe(400);
+    expect(bad.text).toContain('第 2 題');
+    expect((await live(ev.id, 'edit', { game, epoch: 0, fixed: 1, rest: [{ ...Q1, text: 'A123456789' }] })).text).toContain('身分證');
+    const x = Math.floor(Date.now() / 1000) + 600;
+    const stage = await signRoomToken(SECRET, { e: ev.id, r: 'stage', u: owner.id, i: x - 600, x, d: TEST_DEVICE });
+    const other = await makeEvent();
+    for (const path of ['questions', 'edit']) {
+      const body = { game, epoch: 0, fixed: 1, rest: [Q1] };
+      expect((await live(ev.id, path, body, stage)).status).toBeGreaterThanOrEqual(401);
+      expect((await live(ev.id, path, body, await token(other.id))).status).toBeGreaterThanOrEqual(401);
+      expect((await live(ev.id, path, { ...body, epoch: 3 })).json.code).toBe('control_lost');
+    }
+  });
+});
+
 describe('截止寫入與累計（房間物件呼叫的資料庫函式，AC-QUZ-03、06）', () => {
   async function game(people: number) {
     const ev = await makeEvent(true, people);

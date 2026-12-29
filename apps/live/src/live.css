@@ -131,6 +131,25 @@
 .clip-more > summary::before { content: "▸"; }
 .clip-more[open] > summary::before { content: "▾"; }
 .con-intros li { min-width: 0; display: flex; gap: 8px; }
+/* 調整順序：把手在前面、上下移在後面；手機上名稱自己一行，才不會被擠扁 */
+.side .grip { margin: 2px 0 0; }
+.sort-arrows { flex: none; display: flex; gap: 6px; }
+.sort-arrows button { min-width: 44px; padding-inline: 0; }
+.sort-arrows button[aria-disabled="true"] { opacity: .4; cursor: default; }
+.draw-prizes li[data-sorting] { display: flex; gap: 8px; }
+.draw-prizes li[data-sorting] > button { flex: 1 1 0; min-width: 0; }
+.draw-prizes li[data-sorting] .sort-arrows button { width: 44px; min-height: 44px; justify-content: center; text-align: center; padding: 0; }
+.con-questions { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.con-questions li { min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); background: var(--bg); }
+.con-question-n { flex: none; min-width: 1.6em; font-family: var(--f-num); font-weight: 700; }
+.con-question-text { flex: 1 1 0; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.con-question-text > small { font-size: 14px; }
+.con-questions li[data-done] { color: var(--muted); }
+@media (max-width: 480px) {
+  :is(.con-intros, .draw-prizes, .con-questions) li[data-sorting] { flex-wrap: wrap; }
+  :is(.con-intros, .draw-prizes) li[data-sorting] > button, .con-questions li[data-sorting] > .con-question-text { flex: 1 0 100%; order: -1; }
+  li[data-sorting] > .sort-arrows { margin-left: auto; }
+}
 .intro-edit { flex: none; padding-inline: 12px; }
 .side .intro-kinds { display: flex; gap: 8px; }
 .side .intro-kinds button { flex: 1 1 0; min-width: 0; padding-inline: 4px; font-weight: 700; white-space: nowrap; }

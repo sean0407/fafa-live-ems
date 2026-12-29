@@ -4,6 +4,9 @@ import { offlineStageBoard, reconcileHref } from '@fafa/core';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { DrawPanel } from './Draw';
 import { CueSlot, useAirNeed } from './Desk';
+import { byOrder } from '@fafa/ui/reorder';
+import type { BankQuestion, LocalOrders } from './orders';
+import { QuestionList } from './QuestionList';
 import { WorkPanel, type WorkTab } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
 import { syncControl, type SyncResult } from './control-sync';
@@ -19,8 +22,9 @@ interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]
  * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
  * 這裡做的每件事都寫成這台的離線紀錄，回到線上後補傳。
  */
-export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQuiz, onQuizNext, resetDraw, onStage, pausedGame, tab, notes, held, onBackupDue }: {
+export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw, onDraw, onQuiz, onQuizNext, resetDraw, onStage, pausedGame, tab, notes, held, onBackupDue }: {
   /** 大螢幕正在放救場畫面 */ held: boolean;
+  /** 在這台記下新的順序，回到線上後補傳 */ saveOrders: (change: (prev: LocalOrders) => LocalOrders) => Promise<void>;
   eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
   draw: DrawView | null; onDraw: (view: DrawView | null, base?: number) => void;
   /** 開始了一場問答：大螢幕換到問答 */
@@ -84,6 +88,7 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQ
     return () => { stop = true; };
   }, [engine, draw, teamKey, board]);
 
+  const orderKey = JSON.stringify(local.orders ?? null);
   const local$ = useCallback(<T,>(path: string, body?: unknown) => engine.call<T>(path, body), [engine]);
   const noToken = useCallback(async () => '', []);
   const ready = snap !== null;
@@ -109,8 +114,10 @@ export function OfflinePanels({ eventId, local, source, epoch, draw, onDraw, onQ
     <div className="work-off" data-testid="offline-area" data-records={snap?.records.length ?? 0}>
       {notes && createPortal(warnings, notes)}
       {ready && <>
-      <OfflineTeam onStart={onQuiz} onNext={onQuizNext} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
-      <DrawPanel show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
+      <OfflineTeam onStart={onQuiz} onNext={onQuizNext} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}:${orderKey}`}
+        questions={(id) => byOrder((local.pack.quizzes.find((z) => z.id === id)?.questions ?? []) as unknown as (BankQuestion & { id: string })[], local.orders?.quizzes?.[id])}
+        saveOrder={(id, ids) => saveOrders((o) => ({ ...o, quizzes: { ...o.quizzes, [id]: ids } }))} />
+      <DrawPanel changed={orderKey} saveOrder={(ids) => saveOrders((o) => ({ ...o, prizes: ids }))} show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       </>}
       {ready && <BackupCard snap={snap} engine={engine} hasKey={!!local.pack.controlKey} />}
@@ -176,7 +183,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
 }
 
 /** 離線的舞台模式問答（AC-OFF-08）：題目出在同一台電腦的舞台視窗，計分在這台。 */
-function OfflineTeam({ show, call, epoch, changed, onStart, onNext }: { onStart: () => void; /** 出題、公布、計分之後：大螢幕停在別的畫面就換回問答（和線上由房間換的規則一樣） */ onNext: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
+function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart, onNext }: { questions: (quiz: string) => BankQuestion[]; saveOrder: (quiz: string, ids: string[]) => Promise<void>; onStart: () => void; /** 出題、公布、計分之後：大螢幕停在別的畫面就換回問答（和線上由房間換的規則一樣） */ onNext: () => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string }) {
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
   const [from, setFrom] = useState<'tables' | 'custom'>('tables');
@@ -228,6 +235,12 @@ function OfflineTeam({ show, call, epoch, changed, onStart, onNext }: { onStart:
                     {board.quizzes.map((z) => <option key={z.id} value={z.id}>{z.name}（{z.questions} 題）</option>)}
                   </select>
                 </label>
+                {quiz && (
+                  <details className="clip-more" data-testid="quiz-bank">
+                    <summary>看題目、換順序</summary>
+                    <QuestionList key={quiz.id} questions={questions(quiz.id)} fixed={0} edit={false} save={(next) => saveOrder(quiz.id, next.flatMap((q) => q.id ?? []))} />
+                  </details>
+                )}
                 <fieldset className="plain stack" style={{ gap: 6 }}>
                   <label className="check"><input type="radio" name="offline-team-from" checked={from === 'tables'} onChange={() => setFrom('tables')} /> 依桌次分隊（名單上有 {board.tables.length} 桌）</label>
                   <label className="check"><input type="radio" name="offline-team-from" checked={from === 'custom'} onChange={() => setFrom('custom')} data-testid="offline-team-custom" /> 自訂隊名</label>

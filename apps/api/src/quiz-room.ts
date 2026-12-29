@@ -2,7 +2,7 @@
  * 房間物件裡問答的計算（不依賴 Cloudflare，方便測試；room.ts 是外殼）：
  * 每個角色看得到什麼、截止時怎麼把收到的答案算成分數、排行榜與每個人的結果。
  */
-import { acceptsAnswer, answerTime, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type QuizCommand, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
+import { acceptsAnswer, answerTime, MAX_QUESTIONS, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type Question, type QuizCommand, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
 import type { QuizBoardRow, QuizGroupRow, QuizResult, QuizTook, QuizView, TeamView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
 
@@ -44,6 +44,37 @@ export interface RoomQuiz {
   by?: RankView;
   groups?: QuizGroupRow[];
   groupsMore?: { n: number; tied: number };
+}
+
+/** 已經出過（含正在出）的有幾題：這幾題不能再改。做完最後一題、結束後整場都不能改，回 null。 */
+export function fixedCount(f: Pick<QuizFlow, 'phase' | 'idx'> | Pick<TeamFlow, 'phase' | 'idx'>): number | null {
+  return f.phase === 'podium' || f.phase === 'final' || f.phase === 'ended' ? null : f.idx + 1;
+}
+
+/**
+ * 問答進行中換掉還沒出的題目：出過的照原樣，後面整段換成 rest（順序就是出題順序）。
+ * 有編號的一定要是這一場原本就有、而且還沒出的題目，圖片沿用原本那張；沒有編號的是新加的。
+ * fixed 是控台看到的「出過幾題」：和現在對不上（剛好出了下一題）就不改。
+ */
+export function editRest(questions: readonly GameQuestion[], flow: Parameters<typeof fixedCount>[0], fixed: number, rest: readonly Question[], newId: () => string): GameQuestion[] | 'stale' | 'bad_state' | 'bad_question' {
+  const now = fixedCount(flow);
+  if (now === null) return 'bad_state';
+  if (now !== fixed) return 'stale';
+  const left = new Map(questions.slice(now).flatMap((q) => (q.id ? [[q.id, q] as const] : [])));
+  const out: GameQuestion[] = questions.slice(0, now);
+  for (const { id, ...q } of rest) {
+    const old = id === undefined ? null : left.get(id);
+    if (old === undefined) return 'bad_question';
+    if (id !== undefined) left.delete(id);
+    out.push({ id: id ?? newId(), kind: q.kind, text: q.text, options: q.options, answer: q.answer, limit: q.limit, points: q.points, image: old?.image ?? null });
+  }
+  return out.length < 1 || out.length > MAX_QUESTIONS ? 'bad_question' : out;
+}
+
+/** 舞台模式：總題數變了，還沒出的題目的得分欄位跟著增減 */
+export function resizeTeam(f: TeamFlow, total: number): TeamFlow {
+  const fit = <T,>(list: (T | null)[]) => Array.from({ length: total }, (_, i) => list[i] ?? null);
+  return { ...f, total, points: fit(f.points), correct: fit(f.correct) };
 }
 
 /** 進行中（或剛結束）的舞台模式問答。 */

@@ -5,7 +5,8 @@ import { useAsync } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from '@fafa/ui/image';
 import { Help } from './Help';
-import { PrizePreview, useEligible, useReorder } from './Previews';
+import { useReorder } from '@fafa/ui/reorder';
+import { PrizePreview, useEligible } from './Previews';
 
 interface Prize {
   id: string; name: string; quantity: number; perDraw: number; provider: string | null; value: number | null;

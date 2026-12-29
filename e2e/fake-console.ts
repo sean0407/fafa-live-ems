@@ -27,11 +27,13 @@ export async function serveConsole(): Promise<{ server: ViteDevServer; base: str
   return { server, base: `http://127.0.0.1:${address.port}` };
 }
 
+export interface FakeQuestion { id: string; kind: string; text: string; options: string[]; answer: number; limit: number; points: string; image: string | null }
+const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions { /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -53,12 +55,19 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const cast = (p: FakePrize) => ({ id: p.id, name: p.name, animation: p.animation, image: null, quantity: p.quantity, left: p.left, kind: p.kind, provider: null });
   const recent = Array.from({ length: 6 }, (_, i) => person(i).n.replace(/^(.).(.*)$/, '$1○$2'));
   const toScene = (s: string, i?: string) => { scene = s; image = i; send({ t: 'scene', s, ...(i ? { i } : {}) }); };
+  /** 題庫，和進行中那一場抄下來的題目 */
+  const bank: FakeQuestion[] = Array.from({ length: 5 }, (_, i) => ({ id: `55555555-5555-4555-8555-00000000000${i}`, kind: 'single', text: o.long ? `第${i + 1}題 ${'請問公司在亞太區的第一個辦公室位於哪一座城市'.repeat(3)} Alexandria-Montgomery-Wellington` : `第${'一二三四五'[i]}題的題目`, options: ['十年', '十五年', '二十年', '五年'], answer: 1, limit: 20, points: 'standard', image: null }));
+  let asked: FakeQuestion[] = [];
+  /** 控台存了什麼（順序、題目） */
+  const saves: string[] = [];
+  let version = 1;
   const Q = { kind: 'single', text: '公司成立至今幾年？', options: ['十年', '十五年', '二十年', '五年'], limit: 20, points: 'standard', image: null };
   const board = Array.from({ length: 5 }, (_, i) => ({ r: i + 1, n: person(i).n, s: 9800 - i * 420 }));
-  const showQuiz = (phase: string) => {
+  const fixedNow = () => (!quiz || quiz.phase === 'podium' || quiz.phase === 'ended' ? null : (quiz.idx as number) + 1);
+  const showQuiz = (phase: string, at = 0) => {
     step += 1;
     const on = phase !== 'lobby' && phase !== 'ended';
-    quiz = { game: 'g1', name: '公司小學堂', total: 5, step, phase, idx: on ? 0 : -1, round: 1, ...(on ? { q: Q } : {}), ...(phase === 'open' ? { end: Date.now() + 60_000, count: 86, phones: people } : {}), ...(phase === 'closed' ? { count: 240 } : {}),
+    quiz = { game: 'g1', name: '公司小學堂', total: asked.length || 5, step, phase, idx: on ? at : -1, round: 1, ...(on ? { q: Q } : {}), ...(phase === 'open' ? { end: Date.now() + 60_000, count: 86, phones: people } : {}), ...(phase === 'closed' ? { count: 240 } : {}),
       ...(phase === 'reveal' ? { answer: 1, dist: [12, 180, 30, 18], count: 240 } : {}), ...(phase === 'board' || phase === 'podium' ? { board } : {}) };
     send({ t: 'quiz', v: quiz });
   };
@@ -80,7 +89,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const songs: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const introForms: string[][] = [];
-  const room = { /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -117,7 +126,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
         look: { ...look, rules: null, claim: null },
         roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })),
-        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: o.quizzes ?? [], images: [], intros, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
+        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: o.quizzes ?? [{ id: QUIZ, name: '公司小學堂', version, questions: bank }], images: [], intros, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
         prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, autoReveal: o.autoReveal ?? null, round: 1 })),
       };
       case 'offline/set':
@@ -150,8 +159,24 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { view: draw, stage: true, revealed: true };
       }
       case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
-      case 'quiz/board': return { epoch, status: 'checkin', tables: 24, depts: 3, games: [], quizzes: [{ id: 'z1', name: '公司小學堂', count: 5 }] };
-      case 'quiz/start': toScene('quiz'); showQuiz('lobby'); return {};
+      case 'quiz/board': return { epoch, status: 'checkin', tables: 24, depts: 3, games: [], quizzes: [{ id: QUIZ, name: '公司小學堂', count: bank.length }] };
+      case 'quiz/questions': return { fixed: fixedNow(), questions: asked };
+      case 'quiz/edit': {
+        if (body.fixed !== fixedNow()) return null;
+        asked = [...asked.slice(0, body.fixed as number), ...(body.rest as FakeQuestion[]).map((q) => ({ ...q, id: q.id ?? crypto.randomUUID(), image: null }))];
+        saves.push(`game:${asked.map((q) => q.text).join('|')}`);
+        quiz = { ...quiz, total: asked.length };
+        send({ t: 'quiz', v: quiz });
+        return { fixed: body.fixed, questions: asked };
+      }
+      case 'draw/bonus': {
+        const made: FakePrize = { ...prizes[0]!, id: `b${prizes.length}`, name: body.name as string, kind: 'bonus', quantity: body.quantity as number, left: body.quantity as number, rounds: 0 };
+        prizes.push(made);
+        saves.push(`bonus:${body.stage !== false}`);
+        if (body.stage === false) return { view: null, stage: true, stale: true };
+        return api('draw/select', { prize: made.id });
+      }
+      case 'quiz/start': asked = structuredClone(bank); toScene('quiz'); showQuiz('lobby'); return {};
       case 'quiz/command': showQuiz(({ lobby: 'open', open: 'closed', closed: 'reveal', reveal: 'board', board: 'podium', podium: 'ended' } as Record<string, string>)[quiz!.phase as string]!); return {};
       default: return null;
     }
@@ -175,6 +200,26 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       if (old) Object.assign(old, v); else intros.push({ id: fakeIntro(intros.length), photo: null, ...v });
       send({ t: 'images' });
       return json({ intros });
+    }
+    // 後台的清單與順序（控台「調整順序」、改題目、回線後補傳順序）
+    const list = /^\/api\/events\/[^/]+\/(intros|prizes|quizzes)(\/order|\/[0-9a-f-]{36}\/questions)?$/.exec(path);
+    if (list) {
+      const put = route.request().method() === 'PUT';
+      const sent = put ? (route.request().postDataJSON() as { ids?: string[]; version?: number; questions?: FakeQuestion[] }) : {};
+      if (put && room.saveError) return json(room.saveError, room.saveError.status);
+      const sortBy = (rows: { id: string }[]) => rows.sort((a, b) => sent.ids!.indexOf(a.id) - sent.ids!.indexOf(b.id));
+      if (list[1] === 'quizzes') {
+        if (put) {
+          if (sent.version !== version) return json({ error: '這份題庫剛剛被別人改過，請重新整理，看過最新的內容再改。', code: 'quiz_changed' }, 409);
+          version += 1;
+          bank.splice(0, bank.length, ...sent.questions!.map((q) => ({ ...q, id: q.id ?? crypto.randomUUID(), image: null })));
+          saves.push(`bank:${bank.map((q) => q.text).join('|')}`);
+        }
+        return json({ quizzes: [{ id: QUIZ, name: '公司小學堂', version, questions: bank }] });
+      }
+      const rows = list[1] === 'intros' ? intros : prizes;
+      if (put) { sortBy(rows); saves.push(`${list[1]}:${rows.map((x) => x.name).join('|')}`); if (list[1] === 'intros') send({ t: 'images' }); }
+      return json({ [list[1]!]: rows });
     }
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;

@@ -1,0 +1,35 @@
+-- 問答進行中改「還沒出的題目」：改字、換答案、加題、刪題、換順序（AC-CON-17、18）。
+--
+-- * app.quiz_game_edit：只改這一場抄下來的那一份，題庫不動。已經出過的題目（前 p_fixed 題）一個字都不能變，
+--   作答與計分紀錄用題號對，換掉會對不起來。由房間物件在問答佇列裡呼叫，和「下一題」不會同時發生。
+--   執行前在同一筆交易確認主控沒有換人、沒有切到離線（app.room_gate）。
+-- * 舞台模式的進度（team_state）裡也記著總題數，一起換。
+--
+-- 上線順序：先套用這個 migration，再部署 API 與前端。
+-- 回滾（先回滾前端與 API）：drop function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb);
+
+create function app.quiz_game_edit(p_event uuid, p_epoch integer, p_user uuid, p_game uuid, p_fixed integer, p_questions jsonb, p_state jsonb) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  g public.quiz_games;
+  i integer;
+begin
+  perform app.room_gate(p_event, p_epoch);
+  select * into g from public.quiz_games q where q.id = p_game and q.event_id = p_event for update;
+  if not found then raise exception 'fafa:quiz_not_found'; end if;
+  if g.status <> 'running' then raise exception 'fafa:quiz_state'; end if;
+  if p_fixed is null or p_fixed < 0 or p_fixed > jsonb_array_length(g.questions) or jsonb_typeof(p_questions) is distinct from 'array'
+     or jsonb_array_length(p_questions) not between greatest(p_fixed, 1) and 100 then raise exception 'fafa:bad_question'; end if;
+  for i in 0 .. p_fixed - 1 loop
+    if g.questions->i is distinct from p_questions->i then raise exception 'fafa:quiz_state'; end if;
+  end loop;
+  -- 資料庫的進度比房間新（房間剛重啟）：不能用舊的蓋掉
+  if g.team_state is not null and (p_state is null or (g.team_state->>'step')::numeric > (p_state->>'step')::numeric) then raise exception 'fafa:quiz_state'; end if;
+  update public.quiz_games q set questions = p_questions, team_state = case when q.team_state is null then null else p_state end where q.id = p_game;
+  insert into public.audit_log (org_id, event_id, actor_user_id, action, detail)
+    values (g.org_id, p_event, p_user, 'quiz.live_edit', jsonb_build_object('game', p_game, 'fixed', p_fixed, 'count', jsonb_array_length(p_questions)));
+  return true;
+end $$;
+
+revoke all on function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function app.quiz_game_edit(uuid, integer, uuid, uuid, integer, jsonb, jsonb) to fafa_app;

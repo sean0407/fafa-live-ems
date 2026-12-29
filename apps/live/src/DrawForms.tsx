@@ -51,7 +51,7 @@ export function WinnerList({ winners, disabled, error, onVoid }: {
   );
 }
 
-export interface BonusInput { name: string; quantity: number; provider: string; repeat: boolean }
+export interface BonusInput { name: string; quantity: number; provider: string; repeat: boolean; /** 馬上換到大螢幕；false 是只加到清單 */ stage: boolean }
 
 /** 現場加碼的快速表單（AC-DRW-06）：名稱、數量、提供者，送出後舞台直接出現加碼公告。 */
 export function BonusForm({ disabled, error, onSubmit, onCancel }: { disabled: boolean; error?: string; onSubmit: (v: BonusInput) => void; onCancel: () => void }) {
@@ -61,7 +61,8 @@ export function BonusForm({ disabled, error, onSubmit, onCancel }: { disabled: b
   const [repeat, setRepeat] = useState(false);
   const n = Number(quantity);
   const ok = name.trim().length > 0 && Number.isInteger(n) && n >= 1 && n <= 5000;
-  const submit = (e: FormEvent) => { e.preventDefault(); if (ok && !disabled) onSubmit({ name: name.trim(), quantity: n, provider: provider.trim(), repeat }); };
+  const send = (stage: boolean) => { if (ok && !disabled) onSubmit({ name: name.trim(), quantity: n, provider: provider.trim(), repeat, stage }); };
+  const submit = (e: FormEvent) => { e.preventDefault(); send(true); };
   return (
     <form className="draw-form stack" onSubmit={submit} data-testid="draw-bonus-form">
       <strong>現場加碼</strong>
@@ -74,10 +75,11 @@ export function BonusForm({ disabled, error, onSubmit, onCancel }: { disabled: b
         <input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} />
         <span>中過獎的人也可以抽</span>
       </label>
-      <p className="muted" style={{ margin: 0 }}>送出後舞台會出現加碼公告，接著按「開始抽獎」。已報到、可以抽獎的人才會被抽到。</p>
+      <p className="muted" style={{ margin: 0 }}>已報到、可以抽獎的人才會被抽到。「只加到清單」不會動到大螢幕，輪到它時再播出。</p>
       {error && <p className="error" role="alert" style={{ margin: 0 }} data-testid="draw-tool-error">{error}</p>}
       <div className="row">
         <button className="primary" type="submit" disabled={disabled || !ok}>加碼並顯示在舞台</button>
+        <button type="button" disabled={disabled || !ok} onClick={() => send(false)} data-testid="draw-bonus-quiet">只加到清單</button>
         <button type="button" onClick={onCancel}>取消</button>
       </div>
     </form>

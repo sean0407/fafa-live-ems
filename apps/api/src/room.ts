@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { quizTakesStage } from '@fafa/core/quiz-look';
-import { MUSIC_START, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type RoomRole, type TeamCommand } from '@fafa/core';
+import { MUSIC_START, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
@@ -12,7 +12,7 @@ import { deviceOs, HOST_QUIET_MS, keepLeft, mergeDevices, roomDevice, type RoomD
 import { withTimeout, type AnswerRow, type QuizWindow } from './shard-core.js';
 import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
-import { boardOf, clearRank, currentGame, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
+import { boardOf, clearRank, currentGame, editRest, fixedCount, resizeTeam, type GameQuestion, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
 
 const FANOUT_TIMEOUT_MS = 3_000;
 /** 報到人數有變時等這麼久再向資料庫問一次：尖峰時每秒幾十筆報到，合起來只問幾次（歡迎牆 2 秒內更新，AC-CHK-06）。 */
@@ -100,6 +100,8 @@ export interface RoomSnapshot {
 
 export type QuizCommandResult = { ok: true; view: QuizView } | { ok: false; error: 'stale' | 'bad_state' | 'no_game' | 'control_lost' | 'event_offline'; view?: QuizView };
 export type QuizShowResult = { ok: true; view: QuizView } | { ok: false; error: 'bad_state' | 'no_game' | 'control_lost' | 'event_offline' | 'table_clash' | 'draw_pending' };
+export type QuizQuestions = { questions: GameQuestion[]; fixed: number | null };
+export type QuizEditResult = ({ ok: true } & QuizQuestions) | { ok: false; error: 'stale' | 'bad_state' | 'bad_question' | 'no_game' | 'control_lost' | 'event_offline' };
 export type QuizStartResult = { ok: true; game: string } | { ok: false; code: string };
 export type TeamCommandResult =
   | { ok: true; view: TeamView }
@@ -878,6 +880,49 @@ export class EventRoom extends DurableObject<Env> {
       if (results) await this.sendResults(state).catch((e) => this.logQuiz('results_failed', e));
       if (next.phase === 'ended') await this.endQuiz(state);
       return { ok: true, view: view() } as const;
+    });
+  }
+
+  /** 這一場現在的題目（含正解，只給主控的控台）與已經出過幾題。 */
+  async quizQuestions(eventId: string, game: string): Promise<QuizQuestions | null> {
+    const s = await this.load();
+    const g = s?.eventId === eventId ? [s.quiz, s.team].find((x) => x?.game === game) : null;
+    return g ? { questions: g.questions, fixed: fixedCount(g.flow) } : null;
+  }
+
+  /**
+   * 問答進行中改還沒出的題目（API 已經確認過成員資格與主控權，題目也檢查過）。
+   * 在問答佇列裡做，不會和「下一題」同時發生；先寫資料庫，成功了才換房間的。大螢幕與手機的畫面不動，只有總題數會變。
+   */
+  quizEdit(eventId: string, game: string, fixed: number, rest: Question[], user: string, epoch: number): Promise<QuizEditResult> {
+    return this.queueQuiz(async () => {
+      const state = await this.load();
+      const solo = state?.eventId === eventId && state.quiz?.game === game ? state.quiz : null;
+      const team = state?.eventId === eventId && state.team?.game === game ? state.team : null;
+      const g = solo ?? team;
+      if (!state || !g) return { ok: false, error: 'no_game' } as const;
+      const next = editRest(g.questions, g.flow, fixed, rest, () => crypto.randomUUID());
+      if (typeof next === 'string') return { ok: false, error: next } as const;
+      const flow = team ? resizeTeam(team.flow, next.length) : null;
+      try {
+        const blocked = await this.roomGate(eventId, epoch, 'select app.quiz_game_edit($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb) as v', [user, game, fixed, JSON.stringify(next), flow ? JSON.stringify(flow) : null]);
+        if (blocked) return { ok: false, error: blocked } as const;
+      } catch (e) {
+        const code = /fafa:(quiz_state|quiz_not_found|bad_question)/.exec(String((e as Error)?.message ?? e))?.[1];
+        if (code === 'quiz_state') return { ok: false, error: 'bad_state' } as const;
+        if (code === 'quiz_not_found') return { ok: false, error: 'no_game' } as const;
+        if (code === 'bad_question') return { ok: false, error: code } as const;
+        throw e;
+      }
+      // 從這裡到寫入之間不能再有任何等待：計時的那一邊會換掉 flow
+      g.questions = next;
+      if (team) team.flow = flow!;
+      else solo!.flow = { ...solo!.flow, total: next.length };
+      state.seq += 1;
+      await this.ctx.storage.put('state', state);
+      if (team) this.sendTeamLocal(state);
+      else this.sendQuizLocal(state);
+      return { ok: true, questions: next, fixed } as const;
     });
   }
 

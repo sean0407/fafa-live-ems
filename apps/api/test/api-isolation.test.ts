@@ -215,6 +215,8 @@ const PUBLIC: Record<string, string> = {
   'POST /api/live/:eventId/quiz/board': '控台的連線憑證（別家公司的憑證、沒有憑證都擋下，quiz.test.ts）',
   'POST /api/live/:eventId/quiz/start': '控台的連線憑證（quiz.test.ts）',
   'POST /api/live/:eventId/quiz/command': '控台的連線憑證（主控權、活動狀態都在資料庫確認，quiz.test.ts）',
+  'POST /api/live/:eventId/quiz/questions': '控台的連線憑證，而且要是主控（舞台與別家公司的憑證都擋下，quiz.test.ts）',
+  'POST /api/live/:eventId/quiz/edit': '控台的連線憑證，而且要是主控（舞台與別家公司的憑證都擋下，quiz.test.ts）',
   'POST /api/live/:eventId/quiz/show': '控台的連線憑證，而且要是主控（舞台與別家公司的憑證都擋下，quiz-awards.test.ts）',
   'POST /api/live/:eventId/team/command': '控台的連線憑證（別家公司的憑證、主控權、活動狀態都擋下，quiz-t13.test.ts）',
   'POST /api/live/:eventId/control': '控台的連線憑證（別家公司、舞台的憑證都擋下，control.test.ts）',

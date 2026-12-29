@@ -14,7 +14,7 @@ export type TeamSend = (body: { cmd: 'next' | 'end' } | { cmd: 'score'; correct:
  * 控台的舞台模式問答（AC-QUZ-08）：題目出在大螢幕，各桌舉牌作答；
  * 公布答案後勾選答對的隊伍按「計分」，隨時可以替某一隊加減分。正解只有控台先看得到。
  */
-export function TeamPanel({ testid, view, ready, busy, send, note, head }: { testid: string; view: TeamView; ready: boolean; busy: boolean; send: TeamSend; /** 放在主要按鈕下面的訊息 */ note?: ReactNode; /** 放在清單上面的標題 */ head?: ReactNode }) {
+export function TeamPanel({ testid, view, ready, busy, send, note, head, foot }: { testid: string; view: TeamView; ready: boolean; busy: boolean; send: TeamSend; /** 放在主要按鈕下面的訊息 */ note?: ReactNode; /** 放在清單上面的標題 */ head?: ReactNode; /** 放在清單最下面 */ foot?: ReactNode }) {
   const [picked, setPicked] = useState<number[]>(view.correct ?? []);
   const [confirmEnd, setConfirmEnd] = useState(false);
   // 換題、或計分之後：勾選改成伺服器記下的那一份
@@ -99,6 +99,7 @@ export function TeamPanel({ testid, view, ready, busy, send, note, head }: { tes
             ))}
           </ul>
         )}
+        {foot}
       </div>
     </>
   );

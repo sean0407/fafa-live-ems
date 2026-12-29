@@ -7,6 +7,7 @@ import {
 import type { DrawView, OfflineSource, TeamView } from '@fafa/protocol';
 import { appendControl, controlStart, loadControl, markBackedUp, ControlStaleError, type ControlMeta } from './control-store';
 import type { LocalEvent, ShownDraw } from './offline-store';
+import { byOrder } from '@fafa/ui/reorder';
 
 /**
  * 控台離線時的「伺服器」（AC-OFF-05、08、10）：抽獎面板送出的請求改由這裡在這台電腦上處理，
@@ -106,7 +107,8 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
     chain = next.catch(() => undefined);
     return next;
   };
-  const quizzesOf = (local: LocalEvent) => local.pack.quizzes as unknown as BaseQuiz[];
+  // 題目照這台離線時改過的順序（進行中的那一場用開始時記下來的，不受影響）
+  const quizzesOf = (local: LocalEvent) => (local.pack.quizzes as unknown as BaseQuiz[]).map((z) => { const ids = local.orders?.quizzes?.[z.id]; return ids ? { ...z, questions: byOrder(z.questions as { id: string }[], ids) as typeof z.questions } : z; });
   /** 寫進紀錄與備份檔的裝置代號：不是裝置編號本身（那是認主控用的通行碼） */
   const tag = controlDeviceTag(o.eventId, o.device);
   /** 舞台動畫用的名字：每一輪取一次，不寫進紀錄 */
@@ -166,7 +168,7 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       case 'draw/board':
         return {
           epoch: o.epoch(), status: base.status, pending: pendingDraw(s)?.id ?? null,
-          prizes: s.prizes.filter((p) => p.kind === 'normal' || p.kind === 'bonus').map((p) => boardPrize(s, p)),
+          prizes: byOrder(s.prizes.filter((p) => p.kind === 'normal' || p.kind === 'bonus'), snap.local.orders?.prizes).map((p) => boardPrize(s, p)),
         };
       case 'draw/select': {
         if (b.prize === null) {
@@ -228,6 +230,7 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
         if (!plan.ok) throw fail(plan.error);
         if (plan.result.stale) return { view: null, stage: true, stale: true };
         if (plan.kind) snap = await commit(snap, plan.kind, plan.data);
+        if (b.stage === false) return { view: null, stage: true, stale: true };
         return ready(snap, plan.result.prize, false);
       }
       case 'award/assign':

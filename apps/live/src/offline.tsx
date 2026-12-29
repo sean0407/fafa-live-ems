@@ -12,7 +12,7 @@ import { StationSync, type Stations } from './station-sync';
 const REFRESH_MS = 60_000;
 
 /** 這台自己記的幾項 */
-type LocalChange = Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty' | 'shown' | 'spin'>>;
+type LocalChange = Partial<Pick<LocalEvent, 'offline' | 'scene' | 'image' | 'sceneDirty' | 'music' | 'musicDirty' | 'shown' | 'spin' | 'orders'>>;
 
 export interface OfflineData {
   /** 這台電腦上存的這場活動（沒有是 null） */
@@ -107,7 +107,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
         // 這份資料已經有的那幾輪不必再另外記
         const shown = (prev?.shown ?? []).filter((v) => !(pack.draws ?? []).some((d) => d.id === v.id));
         const spin = prev?.spin && prev.spin.seq > Number(pack.lastSeq ?? 0) ? prev.spin : null;
-        return { ...(shown.length > 0 ? { shown } : {}), ...(spin ? { spin } : {}), eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes === true, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
+        return { ...(shown.length > 0 ? { shown } : {}), ...(prev?.orders ? { orders: prev.orders } : {}), ...(spin ? { spin } : {}), eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes === true, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
       });
       if (!record) return;
       setLocal(record);

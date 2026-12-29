@@ -21,6 +21,8 @@
     "./stage-rules": "./src/StageRules.tsx",
     "./stage-intro": "./src/StageIntro.tsx",
     "./intro-form": "./src/IntroForm.tsx",
+    "./question-form": "./src/QuestionForm.tsx",
+    "./reorder": "./src/reorder.tsx",
     "./image": "./src/image.ts",
     "./pending": "./src/pending.ts",
     "./stage-name": "./src/StageName.tsx",

@@ -26,7 +26,9 @@ import { applyTheme } from '@fafa/core/theme-apply';
 import type { ClockAnchor } from '@fafa/core';
 import { quizTakesStage } from '@fafa/core/quiz-look';
 import { anchorAt } from './auto-reveal';
+import { byOrder } from '@fafa/ui/reorder';
 import { DrawPanel } from './Draw';
+import { ordersLeft, sendOrders, type LocalOrders } from './orders';
 import { ControlSync, OfflinePanels } from './offline-panels';
 import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
 import { TEAM_PHASE_LABELS } from './TeamConsole';
@@ -62,6 +64,9 @@ const unreachable = (e: unknown) => (e as { code?: string }).code === 'network' 
 
 /** 瀏覽器不讓開新視窗時（彈出式視窗被擋） */
 const STAGE_BLOCKED = '瀏覽器擋住了舞台視窗。請在網址列旁允許這個網站的彈出式視窗，再按一次。';
+
+/** 離線時換的順序沒送成：隔多久再送一次 */
+const ORDERS_RETRY_MS = 20_000;
 
 export function Console({ eventId }: { eventId: string }) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
@@ -132,6 +137,7 @@ export function Console({ eventId }: { eventId: string }) {
   // 一開始先鎖著，等補傳元件確認這台沒有沒補傳的離線紀錄
   const [unsynced, setUnsynced] = useState(true);
   const [syncedRound, setSyncedRound] = useState(0);
+  const [ordersRound, setOrdersRound] = useState(0);
   const [offBusy, setOffBusy] = useState(false);
   const [offError, setOffError] = useState('');
   const [suggest, setSuggest] = useState(false);
@@ -560,7 +566,8 @@ export function Console({ eventId }: { eventId: string }) {
   const images = listed?.images ?? data.local?.pack.images ?? [];
   const shownImage = scene === 'image' ? images.find((i) => i.ref === image) ?? null : null;
   // 出場頁（AC-ENT-01）：照後台排的順序
-  const intros = listed?.intros ?? data.local?.pack.intros ?? [];
+  // 離線時換過、還沒補傳的順序：先照這台的
+  const intros = byOrder(listed?.intros ?? data.local?.pack.intros ?? [], data.local?.orders?.intros);
   const introAt = scene === 'intro' ? intros.findIndex((i) => i.id === image) : -1;
   const shownIntro = intros[introAt] ?? null;
   const introSeen = useIntroSeen(eventId, intros, shownIntro?.id ?? null, introLast);
@@ -582,6 +589,32 @@ export function Console({ eventId }: { eventId: string }) {
   // 離線時在這台操作的畫面（抽獎、舞台模式問答）
   const offlineHere = !!offline && mine && data.local !== null;
   localDraw.current = offlineHere;
+  // 離線時換的順序（出場、獎項、題目）先記在這台；回到線上、離線紀錄也補傳完了才送（現場加碼的獎項那時伺服器才有）
+  const saveOrders = (change: (prev: LocalOrders) => LocalOrders) => data.patch((prev) => ({ orders: change(prev.orders ?? {}) }));
+  const owedOrders = data.local?.orders;
+  const owedKey = owedOrders ? JSON.stringify(owedOrders) : '';
+  const canSend = owedKey !== '' && status === 'online' && !offline && mine && !unsynced;
+  const [ordersTry, setOrdersTry] = useState(0);
+  /** 正在送：主控狀態閃一下、又改了別的，都等這一次送完再送 */
+  const sendingOrders = useRef(false);
+  const ordersTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(ordersTimer.current), []);
+  useEffect(() => {
+    if (!canSend || !owedOrders || sendingOrders.current) return;
+    sendingOrders.current = true;
+    void sendOrders(eventId, owedOrders).then(async (left) => {
+      await data.patch((prev) => ({ orders: ordersLeft(prev.orders, owedOrders, left) }));
+      sendingOrders.current = false;
+      setListChanges((n) => n + 1);
+      setOrdersRound((n) => n + 1);
+      void data.refresh();
+      // 還有沒送成的（連不上、題庫正在用）：等一下再送
+      // 送的期間又改了別的：馬上再看一次
+      clearTimeout(ordersTimer.current);
+      ordersTimer.current = setTimeout(() => setOrdersTry((n) => n + 1), left ? ORDERS_RETRY_MS : 0);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看有沒有要送的、能不能送
+  }, [canSend, owedKey, ordersTry, eventId]);
   const shownTeam = offlineHere ? stageLocal.team : team;
   // 回到線上：離線時的抽獎畫面（這台算的）收起來，之後聽房間的
   const wasOfflineHere = useRef(false);
@@ -772,7 +805,8 @@ export function Console({ eventId }: { eventId: string }) {
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot id="welcome" tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '正在播出' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!canPut} pick={(id) => pickScene('intro', id)}
-        clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)} />
+        clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)}
+        saveOrder={offlineHere ? (ids) => saveOrders((o) => ({ ...o, intros: ids })) : status === 'online' ? async (ids) => { await hostPost(`/events/${eventId}/intros/order`, { ids }, 'PUT'); setListChanges((n) => n + 1); } : null} />
       <MusicPanel filming={!!sounding && !sounding.bgm && sounding.s === 'intro' && sounding.video !== undefined} songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備" testid="gear-panel">
@@ -858,7 +892,7 @@ export function Console({ eventId }: { eventId: string }) {
       <div className="con-notes" ref={setNotes} />
       <Desk.Provider value={desk}>
         {frame(!fatal && offlineHere && offline && data.local && view
-          ? <DeskLock.Provider value={offBusy}><fieldset className="plain" disabled={offBusy}><OfflinePanels eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
+          ? <DeskLock.Provider value={offBusy}><fieldset className="plain" disabled={offBusy}><OfflinePanels saveOrders={saveOrders} eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
               resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} /></fieldset></DeskLock.Provider>
           : !fatal && (
             <DeskLock.Provider value={!mine || !!offline || unsynced || offBusy || refusedNow}>
@@ -866,8 +900,8 @@ export function Console({ eventId }: { eventId: string }) {
             <fieldset className="plain" disabled={!mine || !!offline || offBusy} data-testid="control-area" key={control?.epoch ?? -1}>
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
-                {!offline && <QuizConsole show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
-                {!offline && <DrawPanel show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
+                {!offline && <QuizConsole changed={ordersRound} onBank={() => void data.refresh()} show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
+                {!offline && <DrawPanel changed={String(ordersRound)} saveOrder={async (ids) => { await hostPost(`/events/${eventId}/prizes/order`, { ids }, 'PUT'); void data.refresh(); }} show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
                   epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} stageHeld={stageHeld} onDenied={onDrawDenied.current} />}
               </fieldset>
             </fieldset>
