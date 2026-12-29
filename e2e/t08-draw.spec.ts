@@ -113,7 +113,7 @@ test('抽獎：後台設定獎項 → 控台選獎項、確認後開始、揭曉
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 
   // 參加者的手機
@@ -252,7 +252,7 @@ test('舞台 1920：一次抽出 120 位自動分頁；換一輪從第 1 頁開�
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stagePage.setViewportSize({ width: 1920, height: 1080 });
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 

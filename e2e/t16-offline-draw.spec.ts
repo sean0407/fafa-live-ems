@@ -70,7 +70,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   await expect(consolePage.getByTestId('offline-card').getByTestId('offline-ready')).toBeVisible({ timeout: 20_000 });
   await expect(consolePage.getByTestId('offline-card').getByTestId('offline-saved')).toContainText('名單 6 人、已報到 4 人');
   // 開一次舞台（主視覺記在這台電腦）
-  const [stageOnline] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stageOnline] = await Promise.all([context.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stageOnline.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 
   // ---- 關掉瀏覽器；沒有網路再開 ----
@@ -265,7 +265,7 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stage.setViewportSize({ width: 1920, height: 1080 });
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await expect(consolePage.getByTestId('offline-card').getByTestId('offline-saved')).toContainText('名單 6 人', { timeout: 20_000 });

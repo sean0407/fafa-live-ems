@@ -27,7 +27,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
 
   const [a] = await Promise.all([ctxA.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(a.getByTestId('console-status')).toHaveText('已連線');
-  const [stage] = await Promise.all([ctxA.waitForEvent('page'), a.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctxA.waitForEvent('page'), a.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 
   // 還沒有人開場：場景、抽獎、問答都鎖著，舞台是預設畫面

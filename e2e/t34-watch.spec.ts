@@ -18,7 +18,7 @@ test('顧場：控台、舞台、報到站開著就看得到，錯誤只留種�
   const [con] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(con.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(con);
-  const [stage] = await Promise.all([con.context().waitForEvent('page'), con.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([con.context().waitForEvent('page'), con.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 
   // 報到站：另一個瀏覽器

@@ -22,7 +22,7 @@ async function openStage(page: Page): Promise<Page> {
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await consolePage.close();
   return stage;

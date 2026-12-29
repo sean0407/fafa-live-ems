@@ -129,7 +129,7 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await consolePage.reload();
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stagePage.setViewportSize({ width: 1920, height: 1080 });
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 

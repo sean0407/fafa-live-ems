@@ -47,7 +47,7 @@ test('任務 A：新帳號只用鍵盤，8 次按下之內抽出第一位；過�
   expect(pressed.length, pressed.join(' → ')).toBeLessThanOrEqual(8);
 
   // 接投影機的舞台視窗：再一次就打開，看到的是同一位
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), press(consolePage, consolePage.getByRole('button', { name: '開啟舞台視窗' }), '開啟舞台視窗')]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), press(consolePage, consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }), '開啟舞台視窗')]);
   await expect(stage.getByTestId('draw-winner').first()).toBeVisible({ timeout: 15_000 });
   expect(wrong).toEqual([]);
   await consolePage.setViewportSize({ width: 375, height: 740 });
@@ -71,7 +71,7 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
   const [desk] = await Promise.all([ctx.waitForEvent('page'), run.getByRole('link', { name: '開啟彩排控台' }).click()]);
   await expect(desk.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(desk);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), desk.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), desk.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stage.setViewportSize({ width: 1920, height: 1080 });
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
 

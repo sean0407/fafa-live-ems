@@ -330,8 +330,16 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   useEffect(() => {
     if (!redrawNext || busy) return;
     setRedrawNext(null);
-    if (draw?.phase === 'revealed' && draw.prize.id === redrawNext && !disabled) desk.leave('draw', () => select(redrawNext, true));
+    if (draw?.phase === 'revealed' && draw.prize.id === redrawNext && !disabled) select(redrawNext, true);
   });
+  // 這些會把大螢幕換成抽獎：問答作答中先問一次。答應時照當下的狀況做，不是問的那時候
+  const latest = useRef({ voidWinner, addBonus, assign });
+  latest.current = { voidWinner, addBonus, assign };
+  const voiding = (winner: string, reason: string, back: boolean, redraw: string | null = null) => {
+    const go = () => void latest.current.voidWinner(winner, reason, back, redraw);
+    if (local && !redraw) go(); else desk.leave('draw', go, 'draw-tool');
+  };
+  const closeTool = () => { desk.forget('draw-tool'); setTool(null); };
   const closed = board?.status === 'draft' || board?.status === 'ended' || board?.status === 'readonly';
   const boardPrize = draw ? board?.prizes.find((p) => p.id === draw.prize.id) : undefined;
   const contest = draw?.prize.kind === 'contest';
@@ -468,8 +476,8 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
               {assigned ? <><span className="draw-tag">{contest ? '問答頒獎' : '指定頒獎'}</span>「{draw.prize.name}」頒給：</>
                 : <>{draw.redraw && <span className="draw-tag">重抽</span>}「{draw.prize.name}」第 {draw.round} 輪的得獎者（{draw.winners.length - voidedNow} 位{voidedNow > 0 ? `，另有 ${voidedNow} 位已作廢` : ''}）：</>}
             </p>
-            <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)}
-              onRedraw={assigned || !boardPrize ? undefined : (w, reason, back) => void voidWinner(w, reason, back, draw.prize.id)} />
+            <WinnerList winners={draw.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => voiding(w, reason, back)}
+              onRedraw={assigned || !boardPrize ? undefined : (w, reason, back) => voiding(w, reason, back, draw.prize.id)} />
           </div>
         )}
         {board && !closed && board.prizes.length > 1 && <div className="row">{sort.toggle('prize-sort', gone || !online)}</div>}
@@ -516,14 +524,14 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
             {history.rounds.map((r) => (
               <div className="stack" key={r.id}>
                 <span className="muted">第 {r.round} 輪{r.redraw ? '（重抽）' : ''}</span>
-                <WinnerList winners={r.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => void voidWinner(w, reason, back)} />
+                <WinnerList winners={r.winners} disabled={disabled || closed === true} error={error} onVoid={(w, reason, back) => voiding(w, reason, back)} />
               </div>
             ))}
           </div>
         )}
         {!spinning && board && !closed && (
-          tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => (v.stage ? desk.leave('draw', () => void addBonus(v)) : void addBonus(v))} onCancel={() => setTool(null)} />
-            : tool === 'assign' ? <AssignForm disabled={disabled} error={error} search={searchPeople} onSubmit={(v) => void assign(v)} onCancel={() => setTool(null)} />
+          tool === 'bonus' ? <BonusForm disabled={disabled} error={error} onSubmit={(v) => (v.stage ? desk.leave('draw', () => void latest.current.addBonus(v), 'draw-tool') : void addBonus(v))} onCancel={closeTool} />
+            : tool === 'assign' ? <AssignForm disabled={disabled} error={error} search={searchPeople} onSubmit={(v) => desk.leave('draw', () => void latest.current.assign(v), 'draw-tool')} onCancel={closeTool} />
               : (
                 <div className="row">
                   <button disabled={disabled} onClick={() => openTool('bonus')} data-testid="draw-bonus-open">現場加碼</button>

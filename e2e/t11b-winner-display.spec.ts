@@ -66,7 +66,7 @@ test('後台選「姓名＋員工編號末三碼」並遮名：舞台揭曉時�
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   const draw = consolePage.getByTestId('draw-panel');
   await openPrize(draw, /頭獎/);

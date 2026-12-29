@@ -11,7 +11,12 @@ export function StageAlert({ active, count, sound, open }: { /** 現在要不要
     if (count === null) return;
     if (count > 0) { setMet(true); setLostAt(null); } else if (met) setLostAt((v) => v ?? Date.now());
   }, [count, met]);
-  useEffect(() => { if (!sound && count !== null) setQuiet(''); }, [sound, count]);
+  // 控台閃斷再連上時，聲音的說明會慢一兩秒才回來：等穩了才算真的好了
+  useEffect(() => {
+    if (sound || count === null) return;
+    const t = setTimeout(() => setQuiet(''), 5000);
+    return () => clearTimeout(t);
+  }, [sound, count]);
   useEffect(() => {
     if (lostAt === null) return;
     setNow(Date.now());

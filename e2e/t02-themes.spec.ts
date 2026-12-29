@@ -81,7 +81,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   // 還沒存的主題不會出現在舞台上
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'roundtable');
   await consolePage.close();
@@ -158,7 +158,7 @@ test('舊的舞台存檔沒有主題：當成圓桌，不會壞掉', async ({ pa
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'roundtable');
   // 等這次的主視覺讀回來、記到這台電腦上，再改存檔；不然晚到的回應會把下面放進去的蓋掉
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
@@ -187,7 +187,7 @@ test('伺服器忙（429、503）不算問到了：舞台先用系統字型，�
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'broadcast');
   // 等這次的主視覺讀回來、記到這台電腦上，再改存檔；不然晚到的回應會把下面放進去的蓋掉
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
@@ -221,7 +221,7 @@ test('舞台的字型離線也在：拿過一次就存在這台電腦，沒有�
   await takeControl(consolePage);
   // 控台準備離線資料時，順便把這場活動主題的字型存下來（舞台還沒開過也有）
   await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-fonts')).keys()).map((r) => new URL(r.url).pathname)), { timeout: 20_000 }).toContain('/fonts/fafa-serif-900.woff2');
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', 'newspaper');
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-fonts', 'web');
   const loaded = () => stage.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')); });

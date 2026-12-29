@@ -154,7 +154,7 @@ for (const width of [320, 375]) {
     await expect(consolePage.getByTestId('scene-image')).toHaveCount(10);
     await expectMobileLayoutOk(consolePage);
 
-    const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+    const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
     await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
     await expectMobileLayoutOk(stagePage);
     // 切到舞台圖片：控台的小預覽（縮圖加長名稱）與舞台都不超出畫面
@@ -580,7 +580,7 @@ for (const width of [320, 375]) {
       await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
       await takeControl(consolePage);
       await expectMobileLayoutOk(consolePage);
-      const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+      const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
       await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-theme', theme[0]);
       await expect(stagePage.getByTestId('stage-panel')).toBeVisible();
       await expectMobileLayoutOk(stagePage);

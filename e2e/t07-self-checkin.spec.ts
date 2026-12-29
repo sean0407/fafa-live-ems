@@ -19,7 +19,7 @@ async function openConsoleAndStage(ctx: BrowserContext, page: Page): Promise<{ c
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   await putScene(consolePage, '歡迎牆');
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'welcome');

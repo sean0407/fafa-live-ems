@@ -236,7 +236,7 @@ test('得獎來源：手機中獎卡與舞台得獎者總覽標出加碼、指�
   const [consolePage] = await Promise.all([organizer.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 15_000 });
   await takeControl(consolePage);
-  const [stage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true', { timeout: 15_000 });
   await putScene(consolePage, '得獎者總覽');
   // 自動輪播：等每一種都出現過

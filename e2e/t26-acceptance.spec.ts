@@ -141,7 +141,7 @@ test('報到站：主辦的 logo 與主色、掃碼 1 秒內有結果、歡迎�
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await putScene(consolePage, '歡迎牆');
   await expect(stage.getByTestId('welcome-count')).toContainText('已報到 0');
 
@@ -229,7 +229,7 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   // 測試用的瀏覽器不一定肯長期保存資料，不等「離線就緒」；活動資料存好、可以按切換就行
   await openTab(consolePage, 'gear');

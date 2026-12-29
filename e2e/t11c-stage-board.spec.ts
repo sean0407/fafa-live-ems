@@ -47,7 +47,7 @@ test('後台看自動產生的規則、改成自己寫；控台切到「抽獎�
   // 開發伺服器剛啟動時，第一次連房間要冷啟動
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線', { timeout: 15_000 });
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([organizer.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true', { timeout: 15_000 });
 
   // 抽獎規則：舞台顯示自己寫的那兩條

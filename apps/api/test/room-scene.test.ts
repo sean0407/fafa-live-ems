@@ -513,6 +513,11 @@ describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
     await say(r, r.stage, { t: 'gear', v: { on: true, vol: 90 } });
     for (const v of [{ on: true, vol: 101 }, { on: true }, { vol: 50 }, null, { solid: 'x' }]) await say(r, r.holder, { t: 'gear', v });
     expect(got(r.stage, 'gear')).toHaveLength(2);
+    const kept = say(r, r.holder, { t: 'gear', v: { on: true, vol: 30, keep: true, x: 1 } });
+    await settle();
+    await answer('live', LIVE);
+    await kept;
+    expect(got(r.stage, 'gear').at(-1)).toEqual({ t: 'gear', v: { on: true, vol: 30, keep: true } });
   });
 
   it('不是主控、是舞台或報到站：都不理，還把現在的狀態送回去；看不懂的內容不收', async () => {

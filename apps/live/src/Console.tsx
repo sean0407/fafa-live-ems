@@ -701,8 +701,18 @@ export function Console({ eventId }: { eventId: string }) {
   const gearLocal = status !== 'online';
   const [gearHere, setGearHere] = useGearHere(gearLocal);
   const gearNow = gearLocal ? { on: gearHere.on, vol: gearHere.vol, ...(eventLook.look.scene ? { solid: gearHere.solid } : {}) } : gearOf(stages);
+  /** 聲音是從這裡關掉的 */
+  const hushed = useRef(false);
   function putGear(v: StageGear) {
-    if (!gearLocal) { client.current?.send({ t: 'gear', v }); return; }
+    if (!gearLocal) {
+      // 好幾台舞台時，在那台電腦上自己關掉聲音的不要一起打開（會有回音）；全部都關著、又不是這裡關的，才全部打開
+      const told = (stages ?? []).filter((s) => s?.vol !== undefined);
+      const loud = told.some((s) => s?.snd !== 'off');
+      const keep = 'on' in v && v.on && told.length > 1 && (loud || hushed.current);
+      if ('on' in v) hushed.current = !v.on && (loud || hushed.current);
+      client.current?.send({ t: 'gear', v: keep ? { ...v, keep: true } : v });
+      return;
+    }
     setGearHere(v);
     channel.current?.postMessage({ t: 'gear', v } satisfies LocalMessage);
   }
@@ -733,8 +743,8 @@ export function Console({ eventId }: { eventId: string }) {
   const stale = status !== 'online' && !offlineHere;
   // 縮圖照舞台自己回報的畫；離線進行、還沒回報、或幾台舞台放的不一樣時，照控台指定的畫
   const seen = status === 'online' && !offlineHere ? stages : null;
-  // 只比畫面：兩台舞台一台有聲音、一台沒有是正常的
-  const sight = (s: StageShown | null) => JSON.stringify(s && { ...s, snd: undefined, bgm: undefined });
+  // 只比畫面：兩台舞台一台有聲音、一台沒有是正常的（立體場景開關看 flat）
+  const sight = (s: StageShown | null) => JSON.stringify(s && { ...s, snd: undefined, bgm: undefined, vol: undefined, solid: undefined });
   const real = seen?.[0] && seen.every((s) => sight(s) === sight(seen[0]!)) ? seen[0] : null;
   const sounding = seen?.find((s) => s?.snd === 'on');
   // 認輪次：上一輪留下來的回報不會讓這一輪停掉，按一下就收起來的也算
@@ -796,7 +806,9 @@ export function Console({ eventId }: { eventId: string }) {
     go();
   };
   const forget = useRef((key: string) => setAsking((v) => (v?.key === key ? null : v)));
-  const askScene = (s: Scene, i: string | null = null) => leave(s, () => pickScene(s, i), '', i);
+  const pickNow = useRef(pickScene);
+  pickNow.current = pickScene;
+  const askScene = (s: Scene, i: string | null = null) => leave(s, () => pickNow.current(s, i), '', i);
   const agree = () => { const to = asking; setAsking(null); agreed.current = true; try { to?.go(); } finally { agreed.current = false; } };
   // 手機上從下面的面板按的：問的那一塊在上面，要捲過去才看得到
   const askBox = useRef<HTMLDivElement>(null);
@@ -804,7 +816,7 @@ export function Console({ eventId }: { eventId: string }) {
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
   const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline;
   const desk: DeskState = {
-    cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, put: (s, i = null) => askScene(s, i), leave, forget: forget.current, open: showTab.current,
+    cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, spinning: draw?.phase === 'spinning', put: (s, i = null) => askScene(s, i), leave, forget: forget.current, open: showTab.current,
     hold: mine && !offline && !fatal && !refusedNow && status !== 'online' ? (status === 'connecting' && !heard ? '連線中，連上就能播出。' : '網路斷了，正在重新連線。連上就能播出。') : null, need: onNeed.current, lost: onLost.current,
     acting: owner === 'quiz' || (owner === 'draw' && (draw?.phase !== 'revealed' || needs.draw !== null)),
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
@@ -914,7 +926,7 @@ export function Console({ eventId }: { eventId: string }) {
           </div>
         </details>
         <span className="con-gap" />
-        {!fatal && !waiting && <StageVolume now={gearNow} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} />}
+        {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
         <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? cueTab : 'gear')}>設備</button>
         <button className="con-open" onClick={() => void openStage()}>開啟舞台視窗</button>

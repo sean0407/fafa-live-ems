@@ -69,7 +69,7 @@ test('全站無障礙檢查：登入、後台、平台、參加者、控台、�
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
   found.push(...await axe(consolePage, '控台'), ...await smallTargets(consolePage, '控台'));
-  const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   found.push(...await axe(stagePage, '舞台'));
 

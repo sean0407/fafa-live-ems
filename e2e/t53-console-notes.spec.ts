@@ -249,3 +249,36 @@ test('審查回歸：停在音樂分頁也按得到「現場加碼」；作廢�
   await page.getByTestId('draw-all-done').getByRole('button', { name: '現場加碼' }).click();
   await expect(page.getByTestId('draw-bonus-form')).toBeVisible();
 });
+
+test('審查回歸：問答作答中作廢、指定頒獎都先問，沒答應就不送；取消表單時問題一起收掉；抽獎轉動中不能播出問答', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/draw\/void|award|assign|bonus/.test(r.url())) sent.push(r.url()); });
+  const fake = await open(page);
+  const quiz = (phase: string) => fake.say({ t: 'quiz', seq: 1, v: { game: 'g1', phase, q: 0, total: 3, round: 1, text: '題目', options: ['甲', '乙'], opensAt: Date.now() - 1000, closesAt: Date.now() + 60_000, answered: 0, players: 5, seconds: 60, points: 100 } });
+  fake.say({ t: 'draw', d: { ...SPIN, phase: 'revealed', winners: [{ id: 'w1', n: '王淑芬', d: '業務部', t: null, e: null, v: false }] } });
+  fake.say({ t: 'scene', seq: 6, s: 'quiz' });
+  quiz('open');
+  await openTab(page, 'draw');
+  const panel = page.getByTestId('draw-panel');
+  await panel.getByRole('button', { name: /^作廢.* 王淑芬/ }).first().click();
+  const form = page.getByTestId('draw-void-form');
+  await expect(form.locator('.row strong')).toHaveText('王淑芬');
+  await form.getByRole('button', { name: /^確定作廢/ }).click();
+  await expect(page.getByTestId('air-ask')).toContainText('要把大螢幕換成「抽獎」嗎？');
+  await page.getByTestId('air-ask-no').click();
+  await form.getByRole('button', { name: '先不要' }).click();
+  await page.getByTestId('draw-bonus-open').click();
+  const bonus = page.getByTestId('draw-bonus-form');
+  await bonus.getByRole('textbox').first().fill('加碼紅包');
+  await bonus.locator('button.primary').click();
+  await expect(page.getByTestId('air-ask')).toBeVisible();
+  await bonus.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByTestId('air-ask')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  // 抽獎轉動中：問答的播出鈕說明原因
+  quiz('ended');
+  fake.say({ t: 'scene', seq: 7, s: 'draw' });
+  fake.say({ t: 'draw', d: { ...SPIN, id: '99999999-0000-4000-8000-000000000002', seq: 10 } });
+  await openTab(page, 'quiz');
+  await expect(page.getByTestId('cue').getByRole('button', { name: '等抽獎揭曉再播出' })).toBeDisabled();
+});

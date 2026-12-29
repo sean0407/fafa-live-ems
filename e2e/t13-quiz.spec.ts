@@ -50,7 +50,7 @@ async function openLive(page: Page) {
   const [consolePage] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stagePage.setViewportSize({ width: 1920, height: 1080 });
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   return { consolePage, stagePage };

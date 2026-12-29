@@ -597,13 +597,13 @@ for (const width of [320, 375, 1366] as const) test(`線上走流程回歸（${w
   await page.setViewportSize({ width, height: 768 });
   await page.addInitScript(() => { const real = window.open.bind(window); const w = window as unknown as { letOpen?: boolean }; window.open = (...a) => (w.letOpen ? real(...a) : null); });
   await open(page);
-  await page.getByRole('button', { name: '開啟舞台視窗' }).click();
+  await page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click();
   const note = page.getByRole('alert').filter({ hasText: '瀏覽器擋住了舞台視窗' });
   await expect(note).toBeVisible();
   await expectMobileLayoutOk(page);
   await shot(page, `blocked-${width}`);
   await page.evaluate(() => { (window as unknown as { letOpen?: boolean }).letOpen = true; });
-  const [stage] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await expect(note).toHaveCount(0);
   await stage.close();
 });

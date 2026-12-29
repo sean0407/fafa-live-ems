@@ -23,6 +23,8 @@ export interface DeskState {
   scene: Scene | null;
   /** 現在能不能換大螢幕的畫面 */
   canPut: boolean;
+  /** 抽獎正在轉動：這時候開問答，大螢幕也不會換過去 */
+  spinning?: boolean;
   /** 按鈕全部變灰時的原因（例如網路斷了） */
   hold?: string | null;
   put: (scene: Scene, image?: string | null) => void;
@@ -82,6 +84,7 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
   const { forget } = desk;
   useEffect(() => () => forget(key), [forget, key, id]);
   if (!desk.cue || desk.cueTab !== tab) return null;
+  const stop = why || (desk.spinning && tab === 'quiz' ? '等抽獎揭曉再播出' : null);
   const go = () => {
     const run = () => { pressed.current = true; wait(); put.current(); };
     if (view) desk.leave(view.scene, run, key, view.intro?.id ?? null); else run();
@@ -93,8 +96,8 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
       <div className="cue-side">
         {name !== null && <strong className="cue-name" data-testid="cue-name">{name}</strong>}
         {note && <p className="cue-note">{note}</p>}
-        {why
-          ? <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled>{why}</button>
+        {stop
+          ? <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled>{stop}</button>
           : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled={disabled || just} onClick={go}>播出這一項 →</button>}
         {desk.hold && <p className="muted cue-note" role="status" data-testid="cue-hold">{desk.hold}</p>}
         {children}

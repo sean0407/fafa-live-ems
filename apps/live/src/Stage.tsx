@@ -26,7 +26,7 @@ import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
 import { MUSIC_START, ownName, type MusicSettings, type MusicState } from '@fafa/core/music';
 import { playSfx, useMusicPlaying, useStageMusic } from './bgm';
-import { setSoundPrefs, unlockSound, useSound, useSoundState } from './sound';
+import { setSoundPrefs, soundPrefs, unlockSound, useSound, useSoundState } from './sound';
 import { StageScene, toShow } from '@fafa/ui/stage-scene';
 import { useReducedMotion } from '@fafa/ui/motion';
 import type { Show } from '@fafa/scenes/show';
@@ -124,7 +124,16 @@ export function Stage({ eventId }: { eventId: string }) {
   /** 還沒有人開場：顯示準備用的設定列 */
   const [idle, setIdle] = useState(false);
   const gear = useRef((_v: StageGear) => {});
-  gear.current = (v) => { if ('solid' in v) solid.set(v.solid); else { setSoundPrefs({ on: v.on, volume: v.vol / 100 }); if (v.on) unlockSound(); } };
+  /** 聲音是控台關的，不是這台電腦自己關的 */
+  const hushed = useRef(false);
+  gear.current = (v) => {
+    if ('solid' in v) { solid.set(v.solid); return; }
+    const was = soundPrefs().on;
+    const on = v.on && !(v.keep && !was && !hushed.current);
+    hushed.current = !v.on && (was || hushed.current);
+    setSoundPrefs({ on, volume: v.vol / 100 });
+    if (on) unlockSound();
+  };
   const prefs = useSound();
   const reduced = useReducedMotion();
   // 目前手上的連線憑證與到期時間：拿活動 QR 時用同一張，快到期才換新的

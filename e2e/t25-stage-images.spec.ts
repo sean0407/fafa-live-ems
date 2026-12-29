@@ -24,7 +24,7 @@ async function openLive(context: BrowserContext, page: Page): Promise<{ consoleP
   const [consolePage] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: '開啟控台' }).click()]);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await takeControl(consolePage);
-  const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  const [stage] = await Promise.all([context.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
   await stage.setViewportSize({ width: 1920, height: 1080 });
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   return { consolePage, stage };

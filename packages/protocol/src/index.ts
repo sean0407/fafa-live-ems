@@ -41,7 +41,7 @@ export interface StageShown { s: Scene; i?: string; flat?: true; video?: number;
 
 const isVol = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100;
 /** 控台遙控舞台：聲音整組送，立體場景分開送 */
-export type StageGear = { on: boolean; vol: number } | { solid: boolean };
+export type StageGear = { on: boolean; vol: number; /** 好幾台舞台時：在那台電腦上自己關掉聲音的就讓它關著（免得兩台一起出聲） */ keep?: true } | { solid: boolean };
 
 export type ClientMessage =
   /**
@@ -286,7 +286,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (o.t === 'gear' && o.v && typeof o.v === 'object') {
     const v = o.v as Record<string, unknown>;
     if (typeof v.solid === 'boolean') return { t: 'gear', v: { solid: v.solid } };
-    return typeof v.on === 'boolean' && isVol(v.vol) ? { t: 'gear', v: { on: v.on, vol: v.vol } } : null;
+    return typeof v.on === 'boolean' && isVol(v.vol) ? { t: 'gear', v: { on: v.on, vol: v.vol, ...(v.keep === true ? { keep: true as const } : {}) } } : null;
   }
   if (
     o.t === 'answer' &&

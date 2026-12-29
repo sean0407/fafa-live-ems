@@ -42,6 +42,7 @@ export function WinnerList({ winners, disabled, error, onVoid, onRedraw }: {
               {error && <p className="error" style={{ margin: 0 }} data-testid="draw-void-error">{error}</p>}
               {onRedraw && others && <p className="muted" style={{ margin: 0 }}>還有別人也不在：先都按「只作廢」，最後一位再重抽，一次補齊。</p>}
               <div className="row" ref={form}>
+                <strong>{cutName(w.n)}</strong>
                 {/* 作廢成功（這一位變成已作廢）表單才會消失；失敗時表單留著，原因寫在上面 */}
                 {onRedraw && <button className="primary" disabled={disabled} onClick={() => onRedraw(w.id, reason, back)} aria-label={`確定作廢並重抽 ${w.n}`}>確定作廢並重抽</button>}
                 <button className={onRedraw ? undefined : 'primary'} disabled={disabled} onClick={() => onVoid(w.id, reason, back)} aria-label={`${onRedraw ? '只作廢' : '確定作廢'} ${w.n}`}>{onRedraw ? '只作廢' : '確定作廢'}</button>

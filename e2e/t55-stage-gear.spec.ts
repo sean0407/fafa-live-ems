@@ -116,3 +116,34 @@ test('舞台：還沒開場時設定列一直在、選得到檔案；開場後�
   await expect(panel).toHaveCSS('opacity', '1');
   await expect(panel).toHaveCSS('opacity', '0', { timeout: 8000 });
 });
+
+test('審查回歸：音量 0 時按「靜音中」真的會有聲音；兩台舞台時，自己關掉聲音的那台不會被打開；斷線時說明只管這台', async ({ context }) => {
+  const { page, fake } = await open(context, 'console', { stages: [{ s: 'standby', snd: 'off', vol: 0 }] });
+  await page.getByTestId('stage-mute').click();
+  await expect.poll(() => fake.gears.at(-1)).toEqual({ on: true, vol: 40 });
+  const pair = (a: string) => fake.say({ t: 'stages', v: [{ s: 'standby', snd: a, vol: 50 }, { s: 'standby', snd: 'off', vol: 70 }] });
+  pair('on');
+  await expect(page.getByTestId('stage-vol-range')).toHaveValue('50', { timeout: 5000 });
+  await page.getByTestId('stage-vol-range').fill('65');
+  await expect.poll(() => fake.gears.at(-1)).toEqual({ on: true, vol: 65, keep: true });
+  await page.getByTestId('stage-mute').click();
+  await expect.poll(() => fake.gears.at(-1)).toEqual({ on: false, vol: 65 });
+  await page.getByTestId('stage-mute').click();
+  await expect.poll(() => fake.gears.at(-1)).toEqual({ on: true, vol: 65, keep: true });
+  fake.drop();
+  await expect(page.getByTestId('stage-vol-here')).toHaveText('只管這台電腦');
+  // 舞台這一邊：自己按掉的留著關；控台關的，控台打得開
+  const stage = await open(context, 'stage', { report: true });
+  const on = stage.page.getByTestId('stage-sound');
+  await stage.page.keyboard.press('KeyS');
+  await stage.page.getByTestId('stage-sound-toggle').click();
+  await expect(on).toHaveAttribute('data-on', 'false');
+  stage.fake.say({ t: 'gear', v: { on: true, vol: 30, keep: true } });
+  await expect.poll(() => stage.fake.shown.at(-1)).toMatchObject({ snd: 'off', vol: 30 });
+  stage.fake.say({ t: 'gear', v: { on: true, vol: 30 } });
+  await expect(on).toHaveAttribute('data-on', 'true');
+  stage.fake.say({ t: 'gear', v: { on: false, vol: 30 } });
+  await expect(on).toHaveAttribute('data-on', 'false');
+  stage.fake.say({ t: 'gear', v: { on: true, vol: 30, keep: true } });
+  await expect(on).toHaveAttribute('data-on', 'true');
+});

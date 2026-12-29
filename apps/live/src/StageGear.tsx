@@ -43,7 +43,7 @@ const SEND_EVERY_MS = 200;
 const SETTLE_MS = 2000;
 
 /** 控台最上面固定的音量與靜音（S18） */
-export function StageVolume({ now, disabled, why, put }: { now: GearNow | null; disabled: boolean; /** 不能調的原因 */ why: string; put: (v: { on: boolean; vol: number }) => void }) {
+export function StageVolume({ now, disabled, why, here = false, put }: { now: GearNow | null; /** 沒有網路：只管得到這台電腦的舞台視窗 */ here?: boolean; disabled: boolean; /** 不能調的原因 */ why: string; put: (v: { on: boolean; vol: number }) => void }) {
   const [mine, setMine] = useState<{ on: boolean; vol: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -63,10 +63,11 @@ export function StageVolume({ now, disabled, why, put }: { now: GearNow | null; 
   const muted = !!shown && !shown.on;
   return (
     <div className="con-vol" role="group" aria-label="大螢幕的聲音" data-testid="stage-vol" title={off ? why : undefined}>
-      <button type="button" aria-pressed={muted} disabled={off} data-testid="stage-mute" onClick={() => change({ on: muted, vol: shown!.vol }, true)}>{muted ? '靜音中' : '靜音'}</button>
+      <button type="button" aria-pressed={muted} disabled={off} data-testid="stage-mute" onClick={() => change({ on: muted, vol: muted && shown!.vol === 0 ? 40 : shown!.vol }, true)}>{muted ? '靜音中' : '靜音'}</button>
       <input type="range" aria-label="大螢幕音量" min={0} max={100} step={5} value={shown?.vol ?? 0} disabled={off} data-testid="stage-vol-range"
         onChange={(e) => change({ on: true, vol: Number(e.target.value) }, false)} />
       <output>{shown ? shown.vol : '－'}</output>
+      {here && !off && <small data-testid="stage-vol-here">只管這台電腦</small>}
     </div>
   );
 }

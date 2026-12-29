@@ -24,7 +24,7 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
   // 舞台由控台開啟
   const [stagePage] = await Promise.all([
     organizer.waitForEvent('page'),
-    consolePage.getByRole('button', { name: '開啟舞台視窗' }).click(),
+    consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click(),
   ]);
   await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   expect(stagePage.url()).not.toContain('tk=');

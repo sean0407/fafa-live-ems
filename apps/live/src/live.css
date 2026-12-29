@@ -96,6 +96,7 @@
 .con-vol > :disabled { opacity: 1; color: var(--muted); border-style: dashed; }
 .con-vol > button[aria-pressed="true"] { background: #a3241c; color: #fff; border-color: #a3241c; }
 .con-vol > input { width: 120px; min-width: 0; min-height: 44px; accent-color: var(--primary); }
+.con-vol > small { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .con-vol > output { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
 /* 一個狀態燈，點開才列細節 */
 .con-lamp { position: relative; }
@@ -110,7 +111,7 @@
 @media (min-width: 1000px) { .con-top { flex-wrap: nowrap; } .con-top > * { flex-shrink: 0; } .con-top > h1 { flex: 0 1 auto; flex-wrap: nowrap; white-space: nowrap; } .con-event { overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 999px) { .con-top > h1 { flex: 1 0 100%; min-height: 1.5em; } }
 /* 手機：狀態燈自己一行，字變長時不會把下面往下推 */
-@media (max-width: 480px) { .con-top > .con-lamp { flex: 1 0 100%; } .con-top > .con-gap { display: none; } .con-vol { flex: 1 0 100%; } .con-vol > input { flex: 1 1 auto; } .con-top > button { flex: 1 1 auto; } }
+@media (max-width: 480px) { .con-top > .con-lamp { flex: 1 0 100%; } .con-top > .con-gap { display: none; } .con-vol { flex: 1 0 100%; flex-wrap: wrap; } .con-vol > input { flex: 1 1 80px; } .con-top > button { flex: 1 1 auto; } }
 .con-alert { justify-content: space-between; }
 .con-alert > span { flex: 1 1 260px; min-width: 0; }
 /* 要備份時：手機上捲到哪裡都看得到 */

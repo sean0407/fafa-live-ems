@@ -46,6 +46,8 @@ export function readSoundPrefs(raw: string | null): SoundPrefs {
 }
 
 let ctx: AudioContext | null = null;
+/** 這台電腦現在的聲音設定 */
+export const soundPrefs = (): SoundPrefs => prefs;
 let prefs: SoundPrefs = (() => { try { return readSoundPrefs(localStorage.getItem(SOUND_KEY)); } catch { return DEFAULT_SOUND; } })();
 const listeners = new Set<() => void>();
 /** 給測試與控台看的：最後播了什麼、播了幾次（沒真的播出來的不算）。 */
