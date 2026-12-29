@@ -46,6 +46,18 @@
 .result[data-kind="pending"] { background: var(--surface); border-color: var(--border); color: var(--muted); }
 .result-mark { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; margin-right: .35em; border-radius: 50%; border: 2px solid currentColor; font-size: .8em; }
 .station-foot { margin-top: 24px; }
+.scanner-ways { justify-content: center; }
+.station-qr { justify-items: center; text-align: center; text-wrap: balance; }
+.station-qr > p { margin: 0; }
+.station-qr-code { width: min(300px, 100%); height: auto; aspect-ratio: 1; }
+/* 給來賓掃的整個畫面：QR 占滿看得到的高度；螢幕太矮時往下捲，不會切掉上面 */
+.station-door { min-height: 100dvh; box-sizing: border-box; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; text-align: center; font-size: 20px; }
+.station-door > * { max-width: 100%; margin: 0; }
+.station-door h1 { font-size: clamp(22px, 4vw, 40px); overflow-wrap: anywhere; }
+.station-door-qr { width: min(100%, 62dvh, 640px); min-width: min(100%, 240px); height: auto; aspect-ratio: 1; flex: none; }
+.station-door-text { font-size: clamp(26px, 5vw, 48px); font-weight: 800; line-height: 1.25; }
+.station-door strong { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.station-door-pin { width: min(360px, 100%); font-size: 16px; text-align: left; }
 .result { display: grid; gap: 6px; padding: 16px; border-radius: var(--radius); border: 3px solid; font-size: 17px; }
 .result[data-kind="ok"], .result[data-kind="cancelled"] { background: #e3f6e8; border-color: #1f8a3b; color: #0b3d19; }
 .result[data-kind="duplicate"], .result[data-kind="not_open"] { background: #fff4d6; border-color: #b7791f; color: #4a2f00; }

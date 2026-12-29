@@ -474,6 +474,22 @@ app.post('/api/a/:eventCode/self-checkin', async (c) => {
   }
 });
 
+/** 活動 QR 的回應：舞台、控台、報到站共用。 */
+async function selfQrBody(c: Context, v: { code: string; mode: string; status: string }): Promise<Response> {
+  const base = `${new URL(c.req.url).origin}/a/${v.code}?openExternalBrowser=1`;
+  const step = selfQrStep(Math.floor(Date.now() / 1000));
+  const body = v.mode === 'off'
+    ? { mode: v.mode, url: null, refreshMs: 10_000 }
+    : v.mode === 'dynamic'
+      ? { mode: v.mode, url: `${base}#k=${await selfQrCode(secretFromString(c.env.ROOM_SECRET), v.code, step)}`, refreshMs: Math.max(1000, (step + 1) * SELF_QR_STEP_SECONDS * 1000 - Date.now() + 200) }
+      : { mode: v.mode, url: base, refreshMs: 10_000 };
+  // 還沒開放報到時問得勤一點：主辦一按開放，螢幕幾秒內就出現 QR
+  const phase = checkinPhase(v.status);
+  const res = c.json({ ...body, ...(phase === 'before' ? { refreshMs: Math.min(body.refreshMs, 5_000) } : {}), checkin: phase });
+  res.headers.set('cache-control', 'no-store');
+  return res;
+}
+
 /**
  * 舞台與控台要顯示的活動 QR。用連線憑證確認身分（舞台沒有登入，只有控台給它的憑證）。
  * 動態 QR 的短碼每 30 秒換一次：refreshMs 是這一段剩下的時間，到了就再來拿。
@@ -496,18 +512,7 @@ app.post('/api/live/:eventId/self-qr', async (c) => {
     : await queryOnce<{ v: { code: string; mode: string; status: string } | null }>(c.env, 'select app.live_self_qr($1, $2) as v', [eventId, token.u]);
   const v = row?.v;
   if (!v) return err('請重新登入。', 401);
-  const base = `${new URL(c.req.url).origin}/a/${v.code}?openExternalBrowser=1`;
-  const step = selfQrStep(now);
-  const body = v.mode === 'off'
-    ? { mode: v.mode, url: null, refreshMs: 10_000 }
-    : v.mode === 'dynamic'
-      ? { mode: v.mode, url: `${base}#k=${await selfQrCode(secret, v.code, step)}`, refreshMs: Math.max(1000, (step + 1) * SELF_QR_STEP_SECONDS * 1000 - Date.now() + 200) }
-      : { mode: v.mode, url: base, refreshMs: 10_000 };
-  // 還沒開放報到時問得勤一點：主辦一按開放，大螢幕幾秒內就出現 QR
-  const phase = checkinPhase(v.status);
-  const res = c.json({ ...body, ...(phase === 'before' ? { refreshMs: Math.min(body.refreshMs, 5_000) } : {}), checkin: phase });
-  res.headers.set('cache-control', 'no-store');
-  return res;
+  return selfQrBody(c, v);
 });
 
 /** 讀舞台內容的憑證：控台或登入的舞台帶使用者，用配對碼接上的舞台帶配對編號。現在還有沒有效由資料庫確認。 */
@@ -1404,6 +1409,12 @@ app.get('/api/station/state', async (c) => {
   const res = c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)) });
   res.headers.set('cache-control', 'no-store');
   return res;
+});
+
+/** 報到站要顯示的活動 QR（自助報到）：憑證上那一場活動的。 */
+app.post('/api/station/self-qr', async (c) => {
+  const v = await stationCall(c, 'station_self_qr', []);
+  return v instanceof Response ? v : selfQrBody(c, v as { code: string; mode: string; status: string });
 });
 
 /** 登出這台裝置：憑證馬上失效。已經失效的也回 204。 */

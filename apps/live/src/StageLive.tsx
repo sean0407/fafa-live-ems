@@ -2,7 +2,8 @@ import type { CheckinFeed, DrawView, QuizView, Scene, StageBoard, StageIntro as 
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import type { EventLook } from './look';
 import { HOLD } from './Rescue';
-import { StagePicture, StageStandby, StageView, showsQr, StageWelcome, useSelfQr, type StageViewName } from './Stage';
+import { StagePicture, StageStandby, StageView, showsQr, StageWelcome, type StageViewName } from './Stage';
+import { askAsRoom, useSelfQr } from './self-qr';
 import { StageIntro } from '@fafa/ui/stage-intro';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { StageDraw } from '@fafa/ui/stage-draw';
@@ -23,7 +24,7 @@ export function StageLive({ eventId, look, scene, image, intro, offline, online,
   getToken: () => Promise<string>;
 }) {
   const boardScene = scene === 'rules' || scene === 'winners';
-  const qr = useSelfQr(eventId, scene === 'welcome' && online, getToken);
+  const qr = useSelfQr(eventId, scene === 'welcome' && online, askAsRoom(eventId, getToken)) ?? null;
   const fetched = useStageBoard(eventId, boardScene && online && !offline, getToken);
   const shownBoard = offline ? board : fetched;
   const display = normalizeWinnerDisplay(look.look.winner);

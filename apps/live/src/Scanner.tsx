@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { inAppBrowser } from '@fafa/core';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CAMERA_FINAL, CAMERA_TEXT, cameraProblem, type CameraProblem } from './camera-problem';
 
 interface Detector { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> }
 interface DetectorCtor { new (opts: { formats: string[] }): Detector; getSupportedFormats?: () => Promise<string[]> }
@@ -22,10 +22,12 @@ export function visibleRegion(videoW: number, videoH: number, boxW: number, boxH
  * 相機掃 QR。瀏覽器有內建辨識（BarcodeDetector）就用內建的，沒有（例如 iPhone 的 Safari）才載入 jsQR。
  * 只辨識畫面上看得到的範圍；同時看到兩個以上就不送，請工作人員一次對準一張。
  * onScan 回傳 true 代表收下了：同一個 QR 要先拿開鏡頭才會再送一次。回傳 false（例如正在處理上一位）之後會再問。
+ * instead：相機打不開時，接在原因後面的其他做法（按鈕）。
  */
-export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
+export function Scanner({ onScan, instead }: { onScan: (text: string) => boolean; instead?: ReactNode }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<'starting' | 'on' | 'blocked'>('starting');
+  const [problem, setProblem] = useState<CameraProblem>('other');
   const [many, setMany] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const handler = useRef(onScan);
@@ -45,7 +47,7 @@ export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
     setMany(false);
 
     async function start() {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api');
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera api'), { name: 'CameraUnsupported' });
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
       if (stopped) { stopStream(); return; }
       // 鎖屏或切到別的 App 之後相機可能被系統收走：回來時重開
@@ -63,7 +65,7 @@ export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
         const detector = new Native({ formats: ['qr_code'] });
         decode = async () => Array.from(new Set((await detector.detect(canvas)).map((r) => r.rawValue).filter(Boolean)));
       } else {
-        const { default: jsQR } = await import('jsqr');
+        const { default: jsQR } = await import('jsqr').catch((e: unknown) => { throw Object.assign(new Error(String(e)), { name: 'ReaderFailed' }); });
         decode = async () => {
           const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data;
@@ -102,10 +104,10 @@ export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
       };
       void tick();
     }
-    start().catch(() => {
+    start().catch((e: unknown) => {
       // 相機開了但後面失敗（例如辨識程式載不下來）：把相機關掉，不要讓它一直亮著
       stopStream();
-      if (!stopped) setState('blocked');
+      if (!stopped) { setProblem(cameraProblem(e, navigator.userAgent)); setState('blocked'); }
     });
 
     const onVisible = () => {
@@ -126,11 +128,12 @@ export function Scanner({ onScan }: { onScan: (text: string) => boolean }) {
       {state === 'starting' && <p className="scanner-note" role="status">正在開啟相機…</p>}
       {state === 'on' && many && <p className="scanner-hint" role="status">畫面裡有兩個以上的 QR，請一次只對準一張。</p>}
       {state === 'blocked' && (
-        <div className="scanner-note stack" data-testid="scanner-blocked">
-          <span>{inAppBrowser(navigator.userAgent)
-            ? '從聊天軟體裡打開的網頁不能用相機。請從選單選「用其他瀏覽器開啟」，改用 Chrome 或手機原本的瀏覽器；也可以用下面的欄位輸入，或改用「搜尋」。'
-            : '相機打不開。請在瀏覽器允許這個網頁使用相機；也可以用下面的欄位輸入，或改用「搜尋」。'}</span>
-          <div><button type="button" onClick={() => setAttempt((n) => n + 1)}>再試一次</button></div>
+        <div className="scanner-note stack" data-testid="scanner-blocked" data-problem={problem}>
+          <span role="alert">{CAMERA_TEXT[problem]}</span>
+          <div className="row scanner-ways">
+            {!CAMERA_FINAL.includes(problem) && <button type="button" onClick={() => setAttempt((n) => n + 1)}>再試一次</button>}
+            {instead}
+          </div>
         </div>
       )}
     </div>

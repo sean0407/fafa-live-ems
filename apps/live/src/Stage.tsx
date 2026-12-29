@@ -16,6 +16,7 @@ import { flatLook, titleSize, type PublicLook } from '@fafa/core/color';
 import { lookStyle, themeAttrs, useEventLook } from './look';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import { Qr } from './Qr';
+import { askAsRoom, useSelfQr } from './self-qr';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageDefs } from '@fafa/ui/stage-defs';
 import { showsQr, StageWelcome } from '@fafa/ui/stage-welcome';
@@ -34,56 +35,7 @@ import { boardFromConsole } from './board-source';
 import { introNow, imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
 import { StageIntro } from '@fafa/ui/stage-intro';
 
-export interface SelfQr { mode: 'off' | 'static' | 'dynamic'; url: string | null; refreshMs: number; checkin: 'before' | 'open' | 'closed'; /** 動態 QR 到這個時間就掃不進去了 */ until?: number }
 export { showsQr, StageWelcome };
-const QR_FETCH_TIMEOUT_MS = 8_000;
-
-/**
- * 歡迎牆上的活動 QR（自助報到）。動態 QR 每 30 秒換一次：伺服器說這一段還剩多久，到了就再拿。
- * 拿不到（斷線）時先把舊的收起來：過期的 QR 掃了也不能報到，不如不顯示。
- */
-export function useSelfQr(eventId: string, active: boolean, token: () => Promise<string>): SelfQr | null {
-  const [qr, setQr] = useState<SelfQr | null>(null);
-  useEffect(() => {
-    if (!active) { setQr(null); return; }
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout>;
-    let abort: AbortController | null = null;
-    const load = async () => {
-      let next = 5_000;
-      abort = new AbortController();
-      // 網路卡住沒有回應時不要一直等：放棄這一次，等一下再拿
-      const giveUp = setTimeout(() => abort?.abort(), QR_FETCH_TIMEOUT_MS);
-      try {
-        const res = await fetch(`/api/live/${eventId}/self-qr`, { method: 'POST', headers: { authorization: `Room ${await token()}` }, signal: abort.signal });
-        if (res.ok) {
-          const v = (await res.json()) as SelfQr;
-          if (stop) return;
-          next = Math.min(Math.max(v.refreshMs, 1_000), 30_000);
-          // 短碼在下一段結束前都還收：這一段剩下的時間再加 30 秒
-          setQr(v.mode === 'dynamic' ? { ...v, until: Date.now() + v.refreshMs + 30_000 } : v);
-        } else if (!stop) {
-          setQr(null);
-        }
-      } catch {
-        if (!stop) setQr((old) => (old?.mode === 'dynamic' ? null : old));
-      } finally {
-        clearTimeout(giveUp);
-      }
-      if (!stop) timer = setTimeout(() => void load(), next);
-    };
-    void load();
-    return () => { stop = true; clearTimeout(timer); abort?.abort(); };
-  }, [eventId, active]);
-  // 一直拿不到新的：畫面上這張到期就收起來，不讓人掃一張已經不能用的 QR
-  const until = qr?.until;
-  useEffect(() => {
-    if (!until) return;
-    const t = setTimeout(() => setQr((old) => (old?.until === until ? null : old)), Math.max(0, until - Date.now()));
-    return () => clearTimeout(t);
-  }, [until]);
-  return qr;
-}
 
 /**
  * 舞台的憑證由控台開視窗時放在網址 # 之後；過期重連時改用同一台電腦的登入換發。
@@ -303,7 +255,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const shown = now.scene;
 
   const welcome = shown === 'welcome';
-  const qr = useSelfQr(eventId, welcome, token.current);
+  const qr = useSelfQr(eventId, welcome, askAsRoom(eventId, token.current)) ?? null;
   const dark = shown === 'blackout';
   const holding = shown === 'hold';
   if (now.intro) cue.current = now.intro.id;

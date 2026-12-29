@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inAppBrowser } from '@fafa/core';
+import { CAMERA_TEXT, cameraProblem } from '../src/camera-problem';
 import { visibleRegion } from '../src/Scanner';
 
 describe('App 內建的瀏覽器（AC-UXD-07）', () => {
@@ -32,5 +33,23 @@ describe('相機只辨識畫面上看得到的範圍', () => {
   it('還不知道大小時不會算出奇怪的數字', () => {
     expect(visibleRegion(0, 0, 300, 400)).toEqual({ x: 0, y: 0, w: 0, h: 0 });
     expect(visibleRegion(1280, 720, 0, 0)).toEqual({ x: 0, y: 0, w: 1280, h: 720 });
+  });
+});
+
+describe('相機打不開的原因（AC-CON-23）', () => {
+  const chrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+  const of = (name: string, ua = chrome) => cameraProblem(Object.assign(new Error('x'), { name }), ua);
+  it('沒有相機、沒允許、被占用、辨識程式載不下來，各是不同的說明', () => {
+    expect(of('NotFoundError')).toBe('none');
+    expect(of('NotAllowedError')).toBe('denied');
+    expect(of('NotReadableError')).toBe('busy');
+    expect(of('ReaderFailed')).toBe('reader');
+    expect(of('CameraUnsupported')).toBe('unsupported');
+    expect(of('TypeError')).toBe('other');
+    expect(cameraProblem(null, chrome)).toBe('other');
+    expect(new Set(Object.values(CAMERA_TEXT)).size).toBe(Object.keys(CAMERA_TEXT).length);
+  });
+  it('聊天軟體裡打開的：先請他換瀏覽器，不管錯誤是哪一種', () => {
+    expect(of('NotAllowedError', `${chrome} Line/14.9.0`)).toBe('in-app');
   });
 });

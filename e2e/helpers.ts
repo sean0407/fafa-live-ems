@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { expect, type Locator, type Page } from '@playwright/test';
 import pg from 'pg';
 
-const status = JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as { MAILPIT_URL: string; DB_URL: string };
-const mailpit = status.MAILPIT_URL;
+/** 本機資料庫的位置。用到時才問：不用後端的測試（假的伺服器）在沒有開資料庫的電腦上也能跑。 */
+let known: { MAILPIT_URL: string; DB_URL: string } | null = null;
+const status = () => (known ??= JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) as { MAILPIT_URL: string; DB_URL: string });
 
 /** 測試活動的日期：四週後（台灣時間） */
 export const EVENT_DATE = new Date(Date.now() + 28 * 86_400_000 + 8 * 3600_000).toISOString().slice(0, 10);
@@ -13,7 +14,7 @@ export const dayAfterEvent = (n: number): string => new Date(Date.parse(EVENT_DA
 
 /** 直接對本機資料庫下指令（管理者身分）：只用來模擬「API 沒經手」的情況。 */
 export async function dbAdmin(sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
-  const c = new pg.Client({ connectionString: status.DB_URL });
+  const c = new pg.Client({ connectionString: status().DB_URL });
   await c.connect();
   try {
     return (await c.query(sql, params)).rows as Record<string, unknown>[];
@@ -26,12 +27,12 @@ const usedMail = new Set<string>();
 /** 從本機假信箱讀最新一封寄給這個 Email 的驗證碼。 */
 async function readOtp(email: string, after: number): Promise<string> {
   for (let i = 0; i < 40; i++) {
-    const res = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=5`);
+    const res = await fetch(`${status().MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=5`);
     const list = (await res.json()) as { messages: { ID: string; Created: string }[] };
     // 用過的信不再用：同一個 Email 幾秒內登入第二次時，上一封還在「2 秒內」的範圍裡
     const msg = list.messages.find((m) => new Date(m.Created).getTime() >= after - 2000 && !usedMail.has(m.ID));
     if (msg) {
-      const full = (await (await fetch(`${mailpit}/api/v1/message/${msg.ID}`)).json()) as { Text: string; HTML: string };
+      const full = (await (await fetch(`${status().MAILPIT_URL}/api/v1/message/${msg.ID}`)).json()) as { Text: string; HTML: string };
       const code = /\b(\d{6})\b/.exec(full.Text || full.HTML)?.[1];
       if (code) { usedMail.add(msg.ID); return code; }
     }
@@ -43,11 +44,11 @@ async function readOtp(email: string, after: number): Promise<string> {
 /** 從本機假信箱讀登入信裡的連結。 */
 export async function readLoginLink(email: string, after: number): Promise<string> {
   for (let i = 0; i < 40; i++) {
-    const res = await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=5`);
+    const res = await fetch(`${status().MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=5`);
     const list = (await res.json()) as { messages: { ID: string; Created: string }[] };
     const msg = list.messages.find((m) => new Date(m.Created).getTime() >= after - 2000);
     if (msg) {
-      const full = (await (await fetch(`${mailpit}/api/v1/message/${msg.ID}`)).json()) as { HTML: string };
+      const full = (await (await fetch(`${status().MAILPIT_URL}/api/v1/message/${msg.ID}`)).json()) as { HTML: string };
       const href = /href="([^"]+)"/.exec(full.HTML)?.[1];
       if (href) return href.replace(/&amp;/g, '&');
     }

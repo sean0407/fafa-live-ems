@@ -669,6 +669,36 @@ describe('動態 QR（AC-CHK-04）', () => {
     expect((await call('POST', `/api/live/${ev.id}/self-qr`)).status).toBe(401);
   });
 
+  it('報到站用自己的憑證拿活動 QR（AC-CON-22）：三種設定都對、只有自己那一場、沒有參加者資料；停用或過期就拿不到', async () => {
+    const ev = await makeEvent(PEOPLE, { open: false });
+    const made = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '門口' })).json.link as { id: string; url: string; pin: string };
+    const token = (await call('POST', `/api/station/${ev.code}/login`, { body: { key: made.url.split('#k=')[1], pin: made.pin, name: '門口筆電' } })).json.token as string;
+    const qr = (t: string) => call('POST', '/api/station/self-qr', { headers: { authorization: `Station ${t}` }, body: {} });
+    expect((await qr(token)).json).toMatchObject({ mode: 'static', checkin: 'before' });
+    expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+    // 只有這四個欄位：不帶名單、人數或任何參加者資料
+    expect((await qr(token)).json).toEqual({ mode: 'static', url: `http://localhost/a/${ev.code}?openExternalBrowser=1`, refreshMs: 10_000, checkin: 'open' });
+
+    await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'dynamic', welcomeNames: 'masked' });
+    const k = String((await qr(token)).json.url).split('#k=')[1]!;
+    expect(await selfQrValid(SECRET, ev.code, k, Math.floor(Date.now() / 1000))).toBe(true);
+    await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'off', welcomeNames: 'masked' });
+    expect((await qr(token)).json).toMatchObject({ mode: 'off', url: null });
+
+    expect((await qr('x'.repeat(43))).status).toBe(401);
+    expect((await call('POST', '/api/station/self-qr', { body: {} })).status).toBe(401);
+    await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'dynamic', welcomeNames: 'masked' });
+    await admin("update stations set expires_at = now() - interval '1 second' where event_id = $1", [ev.id]);
+    const expired = await qr(token);
+    expect(expired.json.code).toBe('station_expired');
+    expect(JSON.stringify(expired.json)).not.toContain('#k=');
+    await admin("update stations set expires_at = now() + interval '1 hour' where event_id = $1", [ev.id]);
+    await admin('update staff_links set revoked_at = now() where id = $1', [made.id]);
+    const revoked = await qr(token);
+    expect(revoked.status).toBe(401);
+    expect(JSON.stringify(revoked.json)).not.toContain('#k=');
+  });
+
   it('被移除的成員手上還沒過期的連線憑證，拿不到活動 QR；不是成員的人、沒有使用者編號的憑證也不行', async () => {
     const ev = await makeEvent(PEOPLE, { self: 'dynamic' });
     const member = await createUser('self-removed');

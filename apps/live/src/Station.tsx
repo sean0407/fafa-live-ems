@@ -10,6 +10,7 @@ import { StationError, saved, stationCall, stationLogin, stationLogout, takeKeyF
 import { forgetPin, isUnlocked, lockedFor, markUnlocked, rememberPin, unlock } from './station-lock';
 import { LeftoverCard, StationOfflineCard, offlineAttention, fromOtherTab, openNow, stationChannel, tellTabs, useStationOffline, type StationOffline } from './station-offline';
 import { clearStation, closeStation, hasStationPack, onlyUnsent, readStation, sweepStations } from './station-store';
+import { atDoor, setAtDoor, StationDoor, StationQr } from './station-qr';
 import { walkInLabels, type Attendee, type Result, type ResultKind, type SearchRow } from './station-types';
 
 interface Counts { checkedIn: number; total: number }
@@ -19,7 +20,7 @@ interface State {
   counts: Counts;
   look: PublicLook;
 }
-type Tab = 'scan' | 'search' | 'walkin' | 'claim';
+type Tab = 'scan' | 'search' | 'qr' | 'walkin' | 'claim';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false });
 const dateTime = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -321,6 +322,9 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   const [loadError, setLoadError] = useState('');
   const [stale, setStale] = useState(false);
   const [tab, setTab] = useState<Tab>('scan');
+  /** 正在放大給來賓掃 */
+  const [door, setDoor] = useState(() => atDoor(eventCode));
+  const showDoor = (on: boolean) => { setAtDoor(eventCode, on); setDoor(on); if (on) { setResult(null); setWalkIn(null); } };
   const [result, setResult] = useState<Result | null>(null);
   /** 剛現場新增的來賓（含個人 QR）。另外存，切到別的分頁再回來還在。 */
   const [walkIn, setWalkIn] = useState<Result | null>(null);
@@ -486,6 +490,7 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
   const notOpen = gate === 'not_open';
   const over = gate === 'over';
   const counts = local && off.counts ? off.counts : view.counts;
+  if (door) return <StationDoor eventCode={eventCode} name={view.event.name} counts={counts} call={call} onBack={() => showDoor(false)} onRelogin={() => { showDoor(false); onRevoked('請重新輸入 PIN 登入。', 'station_expired'); }} />;
   return (
     <main className="page station stack">
       <header className="look-band station-header" data-testid="station-header">
@@ -538,7 +543,7 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
           )}
           {over && <p className="warn" role="status" style={{ margin: 0 }}>活動已經結束，不能再報到。</p>}
           <nav className="tabs" aria-label="報到站功能" data-testid="station-tabs">
-            {([['scan', '掃描'], ['search', '搜尋'], ['walkin', '現場新增'], ['claim', '領獎']] as const).map(([id, label]) => (
+            {([['scan', '掃描'], ['search', '搜尋'], ['qr', '顯示 QR'], ['walkin', '現場新增'], ['claim', '領獎']] as const).map(([id, label]) => (
               // 處理中不能切換：結果回來時一定顯示在送出的那一頁
               <button key={id} aria-current={tab === id ? 'page' : undefined} disabled={busy} onClick={() => { setTab(id); setResult(null); }}>{label}</button>
             ))}
@@ -547,13 +552,14 @@ function Desk({ token, eventCode, onRevoked, onLogout, onStored }: { token: stri
           {tab === 'scan' && (
             <>
               <div className="scan-stack" data-over={onCamera && result ? '' : undefined} data-testid="scan-stack">
-                <Scanner onScan={onScan} />
+                <Scanner onScan={onScan} instead={<><button type="button" disabled={busy} onClick={() => { setTab('qr'); setResult(null); }}>改放 QR 給來賓掃</button><button type="button" disabled={busy} onClick={() => { setTab('search'); setResult(null); }}>用姓名搜尋</button></>} />
                 {result && <ResultCard result={result} />}
               </div>
               <ManualCode busy={busy} onSubmit={(text) => void act('/checkin', { code: text })} />
             </>
           )}
           {tab === 'search' && <Search call={call} act={act} busy={busy} result={result} off={off} />}
+          {tab === 'qr' && <StationQr eventCode={eventCode} call={call} onDoor={() => showDoor(true)} />}
           {tab === 'walkin' && <WalkIn act={act} busy={busy} result={result} done={walkIn} onDone={setWalkIn} />}
           {tab === 'claim' && local && <p className="warn" role="status" style={{ margin: 0 }} data-testid="claim-offline">領獎要連線才能標示。沒有網路時，請到控台核銷。</p>}
           {tab === 'claim' && <Claim call={call} busy={busy} busyRef={busyRef} setBusy={setBusy} />}
