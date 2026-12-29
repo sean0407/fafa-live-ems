@@ -218,7 +218,8 @@ describe('背景圖上的遮罩（AC-CON-10）', () => {
       expect(contrast(v['--accent']!, v['--card']!), `${at} accent`).toBeGreaterThanOrEqual(4.5);
       if (theme === 'newspaper' || theme === 'broadcast') expect(worstOver(veil.hex, veil.a, v['--accent']!), `${at} accent`).toBeGreaterThanOrEqual(4.5);
     }
-  });
+  // 逐一算過近兩千種顏色：雲端機器慢，預設的 5 秒不夠
+  }, 30_000);
   it('沒有背景圖時什麼都不加', () => {
     expect(photoStyle({ theme: 'ticket', primary: '#c8200f', bg: null, shade: 50 })).toEqual({});
     expect(photoStyle({ theme: 'ticket', primary: '#c8200f', bg: '/x' })).toMatchObject({ '--photo': 'url("/x")' });

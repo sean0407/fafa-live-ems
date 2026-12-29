@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DrawView, OfflineSource, StageBoard, StageGear, StageIntro, TeamView } from '@fafa/protocol';
 import { sweepControl } from './control-store';
-import type { MusicSettings, MusicState, SfxId } from '@fafa/core/music';
+import { SOUND_SET, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
 import { saveMusic } from './bgm';
-import { clearLocal, drawStep, getLocal, keepForever, localExpired, mediaUrls, noteDraw, offlineReady, saveFonts, saveMedia, sweepLocal, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
+import { clearLocal, drawStep, getLocal, keepForever, localExpired, mediaUrls, noteDraw, offlineReady, saveFonts, saveMedia, sweepLocal, tunesReady, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
 import type { Pwa } from './pwa';
 import { StationSync, type Stations } from './station-sync';
@@ -107,15 +107,15 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
         // 這份資料已經有的那幾輪不必再另外記
         const shown = (prev?.shown ?? []).filter((v) => !(pack.draws ?? []).some((d) => d.id === v.id));
         const spin = prev?.spin && prev.spin.seq > Number(pack.lastSeq ?? 0) ? prev.spin : null;
-        return { ...(shown.length > 0 ? { shown } : {}), ...(prev?.orders ? { orders: prev.orders } : {}), ...(spin ? { spin } : {}), eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes === true, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
+        return { ...(shown.length > 0 ? { shown } : {}), ...(prev?.orders ? { orders: prev.orders } : {}), ...(spin ? { spin } : {}), eventId, pack, savedAt, epoch: pack.event.epoch, media, tunes: prev?.tunes, offline, ...(prev?.music ? { music: prev.music } : {}), ...(prev?.musicDirty ? { musicDirty: true } : {}), ...(prev?.scene ? { scene: prev.scene, image: prev.image ?? null } : {}), ...(prev?.sceneDirty ? { sceneDirty: true } : {}), ...(prev?.stations ? { stations: prev.stations } : {}) };
       });
       if (!record) return;
       setLocal(record);
       setKept(keep);
       setError(media ? '' : '有些圖片沒有存成功，等一下會再試。');
       void tunes.then(async (ok) => {
-        if (ok === (record.tunes === true) || gen.current !== mine) return;
-        const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, tunes: ok } : null));
+        if (ok === tunesReady(record) || gen.current !== mine) return;
+        const next = await updateLocal(eventId, (prev) => (prev && gen.current === mine ? { ...prev, tunes: ok ? SOUND_SET : undefined } : null));
         if (next && gen.current === mine) setLocal(next);
       }).catch(() => undefined);
     } catch (e) {
@@ -240,7 +240,7 @@ export function OfflineCard(props: {
             ? '這個瀏覽器不肯長期保存資料，存好的活動資料可能被它自己清掉，所以不算離線就緒。請改用 Chrome 或 Edge 的一般視窗（不要用無痕模式），並把這一頁加入書籤後重新整理。'
             : !pwa.shell
               ? '程式還沒完整存到這台電腦。請在有網路時重新整理這一頁一次。'
-              : !local.media ? '有些圖片還沒存好，等一下會再試。' : !local.tunes ? '音樂還沒存好，等一下會再試。' : '正在確認…'}
+              : !local.media ? '有些圖片還沒存好，等一下會再試。' : !tunesReady(local) ? '音樂還沒存好，等一下會再試。' : '正在確認…'}
         </p>
       )}
       {data.error && <p className="error" role="alert" style={{ margin: 0 }}>{data.error}</p>}

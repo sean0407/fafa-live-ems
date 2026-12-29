@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
-import { CUES, LOOP_FROM, RECOMMENDED, trackOf, TRACKS } from '../packages/core/src/music';
+import { CUES, LOOP_FROM, RECOMMENDED, SFX, trackOf, TRACKS } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 
 // 舞台的背景音樂與氣氛音效（T45、T48）：不用後端，房間由 fake-console.ts 假裝。
@@ -262,29 +262,63 @@ test('接頭聽不出中斷：循環接回開頭之後，和檔案裡原本接�
   }
 });
 
-test('提示音放的是錄音，斷網也有；錄音下載不到時當場合成一個，不會沒聲音（AC-CON-20）', async ({ context }) => {
-  // 先測下載不到的：存過一次就有了
-  for (const broken of [true, false]) {
-    const cues: string[] = [];
-    context.on('requestfinished', (r) => { if (r.url().includes('/music/cue-')) cues.push(r.url()); });
+test('提示音放的是錄音，存過以後斷網也有；下載不到時當場合成一個，過一下再補（AC-CON-20）', async ({ context }) => {
+  const prize = { id: 'p1', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
+  // 先測下載不到的（存過一次就有了），再測存好以後網路不通
+  for (const round of ['壞', '好', '存過以後斷網']) {
     const { page, fake } = await openStage(context, { prizes: ['頭獎'] });
+    const cues = new Set<string>();
+    page.on('requestfinished', (r) => { if (r.url().includes('/music/cue-')) cues.add(r.url()); });
     // 畫面出來兩秒後才開始下載
-    if (broken) await page.route('**/music/cue-*', (r) => r.abort());
-    await page.evaluate(async () => {
+    if (round !== '好') await page.route('**/music/**', (r) => r.abort());
+    await page.evaluate(() => {
       const w = window as unknown as { osc: number };
       w.osc = 0;
       const start = OscillatorNode.prototype.start as (...a: unknown[]) => void;
       OscillatorNode.prototype.start = function (this: OscillatorNode, ...a: unknown[]) { w.osc += 1; start.apply(this, a); } as never;
     });
-    if (!broken) await expect.poll(() => new Set(cues).size, { timeout: 10_000 }).toBe(Object.keys(CUES).length);
+    const osc = async () => {
+      const last = await page.evaluate(() => { const w = window as unknown as { osc: number }; const n = w.osc; w.osc = 0; return n; });
+      return last;
+    };
+    if (round === '好') await expect.poll(() => cues.size, { timeout: 10_000 }).toBe(Object.keys(CUES).length);
     else await page.waitForTimeout(3_000);
     await page.waitForTimeout(300);
-    const prize = { id: 'p1', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
     fake.say({ t: 'scene', s: 'draw' });
     fake.say({ t: 'draw', d: { phase: 'spinning', prize, count: 1, id: 'd1', seq: 1, round: 1, sample: ['王小明', '林小美'] } });
     await expect(page.getByTestId('stage-sound')).toHaveAttribute('data-last', 'tick');
-    const osc = await page.evaluate(() => (window as unknown as { osc: number }).osc);
-    if (broken) expect(osc).toBeGreaterThan(0); else expect(osc).toBe(0);
+    if (round === '壞') {
+      expect(await osc()).toBeGreaterThan(0);
+      // 審查回歸：網路好了之後不必重開舞台，過一下就換成錄音
+      await page.unroute('**/music/**');
+      await expect.poll(async () => { await osc(); await page.waitForTimeout(600); return osc(); }, { timeout: 15_000 }).toBe(0);
+      await page.evaluate(() => caches.delete('fafa-live-music'));
+    } else expect(await osc(), round).toBe(0);
     await page.close();
   }
+});
+
+test('每一個提示音與音效的檔案都解得開，倒數聲夠響（AC-CON-20）', async ({ page }) => {
+  await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
+  for (const file of [...Object.values(CUES), ...SFX.map((s) => s.file)]) {
+    const m = await page.evaluate(async (f) => {
+      const b = await new OfflineAudioContext(2, 1, 48_000).decodeAudioData(await (await fetch(`/live/music/${f}`)).arrayBuffer());
+      const d = b.getChannelData(0).subarray(0, 48_000 * 0.15);
+      return { secs: b.duration, rms: Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length) };
+    }, file);
+    expect(m.secs, file).toBeGreaterThan(0.05);
+    // 審查回歸：原本只有 20 毫秒的滴答，會場吵的時候聽不到
+    if (file === CUES.count) expect(m.rms, '倒數').toBeGreaterThan(0.08);
+  }
+});
+
+test('審查回歸：按救場時，正在響的長音效也馬上停（AC-BGM-05）', async ({ context }) => {
+  const { page, fake, bgm } = await openStage(context, { music: { mode: 'manual', spots: {} } });
+  await page.waitForTimeout(3500);
+  fake.say({ t: 'sfx', k: 'applause' });
+  await expect(bgm).toHaveAttribute('data-sfx-count', '1');
+  await expect.poll(() => level(page, 100), { timeout: 2000 }).toBeGreaterThan(0.004);
+  fake.say({ t: 'scene', s: 'hold' });
+  await page.waitForTimeout(600);
+  expect(await level(page, 300)).toBeLessThan(0.001);
 });

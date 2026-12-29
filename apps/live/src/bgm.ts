@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { CUES, LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, TRACKS, trackOf, withoutLost, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
-import { onDuck, outlet, setRecording, type SoundKind } from './sound';
+import { CUES, LOOP_FROM, NO_MUSIC, musicNow, musicStops, musicUrl, musicUsed, SFX, SOUND_FILES, trackOf, withoutLost, type MusicAt, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
+import { hasRecording, onDuck, outlet, setRecording, type SoundKind } from './sound';
 
 /**
  * 舞台的背景音樂與氣氛音效（AC-BGM-03～06）。只有舞台這台電腦出聲。
@@ -16,6 +16,8 @@ const CACHE = 'fafa-live-music';
 /** 解開的曲子一首約 10～50 MB：只留現在這首和剛換掉的 */
 const KEEP_DECODED = 2;
 const RETRY_MS = 5_000;
+/** 一個檔最多等多久：連上了卻不回的，不能讓後面的一直排隊 */
+const FETCH_MS = 60_000;
 
 interface Deck { id: string; gain: GainNode; /** 現在放到第幾秒 */ pos: () => number; /** 幾秒後停掉，停了叫 done；可以再叫一次改成更快 */ end: (secs: number, done: () => void) => void }
 let deck: Deck | null = null;
@@ -37,7 +39,7 @@ async function fetchSound(file: string): Promise<ArrayBuffer> {
   const cache = 'caches' in window ? await caches.open(CACHE).catch(() => null) : null;
   const hit = await cache?.match(url);
   if (hit) return hit.arrayBuffer();
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) });
   if (!res.ok) throw new Error('音樂檔下載不到。');
   await cache?.put(url, res.clone()).catch(() => undefined);
   return res.arrayBuffer();
@@ -185,7 +187,9 @@ export function duck(secs: number): void {
   ducker.gain.setTargetAtTime(DUCK, now, 0.05);
   ducker.gain.setTargetAtTime(1, duckEnd, 0.4);
 }
-onDuck((kind) => { if (kind !== 'tick') duck(kind === 'reveal' ? 2.6 : 1.4); });
+/** 每種提示音要壓多久：照錄音聽得清楚的長度 */
+export const CUE_DUCK_S: Record<SoundKind, number> = { tick: 0, reveal: 2.6, count: 1.4, go: 1.4, end: 2.8, answer: 1.6 };
+onDuck((kind) => { if (CUE_DUCK_S[kind] > 0) duck(CUE_DUCK_S[kind]); });
 
 /** 同一個音效最多同時響幾個：連按不會越疊越大聲 */
 const SFX_VOICES = 3;
@@ -221,28 +225,59 @@ export async function playSfx(k: SfxId): Promise<void> {
   const me = { gain, src };
   voices.push(me);
   src.onended = () => { const i = voices.indexOf(me); if (i >= 0) voices.splice(i, 1); gain.disconnect(); };
-  duck(Math.min(buf.duration, 3));
+  // 整段都壓著，最後半秒跟著收尾一起回來
+  duck(Math.max(0.5, buf.duration - 0.5));
   sfxPlayed.last = k;
   sfxPlayed.count += 1;
   notify();
 }
 
-/** 先把會用到的存到這台電腦：換場景時馬上有，斷網也有。音效順便解開，按下去才不用等。 */
-export async function readySounds(tracks: string[]): Promise<void> {
+/** 救場、全黑：正在響的音效也馬上收掉 */
+function stopSfx(): void {
   const o = outlet();
-  // 提示音最先：抽獎、問答隨時會響
-  if (o) for (const [kind, file] of Object.entries(CUES) as [SoundKind, string][]) await fetchSound(file).then((a) => o.ctx.decodeAudioData(a)).then((b) => setRecording(kind, b), () => undefined);
-  for (const id of tracks) { const t = trackOf(id); if (t) await fetchSound(t.file).catch(() => undefined); }
-  if (o) for (const s of SFX) await buffer(o.ctx, s.file, KEEP_DECODED).catch(() => undefined);
+  if (!o) return;
+  const now = o.ctx.currentTime;
+  for (const v of voices.splice(0)) {
+    v.gain.gain.setTargetAtTime(0, now, STOP_S / 4);
+    v.src.stop(now + STOP_S);
+  }
+}
+
+/**
+ * 先把會用到的存到這台電腦：換場景時馬上有，斷網也有。提示音、音效順便解開，按下去才不用等。
+ * 先後：提示音（隨時會響）、音效（隨時會按）、背景音樂（最大）。全部都好了才回 true。
+ */
+async function readySounds(tracks: string[], wanted: () => boolean): Promise<boolean> {
+  const o = outlet();
+  let all = true;
+  const missed = () => { all = false; };
+  if (o) {
+    await Promise.all((Object.entries(CUES) as [SoundKind, string][]).filter(([kind]) => !hasRecording(kind))
+      .map(([kind, file]) => fetchSound(file).then((a) => o.ctx.decodeAudioData(a)).then((b) => setRecording(kind, b)).catch(missed)));
+    if (wanted()) await Promise.all(SFX.map((s) => buffer(o.ctx, s.file, KEEP_DECODED).catch(missed)));
+  }
+  for (const id of tracks) {
+    if (!wanted()) return false;
+    const t = trackOf(id);
+    if (t) await fetchSound(t.file).catch(missed);
+  }
+  return all;
 }
 /** 控台準備離線資料時用：每一首、每個音效都存（沒有網路時控台每一首都選得到）。只存檔，不解開。全部都存到了才回 true。 */
-export async function saveMusic(): Promise<boolean> {
+let saving: Promise<boolean> | null = null;
+export function saveMusic(): Promise<boolean> {
+  // 上一次還沒下載完就接著等它：同一批檔不要重複下載
+  saving ??= saveAll().finally(() => { saving = null; });
+  return saving;
+}
+async function saveAll(): Promise<boolean> {
   const cache = 'caches' in window ? await caches.open(CACHE).catch(() => null) : null;
   if (!cache) return false;
   let all = true;
-  for (const file of [...Object.values(CUES), ...[...SFX, ...TRACKS].map((t) => t.file)]) {
-    if (await cache.match(musicUrl(file))) continue;
-    all = await cache.add(musicUrl(file)).then(() => all, () => false);
+  for (const file of SOUND_FILES) {
+    const url = musicUrl(file);
+    if (await cache.match(url)) continue;
+    all = await cache.add(new Request(url, { signal: AbortSignal.timeout(FETCH_MS) })).then(() => all, () => false);
   }
   return all;
 }
@@ -273,14 +308,20 @@ export function useStageMusic(wanted: MusicSettings | null, asked: MusicState, a
     else void putMusic({ track: track ?? (deckOrHeld() || quiet ? undefined : at.scene === 'image' ? musicNow(settings, state, { scene: 'standby' }) : undefined), on: state.on && !stop, cut: stop });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看結果：設定換了但該放的沒變就不動
   }, [settings === null, track, state.on, stop]);
+  const silent = musicStops(at.scene);
+  useEffect(() => { if (silent) stopSfx(); }, [silent]);
   useEffect(() => stopMusic, []);
   useEffect(() => setMusicVolume(state.vol), [state.vol]);
   const used = settings ? musicUsed(settings, state, intros).sort().join() : null;
   useEffect(() => {
     if (used === null) return;
     // 畫面先出來，音樂後下載
-    const timer = setTimeout(() => void readySounds(used.split(',')), READY_AFTER_MS);
-    return () => clearTimeout(timer);
+    let on = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // 有下載不到的，過一下再補：不會因為剛開時網路抖一下，整晚都是合成的聲音
+    const go = async () => { if (!await readySounds(used.split(','), () => on) && on) timer = setTimeout(() => void go(), RETRY_MS); };
+    timer = setTimeout(() => void go(), READY_AFTER_MS);
+    return () => { on = false; clearTimeout(timer); };
   }, [used]);
   return bad;
 }

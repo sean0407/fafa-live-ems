@@ -56,6 +56,7 @@ const played = { last: '', count: 0 };
 /** 解開好的錄音 */
 const recorded = new Map<SoundKind, AudioBuffer>();
 export const setRecording = (kind: SoundKind, buf: AudioBuffer): void => { recorded.set(kind, buf); };
+export const hasRecording = (kind: SoundKind): boolean => recorded.has(kind);
 const notify = () => { for (const l of listeners) l(); };
 
 function audio(): AudioContext | null {

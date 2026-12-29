@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { makePng } from '../apps/api/test/png';
-import { CUES, RECOMMENDED, SFX, trackOf, TRACKS } from '../packages/core/src/music';
+import { CUES, RECOMMENDED, SFX, trackOf, TRACKS, SOUND_SET } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab, worstTextContrast, putScene, openImages, runRound } from './helpers';
 
@@ -204,7 +204,7 @@ test('審查回歸：更新離線資料不會忘了音樂調成怎樣；離線�
   const fake = await open(page);
   const kept = () => page.evaluate(async (id) => {
     const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('fafa-live', 1); r.addEventListener('success', () => ok(r.result)); });
-    const row = await new Promise<{ music?: { picks: object }; tunes?: boolean; savedAt: number }>((ok) => { const r = db.transaction('events').objectStore('events').get(id); r.onsuccess = () => ok(r.result as never); });
+    const row = await new Promise<{ music?: { picks: object }; tunes?: string; savedAt: number }>((ok) => { const r = db.transaction('events').objectStore('events').get(id); r.onsuccess = () => ok(r.result as never); });
     db.close();
     return row;
   }, FAKE_EVENT);
@@ -220,7 +220,7 @@ test('審查回歸：更新離線資料不會忘了音樂調成怎樣；離線�
   await expect.poll(async () => (await kept()).savedAt).toBeGreaterThan(before);
   expect((await kept()).music?.picks).toEqual({ standby: 'triumph' });
   // 每一首、每個音效都存好了才算
-  await expect.poll(async () => (await kept()).tunes, { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => (await kept()).tunes, { timeout: 15_000 }).toBe(SOUND_SET);
   expect(await page.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length)).toBe(TRACKS.length + SFX.length + Object.keys(CUES).length);
 
   await page.getByTestId('offline-enter').click();

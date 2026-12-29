@@ -5,7 +5,7 @@ import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
 import { localChannel, OfflineCard, useOfflineData, type LocalMessage } from './offline';
 import { MustUpdate, usePwa } from './pwa';
-import { offlineReady, reportSince, staleLocalOffline } from './offline-store';
+import { offlineReady, reportSince, staleLocalOffline, tunesReady } from './offline-store';
 import { maskForStage } from './stage-mask';
 import { StagePairs } from './StagePairs';
 import { StageLive } from './StageLive';
@@ -1000,7 +1000,7 @@ export function Console({ eventId }: { eventId: string }) {
           {controlError && <p className="error" role="alert" style={{ margin: 0 }}>{controlError}</p>}
         </section>
       )}
-      {cutOff && <NetAsk here={data.local?.pack.here.length ?? 0} total={data.local?.pack.roster.length ?? 0} saved={!!data.local} whole={!!data.local?.media && !!data.local.tunes}
+      {cutOff && <NetAsk here={data.local?.pack.here.length ?? 0} total={data.local?.pack.roster.length ?? 0} saved={!!data.local} whole={!!data.local?.media && tunesReady(data.local)}
         quiz={quiz && quiz.phase !== 'ended' ? quiz.name : null} busy={offBusy} held={scene === 'hold'} go={(source) => void goOffline(source)} rescue={() => putRescue.current(true)} />}
       {!fatal && offAlert && tab !== 'gear' && (
         <div className="warn row con-alert" role="alert" data-testid="console-off-alert"><span>{offAlert}</span><button onClick={() => showTab.current('gear')}>看離線備援</button>

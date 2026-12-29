@@ -52,8 +52,10 @@ test('主辦建立活動後，控台切場景，舞台與參加者手機同步�
   await expect(consolePage.getByTestId('console-phones')).toHaveText('1 支手機連線中', { timeout: 45_000 });
 
   // 其他每一個場景也都在 1 秒內生效，控台的小預覽一起變（AC-LIV-01）
-  for (const [label, scene] of [['抽獎規則', 'rules'], ['得獎者總覽', 'winners'], ['抽獎', 'draw'], ['問答', 'quiz'], ['全黑', 'blackout'], ['待機', 'standby'], ['歡迎牆', 'welcome']] as const) {
-    await consolePage.getByRole('button', { name: label, exact: true }).click();
+  // 抽獎與問答要先有獎項、題庫才播得出來，由各自的流程測試看
+  for (const [label, scene] of [['抽獎規則', 'rules'], ['得獎者總覽', 'winners'], ['全黑', 'blackout'], ['待機', 'standby'], ['歡迎牆', 'welcome']] as const) {
+    if (label === '全黑' || label === '待機') await consolePage.getByRole('button', { name: label, exact: true }).click();
+    else await putScene(consolePage, label);
     await expect(stagePage.getByTestId('stage-scene'), label).toHaveAttribute('data-scene', scene, { timeout: 1000 });
     await expect(consolePage.getByTestId('console-scene')).toHaveText(label);
     await expect(consolePage.getByTestId('stage-mini')).toHaveAttribute('data-scene', scene);

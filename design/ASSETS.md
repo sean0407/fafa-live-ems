@@ -18,9 +18,9 @@
 - 做法：可變字型取單一粗細，再用 fonttools 只留上面的字，存成 woff2。字表以外的字（少見的姓名用字）由系統字型補上，字形會略不同但不會缺字。
 - 檔名改過（OFL 規定改動後的字型不能沿用保留名稱），授權檔與字型放在一起。
 
-## 舞台提示音（2026-12-21，T11）
+## 舞台提示音的備援（2026-12-21，T11；2026-12-30 起平常改放錄音）
 
-下表這幾種提示音沒有音檔（背景音樂與氣氛音效另有 13 個音檔，登記在最後一節）。由程式當場合成（瀏覽器內建的 Web Audio，`apps/live/src/sound.ts` 的 `SOUND_NOTES`），自製、沒有授權問題，離線時也播得出來，不佔下載量。
+平常放錄音檔（6 個，和氣氛音效一起登記在最後一節）。檔案還沒下載好或壞了，才由程式當場合成下表的聲音，不會沒聲音。合成的部分在 `apps/live/src/sound.ts` 的 `SOUND_NOTES`，自製、沒有授權問題。
 
 | 聲音 | 什麼時候 | 做法 |
 |---|---|---|
@@ -86,7 +86,7 @@
 
 ### 音效：真的錄音（2026-12-30，T58）
 
-全部來自 Freesound，授權都是 CC0 1.0（放棄著作權，可商用、不必標示）。2026-12-30 逐一打開原始頁面確認，授權頁另存一份。剪頭尾、調到一致的響度後轉成 AAC。
+全部來自 Freesound，授權都是 CC0 1.0（放棄著作權，可商用、不必標示）。2026-12-30 逐一打開原始頁面確認，每一頁的內容當天另存一份，放在非公開的內部資料夾。剪頭尾、調到一致的響度後轉成 AAC。
 
 | 檔案 | 用途 | 來源（上傳者） |
 |---|---|---|
@@ -100,35 +100,35 @@
 | `trombone-f243d12c.m4a` | 可惜 | [wah wah sad trombone.wav](https://freesound.org/people/kirbydx/sounds/175409/)（kirbydx） |
 | `cue-tick-41b45eb1.m4a` | 抽獎滾動的喀聲 | [Wheel Spin Click Slow Down.wav](https://freesound.org/people/pooky1/sounds/398235/)（pooky1） |
 | `cue-reveal-fe0ff08f.m4a` | 揭曉 | [Ta-Da Fanfare](https://freesound.org/people/Qvantor/sounds/878609/)（Qvantor）＋[crash Zildjian 16 inches bassized very long](https://freesound.org/people/Logicogonist/sounds/807998/)（Logicogonist） |
-| `cue-count-461f0322.m4a` | 倒數 | [Ticking Timer 10 Sec.wav](https://freesound.org/people/LilMati/sounds/487724/)（LilMati） |
+| `cue-count-cd85258d.m4a` | 倒數 | [Ticking Timer 10 Sec.wav](https://freesound.org/people/LilMati/sounds/487724/)（LilMati），加上自己合成的 880 Hz 短音 |
 | `cue-go-f8432e9e.m4a` | 開始作答 | [Correct Bell](https://freesound.org/people/Fupicat/sounds/538147/)（Fupicat） |
 | `cue-end-452255ae.m4a` | 時間到 | [Low Gong Hit](https://freesound.org/people/Qvantor/sounds/879271/)（Qvantor） |
 | `cue-answer-828544a1.m4a` | 公布答案 | [Tada Fanfare A](https://freesound.org/people/plasterbrain/sounds/397355/)（plasterbrain） |
 
 ### 背景音樂：名曲與 CC0 曲（2026-12-30，T58）
 
-作曲者都過世超過 100 年；錄音只用現代演奏、錄音者放棄權利或標示公有領域的。2026-12-30 確認，授權頁另存一份。Musopen 交響樂團那幾首，同一批錄音由 Musopen 創辦人以 [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings) 公開。剪成一段、拉近大小聲後轉成 AAC。
+作曲者都過世超過 100 年；錄音只用現代演奏、錄音者放棄權利或標示公有領域的。2026-12-30 確認，每一頁的內容當天另存一份，放在非公開的內部資料夾。剪成一段、拉近大小聲後轉成 AAC。
 
 | 檔案 | 曲名 | 錄音來源 | 授權 |
 |---|---|---|---|
 | `spring-7cb378f4.m4a` | 春（四季）（韋瓦第） | [The Modena Chamber Orchestra](https://commons.wikimedia.org/wiki/File:The_Modena_Chamber_Orchestra_-_Vivaldi%27s_Spring%2C_RV_269_-_I._Allegro.ogg) | Public Domain Mark（權利人標示；Musopen） |
-| `morning-078a85ee.m4a` | 清晨（皮爾金）（葛利格） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | Public Domain Mark 1.0 |
+| `morning-078a85ee.m4a` | 清晨（皮爾金）（葛利格） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings)（同一批錄音，Musopen 創辦人上傳；左邊的下載頁標 Public Domain Mark） |
 | `picnic-32d1ff24.m4a` | 塞納河畔野餐（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/picnic-on-the-seine-euro-vacation-sounds/picnic-on-the-seine/) | CC0 1.0 |
-| `mountain-king-c2e1588a.m4a` | 山魔王的宮殿（葛利格） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | Public Domain Mark 1.0 |
-| `anitra-31dbe8c6.m4a` | 安妮特拉之舞（葛利格） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | Public Domain Mark 1.0 |
+| `mountain-king-c2e1588a.m4a` | 山魔王的宮殿（葛利格） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings)（同一批錄音，Musopen 創辦人上傳；左邊的下載頁標 Public Domain Mark） |
+| `anitra-31dbe8c6.m4a` | 安妮特拉之舞（葛利格） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings)（同一批錄音，Musopen 創辦人上傳；左邊的下載頁標 Public Domain Mark） |
 | `jazzy-detective-11b5eb76.m4a` | 爵士偵探（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/Royalty-Free_Soundtrack_Music_Album_Two/jazzy-detective/) | CC0 1.0 |
 | `sneaky-5bc46e4f.m4a` | 躡手躡腳（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/hide-and-sneak/sneaky-detective/) | CC0 1.0 |
 | `finale-1812-f5c7db67.m4a` | 1812 序曲（柴可夫斯基） | [Skidmore College Orchestra，經 Musopen](https://commons.wikimedia.org/wiki/File:Pyotr_Ilyich_Tchaikovsky_-_1812_overture.ogg) | 權利人放棄權利（維基核對過來信） |
-| `magic-flute-f4120c0a.m4a` | 魔笛序曲（莫札特） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | Public Domain Mark 1.0 |
+| `magic-flute-f4120c0a.m4a` | 魔笛序曲（莫札特） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings)（同一批錄音，Musopen 創辦人上傳；左邊的下載頁標 Public Domain Mark） |
 | `gameshow-6bf09ccc.m4a` | 綜藝開獎（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/Public_Domain_Soundtrack_Music_Album_One/gameshow-brazz/) | CC0 1.0 Universal |
-| `mozart40-fda0d940.m4a` | 第 40 號交響曲（莫札特） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | Public Domain Mark 1.0 |
+| `mozart40-fda0d940.m4a` | 第 40 號交響曲（莫札特） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings)（同一批錄音，Musopen 創辦人上傳；左邊的下載頁標 Public Domain Mark） |
 | `saltarello-67390eb2.m4a` | 義大利交響曲（孟德爾頌） | [Musopen Symphony Orchestra](https://commons.wikimedia.org/wiki/File:Mendelssohn%2C_Symphony_No._4_in_A_Major%2C_Op._90_%27Italian%27_-_IV._Saltarello_%28Presto%29.ogg) | CC0（Creative Commons Zero, Public Domain Dedication） |
 | `agent-8a9e3a2e.m4a` | 特務搖滾（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/Public_Domain_Soundtrack_Music_Album_One/secret-agent-rock/) | CC0 1.0 |
 | `heroes-f3bde146.m4a` | 英雄凱旋（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/singles/triumph-of-heroes/) | CC0 1.0 Universal |
 | `spring-dance-8fba27fc.m4a` | 春之舞（四季）（韋瓦第） | [The Modena Chamber Orchestra](https://commons.wikimedia.org/wiki/File:The_Modena_Chamber_Orchestra_-_Vivaldi%27s_Spring%2C_RV_269_-_III._Allegro.ogg) | Public Domain Mark（權利人標示；Musopen） |
 | `vista-fcd33d1e.m4a` | 壯麗遠景（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/making-soundtracks-is-easy/epic-vista-moving-orchestral-electronic-commercial-soundtrack-music/) | CC0 1.0 |
 | `can-can-845e6035.m4a` | 康康舞曲（奧芬巴哈） | [Musopen](https://commons.wikimedia.org/wiki/File:Offenbach_-_Orpheus_in_the_Underworld_-_Overture%2C_Can_Can_section.ogg) | Public Domain（Commons：Public Domain Dedication；Musopen） |
-| `figaro-94a0535b.m4a` | 費加洛婚禮序曲（莫札特） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | Public Domain Mark 1.0 |
+| `figaro-94a0535b.m4a` | 費加洛婚禮序曲（莫札特） | [Musopen（Musopen Symphony／Kickstarter 錄音）](https://archive.org/details/MusopenCollectionAsFlac) | [CC0 1.0](https://archive.org/details/MusopenKickstarterRecordings)（同一批錄音，Musopen 創辦人上傳；左邊的下載頁標 Public Domain Mark） |
 | `boogie-e629a202.m4a` | 布吉舞曲（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/eurodisco-party-heaven/born-to-boogie/) | CC0 1.0 |
 | `disco-222c39bd.m4a` | 迪斯可派對（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/eurodisco-party-heaven/party-party-disco-party/) | CC0 1.0 Universal |
 | `serenade-3b473765.m4a` | 新星小夜曲（John Bartmann） | [John Bartmann](https://freemusicarchive.org/music/John_Bartmann/picnic-on-the-seine-euro-vacation-sounds/nova-serenade/) | CC0 1.0 |

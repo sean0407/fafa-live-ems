@@ -60,11 +60,15 @@ export const SFX = [
 export const CUES = {
   tick: 'cue-tick-41b45eb1.m4a',
   reveal: 'cue-reveal-fe0ff08f.m4a',
-  count: 'cue-count-461f0322.m4a',
+  count: 'cue-count-cd85258d.m4a',
   go: 'cue-go-f8432e9e.m4a',
   end: 'cue-end-452255ae.m4a',
   answer: 'cue-answer-828544a1.m4a',
 } as const;
+/** 舞台會用到的全部音檔：提示音、音效、背景音樂（下載的先後也照這個） */
+export const SOUND_FILES: string[] = [...Object.values(CUES), ...SFX.map((s) => s.file), ...TRACKS.map((t) => t.file)];
+/** 這一版的音檔清單（檔名帶內容指紋）：電腦上存的是別的版本就要重新下載 */
+export const SOUND_SET = SOUND_FILES.join();
 export type SfxId = (typeof SFX)[number]['id'];
 export const isSfx = (v: unknown): v is SfxId => SFX.some((s) => s.id === v);
 export const musicUrl = (file: string): string => `/music/${file}`;
@@ -161,16 +165,18 @@ export const pickKey = (mode: MusicMode, at: MusicAt): string => (mode === 'manu
  * 先看控台今晚換過的，再看後台指定給這一頁的、這種場景的，都沒有就用推薦的第一首。
  */
 export function musicNow(settings: MusicSettings, state: MusicState, at: MusicAt): string | undefined {
-  if (settings.mode === 'manual') return state.picks.manual ?? NO_MUSIC;
+  // 控台比舞台新時會送來這一版沒有的曲子：當作沒選，不要變成沒聲音
+  const known = (id: string | null | undefined) => (id && (isBuiltIn(id) || isOwnTrack(id)) ? id : null);
+  if (settings.mode === 'manual') return state.picks.manual === undefined ? NO_MUSIC : known(state.picks.manual) ?? RECOMMENDED.standby[0];
   if (musicStops(at.scene)) return undefined;
-  const mine = state.picks[pickKey('auto', at)];
+  const mine = known(state.picks[pickKey('auto', at)]);
   if (mine) return mine;
   const spot = musicSpot(at);
   if (!spot) return undefined;
-  return (at.scene === 'intro' ? at.intro?.music : null) || state.picks[spot] || settings.spots[spot] || RECOMMENDED[spot][0];
+  return known(at.scene === 'intro' ? at.intro?.music : null) ?? known(state.picks[spot]) ?? known(settings.spots[spot]) ?? RECOMMENDED[spot][0];
 }
 /** 這場活動可能放到的每一首（先下載好，斷網也有） */
 export function musicUsed(settings: MusicSettings, state: MusicState, intros: { music?: string | null }[]): string[] {
-  const ids = settings.mode === 'manual' ? Object.values(state.picks) : [...MUSIC_SPOTS.map((k) => settings.spots[k] ?? RECOMMENDED[k][0]), ...intros.flatMap((i) => i.music ?? []), ...Object.values(state.picks)];
+  const ids = settings.mode === 'manual' ? Object.values(state.picks) : [...MUSIC_SPOTS.map((k) => (isBuiltIn(settings.spots[k]) ? settings.spots[k] : RECOMMENDED[k][0])), ...intros.flatMap((i) => i.music ?? []), ...Object.values(state.picks)];
   return [...new Set(ids)].filter((id) => trackOf(id) !== null);
 }

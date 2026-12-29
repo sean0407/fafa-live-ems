@@ -85,3 +85,19 @@ describe('自己的音樂（AC-BGM-08）', () => {
     expect(musicNow(toMusicSettings({ mode: 'manual' }), withoutLost(manual, () => false), { scene: 'draw' })).toBe(RECOMMENDED.standby[0]);
   });
 });
+
+describe('審查回歸：控台比舞台新，送來這一版沒有的曲子', () => {
+  const auto = { mode: 'auto' as const, spots: { draw: 'from-future' } };
+  const at = { scene: 'draw' };
+  it('當作沒選過，放推薦的，不會變成沒聲音；舊的曲子代號照樣能用', () => {
+    expect(musicNow(auto, MUSIC_START, at)).toBe(RECOMMENDED.draw[0]);
+    expect(musicNow(auto, { ...MUSIC_START, picks: { draw: 'from-future' } }, at)).toBe(RECOMMENDED.draw[0]);
+    expect(musicNow({ mode: 'manual', spots: {} }, { ...MUSIC_START, picks: { manual: 'from-future' } }, at)).toBe(RECOMMENDED.standby[0]);
+    expect(musicUsed(auto, MUSIC_START, [])).toContain(RECOMMENDED.draw[0]);
+    for (const id of ['starlight', 'spotlight', 'triumph', 'suspense', 'quickfire']) expect(musicNow({ mode: 'auto', spots: { draw: id } }, MUSIC_START, at)).toBe(id);
+  });
+  it('不放音樂、自己的音樂照舊', () => {
+    expect(musicNow({ mode: 'auto', spots: { draw: NO_MUSIC } }, MUSIC_START, at)).toBe(NO_MUSIC);
+    expect(musicNow(auto, { ...MUSIC_START, picks: { draw: 'my-0123abcd' } }, at)).toBe('my-0123abcd');
+  });
+});

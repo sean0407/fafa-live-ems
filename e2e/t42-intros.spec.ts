@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
 import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, openTab, takeControl, talk } from './helpers';
-import { RECOMMENDED } from '../packages/core/src/music';
+import { RECOMMENDED, SOUND_FILES } from '../packages/core/src/music';
 
 // 出場頁：後台新增 → 控台按「下一位」→ 舞台 1 秒內換好（照片一起）→ 手機只請他看大螢幕 → 刪掉正在放的那一頁回待機；
 // 沒有網路時同一台電腦的舞台視窗照樣能放。
@@ -213,8 +213,8 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   const card = consolePage.getByTestId('offline-card');
   await expect(card.getByTestId('offline-saved')).toContainText('名單 1 人');
   await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-media')).keys()).filter((r) => r.url.includes('/intro-')).length), { timeout: 20_000 }).toBe(1);
-  // 會用到的曲子與 8 個音效也先存好（AC-BGM-04 斷網照放）
-  await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(12);
+  // 每一首曲子、音效與提示音也都先存好（AC-BGM-04 斷網照放）
+  await expect.poll(() => consolePage.evaluate(async () => (await (await caches.open('fafa-live-music')).keys()).length), { timeout: 60_000 }).toBe(SOUND_FILES.length);
   await context.setOffline(true);
   down = true;
   for (const close of cut) close();

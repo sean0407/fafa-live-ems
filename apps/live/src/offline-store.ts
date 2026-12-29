@@ -1,7 +1,7 @@
 import type { PublicLook } from '@fafa/core/color';
 import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
-import type { MusicSettings, MusicState } from '@fafa/core/music';
+import { SOUND_SET, type MusicSettings, type MusicState } from '@fafa/core/music';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
 import type { DrawView, OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
 import type { FlowItem } from '@fafa/core/flow';
@@ -71,8 +71,8 @@ export interface LocalEvent {
   epoch: number;
   /** 圖片都存好了 */
   media: boolean;
-  /** 背景音樂與音效都存好了 */
-  tunes?: boolean;
+  /** 背景音樂與音效都存好了：記的是哪一版的清單（SOUND_SET）；換了曲子，舊的紀錄就不算 */
+  tunes?: unknown;
   offline: LocalOffline | null;
   /** 舞台的場景（這台是主控時跟著記；沒有網路重開時用它） */
   scene?: Scene;
@@ -237,8 +237,9 @@ export const reportSince = (since: string, now = Date.now()): string => (Date.pa
 const REHEARSAL_KEEP_MS = 24 * 3_600_000;
 
 /** 能不能顯示「離線就緒」（AC-OFF-01）：程式、活動資料、圖片都存好了、瀏覽器答應長期保存、而且還沒過期。少一項都不算。 */
-export const offlineReady = (shell: boolean, kept: boolean | null, local: { pack: OfflinePack; savedAt: number; media: boolean; tunes?: boolean } | null, now?: number): boolean =>
-  shell && kept === true && local !== null && local.media && local.tunes === true && !localExpired(local, now);
+export const tunesReady = (local: { tunes?: unknown } | null | undefined): boolean => local?.tunes === SOUND_SET;
+export const offlineReady = (shell: boolean, kept: boolean | null, local: { pack: OfflinePack; savedAt: number; media: boolean; tunes?: unknown } | null, now?: number): boolean =>
+  shell && kept === true && local !== null && local.media && tunesReady(local) && !localExpired(local, now);
 
 /**
  * 這一份離線資料該不該刪了：活動日（當地時間）結束後超過 24 小時；彩排分身的資料存了超過 24 小時。
