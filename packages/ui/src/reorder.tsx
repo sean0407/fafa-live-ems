@@ -60,7 +60,9 @@ export function useReorder(ids: string[], onDrop: (ids: string[]) => void) {
       const top = Math.max(0, box?.top ?? 0), bottom = Math.min(innerHeight, box?.bottom ?? innerHeight);
       const edge = Math.min(90, (bottom - top) / 4);
       // 只往手指拖的方向捲：從最上面那一個開始往下拖，不能先往上捲
-      const by = !moved ? 0 : y < top + edge && y < from ? -12 : y > bottom - edge && y > from ? 12 : 0;
+      // 剛碰到邊緣時慢慢捲，越靠邊越快：想放在最下面看得到的那一列，才不會一下就滑過頭
+      const speed = (deep: number) => Math.ceil(12 * Math.min(1, deep / edge) ** 2);
+      const by = !moved ? 0 : y < top + edge && y < from ? -speed(top + edge - y) : y > bottom - edge && y > from ? speed(y - bottom + edge) : 0;
       if (by) { (pane ?? window).scrollBy(0, by); place(); }
     }, 16);
     const end = (keep: boolean) => () => {

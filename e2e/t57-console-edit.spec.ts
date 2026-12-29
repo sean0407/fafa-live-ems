@@ -23,7 +23,8 @@ async function open(page: Page, o: FakeOptions = {}) {
 const shownOrder = (rows: Locator, name: string) => rows.evaluateAll((els, sel) => els.map((el) => ({ y: el.getBoundingClientRect().top, t: el.querySelector(sel)!.textContent! })).sort((a, b) => a.y - b.y).map((x) => x.t), name);
 /** 抓著把手拖到另一列的下面 */
 async function dragBelow(page: Page, grip: Locator, target: Locator) {
-  await target.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  // 抓的那一列靠上，目標就離下緣遠一點：靠近下緣會自動捲，放開前多停一下可能多滑過一列
+  await grip.evaluate((el) => el.closest('li')!.scrollIntoView({ block: 'start' }));
   const g = (await grip.boundingBox())!, t = (await target.boundingBox())!;
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
   await page.mouse.down();
@@ -66,6 +67,37 @@ test('出場：平常不能拖；按「調整順序」後可以拖、可以上�
   await page.reload();
   await openTab(page, 'intro');
   await expect.poll(() => shownOrder(rows, '.scene-intro-name')).toEqual(['勁舞社', '林美華', '王小明', '王小明 4']);
+});
+
+test('審查回歸：拖到清單下緣附近時慢慢捲，停一下不會滑過好幾列；拉到最邊邊才快', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { intros: 20 });
+  await openTab(page, 'intro');
+  await page.getByTestId('intro-sort').click();
+  const rows = page.getByTestId('con-intros').locator('li');
+  const pane = page.locator('.setup .side:visible').first();
+  await pane.scrollIntoViewIfNeeded();
+  await rows.first().getByTestId('grip').scrollIntoViewIfNeeded();
+  const g = (await rows.first().getByTestId('grip').boundingBox())!, b = (await pane.boundingBox())!;
+  const bottom = Math.min(768, b.y + b.height), edge = Math.min(90, (bottom - Math.max(0, b.y)) / 4);
+  /** 停在這個高度 400 毫秒，捲了多少 */
+  const hold = async (y: number) => {
+    await page.mouse.move(g.x + g.width / 2, y, { steps: 4 });
+    return page.evaluate(async () => {
+      const el = [...document.querySelectorAll('.setup .side')].find((x) => x.getClientRects().length)!;
+      const from = el.scrollTop, t = performance.now();
+      while (performance.now() - t < 400) await new Promise((r) => setTimeout(r, 20));
+      return el.scrollTop - from;
+    });
+  };
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  const slow = await hold(bottom - edge * 0.8);
+  expect(slow).toBeGreaterThan(0);
+  expect(slow).toBeLessThan(44);
+  expect(await hold(bottom - 2)).toBeGreaterThan(slow * 3);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
 });
 
 test('順序存不成：說出原因，清單回到原本的順序', async ({ page }) => {

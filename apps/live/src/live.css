@@ -257,6 +257,8 @@
 /* 一顆最大的按鈕：永遠是下一步 */
 /* 捲到某顆按鈕時留一點邊，不要剛好貼齊畫面邊緣被切掉一條 */
 .con button { scroll-margin-block: 8px; }
+/* 作廢表單打開時捲到這一排按鈕：下緣留一點空間，不會貼著畫面底被切到 */
+.draw-void .row { scroll-margin-block: 12px; }
 .con button.next-btn, .con .next-pair button.primary { width: 100%; min-height: 68px; padding: 8px 20px; font-family: var(--f-hei); font-size: 26px; font-weight: 700; line-height: 1.2; }
 [data-mode][data-theme="roundtable"] .con button.next-btn, [data-mode][data-theme="roundtable"] .con .next-pair button.primary { border-radius: 34px; }
 .con button.next-named { display: flex; align-items: center; justify-content: center; gap: 4px 12px; min-width: 0; }
