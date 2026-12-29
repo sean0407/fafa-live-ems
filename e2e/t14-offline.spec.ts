@@ -137,15 +137,15 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await expect(consolePage.getByRole('heading', { name: '控台' })).toBeVisible();
   // 剛打開：斷線還不到 10 秒，不急著建議切換離線
   await openTab(consolePage, 'gear');
-  expect(await card().getByTestId('offline-suggest').count()).toBe(0);
+  expect(await consolePage.getByTestId('net-ask').count()).toBe(0);
   await expect(consolePage.getByTestId('console-status')).not.toHaveText('已連線');
   await expect(consolePage.getByTestId('control-state')).toHaveAttribute('data-holder', 'me');
   await expect(card().getByTestId('offline-ready')).toBeVisible();
   await expect(card().getByTestId('offline-saved')).toContainText('名單 4 人、已報到 2 人');
   // 資料不是今天存的：更新時間帶日期
   await expect(card().getByTestId('offline-saved')).toContainText(/更新於\s*\d{1,2}\/\d{1,2}\s+\d{2}:\d{2}/);
-  // 除了「斷線超過 10 秒，可以切換離線」的建議，不該有錯誤：登入憑證過期、看板讀不到都是沒有網路的正常情況
-  await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"])')).toHaveCount(0);
+  // 除了「網路斷了，要不要改成離線繼續？」的提醒，不該有錯誤：登入憑證過期、看板讀不到都是沒有網路的正常情況
+  await expect(consolePage.locator('[role="alert"]:not([data-testid="net-title"])')).toHaveCount(0);
   const stage = await context.newPage();
   await stage.setViewportSize({ width: 1920, height: 1080 });
   await stage.goto(`/live/stage/${eventId}`);
@@ -154,13 +154,13 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
 
   // 斷線 10 秒：建議切換，但不會自己切（剛打開時還沒有建議，在上面檢查過）
   await context.clock.runFor(11_000);
-  await expect(card().getByTestId('offline-suggest')).toBeVisible();
+  await expect(consolePage.getByTestId('net-title')).toHaveText('網路斷了，要不要改成離線繼續？');
   // 看板說明沒有網路，不當成錯誤（登入憑證也過期了，登入套件要重試一陣子才放棄）
   await openTab(consolePage, 'checkin');
   await expect(consolePage.getByTestId('board-offline')).toBeVisible({ timeout: 45_000 });
-  // 不在「設備」時，同一句建議改放在上方：內容就是那句建議，不是別的錯誤
-  await expect(consolePage.getByTestId('console-off-alert').locator('span')).toHaveText('已經斷線超過 10 秒。網路一時回不來的話，可以切換成離線進行。');
-  await expect(consolePage.locator('[role="alert"]:not([data-testid="offline-suggest"]):not([data-testid="console-off-alert"])')).toHaveCount(0);
+  // 換了分頁，提醒還在
+  await expect(consolePage.getByTestId('net-go')).toBeVisible();
+  await expect(consolePage.locator('[role="alert"]:not([data-testid="net-title"])')).toHaveCount(0);
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await expect(stage.getByTestId('offline-mark')).toHaveCount(0);
   // 場景按鈕在切換離線之前不能按（沒有連線、也還沒離線）
@@ -281,7 +281,7 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
   for (const close of cut) close();
   await expect(consolePage.getByTestId('console-status')).toHaveText('重新連線中', { timeout: 30_000 });
   await expect(consolePage.getByTestId('console-phones'), '斷線時不留舊的人數').toHaveCount(0);
-  await expect(card.getByTestId('offline-suggest')).toBeVisible({ timeout: 30_000 });
+  await expect(consolePage.getByTestId('net-ask')).toBeVisible({ timeout: 30_000 });
   await expect(card).toBeVisible();
   await openTab(consolePage, 'draw');
   await expect(consolePage.getByTestId('control-area')).toBeVisible();

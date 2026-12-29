@@ -28,7 +28,7 @@
 .stage-sound .rescue-dialog > button { margin-top: 12px; }
 /* 救場：和換場景的按鈕分開，一眼找得到 */
 .scene-rescue { min-height: 52px; font-weight: 800; background: #fff; color: #a3241c; border: 2px solid #a3241c; }
-.scene-rescue[data-on] { background: #a3241c; color: #fff; }
+.scene-rescue:is([data-on], [data-urgent]) { background: #a3241c; color: #fff; }
 .stage-sound-unlock { position: fixed; left: 12px; bottom: 12px; z-index: 20; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid #fff; background: rgba(0, 0, 0, .8); color: #fff; font-size: 14px; cursor: pointer; }
 
 /* 報到站（design.md 9.5）：單手拿手機操作，按鈕大、結果用整張大卡片 */
@@ -106,6 +106,24 @@
 .con-alert > span { flex: 1 1 260px; min-width: 0; }
 /* 要備份時：手機上捲到哪裡都看得到 */
 .con-stick { position: sticky; top: 8px; z-index: 5; }
+/* 斷網的大提醒：整條深色，不管捲到哪裡、在哪個分頁都看得到 */
+.net-ask { position: sticky; top: 8px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 18px; border: 2px solid #fff; border-radius: 14px; background: #2b0a10; color: #fff; }
+.net-say { flex: 1 1 380px; min-width: 0; display: grid; gap: 4px; }
+.net-title { font-size: 22px; line-height: 1.3; }
+.net-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.net-who select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; background-color: #fff; color: #1c1012; }
+.net-do { display: flex; flex-wrap: wrap; gap: 8px; }
+.net-ask button { min-height: 48px; background: transparent; color: #fff; border: 1px solid #fff; }
+.net-ask .net-go { background: #fff; color: #2b0a10; font-weight: 800; font-size: 18px; }
+.net-ask[data-small] { justify-content: space-between; padding: 8px 14px; }
+.net-ask[data-small] > strong { flex: 1 1 180px; min-width: 0; }
+@media (max-width: 480px) {
+  .net-ask { padding: 12px; gap: 10px; }
+  .net-say { flex-basis: 100%; font-size: 15px; }
+  .net-title { font-size: 19px; }
+  .net-do { flex: 1 1 100%; }
+  .net-do > button { flex: 1 1 auto; }
+}
 .con-scenes { min-width: 0; display: grid; gap: 8px; }
 .con-scenes > .muted { font-size: 14px; }
 .air-quick { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); }
@@ -181,6 +199,7 @@
 .air > .con-scenes { margin-top: auto; }
 /* 停用時不用透明度淡掉：字還是要看得清楚 */
 .air-quick button:disabled { opacity: 1; border-style: dashed; color: var(--muted); }
+.air-quick button[aria-pressed="true"]:disabled { color: var(--primary-text); }
 .con-scenes .scene-images[hidden] { display: none; }
 /* 位置先留好：內容晚一點才到，不把下面往下推 */
 .cue-slot { min-height: 190px; }

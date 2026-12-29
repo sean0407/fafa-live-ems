@@ -28,6 +28,7 @@ import { quizTakesStage } from '@fafa/core/quiz-look';
 import { anchorAt } from './auto-reveal';
 import { byOrder } from '@fafa/ui/reorder';
 import { DrawPanel } from './Draw';
+import { NetAsk } from './NetAsk';
 import { allOrders, clashes, dropOrder, forceOrder, noteOrder, ordersLeft, sendOrders, type LocalOrders, type OrderOf } from './orders';
 import { ControlSync, OfflinePanels } from './offline-panels';
 import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
@@ -54,6 +55,8 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 interface Control { epoch: number; holder: 'me' | 'other' | 'none'; status: string; at: string | null; offline?: { since: string; source: OfflineSource } | null; rehearsal?: boolean }
 /** 斷線多久之後建議切換離線（只建議，不會自己切） */
 const SUGGEST_AFTER_MS = 10_000;
+/** 網路回來、連穩這麼久才提醒回到線上 */
+const NET_BACK_MS = 3000;
 /** 多久問一次目前有幾支手機連著（每次都要問過所有分片，不必太密） */
 const PHONES_EVERY_MS = 30_000;
 /** 請求沒送到伺服器（沒有網路、等太久），不是伺服器拒絕 */
@@ -695,7 +698,7 @@ export function Console({ eventId }: { eventId: string }) {
   const rehearsal = control?.rehearsal === true || lookRehearsal || data.local?.pack.look.rehearsal === true;
   const ready = offlineReady(pwa.shell, data.kept, data.local);
   /** 要操作者注意的離線訊息：不管在哪個面板都看得到，細節在「設備」 */
-  const offAlert = offError || offNotice || (suggest && !offline && mine ? '已經斷線超過 10 秒。網路一時回不來的話，可以切換成離線進行。' : '');
+  const offAlert = offError || offNotice;
   // 自訂圖片還沒載好時先留著上一個畫面，和舞台同一套規則
   const lastShown = useRef<Shown>({ scene: 'standby', image: null });
   const stageNowShown = sceneToShow({ scene: scene ?? 'standby', image }, scene === 'intro' ? 'ready' : imageLoad, lastShown.current, shownIntro ?? undefined);
@@ -753,6 +756,13 @@ export function Console({ eventId }: { eventId: string }) {
   const quizRunning = shownTeam ? shownTeam.phase !== 'ended' : !offlineHere && !!quiz && quiz.phase !== 'ended';
   const owner: AirOwner | null = fatal ? null : draw?.phase === 'spinning' || needs.draw === 'must' ? 'draw' : scene === 'quiz' && quizRunning ? 'quiz' : scene === 'draw' && draw ? 'draw' : quizRunning ? 'quiz' : draw ? 'draw' : null;
   const refusedNow = denied.draw || denied.quiz;
+  /** 斷線夠久了，主控要決定怎麼辦 */
+  const cutOff = suggest && status !== 'online' && !offline && mine && !fatal && !refusedNow;
+  // 離線的時候斷過線、現在又連上了：請他回到線上。抽獎轉動中、問答進行到一半先不提醒；連穩了才說，不會一閃一閃
+  const [lostNet, setLostNet] = useState(false);
+  useEffect(() => { if (!offlineHere) setLostNet(false); else if (status !== 'online') setLostNet(true); }, [offlineHere, status]);
+  const netBack = useSteady(offlineHere && lostNet && status === 'online' && control?.holder === 'me' && !pending && !staleLocal && !fatal
+    && draw?.phase !== 'spinning' && !(stageLocal.team && stageLocal.team.phase !== 'ended') ? 'back' : '', NET_BACK_MS) !== '';
   // 正在切換離線或回到線上、權限被收回、還沒向伺服器確認主控時，都先不給按
   const canPut = mine && !offBusy && !refusedNow && (status === 'online' ? confirmed : !!offline);
   const desk: DeskState = {
@@ -795,7 +805,7 @@ export function Console({ eventId }: { eventId: string }) {
           </div>
         )}
         {/* 出狀況時先按這個：斷線、還沒切離線時也按得動，同一台電腦的舞台會跟著換 */}
-        <button className="scene-rescue" data-testid="scene-rescue" data-on={scene === 'hold' || undefined} disabled={!mine || refusedNow} onClick={() => putRescue.current(scene !== 'hold')}>{scene === 'hold' ? '收起救場' : '救場'}</button>
+        <button className="scene-rescue" data-testid="scene-rescue" data-on={scene === 'hold' || undefined} data-urgent={cutOff || undefined} disabled={!mine || refusedNow} onClick={() => putRescue.current(scene !== 'hold')}>{scene === 'hold' ? '收起救場' : '救場'}</button>
       </nav>
     </section>
   );
@@ -818,7 +828,7 @@ export function Console({ eventId }: { eventId: string }) {
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備" testid="gear-panel">
         <div className="side stack">
-          {!fatal && <OfflineCard data={data} pwa={pwa} mine={mine} online={status === 'online'} offline={offline} suggest={suggest} busy={offBusy} error={offError} notice={offNotice}
+          {!fatal && <OfflineCard data={data} pwa={pwa} mine={mine} online={status === 'online'} offline={offline} busy={offBusy} error={offError} notice={offNotice}
             onOffline={(source) => void goOffline(source)} onOnline={() => void goOnline()} />}
           <div className="stack">
             <h2 style={{ margin: 0 }}>大螢幕</h2>
@@ -878,22 +888,24 @@ export function Console({ eventId }: { eventId: string }) {
           {controlError && <p className="error" role="alert" style={{ margin: 0 }}>{controlError}</p>}
         </section>
       )}
+      {cutOff && <NetAsk here={data.local?.pack.here.length ?? 0} total={data.local?.pack.roster.length ?? 0} saved={!!data.local} whole={!!data.local?.media && !!data.local.tunes}
+        quiz={quiz && quiz.phase !== 'ended' ? quiz.name : null} busy={offBusy} held={scene === 'hold'} go={(source) => void goOffline(source)} rescue={() => putRescue.current(true)} />}
       {!fatal && offAlert && tab !== 'gear' && (
         <div className="warn row con-alert" role="alert" data-testid="console-off-alert"><span>{offAlert}</span><button onClick={() => showTab.current('gear')}>看離線備援</button>
           {!offError && offNotice && <button onClick={() => setOffNotice('')}>知道了</button>}</div>
       )}
       {!fatal && offline && (
-        <div className={`warn row con-alert${offlineHere && backupDue ? ' con-stick' : ''}`} role="status" data-testid="offline-hold">
-          <span>{offlineHere && backupDue ? '離線進行中，這一輪還沒備份。' : offlineHere
+        <div className={`warn row con-alert${offlineHere && (netBack || backupDue) ? ' con-stick' : ''}`} role="status" data-testid="offline-hold" data-back={netBack || undefined}>
+          <span>{netBack ? <><strong>網路回來了。</strong>回到線上後，離線的紀錄會自動補傳，中獎的人手機會收到通知。</> : offlineHere && backupDue ? '離線進行中，這一輪還沒備份。' : offlineHere
             ? '離線進行中：線上的抽獎與問答先停用。這裡的抽獎、舞台模式問答與領獎核銷在這台電腦上進行，結果標示「離線產生」，回到線上後補傳。'
             : '離線進行中：線上的抽獎與問答先停用。回到線上後再操作。'}</span>
-          {offlineHere && backupDue
+          {netBack ? <button type="button" className="primary" disabled={offBusy} onClick={() => void goOnline()} data-testid="net-back">回到線上並補傳</button> : offlineHere && backupDue
             ? <button data-testid="offline-backup-go" onClick={() => { const b = document.querySelector<HTMLElement>('[data-testid="offline-backup-save"]'); b?.scrollIntoView({ block: 'center' }); b?.focus(); }}>匯出備份</button>
             : tab !== 'gear' && <button onClick={() => showTab.current('gear')}>看離線備援</button>}
         </div>
       )}
       {/* 回到線上後補傳這台的離線紀錄（不是主控了也要傳：伺服器會列進對帳） */}
-      {!fatal && !offline && <ControlSync eventId={eventId} online={status === 'online'} getToken={getToken.current} onState={setUnsynced}
+      {!fatal && !offline && <ControlSync eventId={eventId} online={status === 'online'} local={data.local} getToken={getToken.current} onState={setUnsynced}
         refreshPack={() => data.refresh()} onDone={() => setSyncedRound((n) => n + 1)} />}
       {!fatal && !offline && mine && clash.map((of) => {
         const name = of === 'intros' ? '出場' : of === 'prizes' ? '獎項' : `題庫「${String((data.local?.pack.quizzes.find((z) => z.id === of.quiz) as { name?: string } | undefined)?.name ?? '')}」`;

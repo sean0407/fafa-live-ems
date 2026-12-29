@@ -90,7 +90,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const songs: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const introForms: string[][] = [];
-  const room = { bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -134,6 +134,11 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         offline = body.on ? { since: new Date().toISOString(), source: body.source as string } : null;
         send({ t: 'offline', on: !!offline });
         return { offline };
+      case 'offline/synced': case 'offline/upload': {
+        if (room.syncError) return { __status: 503, error: room.syncError };
+        for (const r of (body.records ?? []) as { seq: number; hash: string }[]) if (!room.synced.some((x) => x.seq === r.seq)) room.synced.push(r);
+        return { seq: room.synced.at(-1)?.seq ?? 0, hash: room.synced.at(-1)?.hash ?? null, open: 0, added: room.synced.length };
+      }
       case 'connections': return { attendees: 231, partial: false };
       case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} } };
       case 'stage/list': return { stages: [] };
@@ -184,6 +189,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     }
   };
   await page.route(/\/api\//, async (route) => {
+    if (room.down) return route.abort('internetdisconnected');
     const path = new URL(route.request().url()).pathname;
     const json = (v: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });

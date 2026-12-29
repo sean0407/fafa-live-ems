@@ -125,6 +125,17 @@ export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw,
   );
 }
 
+function download(f: { text: string; name: string }) {
+  const url = URL.createObjectURL(new Blob([f.text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = f.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 /** 備份：匯出這台的離線紀錄。每完成一輪抽獎還沒備份就提醒（AC-OFF-10）。 */
 function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: ReturnType<typeof createEngine>; hasKey: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -143,14 +154,7 @@ function BackupCard({ snap, engine, hasKey }: { snap: EngineSnapshot; engine: Re
     setError('');
     try {
       const f = await engine.backup();
-      const url = URL.createObjectURL(new Blob([f.text], { type: 'application/json' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = f.name;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      download(f);
       setMade(f.rescue ? null : { seq: f.seq, name: f.name });
       setNote(f.rescue
         ? `紀錄有問題，已經把這台存的 ${f.count} 筆原樣匯出（${f.name}）。這不是一般的備份檔，請交給負責的人處理；檔案裡有得獎者的姓名、員工編號與部門。`
@@ -323,8 +327,8 @@ function OfflineClaims({ show, call, epoch, changed }: { show: boolean; call: <T
  * 回到線上之後：把這台的離線紀錄補傳到伺服器。補傳完成之前，線上的抽獎與問答先鎖住
  * （伺服器還不知道離線時誰中過獎）。傳完顯示結果；有要主辦決定的，請他到後台的對帳畫面。
  */
-export function ControlSync({ eventId, online, getToken, onState, onDone, refreshPack }: {
-  eventId: string; online: boolean; getToken: () => Promise<string>;
+export function ControlSync({ eventId, online, local, getToken, onState, onDone, refreshPack }: {
+  eventId: string; online: boolean; /** 補傳不成時匯出備份要用的 */ local: LocalEvent | null; getToken: () => Promise<string>;
   /** 還有沒補傳的（或還在確認）：線上操作先鎖住 */
   onState: (pending: boolean) => void;
   /** 補傳完成：重讀抽獎面板 */
@@ -339,6 +343,16 @@ export function ControlSync({ eventId, online, getToken, onState, onDone, refres
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
   const busy = useRef(false);
+  const [saved, setSaved] = useState('');
+  /** 補傳不成：先把紀錄存成檔案，結果不會只剩這台電腦有 */
+  const backup = async () => {
+    try {
+      const f = await createEngine({ eventId, device: deviceId(), local: () => local, source: () => 'synced', epoch: () => local?.epoch ?? 0 }).backup();
+      download(f);
+      setSaved(`已匯出 ${f.count} 筆紀錄（${f.name}）。檔案裡有得獎者的姓名，請留在這台電腦或隨身碟，不要傳給別人。`);
+    } catch (e) { setSaved(`沒有匯出：${(e as Error).message}`); }
+  };
+  const save = <button type="button" onClick={() => void backup()} data-testid="offline-sync-backup">匯出備份</button>;
   const cb = useRef({ onState, onDone, getToken, refreshPack });
   cb.current = { onState, onDone, getToken, refreshPack };
 
@@ -414,11 +428,12 @@ export function ControlSync({ eventId, online, getToken, onState, onDone, refres
       {count > 0 && phase === 'sending' && <span>正在補傳這台電腦的離線紀錄{progress ? `（${progress.sent}／${progress.total}）` : ''}…補傳完成之前，線上的抽獎與問答先停用。</span>}
       {count > 0 && (phase === 'idle' || phase === 'checking') && !result && <span>這台電腦有 {count} 筆離線紀錄還沒補傳到伺服器。{online ? '' : '連上網路後會自動補傳；'}補傳完成之前，線上的抽獎與問答先停用。</span>}
       {count > 0 && phase === 'failed' && (
-        <span>離線紀錄補傳沒有成功：{error} <button type="button" onClick={() => setRound((n) => n + 1)} data-testid="offline-sync-retry">再試一次</button></span>
+        <div className="row con-alert"><span><strong>離線紀錄補傳沒有成功。</strong>{error}紀錄還在這台電腦，補傳完成之前，線上的抽獎與問答先停用。</span><button type="button" className="primary" onClick={() => setRound((n) => n + 1)} data-testid="offline-sync-retry">再試一次</button>{save}</div>
       )}
       {result?.state === 'kept' && (
-        <span data-testid="offline-sync-kept">讀得到的離線紀錄都送出了，線上操作已經恢復；但這台的紀錄有讀不進來、缺少或和伺服器對不上的部分，伺服器拿到的不完整。請切到離線、在「備份」匯出檔案交給主辦；線上的抽獎與問答先停用。</span>
+        <span data-testid="offline-sync-kept">讀得到的離線紀錄都送出了，線上操作已經恢復；但這台的紀錄有讀不進來、缺少或和伺服器對不上的部分，伺服器拿到的不完整。請匯出檔案交給主辦。{save}</span>
       )}
+      {saved && <p style={{ margin: '8px 0 0' }} role="status" data-testid="offline-sync-saved">{saved}</p>}
       {sent && result.state === 'done' && <span data-testid="offline-sync-done">離線紀錄 {result.records} 筆已經補傳到伺服器，離線期間得獎者的手機會收到通知。</span>}
       {sent && result.open > 0 && (
         <span data-testid="offline-sync-open"> 有 {result.open} 筆需要主辦決定（例如名額超出、重複中獎）：<a href={reconcileHref(eventId)} target="_blank" rel="noreferrer">開啟對帳畫面</a></span>

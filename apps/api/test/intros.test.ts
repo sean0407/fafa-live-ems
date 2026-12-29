@@ -79,9 +79,9 @@ describe('後台：出場頁', () => {
     expect(names(await api('DELETE', `/api/events/${ev.id}/intros/${ids[0]}`))).toEqual(['主持人', '勁舞社']);
     expect(names(await add(ev.id, { name: '壓軸' }))).toEqual(['主持人', '勁舞社', '壓軸']);
 
-    expect(imaged).toEqual([...Array.from({ length: 7 }, () => ({ eventId: ev.id })), { eventId: ev.id, gone: ids[0] }, { eventId: ev.id }]);
+    expect(imaged).toEqual([...Array.from({ length: 8 }, () => ({ eventId: ev.id })), { eventId: ev.id, gone: ids[0] }, { eventId: ev.id }]);
     const log = await admin<{ action: string; detail: Record<string, unknown> }>("select action, detail from audit_log where event_id = $1 and action like 'intro.%' order by id", [ev.id]);
-    expect(log.map((r) => r.action)).toEqual(['intro.add', 'intro.add', 'intro.add', 'intro.edit', 'intro.edit', 'intro.edit', 'intro.order', 'intro.delete', 'intro.add']);
+    expect(log.map((r) => r.action)).toEqual(['intro.add', 'intro.add', 'intro.add', 'intro.edit', 'intro.edit', 'intro.edit', 'intro.order', 'intro.order', 'intro.delete', 'intro.add']);
     expect(JSON.stringify(log)).not.toMatch(/林|勁舞/);
     const labels = ((await api('GET', `/api/audit?event=${ev.id}`)).json.entries as { label: string }[]).map((e) => e.label);
     expect(labels).toEqual(expect.arrayContaining(['新增出場頁', '修改出場頁', '調整出場順序', '刪除出場頁']));

@@ -208,8 +208,6 @@ export const SOURCE_LABELS: Record<OfflineSource, string> = { synced: '已同步
 export function OfflineCard(props: {
   data: OfflineData; pwa: Pwa; mine: boolean; online: boolean;
   offline: { since: string; source: OfflineSource; reported?: boolean } | null;
-  /** 斷線超過 10 秒了：建議切換（不會自己切） */
-  suggest: boolean;
   busy: boolean; error: string;
   /** 要讓操作者知道的事（例如：先前在沒有網路時切的離線沒有套用） */
   notice?: string;
@@ -253,9 +251,6 @@ export function OfflineCard(props: {
         </p>
       )}
       {offline && mine && local && <StationSync local={local} change={data.stations} />}
-      {props.suggest && !offline && mine && !asking && (
-        <p className="warn" role="alert" style={{ margin: 0 }} data-testid="offline-suggest">已經斷線超過 10 秒。網路一時回不來的話，可以切換成離線進行；系統不會自己切。</p>
-      )}
       {props.notice && <p className="warn" role="status" style={{ margin: 0 }} data-testid="offline-notice">{props.notice}</p>}
       {props.error && <p className="error" role="alert" style={{ margin: 0 }}>{props.error}</p>}
       {asking && !offline ? (
