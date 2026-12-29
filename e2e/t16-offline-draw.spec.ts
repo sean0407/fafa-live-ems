@@ -90,7 +90,7 @@ test('離線抽獎：沒有網路時在控台抽獎、同一台電腦的第二�
   const card = () => consolePage.getByTestId('offline-card');
   await openTab(consolePage, 'gear');
   await card().getByTestId('offline-enter').click();
-  await consolePage.getByText('已同步的報到（4 人）').click();
+  await consolePage.getByTestId('offline-card').getByText('已同步的報到（4 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
   await expect(consolePage.getByTestId('console-offline')).toHaveText('離線');
   await expect(stage.getByTestId('offline-mark')).toHaveText('離線');
@@ -278,7 +278,7 @@ test('審查回歸：連著線時切離線 → 同一台電腦開第二個控台
   await expect(online.getByTestId('draw-result')).toBeVisible();
   await openTab(consolePage, 'gear');
   await consolePage.getByTestId('offline-card').getByTestId('offline-enter').click();
-  await consolePage.getByText('已同步的報到（4 人）').click();
+  await consolePage.getByTestId('offline-card').getByText('已同步的報到（4 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
   await expect(consolePage.getByTestId('console-offline')).toHaveText('離線');
   const area = consolePage.getByTestId('offline-area');

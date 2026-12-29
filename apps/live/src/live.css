@@ -91,7 +91,8 @@
 .con-place { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding: 0 14px; border-radius: 8px; background: var(--card); color: var(--text); font-size: 15px; }
 .con-place[data-k="real"] { background: #1d1a18; color: #fff; }
 .con-place[data-k="rehearsal"] { background: repeating-linear-gradient(-45deg, #ffcb3d 0 14px, #ffd766 14px 28px); color: #2a1a00; }
-.con-place a { color: inherit; font-weight: 700; padding: 6px 0; white-space: nowrap; }
+/* 可以按的範圍 44px 高，上下各超出這一條一點，不把畫面撐高 */
+.con-place a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -6px; color: inherit; font-weight: 700; white-space: nowrap; }
 .con-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .con-top h1 { margin: 0; font-size: 24px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
 .con-event { font-size: 17px; font-weight: 600; font-family: var(--f-hei); overflow-wrap: anywhere; min-width: 0; }
@@ -308,7 +309,7 @@
   /* 身分那一條佔的高度從空白省回來：清單和大按鈕要留在畫面上 */
   .con { padding: 6px 24px 8px; gap: 8px; }
   .con-place { min-height: 28px; }
-  .con-place a { padding: 4px 0; }
+  .con-place a { margin-block: -8px; }
   /* 右邊播出區佔滿兩列；左上預覽、左下設定。設定的清單自己捲，舞台、大按鈕與救場都留在畫面上 */
   .work { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: calc(100vh - 118px); }
   /* 名稱很長、說明很多時，只有按鈕下面那一段自己捲：監看畫面、大按鈕、救場都留在畫面上 */

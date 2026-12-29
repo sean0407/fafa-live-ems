@@ -122,7 +122,7 @@ test('可插入、跳過、改順序、拿掉；中場按待機不會亂跳；�
   await expect(next(page)).toHaveText('下一步 →');
   // 自己在分頁裡選別的：按鈕是平常的「播出這一項」
   await openTab(page, 'draw');
-  await page.locator('.draw-prizes button').filter({ hasText: '頭獎' }).first().click();
+  await page.getByTestId('draw-prizes').locator('button').filter({ hasText: '頭獎' }).first().click();
   await expect(next(page)).toHaveText('播出這一項 →');
   await page.reload();
   await expect(row(page, '歡迎牆')).toHaveAttribute('data-state', 'done');
@@ -180,8 +180,8 @@ test('審查回歸：下一項是歡迎牆時，自己點獎項預覽就換；�
   const fake = await planned(page);
   await expect(cue(page)).toHaveText('歡迎牆');
   // 人已經在抽獎分頁，不用再點一次分頁
-  await expect(page.locator('.draw-prizes')).toBeVisible();
-  const prize = (name: string) => page.locator('.draw-prizes button').filter({ hasText: name }).first();
+  await expect(page.getByTestId('draw-prizes')).toBeVisible();
+  const prize = (name: string) => page.getByTestId('draw-prizes').locator('button').filter({ hasText: name }).first();
   await prize('頭獎').click();
   await expect(cue(page)).toHaveText('頭獎');
   await expect(next(page)).toHaveText('播出這一項 →');
@@ -215,7 +215,7 @@ test('審查回歸：連點兩下「下一步」只播一項；點了舊的一�
   await row(page, '王小明').getByRole('button').click();
   await expect(cue(page)).toHaveText('王小明');
   await openTab(page, 'draw');
-  await page.locator('.draw-prizes button').filter({ hasText: '三獎' }).first().click();
+  await page.getByTestId('draw-prizes').locator('button').filter({ hasText: '三獎' }).first().click();
   await expect(next(page)).toBeEnabled();
   await next(page).click();
   await expect(cue(page)).toHaveText('公司小學堂');

@@ -194,7 +194,7 @@ test('離線就緒：資料與程式都存好才顯示 → 關網路重開瀏覽
   await dialog.getByRole('button', { name: '先不要' }).click();
   await expect(consolePage.getByTestId('console-offline')).toHaveCount(0);
   await card().getByTestId('offline-enter').click();
-  await consolePage.getByText('全部名單都算已到（4 人）').click();
+  await consolePage.getByTestId('offline-card').getByText('全部名單都算已到（4 人）').click();
   // 審查回歸：切換離線時，操作區（縮圖、看板、設備）是同一塊，不會整個重來、把已經讀到的明細清掉
   for (const id of ['stage-mini', 'board']) await consolePage.getByTestId(id).evaluate((el) => { (el as HTMLElement & { kept?: boolean }).kept = true; });
   await consolePage.getByTestId('offline-confirm').click();
@@ -289,7 +289,7 @@ test('審查回歸：連著線時網路斷了，離線區塊還在、可以切�
   await expect(card.getByTestId('offline-saved')).toContainText('名單 4 人');
   // 切換離線（伺服器問不到，先記在這台）；連按兩個場景，重新整理後是最後按的那一個
   await card.getByTestId('offline-enter').click();
-  await consolePage.getByText('已同步的報到（2 人）').click();
+  await consolePage.getByTestId('offline-card').getByText('已同步的報到（2 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
   await expect(card.getByTestId('offline-on')).toContainText('伺服器還不知道', { timeout: 15_000 });
   expect(await localData(consolePage, eventId)).toMatchObject({ offline: { source: 'synced', reported: false, epoch: 1 } });
@@ -415,7 +415,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   await openTab(consolePage, 'gear');
   await card.getByTestId('offline-enter').click();
   await expect(consolePage.getByTestId('offline-confirm')).toBeDisabled();
-  await consolePage.getByText('已同步的報到（2 人）').click();
+  await consolePage.getByTestId('offline-card').getByText('已同步的報到（2 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
   await expect(consolePage.getByTestId('console-offline')).toHaveText('離線');
   await expect(card.getByTestId('offline-on')).toContainText('已同步的報到');
@@ -464,7 +464,7 @@ test('切換離線（連著線時）：問答進行中切換 → 手機顯示請
   // 再切一次，這次選「全部名單都算已到」
   await openTab(consolePage, 'gear');
   await card.getByTestId('offline-enter').click();
-  await consolePage.getByText('全部名單都算已到（4 人）').click();
+  await consolePage.getByTestId('offline-card').getByText('全部名單都算已到（4 人）').click();
   await consolePage.getByTestId('offline-confirm').click();
   await expect(card.getByTestId('offline-on')).toContainText('全部名單都算已到');
   await card.getByTestId('offline-leave').click();

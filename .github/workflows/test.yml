@@ -24,8 +24,11 @@ jobs:
         include:
           - name: 型別與單元測試
             run: npm run typecheck && npm run scan:secrets && npm run audit:deps && npm run test:unit
-          - name: 流程測試 1/4
-            run: npx playwright test --grep-invert @layout --shard=1/4
+          # 要連真後端的題目集中在最前面，比其他組慢，所以再切成兩半
+          - name: 流程測試 1/4 前半
+            run: npx playwright test --grep-invert @layout --shard=1/8
+          - name: 流程測試 1/4 後半
+            run: npx playwright test --grep-invert @layout --shard=2/8
           - name: 流程測試 2/4
             run: npx playwright test --grep-invert @layout --shard=2/4
           - name: 流程測試 3/4
