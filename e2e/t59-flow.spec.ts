@@ -1,0 +1,233 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import type { ViteDevServer } from 'vite';
+import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
+import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
+import { expectMobileLayoutOk, openTab } from './helpers';
+
+// 節目流程（AC-CON-19）：後台排順序；控台一路按「下一步」走完一場，可插入、跳過、改順序。伺服器是假的。設 SHOTS=資料夾 會存截圖。
+
+const SHOTS = process.env.SHOTS;
+let live: { server: ViteDevServer; base: string };
+let admin: { server: ViteDevServer; base: string };
+test.beforeAll(async () => { [live, admin] = await Promise.all([serveConsole(), serveAdmin()]); if (SHOTS) mkdirSync(SHOTS, { recursive: true }); });
+test.afterAll(async () => { await Promise.all([live?.server.close(), admin?.server.close()]); });
+const shot = async (page: Page, name: string) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}.png` }); } };
+
+const QUIZ = '44444444-4444-4444-8444-444444444444';
+async function open(page: Page, o: FakeOptions = {}) {
+  const fake = await fakeConsole(page, o);
+  await page.goto(`${live.base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  return fake;
+}
+const row = (page: Page, name: string) => page.getByTestId('flow-row').filter({ hasText: name });
+const next = (page: Page) => page.locator('.cue .next-btn');
+const cue = (page: Page) => page.locator('.cue').getByTestId('cue-name');
+const big = (page: Page) => page.locator('.air .next button.primary');
+
+/** 後台排好的一場：歡迎牆 → 第一位出場 → 第一個獎 → 問答 → 待機 → 得獎者總覽 */
+async function planned(page: Page, extra: FakeOptions = {}) {
+  // 編號先問假伺服器要
+  const probe = await fakeConsole(await page.context().newPage(), { prizes: ['三獎', '頭獎'], intros: 2, ...extra });
+  const intro = probe.room.intros[0]!.id;
+  const prize = (n: number) => probe.room.prizes[n]!.id;
+  const flow = [{ id: 'welcome', k: 'welcome' }, { id: 'i', k: 'intro', ref: intro }, { id: 'p', k: 'prize', ref: prize(0) }, { id: 'q', k: 'quiz', ref: QUIZ }, { id: 'standby', k: 'standby' }, { id: 'winners', k: 'winners' }];
+  return open(page, { prizes: ['三獎', '頭獎'], intros: 2, quantity: 1, perDraw: 1, flow, ...extra });
+}
+
+test('一路按「下一步」走完一場：預覽自動準備下一項，大螢幕照順序換', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fake = await planned(page);
+  await expect(page.getByTestId('flow-row')).toHaveCount(6);
+  await expect(cue(page)).toHaveText('歡迎牆');
+  await expect(next(page)).toHaveText('下一步 →');
+  await shot(page, 'con-1440-start');
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+  await expect(row(page, '歡迎牆')).toHaveAttribute('data-state', 'air');
+
+  await expect(cue(page)).toHaveText('王小明');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('王小明');
+  await expect(row(page, '歡迎牆')).toHaveAttribute('data-state', 'done');
+
+  await expect(cue(page)).toHaveText('三獎');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎');
+  await expect(row(page, '三獎')).toHaveAttribute('data-state', 'air');
+  // 抽獎還沒做完，預覽已經是問答
+  await expect(cue(page)).toHaveText('公司小學堂');
+  await shot(page, 'con-1440-mid');
+  for (const label of ['開始抽', '確定開始']) { await expect(big(page)).toContainText(label); await expect(big(page)).toBeEnabled(); await big(page).click(); }
+  await expect(big(page)).toContainText('揭曉');
+  await expect(big(page)).toBeEnabled();
+  await big(page).click();
+  await expect(next(page)).toHaveText('下一步 →');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('問答');
+  await expect(row(page, '公司小學堂')).toHaveAttribute('data-state', 'air');
+
+  // 問答結束，接著待機、得獎者總覽
+  fake.room.showQuiz('ended');
+  await expect(cue(page)).toHaveText('待機畫面');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('待機');
+  await expect(cue(page)).toHaveText('得獎者總覽');
+  await expect(next(page)).toBeEnabled();
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('得獎者總覽');
+  await expect(page.getByTestId('flow-restart')).toBeVisible();
+  await expect(page.getByTestId('flow-row').locator('xpath=self::*[@data-state="done"]')).toHaveCount(5);
+  await shot(page, 'con-1440-end');
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+});
+
+test('可插入、跳過、改順序、拿掉；中場按待機不會亂跳；重新整理接得下去', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await planned(page);
+  await next(page).click();
+  await expect(cue(page)).toHaveText('王小明');
+  // 臨時按待機：不會被當成流程後面的那一個待機
+  await page.locator('.air-quick').getByRole('button', { name: '待機' }).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('待機');
+  await expect(row(page, '待機畫面')).toHaveAttribute('data-state', 'wait');
+  await expect(cue(page)).toHaveText('王小明');
+  // 跳過
+  await page.getByTestId('flow-skip').click();
+  await expect(row(page, '王小明')).toHaveAttribute('data-state', 'skip');
+  await expect(cue(page)).toHaveText('三獎');
+  // 插入：接在現在這一項後面，下一步就是它
+  await page.getByTestId('flow-add').click();
+  await shot(page, 'con-1366-add');
+  await page.getByTestId('flow-rest').getByRole('button', { name: '＋ 抽獎：頭獎' }).click();
+  await expect(page.getByTestId('flow-row').nth(1)).toContainText('頭獎');
+  await expect(cue(page)).toHaveText('頭獎');
+  await expect.poll(() => fake.room.saves.filter((x) => x.startsWith('flow:')).length).toBe(1);
+  // 改順序與拿掉
+  await page.getByTestId('flow-sort').click();
+  await shot(page, 'con-1366-sort');
+  await page.getByRole('button', { name: '三獎 往前移' }).click();
+  await page.getByRole('button', { name: '從流程拿掉 待機畫面' }).click();
+  await expect(page.getByTestId('flow-row')).toHaveCount(6);
+  await expect.poll(() => (fake.room.flow as { k: string }[]).some((x) => x.k === 'standby')).toBe(false);
+  await page.getByTestId('flow-sort').click();
+  // 點一列：直接準備那一項
+  await row(page, '公司小學堂').getByRole('button').click();
+  await expect(cue(page)).toHaveText('公司小學堂');
+  await expect(next(page)).toHaveText('下一步 →');
+  // 自己在分頁裡選別的：按鈕是平常的「播出這一項」
+  await openTab(page, 'draw');
+  await page.locator('.draw-prizes button').filter({ hasText: '頭獎' }).first().click();
+  await expect(next(page)).toHaveText('播出這一項 →');
+  await page.reload();
+  await expect(row(page, '歡迎牆')).toHaveAttribute('data-state', 'done');
+  await expect(row(page, '王小明')).toHaveAttribute('data-state', 'skip');
+});
+
+test('斷網時改的先留著，連上再送；後台同時改過就不蓋掉，說清楚', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await planned(page);
+  await expect(cue(page)).toHaveText('歡迎牆');
+  fake.room.down = true;
+  await page.getByTestId('flow-add').click();
+  await page.getByTestId('flow-rest').getByRole('button', { name: '＋ 規則：抽獎規則' }).click();
+  await expect(row(page, '抽獎規則')).toHaveCount(1);
+  expect(fake.room.saves).toEqual([]);
+  fake.room.down = false;
+  await expect.poll(() => fake.room.saves.length, { timeout: 15_000 }).toBe(1);
+  await expect(row(page, '抽獎規則')).toHaveCount(1);
+  // 後台剛改過
+  fake.room.flow = [{ id: 'winners', k: 'winners' }];
+  await page.getByTestId('flow-add').click();
+  await page.getByTestId('flow-rest').getByRole('button', { name: '＋ 待機：待機畫面' }).click();
+  await expect(page.getByTestId('flow-panel').getByRole('alert')).toContainText('後台也改過流程');
+  await expect(page.getByTestId('flow-row')).toHaveCount(1);
+});
+
+test('沒排過流程：照常見順序列出來，但不會自己換預覽；點一列才開始照流程走', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { prizes: ['三獎', '頭獎'], intros: 2 });
+  await expect(page.getByTestId('flow-row')).toHaveCount(7);
+  await expect(cue(page)).toHaveText('三獎');
+  await expect(next(page)).toHaveText('播出這一項 →');
+  await row(page, '歡迎牆').getByRole('button').click();
+  await expect(cue(page)).toHaveText('歡迎牆');
+  await next(page).click();
+  await expect(cue(page)).toHaveText('王小明');
+});
+
+for (const [width, height] of [[320, 700], [375, 700], [1024, 768], [1280, 720], [1440, 900]] as const) {
+  test(`控台 ${width} 寬：流程很長、名稱很長也排得好`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, { prizes: Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）Montgomery`), intros: 12, long: true } as FakeOptions);
+    if (width < 1200) await page.getByTestId('work-flow').click();
+    await expect(page.getByTestId('flow-row').first()).toBeVisible();
+    await expect(page.getByTestId('flow-row')).toHaveCount(29);
+    await expectMobileLayoutOk(page);
+    if (width < 1000) await page.getByTestId('flow-panel').evaluate((x) => x.scrollIntoView());
+    await shot(page, `con-long-${width}`);
+    await page.getByTestId('flow-sort').click();
+    await expectMobileLayoutOk(page);
+    if (width < 1000) await page.getByTestId('flow-panel').evaluate((x) => x.scrollIntoView());
+    await shot(page, `con-long-sort-${width}`);
+    if (width >= 1000) expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+  });
+}
+
+async function openAdminFlow(page: Page, o: FakeAdminOptions) {
+  await fakeAdmin(page, o);
+  await page.goto(`${admin.base}/app/`);
+  await page.getByRole('button', { name: '管理' }).click();
+  await page.getByTestId('nav-show').click();
+  await page.getByTestId('seg-flow').click();
+  await expect(page.getByTestId('flow-rows').locator('li').first()).toBeVisible();
+}
+for (const width of [320, 375, 1366]) {
+  test(`後台流程（${width} 寬）：先照常見順序排好；拖拉、↑↓、加進來、拿掉都會存；滿滿的資料也排得好`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openAdminFlow(page, { people: 20, prizes: 3, questions: 4, intros: 3 });
+    const names = () => page.getByTestId('flow-rows').locator('li').evaluateAll((l) => (l as HTMLElement[]).sort((a, b) => Number(a.style.order) - Number(b.style.order)).map((x) => x.querySelector('strong')!.textContent));
+    const start = await names();
+    expect(start[0]).toBe('歡迎牆');
+    expect(start.at(-1)).toBe('得獎者總覽');
+    await shot(page, `adm-${width}`);
+    await page.getByRole('button', { name: `${start[1]} 往後移` }).click();
+    await expect.poll(names).toEqual([start[0], start[2], start[1], ...start.slice(3)]);
+    await expect(page.getByTestId('flow-editor')).toHaveAttribute('data-planned', 'true');
+    await page.getByRole('button', { name: '從流程拿掉 歡迎牆' }).click();
+    await expect.poll(async () => (await names()).includes('歡迎牆')).toBe(false);
+    await page.getByTestId('flow-rest').getByRole('button', { name: '＋ 待機：待機畫面' }).click();
+    await expect.poll(async () => (await names()).at(-1)).toBe('待機畫面');
+    // 拖到最上面
+    const grip = page.getByTestId('flow-rows').getByTestId('grip').nth(1);
+    await grip.scrollIntoViewIfNeeded();
+    const from = (await grip.boundingBox())!, top = (await page.getByTestId('flow-rows').locator('li').first().boundingBox())!;
+    const moved = (await names())[1];
+    await page.mouse.move(from.x + 10, from.y + 10); await page.mouse.down(); await page.mouse.move(from.x + 12, top.y + 2, { steps: 8 }); await page.mouse.up();
+    await expect.poll(async () => (await names())[0]).toBe(moved);
+    await page.getByTestId('flow-reset').click();
+    await page.getByRole('button', { name: '重新排', exact: true }).click();
+    await expect.poll(names).toEqual(start);
+    await expectMobileLayoutOk(page);
+  });
+}
+test('後台流程：別人剛改過就換成最新的並說明；長名稱在手機也排得好；活動結束只能看', async ({ browser }) => {
+  let page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+  await openAdminFlow(page, { people: 20, prizes: 14, questions: 4, intros: 12, long: true, flowTaken: true });
+  await expectMobileLayoutOk(page);
+  await shot(page, 'adm-long-320');
+  await page.getByTestId('flow-rows').locator('li').nth(1).getByRole('button', { name: /往後移$/ }).click();
+  await expect(page.getByTestId('flow-editor').getByRole('alert')).toContainText('剛剛被別人改過');
+  await expect(page.getByTestId('flow-rows').locator('li')).toHaveCount(1);
+  await page.close();
+  page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  await openAdminFlow(page, { people: 20, prizes: 3, questions: 4, intros: 3, status: 'ended' });
+  await expect(page.getByTestId('flow-rest')).toHaveCount(0);
+  await expect(page.getByTestId('flow-editor').getByRole('button', { name: /往|拿掉/ })).toHaveCount(0);
+  await page.close();
+});

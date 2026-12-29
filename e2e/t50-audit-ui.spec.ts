@@ -255,7 +255,7 @@ test('ui-17 控台報到分頁：還沒到的人這塊可以用鍵盤捲', async
   await expect(list).toHaveAttribute('aria-label', /.+/);
 });
 
-test('ui-18 控台離線（320 寬）：6 個分頁鈕每一顆都至少 44px 寬', async ({ page }) => {
+test('ui-18 控台離線（320 寬）：7 個分頁鈕每一顆都至少 44px 寬', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await openConsole(page);
   await openTab(page, 'gear');
@@ -265,7 +265,7 @@ test('ui-18 控台離線（320 寬）：6 個分頁鈕每一顆都至少 44px �
   await page.getByTestId('offline-confirm').click();
   await expect(page.getByTestId('offline-area')).toBeAttached();
   const tabs = page.locator('.work-tabs button');
-  await expect(tabs).toHaveCount(6);
+  await expect(tabs).toHaveCount(7);
   for (const b of await tabs.all()) { const r = (await b.boundingBox())!; expect(r.width).toBeGreaterThanOrEqual(44); expect(r.height).toBeGreaterThanOrEqual(44); }
   await expectMobileLayoutOk(page);
   await shot(page, 'console-offline-tabs-320', true);

@@ -301,6 +301,7 @@ const payload = (key: string) => {
     return { form };
   }
   if (key === 'PUT /api/events/:id/music') return { body: { intro: a.introId, track: 'starlight' } };
+  if (key === 'PUT /api/events/:id/flow') return { body: { items: [{ id: 'welcome', k: 'welcome' }], was: null } };
   if (key === 'PUT /api/events/:id/intros/order') return { body: { ids: [a.introId] } };
   if (key === 'PUT /api/events/:id/stage-images/order') return { body: { ids: [a.imageId] } };
   // 復原要指定是哪一次匯入：填甲公司真的那一批，被擋才一定是因為權限

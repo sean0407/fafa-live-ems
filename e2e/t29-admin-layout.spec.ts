@@ -67,7 +67,7 @@ test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場�
     ['new', { self: 'off' }, 'now todo todo', ['還差 3 件', '還沒彩排', '還沒開場'], '下一步：放進名單', null],
     ['ready', { ...all, console: 'on' }, 'done now todo', ['準備好了', '還沒彩排', '還沒開場'], '下一步：去彩排', '控台使用中'],
     // 彩排的同時，正式的那一台也有人開著：兩個都要說
-    ['both', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '控台使用中,彩排控台使用中'],
+    ['both', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '正式和彩排控台都使用中'],
     ['rehearsing', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'off' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '彩排控台使用中'],
     ['rehearsed', { ...all, rehearsed: true, console: 'away' }, 'done done now', ['準備好了', '彩排過了', '還沒開場'], null, null],
     ['open', { ...all, rehearsed: true, status: 'checkin_open', console: 'on' }, 'done done now', ['準備好了', '彩排過了', '進行中'], null, '控台使用中'],
@@ -81,10 +81,12 @@ test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場�
     for (const [i, t] of texts.entries()) await expect(steps.nth(i), name).toContainText(t);
     await expect(page.getByTestId('next-step'), name).toHaveCount(next ? 1 : 0);
     if (next) await expect(page.getByTestId('next-step')).toHaveText(next);
-    await expect(page.getByTestId('console-use'), name).toHaveText(use ? use.split(',') : []);
+    await expect(page.getByTestId('console-use'), name).toHaveText(use ? [use] : []);
     if (name === 'rehearsing') await expect(page.getByRole('link', { name: '開啟彩排控台' })).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `${name} 不用捲`).toBe(true);
     await shot(page, `steps-${name}`);
+    // 圓桌：每一段字的四個角都在圓裡面
+    expect(await page.locator('.hub-core').evaluate((core) => { const c = core.getBoundingClientRect(); const R = c.width / 2, x0 = c.left + R, y0 = c.top + c.height / 2; if (Math.abs(c.width - c.height) > 2) return []; return [...core.children].filter((x) => { const range = document.createRange(); range.selectNodeContents(x); const t = range.getBoundingClientRect(); return [[t.left, t.top], [t.right, t.top], [t.left, t.bottom], [t.right, t.bottom]].some(([a, b]) => Math.hypot(a! - x0, b! - y0) > R + 1); }).map((x) => x.textContent); }), `${name} 在圓裡`).toEqual([]);
     // 視窗矮（筆電加上瀏覽器工具列）：可以捲，但桌子不能縮成一團
     for (const height of [700, 660, 620]) {
       await page.setViewportSize({ width: 1366, height });

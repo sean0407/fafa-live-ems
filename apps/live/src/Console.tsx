@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
@@ -18,7 +18,7 @@ import { MUSIC_START, ownName, toMusicSettings, type MusicState, type OwnSong, t
 import { MusicPanel, soundTrouble } from './MusicPanel';
 import { gearOf, StageVolume, useGearHere } from './StageGear';
 import { IntroPanel, useIntroSeen } from './IntroPanel';
-import { AIR_NONE, CueSlot, Desk, DeskLock, type AirNeed, type AirOwner, type CueTab, type DeskState } from './Desk';
+import { AIR_NONE, CueSlot, Desk, DeskLock, type AirNeed, type AirOwner, type CueTab, type CueWant, type DeskState } from './Desk';
 import { lampOf } from './lamp';
 import { firstTab, WorkFrame, WorkPanel, type WorkTab } from './Work';
 import { useEventLook } from './look';
@@ -29,6 +29,8 @@ import { quizTakesStage } from '@fafa/core/quiz-look';
 import { anchorAt } from './auto-reveal';
 import { byOrder } from '@fafa/ui/reorder';
 import { DrawPanel } from './Draw';
+import { FlowPanel, flowTab, flowWant, useFlow } from './Flow';
+import type { FlowShown } from '@fafa/core/flow';
 import { NetAsk } from './NetAsk';
 import { StageAlert } from './StageAlert';
 import { allOrders, clashes, dropOrder, forceOrder, noteOrder, ordersLeft, sendOrders, type LocalOrders, type OrderOf } from './orders';
@@ -42,6 +44,8 @@ const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standb
 /** 隨時能換、不用先預覽的畫面；救場另外放，斷線時也按得動 */
 const QUICK_SCENES = ['standby', 'blackout'] as const;
 const noop = () => undefined;
+/** 有自己預覽的分頁 */
+const isCueTab = (t: WorkTab): t is 'draw' | 'quiz' | 'intro' | 'checkin' => t === 'draw' || t === 'quiz' || t === 'intro' || t === 'checkin';
 const beforeKey = (eventId: string) => `fafa.before-rescue:${eventId}`;
 function readBefore(eventId: string): { scene: Scene; image: string | null } {
   try {
@@ -155,8 +159,10 @@ export function Console({ eventId }: { eventId: string }) {
   const [tab, setTab] = useState<WorkTab>('draw');
   /** 預覽跟著環節走；開音樂、設備、領獎時留著上一個 */
   const lastCue = useRef<CueTab>('draw');
-  if (tab === 'draw' || tab === 'quiz' || tab === 'intro' || tab === 'checkin') lastCue.current = tab;
-  const cueTab = lastCue.current;
+  if (isCueTab(tab)) lastCue.current = tab;
+  /** 流程的下一項沒有自己的分頁（待機、圖片、得獎者⋯）：預覽由流程自己畫 */
+  const [flowCue, setFlowCue] = useState(false);
+  const cueTab: CueTab = flowCue ? 'flow' : lastCue.current;
   /** 預覽與播出區的位置：各面板把自己的那一塊畫到這裡 */
   const [cueBox, setCueBox] = useState<HTMLElement | null>(null);
   const [airBox, setAirBox] = useState<HTMLElement | null>(null);
@@ -178,7 +184,7 @@ export function Console({ eventId }: { eventId: string }) {
   const [roomPlays, setRoomPlays] = useState(true);
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
-  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); });
+  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); if (isCueTab(t)) setFlowCue(false); });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
@@ -821,11 +827,31 @@ export function Console({ eventId }: { eventId: string }) {
   const askNo = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
   const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline;
+  // 節目流程（AC-CON-19）：大螢幕放到哪一項，預覽就準備下一項
+  const quizName = shownTeam?.name ?? quiz?.name;
+  const flowShown: FlowShown | null = scene === 'draw' ? (draw ? { k: 'prize', ref: draw.prize.id } : null) : scene === 'quiz' ? (quizName ? { k: 'quiz', name: quizName } : null)
+    : scene === 'intro' ? (shownIntro ? { k: 'intro', ref: shownIntro.id } : null) : scene === 'image' ? (shownImage ? { k: 'image', ref: shownImage.id } : null)
+      : scene === 'welcome' || scene === 'standby' || scene === 'rules' || scene === 'winners' ? { k: scene } : null;
+  const flow = useFlow({ eventId, online: status === 'online' && !fatal, sure: status === 'online' ? heard : offlineHere, active: mine && !fatal && !refusedNow, nudge: `${listChanges}:${ordersRound}:${draw?.prize.id ?? ''}`,
+    pack: data.local?.pack ?? null, shown: flowShown, saved: () => void data.refresh() });
+  const flowKey = flow.cue ? `${flow.cue.id}|${flow.again}` : null;
+  const wants = useRef<{ key: string | null; n: number }>({ key: null, n: 0 });
+  if (wants.current.key !== flowKey) wants.current = { key: flowKey, n: wants.current.n + 1 };
+  const want: CueWant | null = flow.cue ? flowWant(flow.cue, wants.current.n) : null;
+  // 下一項換了：預覽與設定跟著換過去；正在看音樂、設備或流程分頁時只換預覽，不搶走
+  useLayoutEffect(() => {
+    if (!flow.cue) return;
+    const to = flowTab(flow.cue);
+    opened.current = true;
+    setFlowCue(to === 'flow');
+    if (to !== 'flow' && isCueTab(to)) { lastCue.current = to; setTab((t) => (isCueTab(t) ? to : t)); }
+  }, [flowKey]);
   const desk: DeskState = {
+    want,
     cue: cueBox, air: airBox, root: workBox, cueTab, owner, scene, canPut, spinning: draw?.phase === 'spinning', put: (s, i = null) => askScene(s, i), leave, forget: forget.current, open: showTab.current,
     hold: mine && !offline && !fatal && !refusedNow && status !== 'online' ? (status === 'connecting' && !heard ? '連線中，連上就能播出。' : '網路斷了，正在重新連線。連上就能播出。') : null, need: onNeed.current, lost: onLost.current,
     acting: owner === 'quiz' || (owner === 'draw' && (draw?.phase !== 'revealed' || needs.draw !== null)),
-    render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
+    render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={v.image ? images.find((x) => x.ref === v.image)?.image ?? null : null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
       feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} board={stageLocal.board} skew={skew} flat clip={null} onGone={noop} getToken={getToken.current} />),
   };
   const back = trail.prev;
@@ -851,7 +877,7 @@ export function Console({ eventId }: { eventId: string }) {
           <div className="air-back row" data-testid="air-quiz-note"><span>問答還在進行</span><button data-testid="air-quiz-back" disabled={!canPut} onClick={() => askScene('quiz')}>換回問答</button></div>
         )}
         <div className="air-slot" ref={setAirBox} />
-        {!owner && <p className="muted air-idle">先在「預覽」準備好，按「播出這一項」換到大螢幕。</p>}
+        {!owner && <p className="muted air-idle">先在「預覽」準備好，再按預覽旁邊的大按鈕播出。</p>}
       </div>
       <nav className="con-scenes" aria-label="臨時換畫面">
         <span className="muted">臨時換畫面，按了馬上播出</span>
@@ -884,7 +910,8 @@ export function Console({ eventId }: { eventId: string }) {
   );
   // 操作區永遠是同一棵：切換離線時只換裡面的抽獎與問答，報到看板、設備與縮圖不會重來
   const frame = (panels: ReactNode) => (
-    <WorkFrame tab={tab} claims={offlineHere} onTab={showTab.current} air={airNode} cue={cueNode} root={workBox}>
+    <WorkFrame tab={tab} claims={offlineHere} onTab={showTab.current} air={airNode} cue={cueNode} root={workBox}
+      flow={!fatal && <FlowPanel flow={flow} images={images} disabled={!canPut} mine={mine && !refusedNow} />}>
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot id="welcome" tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '正在播出' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
@@ -936,7 +963,7 @@ export function Console({ eventId }: { eventId: string }) {
         <span className="con-gap" />
         {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
-        <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? cueTab : 'gear')}>設備</button>
+        <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? lastCue.current : 'gear')}>設備</button>
         <button className="con-open" onClick={() => void openStage()}>開啟舞台視窗</button>
       </header>
       {error && <p className="error" role="alert">{error}</p>}

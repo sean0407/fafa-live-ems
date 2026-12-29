@@ -7,7 +7,7 @@ import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
 import { groupsMoreText } from '@fafa/ui/stage-quiz';
 import { QuizAward, type EndedGame } from './QuizAward';
-import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
+import { AirSlot, CueSlot, useAirNeed, useDesk, useWant } from './Desk';
 import { QuizBank } from './QuestionList';
 import { WorkPanel } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
@@ -98,6 +98,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const desk = useDesk();
   const [board, setBoard] = useState<Board | null>(null);
   const [pick, setPick] = useState('');
+  useWant('quiz', setPick);
   // 開始前的選項：模式（個人／舞台）、排行榜列幾名、舞台模式的隊伍（依桌次或自訂）
   const [mode, setMode] = useState<'solo' | 'stage'>('solo');
   const [top, setTop] = useState<5 | 10>(5);

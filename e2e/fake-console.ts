@@ -32,7 +32,7 @@ const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
   /** 這是彩排的分身：原本活動的 id */
-  rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+  /** 後台排好的節目流程；沒寫就是還沒排過 */ flow?: { id: string; k: string; ref?: string }[]; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
 export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
@@ -94,7 +94,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const songs: unknown[] = [];
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const introForms: string[][] = [];
-  const room = { bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { prizes, /** 後台排的節目流程 */ flow: (o.flow ?? null) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -132,7 +132,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
         look: { ...look, rules: null, claim: null },
         roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })),
-        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: o.quizzes ?? [{ id: QUIZ, name: '公司小學堂', version, questions: bank }], images: [], intros, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
+        here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: o.quizzes ?? [{ id: QUIZ, name: '公司小學堂', version, questions: bank }], images: [], intros, flow: room.flow, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
         prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, autoReveal: o.autoReveal ?? null, round: 1 })),
       };
       case 'offline/set':
@@ -235,6 +235,15 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       if (put && sent.was && sent.was.join() !== rows.map((x) => x.id).join()) return json({ error: '順序剛剛被別人換過，這次沒有存。', code: 'sort_changed' }, 409);
       if (put) { sortBy(rows); saves.push(`${list[1]}:${rows.map((x) => x.name).join('|')}`); if (list[1] === 'intros') send({ t: 'images' }); }
       return json({ [list[1]!]: rows });
+    }
+    // 節目流程
+    if (/^\/api\/events\/[^/]+\/flow$/.test(path)) {
+      if (route.request().method() === 'PUT') {
+        const b = route.request().postDataJSON() as { items: unknown[]; was: unknown[] | null };
+        if (JSON.stringify(b.was) !== JSON.stringify(room.flow)) return json({ error: '流程或節目剛剛被別人改過，這次沒有存。', code: 'flow_changed' }, 409);
+        room.flow = b.items; saves.push(`flow:${(b.items as { id: string }[]).map((x) => x.id.slice(0, 7)).join('|')}`);
+      }
+      return json({ items: room.flow, intros, prizes, quizzes: [{ id: QUIZ, name: '公司小學堂', count: bank.length }], images: [] });
     }
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
     const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;

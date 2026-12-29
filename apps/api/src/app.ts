@@ -34,6 +34,7 @@ import { notFoundPage, type Html } from './site/layout.js';
 import { indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from './site/seo.js';
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
+import { toFlow } from '@fafa/core/flow';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
 import { FASTEST_MS, mailSetup, newTicket, readInquiry, readTicket, sourceKey, sourceOf, type Draft } from './inquiry.js';
@@ -745,7 +746,7 @@ type PackRow = {
   roster: unknown[]; here: unknown[]; won: unknown[]; pending: boolean;
   prizes: (Record<string, unknown> & { id: string; image: string | null })[];
   quizzes: (Record<string, unknown> & { questions: (Record<string, unknown> & { id: string; image: string | null })[] })[];
-  images: StageImageRow[]; intros: IntroRow[]; music: unknown;
+  images: StageImageRow[]; intros: IntroRow[]; music: unknown; flow: unknown;
 };
 
 /**
@@ -760,7 +761,7 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
   // synced：這台控台的離線紀錄已經入帳到第幾筆（已經算在這份資料裡，控台重算時要跳過，不然會算兩次）
   // controlKey：控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開）。同時記下這台在這個世代當過主控（之後才能上傳離線紀錄）
   // images、intros、music：舞台圖片與出場頁的清單、背景音樂的設定，沒有網路時控台也能切
-  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb), 'intros', coalesce(app.live_intros($1, $2, null), '[]'::jsonb), 'music', app.live_music($1, $2, null)) as v", [eventId, t.user, t.device]);
+  const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb), 'intros', coalesce(app.live_intros($1, $2, null), '[]'::jsonb), 'music', app.live_music($1, $2, null), 'flow', app.live_flow($1, $2)) as v", [eventId, t.user, t.device]);
   if (v instanceof Response) return v;
   return noStore(c.json({
     ...v,
@@ -770,6 +771,7 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
     images: stageImages(eventId, v.images),
     intros: stageIntros(eventId, v.intros),
     music: toMusicSettings(v.music),
+    flow: toFlow(v.flow),
   }));
 });
 
@@ -2488,6 +2490,30 @@ orgScoped.post('/events/:id/intros', async (c) => {
 
 /** 一份順序：id 清單；不是就回 null。was（看到的順序）有帶的話，和現在的不一樣就不換 */
 const orderIds = (v: unknown) => (Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === 'string' && UUID.test(x)) ? (v as string[]) : null);
+
+/** 節目流程表（AC-CON-19）：流程與可以排進去的節目 */
+orgScoped.get('/events/:id/flow', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: unknown }>('select app.flow_get($1) as v', [id]));
+  return noStore(c.json(row!.v));
+});
+/** 整份存。was 是看到的那一份（null 是還沒排過）：中間被別人改過就不存，不會默默蓋掉 */
+orgScoped.put('/events/:id/flow', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c, 128 * 1024);
+  const items = toFlow(body.items);
+  const was = body.was === null ? null : toFlow(body.was);
+  if (!items || (body.was !== null && !was)) return err(RULE_ERRORS.bad_flow![0], 400, 'bad_flow');
+  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.flow_put($1, $2::jsonb, $3::jsonb)', [id, JSON.stringify(items), was && JSON.stringify(was)]);
+    return q<{ v: unknown }>('select app.flow_get($1) as v', [id]);
+  });
+  // 開著的控台跟著換
+  imagesChanged(c, id);
+  return noStore(c.json(row!.v));
+});
 
 orgScoped.put('/events/:id/intros/order', async (c) => {
   const id = c.req.param('id');

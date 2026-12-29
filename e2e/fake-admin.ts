@@ -49,7 +49,7 @@ export interface FakeAdminOptions {
   /** 揭曉過幾位得獎者（每三位一位已領、每五位一位作廢） */
   winners?: number;
   /** 主控的電腦連著沒有（正在彩排時是彩排控台的） */
-  console?: 'off' | 'on' | 'away' | 'unknown'; /** 彩排時正式的那一台；沒寫就和 console 一樣 */ realConsole?: 'off' | 'on';
+  /** 下一次存流程時，別人剛改過 */ flowTaken?: boolean; console?: 'off' | 'on' | 'away' | 'unknown'; /** 彩排時正式的那一台；沒寫就和 console 一樣 */ realConsole?: 'off' | 'on';
   /** 已經上傳背景圖 */
   bg?: string;
   /** 歡迎牆與座位圖已經設好 */
@@ -84,6 +84,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   }));
   const issue = (i: number) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: new Date().toISOString(), decidedAt: null, device: 'abcd1234', seq: i, affected: 0, claimed: 0, detail: {}, cancels: null, winner: null, draw: null, people: [] });
   let music = { mode: 'auto', spots: {} as Record<string, string> };
+  let flow: unknown[] | null = null;
   const answers: Record<string, () => unknown> = {
     '': () => ({
       event, usage: { trial: true, limit: 20, roster: people, total: people }, lastImport: null, search: '', look, rehearsal: o.rehearsing ? '99999999-2222-4333-8444-555555555555' : null,
@@ -102,6 +103,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       title: o.long ? '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展推動委員會主委' : ['', '開場熱舞', '總經理'][i % 3], line: '', photo: null,
     })) }),
     '/music': () => ({ ...(answers['/intros']!() as object), music }),
+    '/flow': () => { const list = (answers['/intros']!() as { intros: { id: string; name: string }[] }).intros; return { items: flow, intros: list, prizes: prizes.map((p) => ({ id: p.id, name: p.name, quantity: p.quantity })), quizzes: quizzes.map((z) => ({ id: z.id, name: z.name, count: z.questions.length })), images: [] }; },
     '/winners': () => ({ rows: Array.from({ length: o.winners ?? 0 }, (_, i) => {
       const state = i % 5 === 4 ? 'void' : i % 3 === 0 ? 'claimed' : 'won';
       return { id: `w${i}`, prize: o.long ? `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）` : `第 ${i + 1} 獎`, round: 1, method: '抽獎', name: o.long ? `Alexandria Montgomery-Featherstonehaugh ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', state, status: { void: '已作廢', claimed: '已領取', won: '未領取' }[state], claimedAt: state === 'claimed' ? new Date().toISOString() : null, station: null };
@@ -174,6 +176,11 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     }
     if (at === '/demo/restart') { o.rehearsing = true; o.arrived = 12; round += 1; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', cleared: true }, 201); }
     if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
+    if (at === '/flow' && route.request().method() === 'PUT') {
+      const b = route.request().postDataJSON() as { items: unknown[]; was: unknown };
+      if (o.flowTaken) { o.flowTaken = false; flow = [{ id: 'welcome', k: 'welcome' }]; return json({ error: '流程或節目剛剛被別人改過，這次沒有存。請重新整理，看過最新的流程再改。', code: 'flow_changed' }, 409); }
+      flow = b.items; return json(answers['/flow']!());
+    }
     if (at === '/prizes/order') { const { ids } = route.request().postDataJSON() as { ids: string[] }; prizes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return json(answers['/prizes']!()); }
     if (at === '/look' && route.request().method() === 'PUT') { Object.assign(look, route.request().postDataJSON()); return json({ look }); }
     if (at === '/music' && route.request().method() === 'PUT') { const b = route.request().postDataJSON() as { mode?: string; spot?: string; track?: string }; music = b.mode ? { ...music, mode: b.mode } : b.spot ? { ...music, spots: { ...music.spots, [b.spot]: b.track! } } : music; return json(answers['/music']!()); }

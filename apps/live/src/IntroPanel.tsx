@@ -6,7 +6,7 @@ import { INTRO_LABELS } from '@fafa/ui/stage-intro';
 import { ClipCard } from './Clips';
 import type { MediaShelf } from './local-media';
 import { hostPost } from './token';
-import { CueSlot, DeskTag } from './Desk';
+import { CueSlot, DeskTag, useWant } from './Desk';
 import { useSort } from './Sort';
 import { WorkPanel } from './Work';
 
@@ -58,6 +58,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   const next = nextIntro(list, seen);
   /** 清單上點了要預覽的那一位；沒點就是下一位。播出去之後回到「下一位」 */
   const [chosen, setChosen] = useState<string | null>(null);
+  useWant('intro', setChosen);
   // 大螢幕真的換到那一位才回到「下一位」：沒送成功時，再按一次還是同一位
   useEffect(() => { setChosen((c) => (c === on ? null : c)); }, [on]);
   /** 點的那一位被刪掉了：請操作的人重新選，不默默換人 */

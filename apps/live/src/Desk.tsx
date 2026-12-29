@@ -4,10 +4,12 @@ import { useNextFocus } from './next-focus';
 import type { DrawView, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
 
 /** 能放進預覽的環節（音樂、設備沒有畫面） */
-export type CueTab = 'draw' | 'quiz' | 'intro' | 'checkin';
+export type CueTab = 'draw' | 'quiz' | 'intro' | 'checkin' | 'flow';
+/** 流程要各環節準備的那一項。n 每次加一：同一項再按一次也要重新準備 */
+export interface CueWant { n: number; tab: CueTab; ref: string }
 export type AirOwner = 'draw' | 'quiz';
 /** 預覽要畫的東西：用和大螢幕同一套元件畫 */
-export interface CueView { scene: Scene; intro?: StageIntro; draw?: DrawView; quiz?: QuizView; team?: TeamView }
+export interface CueView { scene: Scene; intro?: StageIntro; image?: string; draw?: DrawView; quiz?: QuizView; team?: TeamView }
 /** must：這一輪非處理完不可（轉動中）；act：正在播的這一項還有動作要做 */
 export type AirNeed = 'must' | 'act' | null;
 
@@ -35,16 +37,28 @@ export interface DeskState {
   /** 切到操作區的這個分頁 */
   open: (tab: CueTab) => void;
   render: (view: CueView | null) => ReactNode;
+  /** 節目流程要預覽的那一項；沒照流程走時是 null */
+  want: CueWant | null;
   need: (tab: AirOwner, need: AirNeed) => void;
   /** 大螢幕沒收到這個環節的結果：狀態燈要說出來 */
   lost: (tab: AirOwner, lost: boolean) => void;
 }
-const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, leave: (_scene, go) => go(), forget: () => undefined, open: () => undefined, render: () => null, need: () => undefined, lost: () => undefined };
+const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, leave: (_scene, go) => go(), forget: () => undefined, open: () => undefined, want: null, render: () => null, need: () => undefined, lost: () => undefined };
 export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null };
 export const Desk = createContext<DeskState>(DESK);
 /** 整塊鎖起來（只能看、離線中、還沒補傳）：畫到別處的部分脫離了原本的 fieldset，要自己帶著鎖 */
 export const DeskLock = createContext(false);
 export const useDesk = () => useContext(Desk);
+
+/** 流程走到這個環節的某一項：在清單上選好它 */
+export function useWant(tab: CueTab, pick: (ref: string) => void): void {
+  const { want } = useDesk();
+  const latest = useRef(pick);
+  latest.current = pick;
+  const n = want?.tab === tab ? want.n : null;
+  // 要在畫面更新前選好：預覽不會先閃過別的項目
+  useLayoutEffect(() => { if (n !== null) latest.current(want!.ref); }, [n]);
+}
 
 /** 告訴控台：播出中的這一項還有沒有事要做 */
 export function useAirNeed(tab: AirOwner, need: AirNeed): void {
@@ -87,7 +101,7 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
   const stop = why || (desk.spinning && tab === 'quiz' ? '等抽獎揭曉再播出' : null);
   const go = () => {
     const run = () => { pressed.current = true; wait(); put.current(); };
-    if (view) desk.leave(view.scene, run, key, view.intro?.id ?? null); else run();
+    if (view) desk.leave(view.scene, run, key, view.intro?.id ?? view.image ?? null); else run();
   };
   return createPortal(
     <fieldset className="plain" disabled={locked} data-testid={testid} onClickCapture={onKeys ?? ownKeys}>
@@ -98,7 +112,7 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
         {note && <p className="cue-note">{note}</p>}
         {stop
           ? <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled>{stop}</button>
-          : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled={disabled || just} onClick={go}>播出這一項 →</button>}
+          : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled={disabled || just} onClick={go}>{desk.want !== null && desk.want.ref === id ? '下一步 →' : '播出這一項 →'}</button>}
         {desk.hold && <p className="muted cue-note" role="status" data-testid="cue-hold">{desk.hold}</p>}
         {children}
       </div>

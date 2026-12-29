@@ -67,11 +67,11 @@ function core(f: ReadyFacts, left: number): { big: string; small?: string } {
   return f.rehearsed ? { big: '可以開場' } : { big: '準備好了', small: '先彩排一次，正式那天就不慌' };
 }
 
-function ConsoleState({ facts, rehearsing = false }: { facts: ReadyFacts; rehearsing?: boolean }) {
-  const at = rehearsing ? facts.rehearsalConsole : facts.console;
+function ConsoleState({ facts, rehearsing }: { facts: ReadyFacts; rehearsing: boolean }) {
   const open = facts.status !== 'draft' && facts.status !== 'ended' && facts.status !== 'readonly';
-  const text = at === 'on' ? `${rehearsing ? '彩排' : ''}控台使用中` : at === 'away' && open ? '主控的電腦沒連著' : null;
-  return text && <span className="hub-console" data-at={at} data-testid="console-use">{text}</span>;
+  const real = facts.console, practice = rehearsing ? facts.rehearsalConsole : null;
+  const text = real === 'on' && practice === 'on' ? '正式和彩排控台都使用中' : practice === 'on' ? '彩排控台使用中' : real === 'on' ? '控台使用中' : real === 'away' && open ? '主控的電腦沒連著' : null;
+  return text && <span className="hub-console" data-at={text === '主控的電腦沒連著' ? 'away' : 'on'} data-testid="console-use">{text}</span>;
 }
 
 /**
@@ -126,12 +126,12 @@ export function EventOverview({ id, look, clone, rehearsal, onSeat, onWinners, o
     <div className="hub-room"><div className="hub" data-testid="overview" data-left={facts ? left : undefined} data-ready={facts ? 'yes' : 'no'}>
       <div className="hub-core">
         {say ? <strong data-testid="overview-core">{say.big}</strong> : <strong>{error ? '讀不到進度' : '讀取中⋯'}</strong>}
-        {say?.small && <span>{say.small}</span>}
+        {/* 開場前圓桌放不下兩行小字：有人在用控台比較要緊 */}
+        {say?.small && !(facts?.status === 'draft' && facts.console === 'on') && <span>{say.small}</span>}
         {error && !facts && <button onClick={() => void load()}>再試一次</button>}
         {over && <button onClick={onWinners}>看得獎清冊</button>}
         {/* 有人在用控台時先說：免得兩個人各開一台，不知道哪一台在主控 */}
-        {facts && <ConsoleState facts={facts} />}
-        {facts && rehearsal && facts.status === 'draft' && <ConsoleState facts={facts} rehearsing />}
+        {facts && <ConsoleState facts={facts} rehearsing={!!rehearsal && facts.status === 'draft'} />}
         {/* 下一步放第一顆；開啟控台一直都在 */}
         {now === 'prepare' && first && <button data-testid="next-step" onClick={() => onSeat(first)}>下一步：{SEATS[first].act}</button>}
         {now === 'rehearse' && !rehearsal && <button data-testid="next-step" onClick={() => onSeat('rehearsal')}>下一步：去彩排</button>}

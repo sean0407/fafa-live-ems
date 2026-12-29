@@ -5,7 +5,7 @@ import { FatalConnectError } from '@fafa/protocol/client';
 import { livePost } from './token';
 import { MANUAL_TEXT, UNSAVED_TEXT, useAutoReveal } from './auto-reveal';
 import { useNextFocus } from './next-focus';
-import { AirSlot, CueSlot, DeskTag, useAirLost, useAirNeed, useDesk, type CueView } from './Desk';
+import { AirSlot, CueSlot, DeskTag, useAirLost, useAirNeed, useDesk, useWant, type CueView } from './Desk';
 import { useSort } from './Sort';
 import { WorkPanel } from './Work';
 import { AssignForm, BonusForm, WinnerList, type AssignInput, type BonusInput, type Person } from './DrawForms';
@@ -60,6 +60,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   const desk = useDesk();
   /** 清單上點了要預覽的：獎項，或抽獎規則、得獎者總覽。沒點就是接下來要抽的獎 */
   const [pick, setPick] = useState<Pick | null>(null);
+  useWant('draw', (prize) => setPick({ prize, redraw: false }));
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
