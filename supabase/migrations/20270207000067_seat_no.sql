@@ -6,7 +6,7 @@
 -- * roster_hash 只有真的填了新欄位才算進去：上線前匯入的名單照樣可以復原。
 --
 -- 上線順序：先套用這個 migration，再部署 API。舊版 API 配新的資料庫照常能用（新欄位都是空的）。
--- 退回：先退回舊版 API，再把下面的函式換回原本的版本（attendee_insert、station_attendee_json：20261215000008／9；import_add_rows、import_apply、import_undo、rehearsal_start：20261231000029；
+-- 退回：先退回舊版 API，再把下面的函式換回原本的版本（attendee_insert、station_attendee_json、station_state：20261215000008／9；import_add_rows、import_apply、import_undo、rehearsal_start：20261231000029；
 --   import_preview、station_pack：20270116000045；roster_hash：20261215000006），drop function app.attendee_seat(uuid)，
 --   alter table public.attendees drop column seat_no, drop column nickname, drop column stage_ok; public.import_rows 也一樣。
 
@@ -529,12 +529,29 @@ begin
         || case when a.seat_no is not null then jsonb_build_object('q', a.seat_no) else '{}'::jsonb end
         order by a.short_id)
       from public.attendees a join public.event_secrets k on k.event_id = a.event_id where a.event_id = e.id), '[]'::jsonb),
-    'here', app.station_here_json(e.id))
+    'here', app.station_here_json(e.id),
+    'seats', app.seats_shown(e.id))
   into v;
   if not exists (select 1 from public.audit_log l where l.event_id = e.id and l.action = 'station.pack' and l.detail->>'station' = s.id::text) then
     insert into public.audit_log (org_id, event_id, actor_user_id, action, detail)
       values (e.org_id, e.id, null, 'station.pack',
               jsonb_build_object('station', s.id, 'link', s.link_id, 'people', jsonb_array_length(v->'roster')));
   end if;
+  return v;
+end $$;
+
+create or replace function app.station_state(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  s public.stations := app.station_auth(p_token);
+  v jsonb;
+begin
+  select jsonb_build_object(
+    'station', jsonb_build_object('id', s.id, 'name', s.name, 'label', app.station_label(s.id)),
+    'event', jsonb_build_object('id', e.id, 'code', e.code, 'name', e.name, 'status', e.status, 'opensAt', e.checkin_opens_at),
+    'counts', app.checkin_counts(e.id),
+    'look', app.look_json(e.id),
+    'seats', app.seats_shown(e.id))
+  into v from public.events e where e.id = s.event_id;
   return v;
 end $$;

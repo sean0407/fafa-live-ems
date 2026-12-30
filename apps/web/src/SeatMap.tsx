@@ -211,6 +211,7 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
                   <button className="primary" disabled={busy || !dirty || !valid || (!!map.on && gaps!.missing.length > 0)} onClick={() => void save(map)} data-testid="seat-save">儲存座位圖</button>
                   <button disabled={busy || undos === 0} onClick={undo} data-testid="seat-undo">上一步</button>
                   <button disabled={busy} onClick={() => setFresh(true)} data-testid="seat-again">重新排</button>
+                  {data.map && <a className="btn" href={`/app/seats/${eventId}`} target="_blank" rel="noopener" data-testid="seat-print">列印入口座位圖</a>}
                   {data.map && !removing && <button disabled={busy} onClick={() => setRemoving(true)} data-testid="seat-delete">移除座位圖</button>}
                 </div>
               )}

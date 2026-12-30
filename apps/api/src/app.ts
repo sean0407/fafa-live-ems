@@ -1480,7 +1480,7 @@ app.get('/api/station/state', async (c) => {
   const v = await stationCall(c, 'station_state', []);
   if (v instanceof Response) return v;
   const event = v.event as { id: string };
-  const res = c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)) });
+  const res = c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)), seats: toSeatMap(v.seats) });
   res.headers.set('cache-control', 'no-store');
   return res;
 });
@@ -1636,7 +1636,7 @@ app.get('/api/station/pack', async (c) => {
   const v = await stationCall(c, 'station_pack', []);
   if (v instanceof Response) return v;
   const event = v.event as { id: string };
-  return noStore(c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)) }));
+  return noStore(c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)), seats: toSeatMap(v.seats) }));
 });
 
 /** 誰已報到、名單有沒有換過。報到站存了名單之後定期問。 */
@@ -2639,6 +2639,19 @@ orgScoped.get('/events/:id/seats', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => seatsOf(q, id))));
+});
+/** 入口張貼用：座位圖與全部的人坐哪一桌（給主辦列印，只有登入後台的人拿得到） */
+orgScoped.get('/events/:id/seats/print', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    const [ev] = await q<{ name: string }>('select name from events where id = $1', [id]);
+    if (!ev) return null;
+    const people = await q<{ name: string; department: string | null; table_label: string | null; seat_no: string | null }>(
+      'select name, department, table_label, seat_no from attendees where event_id = $1 order by short_id limit 6000', [id]);
+    return { eventName: ev.name, map: (await seatsOf(q, id)).map, image: (await lookOf(q, id)).seatmap, people: people.map((p) => ({ name: p.name, department: p.department, table: p.table_label, seat: p.seat_no })) };
+  });
+  return out ? noStore(c.json(out)) : err(NO_EVENT, 404);
 });
 /** 整份存。map 是 null 就拿掉；was 是看到的那一份，中間被別人改過就不存 */
 orgScoped.put('/events/:id/seats', async (c) => {

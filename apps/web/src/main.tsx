@@ -18,15 +18,19 @@ import { LOGIN_FAILED, takeReturn } from './after-login';
 
 // 座位卡是另外開的分頁（要列印），用自己的網址
 const cards = /^\/app\/cards\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
+// 入口張貼的座位圖與姓名索引也是（要列印）
+const seatPrint = /^\/app\/seats\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
 // 活動成果與抽獎說明也是（要列印）
 const summary = /^\/app\/summary\/([0-9a-f-]{36})\/?$/.exec(location.pathname)?.[1];
 // 平台後台（只有平台管理員能讀到資料，伺服器每個請求都檢查）
 const platform = /^\/app\/platform\/?$/.test(location.pathname);
 
 const Cards = later(() => import('./Cards').then((m) => m.Cards));
+const SeatPrint = later(() => import('./SeatPrint').then((m) => m.SeatPrint));
 const Summary = later(() => import('./Summary').then((m) => m.Summary));
 const Platform = later(() => import('./Platform').then((m) => m.Platform));
 if (cards) Cards.preload();
+if (seatPrint) SeatPrint.preload();
 if (summary) Summary.preload();
 if (platform) Platform.preload();
 
@@ -74,6 +78,7 @@ function App() {
   if (!session) return <Login problem={problem} />;
   // 換了登入帳號就整個重來，不沿用前一個帳號的活動、名單或平台資料
   if (platform) return <Platform key={session.user.id} />;
+  if (seatPrint) return <SeatPrint key={session.user.id} eventId={seatPrint} />;
   if (summary) return <Summary key={session.user.id} eventId={summary} />;
   return cards ? <Cards key={session.user.id} eventId={cards} /> : <Dashboard key={session.user.id} email={session.user.email ?? ''} />;
 }

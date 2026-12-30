@@ -1,5 +1,6 @@
 import { CHAIN_START, chainRecord, hereKey, stationHere, type StationRecord, type StationRecordBody } from '@fafa/core';
 import type { PublicLook } from '@fafa/core/color';
+import type { SeatMap } from '@fafa/core/seats';
 import { localExpired } from './offline-store';
 
 /**
@@ -40,6 +41,8 @@ export interface StationPack {
   look: PublicLook;
   syncKey: string;
   roster: StationRow[];
+  /** 座位圖；主辦還沒開給賓客看、或是舊的資料包就沒有 */
+  seats?: SeatMap | null;
   /** [短編號, 報到時間（epoch 秒）] */
   here: [number, number][];
 }

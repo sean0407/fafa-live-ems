@@ -1,8 +1,11 @@
 import { reportAsStation } from './report';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CATEGORY_LABELS, type Category } from '@fafa/core';
 import type { PublicLook } from '@fafa/core/color';
 import { PRIVACY_NOTICE } from '@fafa/core/keep';
+import { seatOf, type SeatMap } from '@fafa/core/seats';
+import { seatMapWith } from '@fafa/ui/seat-map';
+import '@fafa/ui/seat-map.css';
 import { Qr } from './Qr';
 import { Scanner } from './Scanner';
 import { applyStationLook } from './station-theme';
@@ -19,7 +22,12 @@ interface State {
   event: { id: string; code: string; name: string; status: string; opensAt: string | null };
   counts: Counts;
   look: PublicLook;
+  /** 座位圖；主辦還沒開給賓客看就是 null */
+  seats?: SeatMap | null;
 }
+const SeatMapView = seatMapWith(createElement);
+/** 結果卡上的座位圖：每一個分頁都用同一份 */
+const Seats = createContext<{ map: SeatMap; image: string | null } | null>(null);
 type Tab = 'scan' | 'search' | 'qr' | 'walkin' | 'claim';
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -451,7 +459,10 @@ function Desk({ door, setDoor, token, eventCode, onRevoked, onLogout, onStored, 
     event: { id: off.local.pack.event.id, code: off.local.pack.event.code, name: off.local.pack.event.name, status: off.local.pack.event.status, opensAt: off.local.pack.event.opensAt },
     counts: off.counts ?? { checkedIn: 0, total: 0 },
     look: off.local.pack.look,
+    seats: off.local.pack.seats ?? null,
   } : null);
+  const seatMap = view?.seats ?? null, seatImage = view?.look.seatmap ?? null;
+  const seats = useMemo(() => (seatMap ? { map: seatMap, image: seatImage } : null), [seatMap, seatImage]);
   // 離線備援面板：平常收起來；有上傳問題或錯誤時自動打開
   // 有要注意的事（新的上傳問題、錯誤、名單過期、瀏覽器不保證保存）就自動打開一次；之後操作者可以自己收起來
   const [offOpen, setOffOpen] = useState(false);
@@ -502,6 +513,7 @@ function Desk({ door, setDoor, token, eventCode, onRevoked, onLogout, onStored, 
   const over = gate === 'over';
   const counts = local && off.counts ? off.counts : view.counts;
   return (
+    <Seats.Provider value={seats}>
     <main className="page station stack">
       <header className="look-band station-header" data-testid="station-header">
         {/* 沒有網路又沒快取到時載不下來：整個收起來，不留破圖 */}
@@ -577,6 +589,7 @@ function Desk({ door, setDoor, token, eventCode, onRevoked, onLogout, onStored, 
       )}
       <LogoutFoot pending={off.pending} onLogout={onLogout} />
     </main>
+    </Seats.Provider>
   );
 }
 
@@ -601,6 +614,10 @@ function LogoutFoot({ pending, onLogout }: { pending: number; onLogout: () => vo
 /** 整張大卡片：綠色成功、黃色已報到過、紅色查無此人或沒完成（另外有符號，不只靠顏色）。 */
 function ResultCard({ result }: { result: Result }) {
   const a = result.attendee;
+  const seats = useContext(Seats);
+  // 要帶位的時候才畫：剛報到、或已經報到過又來問
+  const guide = a && seats && (result.kind === 'ok' || result.kind === 'duplicate') ? seats : null;
+  const mine = guide ? seatOf(guide.map, a!.table) : -1;
   return (
     <section className="result" data-kind={result.kind} data-testid="result" role="status" aria-live="assertive">
       <strong className="result-title"><span className="result-mark" aria-hidden="true">{MARKS[result.kind]}</span>{TITLES[result.kind]}</strong>
@@ -617,6 +634,8 @@ function ResultCard({ result }: { result: Result }) {
       {a?.note && <span className="result-note">備註：{a.note}</span>}
       {result.offline && <span className="result-note" data-testid="result-offline">記在這台裝置上，網路恢復後自動上傳。</span>}
       {result.kind === 'duplicate' && result.at && <span>先前在 {time(result.at)} 報到{result.station ? `（${result.station}）` : ''}，不用再報到。</span>}
+      {guide && mine < 0 && <span className="result-note" data-testid="result-no-seat">{a!.table ? '座位圖上找不到這一桌，請問主辦。' : '名單上沒有桌次，請問主辦。'}</span>}
+      {guide && mine >= 0 && <div className="result-map" data-testid="result-map"><SeatMapView map={guide.map} mine={mine} image={guide.image} label={`座位圖，亮起的是${a!.table}`} /></div>}
       {result.kind === 'not_found' && <span>這個 QR 無效，或已經重新產生。可以改用「搜尋」找人。</span>}
       {result.kind === 'not_open' && <span>主辦開放報到後才能受理。</span>}
       {result.kind === 'error' && <span>{result.message}</span>}

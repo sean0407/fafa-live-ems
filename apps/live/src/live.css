@@ -68,6 +68,7 @@
 .result-seat { font-size: 22px; }
 .result-seat strong { font-size: 28px; }
 .result-note { font-weight: 600; }
+.result-map { max-width: 520px; padding: 8px; border-radius: var(--radius); background: #fff; color: #1b1a17; --seat-ink: #1b1a17; --seat-card: #fff; }
 .qr-big { width: min(260px, 100%); height: auto; aspect-ratio: 1; }
 
 /* 控台的報到看板 */
