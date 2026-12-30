@@ -244,8 +244,8 @@ test('問答頒獎：舞台切各桌平均再切回，結束後頒給前 2 名�
   // 重新整理後設定區會自己跟到今晚流程的下一項，不一定停在「問答」：流程讀好之後再換過去
   await expect(async () => {
     await openTab(consolePage, 'quiz');
-    await qc.getByTestId('quiz-award-open').click({ timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
+    await qc.getByTestId('quiz-award-open').click({ timeout: 15_000 }); // 雲端主機沒有顯示卡，三個立體畫面一起畫時一張要一秒多，給它時間站穩
+  }).toPass({ timeout: 90_000 });
   const labels = await panel.getByTestId('quiz-award-game').locator('option').allTextContents();
   expect(labels).toHaveLength(2);
   for (const label of labels) expect(label).toMatch(/^頒獎題（.*\d{2}:\d{2} 開始）$/);
