@@ -5,7 +5,7 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, open
 // T02d：控台與報到站整頁跟著活動的主題（design/theme-spec.md 第 1 節）。
 // 設 SHOTS=資料夾 會把截圖存下來（控台 1280 與 375、報到站 320 與 375），存完要逐張看過。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable'] as const;
+const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable', 'blank'] as const;
 type Theme = (typeof THEMES)[number];
 const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱' };
 /** 控台與報到站（tool）的底色 */

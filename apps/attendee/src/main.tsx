@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientMessage, QuizResult, QuizView, Scene } from '@fafa/protocol';
 import { connectRoom, ElsewhereError, FatalConnectError, shardUrl, tokenAttendee, type ConnectionStatus } from '@fafa/protocol/client';
 import { normalizeTheme, type PublicLook } from '@fafa/core/color';
-import { showVars } from '@fafa/core/theme';
+import { showVars, themeMark } from '@fafa/core/theme';
 import { PRIVACY_NOTICE } from '@fafa/core/keep';
 import { prizeSource } from '@fafa/core/winner';
 import { retryDelayMs } from './retry';
@@ -393,7 +393,7 @@ function SelfCheckin({ notice, onDone }: { notice: string; onDone: (code: string
     : info.mode === 'dynamic' && !validPass() ? '請用手機的相機掃描現場大螢幕上的 QR 再報到（截圖或舊的 QR 不能用）。'
     : '';
   return (
-    <main class="page att" data-theme={normalizeTheme(info.look?.theme)} data-testid="attendee-page" style={lookVars(info.look)}>
+    <main class="page att" {...themeMark(info.look?.theme)} data-testid="attendee-page" style={lookVars(info.look)}>
       <Band look={info.look} eventName={info.eventName} title="報到" />
       {notice && <section class="card" role="status"><p style="margin:0">{notice}</p></section>}
       {blocked ? (
@@ -666,7 +666,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const theme = normalizeTheme(session.look?.theme);
   const table = session.you.table ?? '現場安排';
   return (
-    <main class="page att" data-theme={theme} data-view={pad ? 'answer' : 'home'} data-testid="attendee-page" style={lookVars(session.look)}>
+    <main class="page att" {...themeMark(theme)} data-view={pad ? 'answer' : 'home'} data-testid="attendee-page" style={lookVars(session.look)}>
       {pad ? <h1 class="sr">問答作答</h1> : <Band look={session.look} eventName={session.eventName} />}
       {offline && <p class="warn" role="status" data-testid="attendee-offline"><strong>現場改為離線進行，請看大螢幕。</strong>手機上的問答與中獎通知會在恢復連線後更新。</p>}
       {/* 作答的時候中獎卡收成最上面一條（點了才展開），下面整頁都是答案鈕 */}

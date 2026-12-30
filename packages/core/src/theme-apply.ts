@@ -1,5 +1,5 @@
 import { normalizeTheme, type SceneKind, type Theme } from './color.js';
-import { themeVars, type ThemeMode } from './theme.js';
+import { themeMark, themeVars, type ThemeMode } from './theme.js';
 
 // 把主題套到整個頁面，以及字型檔的規則（U129 選 a）。
 // 只給舞台、控台、報到站、後台用：參加者手機頁不載入這個檔（它只用 theme.ts 算顏色、一律系統字型）。
@@ -14,6 +14,7 @@ export const THEME_FONTS: Record<Theme, { cjk: string; stageOnly?: true; small: 
   newspaper: { cjk: '/fonts/fafa-serif-900.woff2', small: [] },
   broadcast: { cjk: '/fonts/fafa-sans-900.woff2', small: ['/fonts/fafa-condensed-600.woff2'] },
   ticket: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: ['/fonts/fafa-slab-800.woff2'] },
+  blank: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: ['/fonts/fafa-condensed-600.woff2'] },
 };
 /**
  * 這個主題會用到的字型檔（給離線資料先存起來；存著不等於會下載到畫面上）。
@@ -48,7 +49,8 @@ export interface ThemeRoot { dataset: Record<string, string | undefined>; style:
 export function applyTheme(root: ThemeRoot, themeInput: unknown, primary: string | null | undefined, mode: ThemeMode = 'tool'): void {
   const theme = normalizeTheme(themeInput);
   if (!THEME_FONTS[theme].stageOnly) claimedCjk = THEME_FONTS[theme].cjk;
-  root.dataset.theme = theme;
+  root.dataset.theme = themeMark(theme)['data-theme'];
+  if (theme === 'blank') root.dataset.blank = ''; else delete root.dataset.blank;
   root.dataset.mode = mode;
   root.dataset.fonts = 'web';
   for (const [name, value] of Object.entries(themeVars(theme, primary, mode))) root.style.setProperty(name, value);

@@ -5,7 +5,7 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, pain
 // T02：四種主題（圓桌 roundtable、號外 newspaper、轉播 broadcast、摸彩券 ticket）。切主題後舞台、參加者手機真的換。
 // 設 SHOTS=資料夾 會把截圖存下來（舞台 1920×1080 與 1280×720、手機 320 與 375），存完要逐張看過。
 
-const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable'] as const;
+const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable', 'blank'] as const;
 type Theme = (typeof THEMES)[number];
 const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱' };
 /** 每個主題整片的底色，與沒有自己選主色時的預設主色 */

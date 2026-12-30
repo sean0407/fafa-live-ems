@@ -41,7 +41,7 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
   return (
     <div className="stage-live" aria-hidden="true" data-testid={cue ? 'stage-cue' : 'stage-live'}>
       <StageView look={look.look} name={topName(view, look.name, texts, shownBoard?.rules ?? null, showsQr(qr))} settled={look.settled} loaded={look.loaded} scene={scene ?? 'standby'} view={view} offline={offline} show={show} flat={flat} light onGone={onGone} cover={clip && <video className="stage-rescue" data-on src={clip} muted autoPlay loop playsInline tabIndex={-1} data-testid="stage-live-clip" />} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={(view === 'welcome' || (view === 'quiz' && !team && quiz?.phase === 'lobby')) && showsQr(qr)}>
-        {view === 'draw' && draw && <StageDraw key={draw.phase === 'ready' ? `ready:${draw.prize.id}` : draw.id} draw={draw} display={display} cheer={texts.cheer} {...(cue ? { pool: '⋯' } : {})} />}
+        {view === 'draw' && draw && <StageDraw key={draw.phase === 'ready' ? `ready:${draw.prize.id}` : draw.id} draw={draw} display={display} cheer={texts.cheer} plain={look.look.theme === 'blank'} {...(cue ? { pool: '⋯' } : {})} />}
         {view === 'quiz' && (team ? <StageTeam view={team} theme={look.look.theme} /> : quiz && <StageQuiz view={quiz} skew={skew} theme={look.look.theme} qr={qr} />)}
         {view === 'standby' && <StageStandby name={scene === 'hold' ? HOLD.title : look.name} logo={look.look.logo} state={scene === 'hold' ? 'hold' : 'before'} texts={texts} place={layout.standby} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} title={texts.welcome} place={layout.welcome} logo={look.look.logo} />}

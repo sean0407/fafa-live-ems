@@ -36,7 +36,7 @@ export function PrizePreview({ look, eventName, prize, eligible }: { look: Look;
       : { phase: 'revealed', prize: p, count, id, seq: play.n, round: 1, winners: Array.from({ length: count }, (_, i) => ({ id: `w${i}`, n: who(i).name, d: who(i).department })) };
   return (
     <div className="pv" data-testid="prize-preview" data-phase={play.phase}>
-      <StageBox className="pv-stage" look={look} eventName={eventName} tab="抽獎" view="draw" label="大螢幕預覽"><StageDraw draw={draw} display={look.winner} pool={eligible === null ? '—' : undefined} /></StageBox>
+      <StageBox className="pv-stage" look={look} eventName={eventName} tab="抽獎" view="draw" label="大螢幕預覽"><StageDraw draw={draw} plain={look.theme === 'blank'} display={look.winner} pool={eligible === null ? '—' : undefined} /></StageBox>
       <div className="row">
         <button type="button" disabled={play.phase === 'spinning'} onClick={() => setPlay((s) => ({ n: s.n + 1, phase: 'spinning' }))}>{play.phase === 'ready' ? '試轉一次' : play.phase === 'spinning' ? '轉動中…' : '再轉一次'}</button>
         <span className="muted">示意，名字是虛構的</span>

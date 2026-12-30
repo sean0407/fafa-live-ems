@@ -236,7 +236,7 @@ const REALTIME: Record<string, string> = {
   'GET /ws/a/:eventId/:shard': '參加者只能連憑證指定的分片',
 };
 // 路徑參數要填甲公司的哪一筆資料。出現沒列過的參數名稱時測試會失敗，逼新路徑補上。
-const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
+const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', view: 'draw', introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
 const paramOverride = (): Record<string, Record<string, string>> => ({
   'DELETE /api/invites/:id': { id: a.inviteId },
   'POST /api/invites/:id/accept': { id: a.inviteId },
@@ -279,7 +279,7 @@ const QUERY: Record<string, string> = {
   'GET /api/events/:id/cards': `?by=table&key=${encodeURIComponent('第 1 桌')}`,
 };
 // 內容不是 JSON 的路徑（上傳圖片）：送一張真的圖
-const RAW: Record<string, Uint8Array> = { 'PUT /api/events/:id/assets/logo': solidPng([1, 2, 3]), 'PUT /api/events/:id/assets/seatmap': solidPng([1, 2, 3]), 'PUT /api/events/:id/prizes/:prizeId/image': solidPng([1, 2, 3]), 'PUT /api/events/:id/questions/:questionId/image': solidPng([1, 2, 3]) };
+const RAW: Record<string, Uint8Array> = { 'PUT /api/events/:id/assets/logo': solidPng([1, 2, 3]), 'PUT /api/events/:id/assets/seatmap': solidPng([1, 2, 3]), 'PUT /api/events/:id/backgrounds/:view': solidPng([1, 2, 3]), 'PUT /api/events/:id/prizes/:prizeId/image': solidPng([1, 2, 3]), 'PUT /api/events/:id/questions/:questionId/image': solidPng([1, 2, 3]) };
 const backgroundForm = () => {
   const form = new FormData();
   form.set('bg', new Blob([solidPng([1, 2, 3])]), 'bg.png');

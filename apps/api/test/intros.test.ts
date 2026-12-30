@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ASSET_MAX_BYTES, INTRO_LIMIT, INTRO_MAX, secretFromString, signRoomToken } from '@fafa/core';
+import { INTRO_PHOTO_MAX_BYTES, INTRO_LIMIT, INTRO_MAX, secretFromString, signRoomToken } from '@fafa/core';
 import type { StageIntro } from '@fafa/protocol';
 import { call, holdControl, imaged, room, TEST_DEVICE } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
@@ -114,7 +114,7 @@ describe('後台：出場頁', () => {
       expect([res.status, res.json.code], JSON.stringify(v)).toEqual([400, 'bad_intro']);
     }
     const text = (s: string) => new TextEncoder().encode(s);
-    const big = new Uint8Array(ASSET_MAX_BYTES.bg + 1); big.set(RED);
+    const big = new Uint8Array(INTRO_PHOTO_MAX_BYTES + 1); big.set(RED);
     for (const [photo, status, code] of [[text('<svg xmlns="http://www.w3.org/2000/svg"/>'), 400, 'bad_asset'], [new Uint8Array(0), 400, 'bad_asset'], [big, 413, 'too_large']] as const) {
       const res = await add(ev.id, { name: '甲', photo });
       expect([res.status, res.json.code]).toEqual([status, code]);

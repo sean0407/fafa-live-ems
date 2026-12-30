@@ -1,4 +1,4 @@
-import type { Theme } from '@fafa/core';
+import { themeMark, type Theme } from '@fafa/core';
 
 const PX = 40;
 const WEIGHT = 900;
@@ -16,7 +16,7 @@ export interface FontCheck {
 function headStack(theme: Theme): string[] {
   const box = document.createElement('div');
   box.className = 'stage-frame';
-  box.setAttribute('data-theme', theme);
+  box.setAttribute('data-theme', themeMark(theme)['data-theme']);
   box.setAttribute('aria-hidden', 'true');
   box.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden';
   const span = document.createElement('span');

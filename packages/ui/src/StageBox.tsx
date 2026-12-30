@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { photoStyle, showVars } from '@fafa/core/theme';
+import { onPhoto, photoStyle, showVars, themeMark } from '@fafa/core/theme';
 import { claimWebFont } from '@fafa/core/theme-apply';
 import type { Look } from '@fafa/core/color';
 import { titleSize } from '@fafa/core/color';
@@ -20,7 +20,7 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
   /** system：不為了預覽多抓字型檔 */ fonts?: 'web' | 'system'; className?: string; children: ReactNode;
 }) {
   return (
-    <div className={`stage-frame ${className}`} role="img" aria-label={label} data-theme={look.theme} data-fonts={fonts ?? (claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={look.bg ? '' : undefined}
+    <div className={`stage-frame ${className}`} role="img" aria-label={label} {...themeMark(look.theme)} data-fonts={fonts ?? (claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={onPhoto(look) ? '' : undefined}
       style={{ ...lookStyle(look), ...photoStyle(look) }}>
       {view === 'standby' ? children : (
         <div className="stage-sheet">

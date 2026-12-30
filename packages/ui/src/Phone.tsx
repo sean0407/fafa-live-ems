@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { blendsIn, isLongOption, optionLook } from '@fafa/core/quiz-look';
-import { showVars } from '@fafa/core/theme';
+import { showVars, themeMark } from '@fafa/core/theme';
 import { lookStyle, type BoxLook } from './StageBox';
 
 // 參加者手機的預覽：後台與官網共用，樣式和參加者手機頁同一份（phone.css）。
@@ -8,7 +8,7 @@ import { lookStyle, type BoxLook } from './StageBox';
 /** 手機框。label 有給：整個當成一張圖給報讀軟體（裡面不能操作）；沒給：裡面的按鈕是真的。 */
 export function PhoneBox({ look, label, testid, className = '', data, children }: { look: BoxLook; label?: string; testid?: string; className?: string; data?: Record<string, string>; children: ReactNode }) {
   return (
-    <div className={`look-phone att ${className}`} {...(label ? { role: 'img', 'aria-label': label } : {})} data-testid={testid} {...data} data-theme={look.theme} data-fonts="system"
+    <div className={`look-phone att ${className}`} {...(label ? { role: 'img', 'aria-label': label } : {})} data-testid={testid} {...data} {...themeMark(look.theme)} data-fonts="system"
       style={{ ...lookStyle(look), ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) }}>{children}</div>
   );
 }

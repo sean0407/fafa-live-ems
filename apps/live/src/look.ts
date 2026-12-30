@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
-import { photoStyle, popColor, showVars } from '@fafa/core/theme';
+import { bgOf, BG_VIEWS, buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
+import { photoStyle, popColor, showVars, themeMark } from '@fafa/core/theme';
 import { getLocal } from './offline-store';
 import { lookRetryMs } from '@fafa/ui/stage-fit';
 
@@ -28,7 +28,7 @@ export function readRememberedLook(eventId: string, raw: string | null): { name:
     const hash = (url: unknown) => (typeof url === 'string' ? /-([0-9a-f]{16})$/.exec(url)?.[1] : undefined);
     const look = publicLook(buildLook(eventId, {
       theme: v.look.theme, flat: v.look.scene === null, shade: v.look.shade, primary: v.look.custom === false ? null : v.look.primary, trial: v.look.trial, rehearsal: v.look.rehearsal, winner: v.look.winner, rules: v.look.rules, claim: v.look.claim, texts: v.look.texts, layout: v.look.layout,
-      assets: { logo: hash(v.look.logo), bg: hash(v.look.bg), bg_small: hash(v.look.bgSmall), seatmap: hash(v.look.seatmap ?? null) },
+      assets: { logo: hash(v.look.logo), bg: hash(v.look.bg), bg_small: hash(v.look.bgSmall), seatmap: hash(v.look.seatmap ?? null), ...Object.fromEntries(BG_VIEWS.map((k) => [`bg_${k}`, hash((v.look?.bgs as Record<string, unknown> | undefined)?.[k])])) },
     }));
     return { name: v.name.slice(0, 100), look };
   } catch {
@@ -99,13 +99,13 @@ export function useEventLook(eventId: string): EventLook {
 }
 
 /** 舞台畫框的顏色：主題加主辦主色算出來的整組變數（對比都檢查過），以及背景圖。 */
-export function lookStyle(look: PublicLook, withBackground: boolean): CSSProperties {
+export function lookStyle(look: PublicLook, withBackground: boolean, view = ''): CSSProperties {
   return {
     ...showVars(look.theme, look.primary),
     ...(look.scene ? { '--pop': popColor(look.theme, look.primary) } : {}),
     '--primary': look.primary,
     '--primary-text': look.onPrimary,
-    ...(withBackground ? photoStyle(look, look.scene !== null) : {}),
+    ...(withBackground ? photoStyle({ ...look, bg: bgOf(look, view) }, look.scene !== null) : {}),
   } as CSSProperties;
 }
 
@@ -113,6 +113,6 @@ export function lookStyle(look: PublicLook, withBackground: boolean): CSSPropert
  * 畫框上標示用哪個主題、字型用主題自己的還是系統的。
  * 舞台一次只有一個主題，瀏覽器只會抓用到的那個字型檔；還沒向伺服器確認主題之前先用系統字型。
  */
-export function themeAttrs(look: PublicLook, settled: boolean): { 'data-theme': string; 'data-fonts': 'web' | 'system' } {
-  return { 'data-theme': normalizeTheme(look.theme), 'data-fonts': settled ? 'web' : 'system' };
+export function themeAttrs(look: PublicLook, settled: boolean): { 'data-theme': string; 'data-blank'?: ''; 'data-fonts': 'web' | 'system' } {
+  return { ...themeMark(look.theme), 'data-fonts': settled ? 'web' : 'system' };
 }

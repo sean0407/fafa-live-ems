@@ -16,6 +16,7 @@ export const OPTION_PALETTES: Record<Theme, readonly [string, string, string, st
   newspaper: ['#1c2f7a', '#c4381f', '#35b98a', '#f4c534'],
   broadcast: ['#213bac', '#e65131', '#19c37d', '#ffe45c'],
   ticket: ['#1c2f7a', '#c4381f', '#35b98a', '#f4c534'],
+  blank: ['#213bac', '#e65131', '#19c37d', '#ffe45c'],
 };
 export const DEFAULT_OPTION_THEME: Theme = DEFAULT_THEME;
 

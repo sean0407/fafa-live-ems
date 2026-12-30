@@ -9,7 +9,7 @@ import { expectMobileLayoutOk, paintsColor, worstTextContrast } from './helpers'
 // 設 SHOTS=資料夾 會存截圖（320 與 375 寬），並排成總覽圖；存完要逐張看過。
 
 const SHOTS = process.env.SHOTS;
-const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket', 'blank'] as const;
 type Theme = (typeof THEMES)[number];
 const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f' };
 const CODE = 'mockevt01';

@@ -1,4 +1,4 @@
-import { ASSET_MAX_BYTES, imageSize, PRIZE_IMAGE_MAX_BYTES } from '@fafa/core';
+import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, imageSize, INTRO_PHOTO_MAX_BYTES, PRIZE_IMAGE_MAX_BYTES } from '@fafa/core';
 
 // 上傳前在瀏覽器把圖片縮小、重新存檔：檔案變小，也順便去掉照片裡夾帶的拍攝地點等資訊。
 
@@ -52,13 +52,13 @@ async function jpegUnder(source: ImageBitmap, startSide: number, limit: number):
   throw new ImageError('這張圖沒辦法縮到夠小，請換一張。');
 }
 
-/** 背景圖：大螢幕用的（最長邊 1920）與手機用的小圖（最長邊 720、60 KB 以內）。 */
+/** 背景圖：大螢幕用的（最長邊 3840，原圖比較小就不放大）與手機用的小圖（最長邊 720、60 KB 以內）。 */
 export async function makeBackground(file: File): Promise<{ bg: Blob; small: Blob }> {
   const source = await load(file);
   try {
     // 留一點餘裕，不要剛好卡在上限
     return {
-      bg: await jpegUnder(source, 1920, ASSET_MAX_BYTES.bg - 20 * 1024),
+      bg: await jpegUnder(source, ASSET_MAX_SIDE.bg, ASSET_MAX_BYTES.bg - 20 * 1024),
       small: await jpegUnder(source, 720, ASSET_MAX_BYTES.bg_small - 2 * 1024),
     };
   } finally {
@@ -66,21 +66,31 @@ export async function makeBackground(file: File): Promise<{ bg: Blob; small: Blo
   }
 }
 
-/** 舞台圖片：和背景圖的大圖一樣（最長邊 1920、存成 JPEG，壓到上限以內；透明的地方是白底）。 */
+/** 全螢幕圖片、空白主題各畫面的背景：和背景圖的大圖一樣（最長邊 3840、存成 JPEG，壓到上限以內；透明的地方是白底）。 */
 export async function makeStageImage(file: File): Promise<Blob> {
   const source = await load(file);
   try {
-    return await jpegUnder(source, 1920, ASSET_MAX_BYTES.bg - 20 * 1024);
+    return await jpegUnder(source, ASSET_MAX_SIDE.bg, ASSET_MAX_BYTES.bg - 20 * 1024);
   } finally {
     source.close();
   }
 }
 
-/** logo：存成 PNG（保留透明），最長邊 512，太大就再縮。 */
+/** 出場照片：最長邊 1920、存成 JPEG。 */
+export async function makePhoto(file: File): Promise<Blob> {
+  const source = await load(file);
+  try {
+    return await jpegUnder(source, 1920, INTRO_PHOTO_MAX_BYTES - 20 * 1024);
+  } finally {
+    source.close();
+  }
+}
+
+/** logo：存成 PNG（保留透明），最長邊 1024，太大就再縮。 */
 export async function makeLogo(file: File): Promise<Blob> {
   const source = await load(file);
   try {
-    for (let side = 512; side >= 64; side = Math.floor(side * 0.7)) {
+    for (let side = ASSET_MAX_SIDE.logo; side >= 64; side = Math.floor(side * 0.7)) {
       const blob = await encode(draw(source, side, null), 'image/png');
       if (blob.size <= ASSET_MAX_BYTES.logo - 4 * 1024) return blob;
     }

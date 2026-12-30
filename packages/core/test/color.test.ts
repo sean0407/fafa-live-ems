@@ -1,6 +1,6 @@
 import { DEFAULT_WINNER_DISPLAY } from '../src/winner';
 import { describe, expect, it } from 'vitest';
-import { buildLook, contrast, flatLook, lookColors, luminance, normalizeHex, readableOn, sniffImage, imageSize, titleSize, publicLook } from '../src/color';
+import { bgOf, buildLook, contrast, flatLook, lookColors, luminance, normalizeHex, readableOn, sniffImage, imageSize, titleSize, publicLook } from '../src/color';
 
 describe('主色上的文字顏色（AC-PLT-09）', () => {
   // 很淺、很深、很鮮豔，還有黑白都勉強的中間色
@@ -63,10 +63,22 @@ describe('給畫面的主視覺', () => {
   it('圖片網址帶雜湊；沒有的是 null；沒選主色用預設', () => {
     expect(buildLook(id, { primary: '#000080', trial: false, assets: { logo: '0123456789abcdef', bg_small: 'fedcba9876543210' } })).toEqual({
       theme: 'roundtable', scene: 'hall', flat: false, primary: '#000080', onPrimary: '#ffffff', custom: true, trial: false, rehearsal: false,
-      logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, shade: 60, seatmap: null,
+      logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, bgs: {}, shade: 60, seatmap: null,
       winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {},
     });
-    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', scene: 'hall', flat: false, primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 60, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {} });
+    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', scene: 'hall', flat: false, primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, bgs: {}, shade: 60, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {} });
+  });
+  it('空白主題：每個畫面可以有自己的背景，沒有的用共用那一張；手機不放背景圖；其他主題不看單獨的', () => {
+    const h = (c: string) => c.repeat(16), assets = { bg: h('a'), bg_small: h('b'), bg_draw: h('c'), bg_quiz: 'x' };
+    const blank = buildLook(id, { theme: 'blank', assets });
+    expect(blank).toMatchObject({ scene: null, bgSmall: null, bgs: { draw: `/api/look/${id}/bg_draw-${h('c')}` } });
+    expect(bgOf(blank, 'draw')).toBe(blank.bgs.draw);
+    expect(bgOf(blank, 'quiz')).toBe(blank.bg);
+    // 共用的拿掉了，單獨換的還在
+    expect(bgOf(buildLook(id, { theme: 'blank', assets: { bg_draw: h('c') } }), 'draw')).toBe(blank.bgs.draw);
+    const ticket = buildLook(id, { theme: 'ticket', assets });
+    expect(bgOf(ticket, 'draw')).toBe(ticket.bg);
+    expect(ticket.bgSmall).toContain('bg_small');
   });
   it('遮罩濃度：0 到 100 的整數，0 是最淡；沒設定或亂填當成預設 60', () => {
     for (const [v, n] of [[0, 0], [45, 45], [100, 100], [101, 60], [-1, 60], [2.5, 60], ['30', 60], [null, 60], [undefined, 60]] as const) expect(buildLook(id, { shade: v }).shade, String(v)).toBe(n);
@@ -148,7 +160,7 @@ describe('圖片尺寸與標題字級', () => {
   });
   it('公開給舞台與手機的主視覺不含後台才需要的欄位', () => {
     const full = buildLook('11111111-1111-4111-8111-111111111111', { primary: '#000080', assets: {}, trial: true });
-    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
+    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'bgs', 'claim', 'custom', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
     // 彩排的分身活動：只有明確是 true 才標示
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: true })).rehearsal).toBe(true);
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: 'yes' })).rehearsal).toBe(false);

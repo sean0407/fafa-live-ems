@@ -21,7 +21,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 
   already_owner: ['一個帳號只能擁有一個組織。要再開一個組織，請用另一個 Email 登入。', 409],
   bad_role: ['角色不正確，請重新整理後再選一次。', 400],
   bad_color: ['顏色格式不正確，請輸入 # 加 6 碼的色碼，例如 #0C5A47。', 400],
-  bad_theme: ['沒有這個主題，請從圓桌、號外、轉播、摸彩券選一種。', 400],
+  bad_theme: ['沒有這個主題，請從圓桌、號外、轉播、摸彩券、空白選一種。', 400],
   bad_winner_display: ['得獎者顯示方式不正確，請重新整理後再選一次。', 400],
   bad_draw_rules: [`抽獎規則最多 ${DRAW_RULES_MAX_LINES} 行、${DRAW_RULES_MAX_CHARS} 個字，請刪短一點。`, 400],
   bad_scene: ['立體場景只能選「開」或「關」，請重新整理後再選一次。', 400],

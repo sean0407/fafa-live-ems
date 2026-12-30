@@ -326,7 +326,7 @@ function AdminLook() {
   return (
     <span className="admin-look">
       <label className="side-label">外觀
-        <select value={theme} data-testid="admin-theme" onChange={(e) => { const t = normalizeTheme(e.target.value); setAdminTheme(t); setTheme(t); }}>
+        <select value={theme} data-testid="admin-theme" onChange={(e) => { setAdminTheme(normalizeTheme(e.target.value)); setTheme(adminTheme()); }}>
           {ADMIN_THEMES.map((t) => <option key={t} value={t}>{ADMIN_THEME_LABELS[t]}</option>)}
         </select>
       </label>

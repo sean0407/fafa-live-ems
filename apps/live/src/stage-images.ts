@@ -132,11 +132,11 @@ export function useImageLoad(url: string | null, photo = false): ImageLoad {
 }
 
 /** 先把每一張都抓下來放著，切換時馬上就有。 */
-export function usePreload(list: ImageList | null): void {
+export function usePreload(list: ImageList | null, more: string[] = []): void {
   const kept = useRef(new Map<string, HTMLImageElement>());
   useEffect(() => {
-    if (!list) return;
-    const urls = new Set([...list.images.map((i) => i.image), ...list.intros.flatMap((i) => i.photo ?? [])]);
+    if (!list && more.length === 0) return;
+    const urls = new Set([...more, ...(list?.images ?? []).map((i) => i.image), ...(list?.intros ?? []).flatMap((i) => i.photo ?? [])]);
     for (const url of kept.current.keys()) if (!urls.has(url)) kept.current.delete(url);
     for (const url of urls) {
       const have = kept.current.get(url);
@@ -146,5 +146,5 @@ export function usePreload(list: ImageList | null): void {
       img.src = url;
       kept.current.set(url, img);
     }
-  }, [list]);
+  }, [list, more.join(' ')]);
 }

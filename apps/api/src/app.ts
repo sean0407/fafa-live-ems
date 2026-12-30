@@ -4,7 +4,7 @@ import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
-  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_HERE, DEMO_INTROS, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
+  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, BG_VIEWS, buildLook, INTRO_PHOTO_MAX_BYTES, INTRO_PHOTO_MAX_SIDE, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_HERE, DEMO_INTROS, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
   maskName, normalizeHex, publicLook, INTRO_KINDS, INTRO_MAX, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
@@ -1342,7 +1342,7 @@ class RateLimited extends Error {}
 app.get('/api/look/:eventId/:file', async (c) => {
   const eventId = c.req.param('eventId');
   const file = c.req.param('file');
-  const m = /^(logo|bg|bg_small|seatmap)-([0-9a-f]{16})$/.exec(file);
+  const m = /^(logo|bg|bg_small|seatmap|bg_(?:standby|welcome|intro|draw|quiz|rules|winners))-([0-9a-f]{16})$/.exec(file);
   // 獎項、題目、舞台的圖片與出場頁的照片：種類-編號-指紋
   const pm = m ? null : /^(prize|question|stage|intro)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
   if (!UUID.test(eventId) || (!m && !pm)) return err('找不到這張圖，請重新整理。', 404);
@@ -2307,14 +2307,14 @@ orgScoped.put('/events/:id/look', async (c) => {
 });
 
 /** 檢查一張上傳的圖：大小、真的是圖片、尺寸合理。 */
-function checkImage(bytes: Uint8Array, kind: AssetKind): { type: string } | Response {
-  const max = ASSET_MAX_BYTES[kind];
+function checkImage(bytes: Uint8Array, kind: AssetKind | 'intro'): { type: string } | Response {
+  const max = kind === 'intro' ? INTRO_PHOTO_MAX_BYTES : ASSET_MAX_BYTES[kind], most = kind === 'intro' ? INTRO_PHOTO_MAX_SIDE : ASSET_MAX_SIDE[kind];
   if (bytes.length < 1) return err('沒有收到圖片，請重新選擇。', 400, 'bad_asset');
   if (bytes.length > max) return err(`圖片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`, 413, 'too_large');
   const type = sniffImage(bytes);
   const size = type && imageSize(bytes);
   if (!type || !size) return err('只能上傳 PNG、JPEG 或 WebP 圖片，請換一張。', 400, 'bad_asset');
-  if (Math.max(size.width, size.height) > ASSET_MAX_SIDE[kind]) return err(`圖片的尺寸太大了（最長邊上限 ${ASSET_MAX_SIDE[kind]} 像素），請縮小或換一張。`, 400, 'bad_asset');
+  if (Math.max(size.width, size.height) > most) return err(`圖片的尺寸太大了（最長邊上限 ${most} 像素），請縮小或換一張。`, 400, 'bad_asset');
   return { type };
 }
 
@@ -2363,16 +2363,35 @@ orgScoped.put('/events/:id/background', async (c) => {
   return c.json({ look });
 });
 
+/** 空白主題：單獨換一個畫面的背景（AC-CUS-10）。內容是圖片本身；瀏覽器已經先縮到上限以內。 */
+orgScoped.put('/events/:id/backgrounds/:view', async (c) => {
+  const id = c.req.param('id');
+  const view = BG_VIEWS.find((v) => v === c.req.param('view'));
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!view) return err('沒有這個畫面，請重新整理。', 404);
+  const max = ASSET_MAX_BYTES.bg;
+  const bytes = await readCapped(c, max, `圖片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`);
+  const checked = checkImage(bytes, 'bg');
+  if (checked instanceof Response) return checked;
+  const look = await withTx(c.env, dbCtx(c), async (q) => {
+    await q("select app.set_event_asset($1, $2, $3, decode($4, 'base64'))", [id, `bg_${view}`, checked.type, toBase64(bytes)]);
+    return lookOf(q, id);
+  });
+  assetCache.purge(`${id}/bg_${view}-`);
+  return c.json({ look });
+});
+
 orgScoped.delete('/events/:id/assets/:kind', async (c) => {
   const id = c.req.param('id');
   const kind = c.req.param('kind');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  if (kind !== 'logo' && kind !== 'bg' && kind !== 'seatmap') return err(RULE_ERRORS.bad_asset![0], 400, 'bad_asset');
+  if (kind !== 'logo' && kind !== 'bg' && kind !== 'seatmap' && !BG_VIEWS.some((v) => kind === `bg_${v}`)) return err(RULE_ERRORS.bad_asset![0], 400, 'bad_asset');
   const look = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.delete_event_asset($1, $2)', [id, kind]);
     return lookOf(q, id);
   });
-  assetCache.purge(`${id}/${kind}`);
+  assetCache.purge(`${id}/${kind}-`);
+  if (kind === 'bg') assetCache.purge(`${id}/bg_small-`);
   return c.json({ look });
 });
 
@@ -2469,7 +2488,7 @@ async function introList(q: Query, eventId: string) {
 interface IntroInput { kind: string; name: string; title: string; line: string; photo: 'keep' | 'none' | 'set'; type: string | null; bytes: string | null }
 /** 出場頁的表單：kind、name、title、line；photo 是圖片檔（換照片）、「none」（拿掉照片），沒帶就是不動。瀏覽器已經先把照片縮到上限以內。 */
 async function introInput(c: Context): Promise<IntroInput | Response> {
-  const max = ASSET_MAX_BYTES.bg;
+  const max = INTRO_PHOTO_MAX_BYTES;
   const raw = await readCapped(c, max + 8 * 1024, `照片太大了（上限 ${Math.round(max / 1024)} KB），請縮小或換一張。`);
   const form = await new Response(raw, { headers: { 'content-type': c.req.header('content-type') ?? '' } }).formData().catch(() => null);
   const text = (k: string) => { const v: unknown = form?.get(k); return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : ''; };
@@ -2480,7 +2499,7 @@ async function introInput(c: Context): Promise<IntroInput | Response> {
   const part: unknown = form?.get('photo');
   if (!(part instanceof Blob)) return { kind, name, title, line, photo: part === 'none' ? 'none' : 'keep', type: null, bytes: null };
   const bytes = new Uint8Array(await part.arrayBuffer());
-  const checked = checkImage(bytes, 'bg');
+  const checked = checkImage(bytes, 'intro');
   if (checked instanceof Response) return checked;
   return { kind, name, title, line, photo: 'set', type: checked.type, bytes: toBase64(bytes) };
 }

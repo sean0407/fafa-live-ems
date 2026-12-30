@@ -91,7 +91,7 @@ const freeIntro = (over: Parameters<typeof intro>[0], photo: string | null = nul
   const was = intro(over, photo);
   return { ...was, layout: { intro: LAYOUT_START.intro }, node: (look) => <StageIntro intro={was.i!} photo={photo} place={LAYOUT_START.intro} logo={look.logo} /> };
 };
-const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: () => <StageDraw draw={d} display={display} /> });
+const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: (look) => <StageDraw draw={d} display={display} plain={look.theme === 'blank'} /> });
 /** 又長又像的名字（前幾個字都一樣），混一些短的；伺服器給到 40 個字 */
 const LONG_NAMES = [(i: number) => `歐陽菲菲菲菲・Alexandria Wellington 三世${i}`, (i: number) => `Christopher Bartholomew Montgomery ${i}`, (i: number) => `歐陽上官諸葛司馬${i}號`, (i: number) => person(i).n, (i: number) => `瓦歷斯・諾幹・${GIVEN[i % GIVEN.length]}`];
 const LONG_DEPTS = ['研發部', '亞太區企業客戶暨策略夥伴發展事業群第二處', '業務一部', 'Global Strategic Partnership & Business Development', '財務部'];

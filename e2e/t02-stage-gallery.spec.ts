@@ -10,7 +10,7 @@ import { measure } from './stage-measure';
 // 修的是設計盤點的 #5（姓名下緣被切）、#6（只抽一位時姓名太小）、#7（主色整片底的對比、淡掉的選項）、#9（標示太搶眼）。
 // SHOTS=<資料夾> 時存截圖：每個主題的總覽（一頁排很多個畫面）與重點畫面的原尺寸。
 
-const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
+const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket', 'blank'] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
 const STATES = [
   'own-standby', 'own-welcome', 'own-welcome-qr', 'own-rules', 'own-winners', 'own-cheer', 'own-cheer-1', 'own-cheer-redraw',

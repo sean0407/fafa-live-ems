@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { INTRO_KINDS, INTRO_MAX, type IntroKind } from '@fafa/core';
 import type { StageIntro as Intro } from '@fafa/protocol';
-import { IMAGE_ACCEPT, makeStageImage } from './image';
+import { IMAGE_ACCEPT, makePhoto } from './image';
 import { whilePressed } from './pending';
 import { INTRO_LABELS } from './StageIntro';
 
@@ -50,7 +50,7 @@ export function IntroForm({ start, latest, save, cancel, onDirty, onBusy, previe
   const pick = (file: File | undefined) => {
     if (!file) return;
     void run(async () => {
-      const blob = await makeStageImage(file).catch((e) => { clearPhoto(); throw e; });
+      const blob = await makePhoto(file).catch((e) => { clearPhoto(); throw e; });
       setDraft((d) => ({ ...d, photo: URL.createObjectURL(blob), file: blob }));
     });
   };

@@ -3,7 +3,7 @@ import type { ViewLayout } from '@fafa/core/stage-layout';
 import { topName } from '@fafa/ui/stage-rules';
 import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
 import { HOLD, RescueControls, RescuePlayer } from './Rescue';
-import { scenePhoto } from '@fafa/core/theme';
+import { onPhoto, scenePhoto } from '@fafa/core/theme';
 import { ClipControls, ClipPlayer } from './Clips';
 import { useLocalMedia } from './local-media';
 import { SongControls } from './Songs';
@@ -269,7 +269,8 @@ export function Stage({ eventId }: { eventId: string }) {
   const want = useRef<{ ref: string; since: number } | null>(null);
   if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
   const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
-  usePreload(images);
+  // 空白主題每個畫面的背景先抓好，換畫面時不會閃一下
+  usePreload(images, look.theme === 'blank' ? Object.values(look.bgs) : []);
   const page = asked === 'intro' ? introNow(want.current, images, following ? local.intro : null) : undefined;
   const load = useImageLoad(asked === 'intro' ? page?.photo ?? null : ref ? stageImageUrl(eventId, ref) : null, asked === 'intro');
   const last = useRef<Shown>({ scene: 'standby', image: null });
@@ -327,7 +328,7 @@ export function Stage({ eventId }: { eventId: string }) {
           onState={(state) => setClipAt((was) => (state ? { id: c.id, state } : was?.id === c.id ? null : was))} />)}
       </>}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
-        {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} cheer={texts.cheer} />}
+        {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} cheer={texts.cheer} plain={look.theme === 'blank'} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} qr={qr} />}
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} texts={texts} place={layout.standby} />}
@@ -371,8 +372,8 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
   const live = kind && painted && show && show.view !== 'rest' ? kind : null;
   const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : view === 'intro' ? '出場' : null;
   return (
-    <div className="stage-frame" {...themeAttrs(look, settled)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined} data-scene={scene} data-view={view} data-bg={look.bg && !dark ? '' : undefined} data-testid="stage-scene"
-      data-offline={offline} {...attrs} style={lookStyle(look, !dark)}>
+    <div className="stage-frame" {...themeAttrs(look, settled)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined} data-scene={scene} data-view={view} data-bg={onPhoto(look) && !dark ? '' : undefined} data-testid="stage-scene"
+      data-offline={offline} {...attrs} style={lookStyle(look, !dark, scene === 'hold' ? 'standby' : view)}>
       <StageDefs />
       {/* 標示放在紙的外面：全黑的時候也在 */}
       <div className="stage-marks">

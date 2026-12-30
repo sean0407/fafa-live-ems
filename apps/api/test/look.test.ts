@@ -1,7 +1,7 @@
 import { LAYOUT_START } from '@fafa/core';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, signPersonalCode } from '@fafa/core';
+import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, BG_VIEWS, signPersonalCode } from '@fafa/core';
 import { solidPng } from './png';
 import { call, limiter, masks } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
@@ -21,7 +21,7 @@ async function makeEvent(name = '主視覺測試'): Promise<{ id: string; code: 
   const res = await api('POST', '/api/events', { body: { name, date: '2027-01-22' } });
   return res.json.event as { id: string; code: string };
 }
-type LookJson = { theme: string; scene: string | null; primary: string; onPrimary: string; custom?: boolean; trial: boolean; logo: string | null; bg: string | null; bgSmall: string | null; seatmap: string | null };
+type LookJson = { theme: string; scene: string | null; primary: string; onPrimary: string; custom?: boolean; trial: boolean; logo: string | null; bg: string | null; bgSmall: string | null; bgs?: Record<string, string>; seatmap: string | null };
 const GREEN = solidPng([0, 200, 0]);
 /** 一次送大圖和手機用的小圖（和後台的做法一樣）。 */
 const putBackground = (eventId: string, bg: Uint8Array | null, small: Uint8Array | null, as: Record<string, unknown> = {}) => {
@@ -48,7 +48,7 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 60, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null, texts: {}, layout: {} } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, bgs: {}, shade: 60, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null, texts: {}, layout: {} } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
@@ -137,6 +137,34 @@ describe('logo 與背景圖', () => {
     expect((await putBackground(ev.id, BLUE, sized(ASSET_MAX_BYTES.bg_small + 1))).status).toBe(413);
     expect((await putBackground(ev.id, sized(ASSET_MAX_BYTES.bg + 1), BLUE)).status).toBe(413);
     expect(await admin('select kind, content_type from event_assets where event_id = $1', [ev.id])).toEqual([{ kind: 'logo', content_type: 'image/png' }]);
+  });
+
+  it('空白主題：每個畫面單獨換背景；拿掉共用的不影響；複製活動帶得走；別家公司、結束的活動都不行', async () => {
+    const ev = await makeEvent();
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'blank' } })).json.look).toMatchObject({ theme: 'blank', scene: null, primary: '#2a5fe8', bgs: {} });
+    const put = (view: string, raw: Uint8Array, as: Record<string, unknown> = {}) => api('PUT', `/api/events/${ev.id}/backgrounds/${view}`, { raw, ...as });
+    await putBackground(ev.id, RED, BLUE);
+    for (const v of BG_VIEWS) expect((await put(v, sized(ASSET_MAX_BYTES.bg))).status, v).toBe(200);
+    const drawn = (await put('draw', GREEN)).json.look as LookJson;
+    expect(Object.keys(drawn.bgs!).sort()).toEqual([...BG_VIEWS].sort());
+    expect(Buffer.compare(Buffer.from((await call('GET', drawn.bgs!.draw!)).bytes), Buffer.from(GREEN))).toBe(0);
+    // 不認得的畫面、太大、不是圖片
+    expect((await put('small', GREEN)).status).toBe(404);
+    expect((await put('nope', GREEN)).status).toBe(404);
+    expect((await put('draw', sized(ASSET_MAX_BYTES.bg + 1))).status).toBe(413);
+    expect((await put('draw', new TextEncoder().encode('<svg></svg>'))).status).toBe(400);
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query("select app.set_event_asset($1, 'bg_nope', 'image/png', $2)", [ev.id, Buffer.from(GREEN)]))).rejects.toThrow('fafa:bad_asset');
+    expect((await call('PUT', `/api/events/${ev.id}/backgrounds/draw`, { user: other.user, org: other.orgId, raw: RED })).status).toBe(404);
+    // 拿掉共用的：單獨換的還在；單獨的也能拿掉，舊網址馬上讀不到
+    const rest = (await api('DELETE', `/api/events/${ev.id}/assets/bg`)).json.look as LookJson;
+    expect([rest.bg, rest.bgs!.draw]).toEqual([null, drawn.bgs!.draw]);
+    expect((await api('DELETE', `/api/events/${ev.id}/assets/bg_small`)).status).toBe(400);
+    const copyId = ((await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '空白複製', date: '2028-01-20' } })).json.event as { id: string }).id;
+    expect((await lookOf(copyId)).look).toMatchObject({ theme: 'blank', bgs: { draw: drawn.bgs!.draw!.replace(ev.id, copyId) } });
+    expect(((await api('DELETE', `/api/events/${ev.id}/assets/bg_draw`)).json.look as LookJson).bgs).not.toHaveProperty('draw');
+    expect((await call('GET', drawn.bgs!.draw!)).status).toBe(404);
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    expect((await put('draw', GREEN)).status).toBe(409);
   });
 
   it('尺寸太大的圖不收（檔案小、解開卻很大的圖會拖垮手機）；讀不出尺寸的也不收', async () => {
@@ -319,7 +347,7 @@ describe('主題（T02a）', () => {
     expect(await themeOf(ev.id)).toEqual([{ theme: 'newspaper', primary_color: null }]);
   });
 
-  it('不是這四種的主題一律不收，也不會存進去；跟主色一起送時，其中一個不行就都不改', async () => {
+  it('不是這五種的主題一律不收，也不會存進去；跟主色一起送時，其中一個不行就都不改', async () => {
     const ev = await makeEvent();
     for (const theme of ['Ticket', 'festive', '', ' ticket', 'newspaper;drop', 3, null, {}, ['ticket'], true]) {
       const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { theme } });

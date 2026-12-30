@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildLook, contrast, DEFAULT_THEME, lookColors, normalizeHex, normalizeTheme, publicLook, THEME_PRIMARY, THEMES } from '../src/color';
-import { MIN_TEXT_CONTRAST, photoStyle, photoVars, popColor, scenePhoto, worstOver, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
+import { blankContrast, blankShadeFor, MIN_TEXT_CONTRAST, photoStyle, photoVars, popColor, scenePhoto, worstOver, showVars, themeTextPairs, themeVars, type ThemeMode } from '../src/theme';
 import { applyTheme, claimWebFont, resetWebFontClaim, THEME_FONTS, themeFontUrls } from '../src/theme-apply';
 import { OPTION_PALETTES, optionLook } from '../src/quiz-look';
 
@@ -11,7 +11,7 @@ const EXTREME = ['#ffffff', '#000000', '#ffff00', '#00ff00', '#ff0000', '#0000ff
 
 describe('主題名稱', () => {
   it('四種主題，預設圓桌；不認得的值（舊資料、亂填）一律當圓桌', () => {
-    expect([...THEMES]).toEqual(['roundtable', 'newspaper', 'broadcast', 'ticket']);
+    expect([...THEMES]).toEqual(['roundtable', 'newspaper', 'broadcast', 'ticket', 'blank']);
     expect(DEFAULT_THEME).toBe('roundtable');
     for (const t of THEMES) expect(normalizeTheme(t)).toBe(t);
     for (const bad of [undefined, null, '', 'Ticket', 'festive', 'newspaper ', 3, {}, ['ticket'], 'constructor', '__proto__']) expect(normalizeTheme(bad), String(bad)).toBe('roundtable');
@@ -63,8 +63,8 @@ describe('每種主題的文字對比（AC-PLT-09、AC-UXD-03）', () => {
 
     it(`${theme}：主色色塊跟底色太接近時加邊線，分得開時不加`, () => {
       // 色塊放在哪個底上：圓桌是粉紅地板、號外是紙、轉播是黑底、摸彩券是米色票
-      const near = { roundtable: '#f9b9c6', newspaper: '#f2ede1', broadcast: '#0d0f13', ticket: '#f6efdd' }[theme];
-      const far = { roundtable: '#d9232e', newspaper: '#123e9c', broadcast: '#ffd60a', ticket: '#0c5a47' }[theme];
+      const near = { roundtable: '#f9b9c6', newspaper: '#f2ede1', broadcast: '#0d0f13', ticket: '#f6efdd', blank: '#0a0c12' }[theme];
+      const far = { roundtable: '#d9232e', newspaper: '#123e9c', broadcast: '#ffd60a', ticket: '#0c5a47', blank: '#ffd60a' }[theme];
       expect(themeVars(theme, near)['--brand-edge']).not.toBe('transparent');
       expect(themeVars(theme, far)['--brand-edge']).toBe('transparent');
     });
@@ -191,7 +191,7 @@ describe('字型檔（U129 選 a）', () => {
 
   it('每個主題剛好一個中文字型檔（控台會存起來，離線時舞台也有）；圓桌與摸彩券的只給舞台用', () => {
     for (const theme of THEMES) expect(themeFontUrls(theme).filter((u) => /serif-900|sans-900/.test(u)), theme).toEqual([THEME_FONTS[theme].cjk]);
-    expect(THEMES.filter((t) => THEME_FONTS[t].stageOnly)).toEqual(['roundtable', 'ticket']);
+    expect(THEMES.filter((t) => THEME_FONTS[t].stageOnly)).toEqual(['roundtable', 'ticket', 'blank']);
     expect(themeFontUrls('nope')).toEqual(themeFontUrls('roundtable'));
   });
 });
@@ -199,7 +199,7 @@ describe('字型檔（U129 選 a）', () => {
 describe('背景圖上的遮罩（AC-CON-10）', () => {
   const parse = (v: string) => { const m = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(v)!; return { hex: `#${m.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`, a: Number(m[4]) }; };
   it('任何主色、任何圖（全黑全白都算）：字的對比 4.5 以上，大標 3 以上；最淡時仍透出三成以上', () => {
-    for (const theme of THEMES) for (let n = 0; n < 4096; n += 13) for (const shade of [0, 50, 100]) {
+    for (const theme of THEMES.filter((t) => t !== 'blank')) for (let n = 0; n < 4096; n += 13) for (const shade of [0, 50, 100]) {
       const c = `#${n.toString(16).padStart(3, '0').replace(/./g, '$&$&')}`, at = `${theme} ${c} ${shade}`;
       const v = { ...themeVars(theme, c, 'tool'), ...photoVars(theme, c, shade, true) };
       const veil = parse(v['--veil']!), brand = parse(v['--veil-brand']!), dark = parse(v['--veil-dark']!);
@@ -223,5 +223,19 @@ describe('背景圖上的遮罩（AC-CON-10）', () => {
   it('沒有背景圖時什麼都不加', () => {
     expect(photoStyle({ theme: 'ticket', primary: '#c8200f', bg: null, shade: 50 })).toEqual({});
     expect(photoStyle({ theme: 'ticket', primary: '#c8200f', bg: '/x' })).toMatchObject({ '--photo': 'url("/x")' });
+  });
+});
+
+describe('空白主題的背景（AC-CUS-11）', () => {
+  it('遮罩拉到 0 就完全不蓋；太亮的圖算得出要加深到多少，照著調就看得清楚', () => {
+    expect(photoStyle({ theme: 'blank', primary: '#2a5fe8', bg: '/x', shade: 0 })['--veil']).toMatch(/, 0\)$/);
+    expect(photoStyle({ theme: 'blank', primary: '#2a5fe8', bg: null })).toEqual({ '--photo': 'none', '--veil': 'transparent' });
+    expect(blankContrast('#ffffff', 0)).toBeLessThan(4.5);
+    expect(blankShadeFor('#101010')).toBe(0);
+    for (const px of ['#ffffff', '#ffe066', '#9ad0ff', '#808080']) {
+      const n = blankShadeFor(px);
+      expect(blankContrast(px, n), px).toBeGreaterThanOrEqual(4.5);
+      expect(blankContrast(px, n - 5), px).toBeLessThan(4.5);
+    }
   });
 });

@@ -47,7 +47,7 @@ export const wallColumns = (n: number): number => (n <= 3 ? n : n <= 8 ? 4 : n <
 const revealedIdOf = (d: DrawView): string | null => (d.phase === 'revealed' ? d.id : null);
 
 /** display：舞台上得獎者怎麼顯示（活動設定；遮名、部門、員工編號末三碼）。 */
-export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool, cheer }: { /** 主辦自己改的恭喜句 */ cheer?: string | undefined; draw: DrawView; display?: WinnerDisplay; /** 符合資格的人數改寫成這個（後台預覽還不知道幾個人時） */ pool?: string }) {
+export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool, cheer, plain = false }: { /** 空白主題：一律用最簡單的名字滾動，不出現球桶與牌 */ plain?: boolean; /** 主辦自己改的恭喜句 */ cheer?: string | undefined; draw: DrawView; display?: WinnerDisplay; /** 符合資格的人數改寫成這個（後台預覽還不知道幾個人時） */ pool?: string }) {
   const reduced = useReducedMotion();
   // 揭曉的訊息不帶動畫用的名字：留著轉動時那一批，讓還沒停的格子繼續轉
   const sample = useRef<string[]>([]);
@@ -62,7 +62,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool, cheer 
   const bonus = draw.prize.kind === 'bonus';
   const redraw = draw.redraw === true;
   // 指定頒獎不播動畫；系統設定「減少動態效果」時三種都不動
-  const anim = assigned || reduced ? 'none' : draw.prize.animation;
+  const anim = assigned || reduced ? 'none' : plain ? 'slot' : draw.prize.animation;
   const watched = draw.phase === 'revealed' && anim !== 'none' && sawSpin.current === draw.id;
   // 拉霸：一格一格停（最多 10 格）；翻牌牆、彩球機：第一頁一位接一位翻開或掉下來（CSS 做，不每格重畫）
   const staged = watched && anim === 'slot' && winners.length <= MAX_REELS;

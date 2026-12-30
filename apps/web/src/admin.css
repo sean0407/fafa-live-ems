@@ -259,6 +259,8 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 .field-help input { max-width: 100%; }
 .checkin-form .check { align-self: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 這個畫面有自己的背景 */
+.chips button[data-own]::after { content: ""; display: inline-block; width: .5em; height: .5em; margin-left: .45em; border-radius: 50%; background: currentColor; vertical-align: middle; }
 [data-mode] .adm .chips button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
 @media (max-width: 420px) { .pv-pair .look-phone { zoom: .82; } }
 @media (max-width: 350px) { .pv-pair .look-phone { zoom: .74; } }

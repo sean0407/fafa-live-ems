@@ -6,25 +6,25 @@ import { readStageLayout, type StageLayout } from './stage-layout.js';
 
 /**
  * 主題：一場活動的舞台、參加者頁、控台、報到站長什麼樣子（T02）。
- * roundtable 圓桌（預設）、newspaper 號外、broadcast 轉播、ticket 摸彩券。
+ * roundtable 圓桌（預設）、newspaper 號外、broadcast 轉播、ticket 摸彩券、blank 空白（主辦放自己的背景圖，沒有圖案與背景動畫；AC-CUS-09）。
  */
-export const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
+export const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket', 'blank'] as const;
 export type Theme = (typeof THEMES)[number];
 export const DEFAULT_THEME: Theme = 'roundtable';
-export const THEME_LABELS: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券' };
+export const THEME_LABELS: Record<Theme, string> = { roundtable: '圓桌', newspaper: '號外', broadcast: '轉播', ticket: '摸彩券', blank: '空白' };
 /** 不認得的值（舊資料、被改過的本機資料）一律當預設主題。 */
 export function normalizeTheme(input: unknown): Theme {
   return THEMES.find((t) => t === input) ?? DEFAULT_THEME;
 }
 /** 主辦沒有自己選主色時，每個主題用自己的預設主色。 */
-export const THEME_PRIMARY: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47' };
+export const THEME_PRIMARY: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ffd60a', ticket: '#0c5a47', blank: '#2a5fe8' };
 /**
  * 立體場景：官網那三種會動的場景，現場大螢幕也用同一份（packages/scenes）。每種主題最多一個；號外沒有。
  * 主題決定手機、報到站、問答的樣子，也是電腦畫不動時退回去的平面版。
  */
 export const SCENES = ['hall', 'box', 'wall'] as const;
 export type SceneKind = (typeof SCENES)[number];
-export const SCENE_OF: Record<Theme, SceneKind | null> = { roundtable: 'hall', newspaper: null, broadcast: 'wall', ticket: 'box' };
+export const SCENE_OF: Record<Theme, SceneKind | null> = { roundtable: 'hall', newspaper: null, broadcast: 'wall', ticket: 'box', blank: null };
 export const SCENE_LABELS: Record<SceneKind, string> = { hall: '宴會廳', box: '摸彩箱', wall: 'LED 牆' };
 /** 用立體場景時的預設主色：和官網一樣 */
 export const SCENE_PRIMARY: Record<SceneKind, string> = { hall: '#d9232e', box: '#c8200f', wall: '#ff3b30' };
@@ -89,7 +89,9 @@ export interface Look {
   logo: string | null;
   bg: string | null;
   bgSmall: string | null;
-  /** 大螢幕背景圖上的遮罩多濃（0 到 100；0 是字剛好看得清楚；沒調過是 SHADE_DEFAULT） */
+  /** 空白主題裡單獨換了背景的畫面（AC-CUS-10）；沒有的用共用那一張 */
+  bgs: ViewBackgrounds;
+  /** 大螢幕背景圖上的遮罩多濃（0 到 100；0 是字剛好看得清楚；空白主題的 0 是完全不蓋；沒調過是 SHADE_DEFAULT） */
   shade: number;
   /** 座位圖（參加者頁在桌次下面顯示） */
   seatmap: string | null;
@@ -105,12 +107,24 @@ export interface Look {
   layout: StageLayout;
 }
 
+/** 空白主題可以單獨換背景的畫面 */
+export const BG_VIEWS = ['standby', 'welcome', 'intro', 'draw', 'quiz', 'rules', 'winners'] as const;
+export type BgView = (typeof BG_VIEWS)[number];
+export const BG_VIEW_LABELS: Record<BgView, string> = { standby: '待機', welcome: '歡迎牆', intro: '出場頁', draw: '抽獎', quiz: '問答', rules: '抽獎規則', winners: '得獎者總覽' };
+export type ViewBackgrounds = Partial<Record<BgView, string>>;
+/** 現在這個畫面用哪一張背景：空白主題先看這個畫面自己的，沒有才用共用的 */
+export const bgOf = (look: { theme: unknown; bg: string | null; bgs?: ViewBackgrounds | undefined }, view: string): string | null =>
+  (look.theme === 'blank' ? look.bgs?.[view as BgView] : undefined) ?? look.bg;
+
 export const ASSET_KINDS = ['logo', 'bg', 'bg_small', 'seatmap'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 /** 每種圖片的大小上限（位元組）。瀏覽器上傳前會先縮到這個大小以內。 */
-export const ASSET_MAX_BYTES: Record<AssetKind, number> = { logo: 100 * 1024, bg: 600 * 1024, bg_small: 60 * 1024, seatmap: 600 * 1024 };
+export const ASSET_MAX_BYTES: Record<AssetKind, number> = { logo: 100 * 1024, bg: 1536 * 1024, bg_small: 60 * 1024, seatmap: 600 * 1024 };
+/** 出場照片：人像用不到 4K，維持小一點，舞台換頁快 */
+export const INTRO_PHOTO_MAX_BYTES = 600 * 1024;
+export const INTRO_PHOTO_MAX_SIDE = 2560;
 /** 每種圖片最長邊的上限（像素）。 */
-export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 2560, bg_small: 1024, seatmap: 2560 };
+export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 3840, bg_small: 1024, seatmap: 2560 };
 
 /** 舞台圖片（贊助商、菜單、節目表）：每場最多幾張、名稱最多幾個字。大小與尺寸的上限和背景圖一樣。 */
 export const STAGE_IMAGE_LIMIT = 10;
@@ -136,12 +150,16 @@ export const normalizeShade = (v: unknown): number => (typeof v === 'number' && 
 
 export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
-  const url = (kind: AssetKind) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
+  const url = (kind: AssetKind | `bg_${BgView}`) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
   const theme = normalizeTheme(raw?.theme);
   const flat = raw?.flat === true;
   const scene = flat ? null : SCENE_OF[theme];
   const colors = lookColors(typeof raw?.primary === 'string' ? raw.primary : null, theme, scene);
-  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: url('bg_small'), shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null, texts: readStageTexts(raw?.texts), layout: readStageLayout(raw?.layout) };
+  // 空白主題的背景是照大螢幕設計的，手機上裁一塊不好看：手機只用主色
+  const small = theme === 'blank' ? null : url('bg_small');
+  const bgs: ViewBackgrounds = {};
+  for (const v of BG_VIEWS) { const u = url(`bg_${v}`); if (u) bgs[v] = u; }
+  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: small, bgs, shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null, texts: readStageTexts(raw?.texts), layout: readStageLayout(raw?.layout) };
 }
 
 /** 這台電腦演不動（或關掉）立體場景時的平面版：主辦沒自己選主色的，換回平面版原本的預設主色，字才夠清楚。 */

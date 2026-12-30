@@ -164,7 +164,7 @@ export async function updateLocal(eventId: string, change: (prev: LocalEvent | n
 /** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖、舞台圖片）。 */
 export function mediaUrls(pack: OfflinePack): string[] {
   const look = pack.look;
-  const urls = [look.logo, look.bg, look.bgSmall, look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image)), ...(pack.images ?? []).map((i) => i.image), ...(pack.intros ?? []).map((i) => i.photo)];
+  const urls = [look.logo, look.bg, look.bgSmall, ...Object.values(look.bgs ?? {}), look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image)), ...(pack.images ?? []).map((i) => i.image), ...(pack.intros ?? []).map((i) => i.photo)];
   return [...new Set(urls.filter((u): u is string => typeof u === 'string' && u.startsWith('/api/look/')))];
 }
 

@@ -49,13 +49,15 @@ export function themeVars(themeInput: unknown, primary: string | null | undefine
       '--side': paper, '--on-side': ink, '--side-now': ink, '--on-side-now': paper,
     };
   }
-  if (theme === 'broadcast') {
-    const ground = '#0d0f13', panel = '#191c23', text = '#f4f5f7', mute = '#a0a7b4';
+  if (theme === 'broadcast' || theme === 'blank') {
+    // 空白：沒放背景圖時是主色壓暗的底，字一律用淺色（放了自己的圖也一樣，只往圖上加深色）
+    const blank = theme === 'blank';
+    const ground = blank ? mixHex(brand, '#0a0c12', 0.2) : '#0d0f13', panel = blank ? mixHex(brand, '#1a1d25', 0.14) : '#191c23', text = '#f4f5f7', mute = blank ? '#c3c8d2' : '#a0a7b4';
     const onBrand = inkOn(brand, ground, '#ffffff');
     const show = {
       '--ground': ground, '--on-ground': text, '--mute-ground': mute,
       '--card': panel, '--on-card': text, '--mute-card': mute, '--num': text, '--accent': textOn(brand, text, panel, ground),
-      '--line': '#2c313c', '--card-line': '#2c313c', '--brand': brand, '--on-brand': onBrand, '--brand-edge': edge(brand, ground, text), '--card-edge': 'transparent',
+      '--line': blank ? '#5b6272' : '#2c313c', '--card-line': '#2c313c', '--brand': brand, '--on-brand': onBrand, '--brand-edge': edge(brand, ground, text), '--card-edge': 'transparent',
     };
     // 後台是亮的（長時間看表格），控台與報到站是暗的（跟舞台同一個場子）
     if (mode === 'admin') {
@@ -144,6 +146,16 @@ function veilFor(ground: string, ink: string, shade: number, floor = 0): { color
   while (least < most && worstOver(color, least / 100, ink) < MIN_TEXT_CONTRAST) least += 1;
   return { color, alpha: Math.ceil(least + (most - least) * (Math.min(100, Math.max(0, shade)) / 100)) / 100 };
 }
+/** 空白主題的遮罩：就是滑桿的濃度，拉到 0 完全不蓋（主辦自己設計的圖不能被強制蓋掉）；看不清楚時由後台提醒（AC-CUS-11） */
+const BLANK_VEIL = '#05060a';
+export const blankAlpha = (shade: number): number => Math.round(Math.min(100, Math.max(0, shade)) * SHADE_MAX) / 100;
+/** 圖上的一點蓋了遮罩之後，和空白主題的字對比多少 */
+export const blankContrast = (pixel: string, shade: number): number => contrast(mixHex(BLANK_VEIL, pixel, blankAlpha(shade)), '#f4f5f7');
+/** 要讓這個亮度的底也看得清楚，滑桿最少拉到多少（每格 5） */
+export function blankShadeFor(pixel: string): number {
+  for (let s = 0; s < 100; s += 5) if (blankContrast(pixel, s) >= MIN_TEXT_CONTRAST) return s;
+  return 100;
+}
 const rgba = (v: { color: string; alpha: number }) => `rgba(${[1, 3, 5].map((i) => parseInt(v.color.slice(i, i + 2), 16)).join(', ')}, ${v.alpha})`;
 
 /**
@@ -153,7 +165,7 @@ const rgba = (v: { color: string; alpha: number }) => `rgba(${[1, 3, 5].map((i) 
  */
 export function photoVars(theme: unknown, primary: string | null | undefined, shade: number, scene = false): Record<string, string> {
   const v = themeVars(theme, primary, 'tool'), ink = v['--on-ground']!;
-  const veil = veilFor(v['--ground']!, ink, shade);
+  const veil = normalizeTheme(theme) === 'blank' ? { color: BLANK_VEIL, alpha: blankAlpha(shade) } : veilFor(v['--ground']!, ink, shade);
   const pop = popColor(theme, primary);
   return {
     '--veil': rgba(veil), '--veil-brand': rgba(veilFor(v['--brand']!, v['--on-brand']!, shade)), '--veil-dark': rgba(veilFor('#14040a', '#fff4ea', shade)), '--veil-wall': rgba(veilFor('#0a0206', '#fff4ea', shade, WALL_VEIL)),
@@ -166,8 +178,17 @@ export function photoVars(theme: unknown, primary: string | null | undefined, sh
 /** 宴會廳場內那面大螢幕上的背景圖、遮罩，以及遮罩上看得清楚的字色；沒有背景圖是 null */
 export const scenePhoto = (look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }): { url: string; veil: string; ink: string } | null => (look.bg ? { url: look.bg, veil: photoVars(look.theme, look.primary, look.shade ?? SHADE_DEFAULT)['--veil-brand']!, ink: themeVars(look.theme, look.primary, 'tool')['--on-brand']! } : null);
 
+/**
+ * 畫框與整頁上標示主題的屬性。空白借用轉播的排版（data-theme），再用 data-blank 拿掉圖案、換成字直接放在背景上，
+ * 各處的樣式就不用為它再寫一份。
+ */
+export const themeMark = (theme: unknown): { 'data-theme': string; 'data-blank'?: '' } => (normalizeTheme(theme) === 'blank' ? { 'data-theme': 'broadcast', 'data-blank': '' } : { 'data-theme': normalizeTheme(theme) });
+/** 這個畫框是不是「字直接放在背景上」的版面：有背景圖，或空白主題（沒放圖時是主色壓暗的底） */
+export const onPhoto = (look: { theme: unknown; bg: string | null }): boolean => look.bg !== null || normalizeTheme(look.theme) === 'blank';
+
 /** 大螢幕畫框上的背景圖與遮罩（直接放進 style）；沒有背景圖就什麼都不加 */
 export function photoStyle(look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }, scene = false): Record<string, string> {
+  if (!look.bg && normalizeTheme(look.theme) === 'blank') return { '--photo': 'none', '--veil': 'transparent' };
   return look.bg ? { ...photoVars(look.theme, look.primary, look.shade ?? SHADE_DEFAULT, scene), '--photo': `url("${look.bg}")`, backgroundImage: `url("${look.bg}")` } : {};
 }
 

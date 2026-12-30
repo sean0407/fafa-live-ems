@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { claimWebFont, defaultPrimary, lookColors, normalizeHex, photoStyle, popColor, scenePhoto, SCENE_LABELS, SCENE_OF, showVars, STAGE_TEXTS, THEME_LABELS, THEMES, titleSize, type StageTextKey, type Look, type Theme } from '@fafa/core';
+import { BG_VIEW_LABELS, BG_VIEWS, bgOf, blankContrast, blankShadeFor, claimWebFont, MIN_TEXT_CONTRAST, type BgView, defaultPrimary, lookColors, normalizeHex, onPhoto, photoStyle, popColor, themeMark, scenePhoto, SCENE_LABELS, SCENE_OF, showVars, STAGE_TEXTS, THEME_LABELS, THEMES, titleSize, type StageTextKey, type Look, type Theme } from '@fafa/core';
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
-import { IMAGE_ACCEPT, makeBackground, makeLogo } from '@fafa/ui/image';
+import { IMAGE_ACCEPT, makeBackground, makeLogo, makeStageImage } from '@fafa/ui/image';
 import { Help } from './Help';
 import { StageHall } from '@fafa/ui/stage-hall';
 import { StandbySheet } from '@fafa/ui/stage-box';
@@ -16,6 +16,8 @@ import { showsQr, StageWelcome } from '@fafa/ui/stage-welcome';
 import { FreeStandby } from '@fafa/ui/stage-free';
 import { StageIntro } from '@fafa/ui/stage-intro';
 import { usePlaces } from './StagePlaces';
+import { StageQuiz } from '@fafa/ui/stage-quiz';
+import { useBrightSpots } from './photo-light';
 import { StageTextsEditor } from './StageTexts';
 import hallThumb from './stage-style/hall.webp';
 import boxThumb from './stage-style/box.webp';
@@ -38,7 +40,7 @@ const SAMPLE_CHEER = { ...SAMPLE_DRAW, count: 3, id: 'sample3', winners: [SAMPLE
  */
 /** 改哪一處文字，預覽就放哪一個畫面 */
 const TEXT_VIEW: Record<StageTextKey, 'standby' | 'welcome' | 'rules' | 'winners' | 'draw'> = { title: 'standby', sub: 'standby', welcome: 'welcome', rules: 'rules', winners: 'winners', cheer: 'draw' };
-const TABS = { welcome: '報到', intro: '出場', rules: '規則', winners: '得獎', draw: '抽獎' } as const;
+const TABS = { welcome: '報到', intro: '出場', rules: '規則', winners: '得獎', draw: '抽獎', quiz: '問答' } as const;
 /** 排出場頁時用的三種人：有照片、沒照片、名字與介紹很長 */
 const FACE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" viewBox="0 0 300 400"><rect width="300" height="400" rx="24" fill="#c9ced6"/><circle cx="150" cy="150" r="68" fill="#8b93a1"/><path d="M30 400c0-90 54-140 120-140s120 50 120 140z" fill="#8b93a1"/></svg>')}`;
 const INTRO_PEOPLE = {
@@ -46,6 +48,8 @@ const INTRO_PEOPLE = {
   text: { kind: 'guest' as const, name: '林雅婷', title: '總經理', line: '帶著大家走過最好的一年', photo: null },
   long: { kind: 'show' as const, name: '亞太區永續發展暨企業社會責任委員會跨部門熱舞社與吉他社聯合表演團', title: '年度最佳跨部門合作團隊得主', line: '去年的安可讓全場站起來，今年準備了三個月，請大家把手機的燈打開', photo: FACE },
 };
+const SAMPLE_QUIZ = { game: 'sample', name: '有獎問答', total: 5, step: 0, idx: 0, round: 1, phase: 'open' as const, end: 20_000, q: { kind: 'single' as const, text: '公司成立至今幾年？', options: ['十年', '十五年', '二十年', '五年'], limit: 20, points: 'standard' as const, image: null } };
+const SAMPLE_RULES = ['要報到、人在現場才抽得到。', '中過獎的人不會再被抽到。', '中獎的人手機會收到通知。'];
 const SAMPLE_FEED = { n: 168, total: 240, recent: [] as string[] };
 
 export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part, onPart, active }: {
@@ -61,14 +65,16 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const frameAt = useRef<HTMLDivElement>(null);
   const places = usePlaces({ eventId, look, readOnly, onChanged, frame: () => frameAt.current });
   const editing = part === 'place';
-  const view = editing ? places.view : part === 'main' ? 'standby' : part === 'winner' ? 'draw' : part === 'rules' ? 'rules' : TEXT_VIEW[spot];
+  // 還沒儲存的主題與顏色也即時反映在預覽上
+  const [theme, setTheme] = useState<Theme>(look.theme);
+  /** 空白主題：正在換哪一個畫面的背景；null 是共用的那一張 */
+  const [bgView, setBgView] = useState<BgView | null>(null);
+  const view = editing ? places.view : part === 'main' ? (theme === 'blank' && bgView) || 'standby' : part === 'winner' ? 'draw' : part === 'rules' ? 'rules' : TEXT_VIEW[spot];
   // 改恭喜句時放三位得獎者：LED 牆只抽一位時底下不放這一句
   const sample = part === 'texts' ? SAMPLE_CHEER : SAMPLE_DRAW;
   /** 規則是自己寫的（照畫面上現在選的，不是照存起來的） */
   const [ownRules, setOwnRules] = useState(look.rules !== null);
   const root = useRef<HTMLElement>(null);
-  // 還沒儲存的主題與顏色也即時反映在預覽上
-  const [theme, setTheme] = useState<Theme>(look.theme);
   /** 主辦把立體場景關掉（舞台用平面版） */
   const [flat, setFlat] = useState(look.flat);
   const [painted, setPainted] = useState(false);
@@ -79,6 +85,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const { error, busy, run } = useAsync();
   const logoInput = useRef<HTMLInputElement>(null);
   const bgInput = useRef<HTMLInputElement>(null);
+  const viewInput = useRef<HTMLInputElement>(null);
   // 存好的那一項才重設：存主題不會把還沒存的主色清掉，反過來也一樣
   useEffect(() => { setTheme(look.theme); setFlat(look.flat); }, [look.theme, look.flat]);
   // 沒有自己選主色的活動，換主題時 look.primary 會跟著變成新主題的預設色：那不算「主色存好了」
@@ -99,7 +106,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const frame = (t: Theme, fonts: 'web' | 'system') => {
     const primary = t === theme ? shown.primary : look.custom ? look.primary : null;
     const c = lookColors(primary, t, sceneOf(t));
-    return { 'data-theme': t, 'data-fonts': fonts, style: { ...showVars(t, c.primary), ...(sceneOf(t) ? { '--pop': popColor(t, c.primary) } : {}), '--primary': c.primary, '--primary-text': c.onPrimary } as CSSProperties };
+    return { ...themeMark(t), 'data-fonts': fonts, style: { ...showVars(t, c.primary), ...(sceneOf(t) ? { '--pop': popColor(t, c.primary) } : {}), '--primary': c.primary, '--primary-text': c.onPrimary } as CSSProperties };
   };
   const fonts = claimWebFont(theme, kind) ? 'web' : 'system';
 
@@ -109,11 +116,11 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const touching = useRef(false);
   const wanted = useRef<number | null>(null);
   useEffect(() => { if (!touching.current && wanted.current === null) setShade(look.shade); }, [look.shade]);
-  const saveShade = () => {
+  const saveShade = (to = shade) => {
     touching.current = false;
-    if (wanted.current !== null) { wanted.current = shade; return; }
-    if (shade === look.shade) return;
-    wanted.current = shade;
+    if (wanted.current !== null) { wanted.current = to; return; }
+    if (to === look.shade) return;
+    wanted.current = to;
     let stored = look.shade;
     void run(async () => {
       try {
@@ -136,7 +143,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const saveTheme = () => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ theme, ...(flat !== look.flat ? { flat } : {}) }) })).look);
   });
-  const remove = (kind: 'logo' | 'bg') => run(async () => {
+  const remove = (kind: 'logo' | 'bg' | `bg_${BgView}`) => run(async () => {
     onChanged((await api<{ look: Look }>(`/events/${eventId}/assets/${kind}`, { method: 'DELETE' })).look);
   });
 
@@ -162,6 +169,13 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
     });
   }
 
+  function pickViewBackground(to: BgView, file: File | undefined) {
+    if (!file) return;
+    void run(async () => {
+      try { onChanged((await upload<{ look: Look }>(`/events/${eventId}/backgrounds/${to}`, await makeStageImage(file))).look); } finally { if (viewInput.current) viewInput.current.value = ''; }
+    });
+  }
+
   /** 點預覽上的東西：跳到改它的那一欄。鍵盤用右邊的欄位就好，不必經過預覽。 */
   function jump(e: MouseEvent<HTMLElement>) {
     if (readOnly || editing) return;
@@ -170,9 +184,16 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       : part === 'winner' ? '[data-testid="winner-show"]'
       : part === 'rules' ? (el.closest('[data-edit="claim"]') || (!ownRules && el.closest('.rules-list > li:last-child')) ? '[data-testid="claim-text"]' : ownRules ? '[data-testid="rules-text"]' : '[data-testid="rules-editor"] input:checked')
         : el.closest('.logo-chip') ? '[data-edit-logo]'
-          : look.bg && (el.classList.contains('stage-frame') || el.classList.contains('look-phone')) ? '[data-edit-bg]' : '[data-testid="theme-picker"] input:checked';
+          : onPhoto({ theme, bg }) && (el.classList.contains('stage-frame') || el.classList.contains('look-phone')) ? '[data-edit-bg]' : '[data-testid="theme-picker"] input:checked';
     root.current?.querySelector<HTMLElement>(at)?.focus();
   }
+  /** 這個畫面現在的背景圖（空白主題每個畫面可以不同） */
+  const bg = bgOf({ theme, bg: look.bg, bgs: look.bgs }, view);
+  /** 空白主題：每個畫面現在用的圖，字放上去清不清楚。其他主題的遮罩一定夠深，不用提醒 */
+  const used = theme === 'blank' ? BG_VIEWS.flatMap((v) => { const url = bgOf({ theme, bg: look.bg, bgs: look.bgs }, v); return url ? [{ v, url }] : []; }) : [];
+  const spots = useBrightSpots(used.map((u) => u.url));
+  const dim = used.filter((u) => spots[u.url] && blankContrast(spots[u.url]!, shade) < MIN_TEXT_CONTRAST);
+  const deeper = Math.max(0, ...dim.map((u) => blankShadeFor(spots[u.url]!)));
   /** 自己排的位置：排位置時用還沒存的，其他分頁用存著的 */
   const placed = view === 'standby' || view === 'welcome' || view === 'intro' ? (editing ? places.place : look.layout[view]) : undefined;
   const free = { place: placed, logo: look.logo, edit: editing ? places.edit : undefined, onBoxes: editing ? places.onBoxes : undefined };
@@ -199,16 +220,17 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
         </div>}
         {view === 'standby' ? <FreeStandby {...free} place={placed!} title={texts.title ?? eventName} sub={texts.sub ?? STAGE_TEXTS.sub.was} />
           : view === 'intro' ? <StageIntro key={places.intro} intro={person} photo={person.photo} {...free} />
-          : view === 'draw' ? <StageDraw draw={sample} display={winner} cheer={texts.cheer} />
+          : view === 'quiz' ? <StageQuiz view={SAMPLE_QUIZ} skew={0} theme={theme} still />
+          : view === 'draw' ? <StageDraw draw={sample} display={winner} cheer={texts.cheer} plain={theme === 'blank'} />
           : view === 'welcome' ? <StageWelcome qr={qr} feed={feed} online title={texts.welcome} {...free} />
             : view === 'winners' ? (
               <div className="stage-panel draw board-winners" data-phase="revealed">
                 <div className="stage-card" data-band="得獎" data-stub="none"><div className="card-body"><p className="stage-title" data-size="m">{texts.winners ?? STAGE_TEXTS.winners.was}</p></div></div>
               </div>
-            ) : <StageRules lines={rules} title={texts.rules} />}
+            ) : <StageRules lines={part === 'main' ? rules ?? SAMPLE_RULES : rules} title={texts.rules} />}
       </div>
     );
-  const phoneStyle = { ...frame(theme, 'system').style, ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) };
+  const phoneStyle = { ...frame(theme, 'system').style, ...(look.bgSmall && theme !== 'blank' ? { backgroundImage: `url("${look.bgSmall}")` } : {}) };
 
   return (
     <section ref={root} className="card stack" data-testid="look-editor">
@@ -218,9 +240,9 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       </div>
       <div className="studio" data-single={readOnly && part === 'main' ? '' : undefined}>
         {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
-        <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
-          <div className="stage-frame" data-testid="preview-stage" ref={frameAt} data-edit-place={editing && places.edit ? '' : undefined} {...(editing ? places.stage : {})} data-view={view} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
-            style={{ ...frame(theme, fonts).style, ...photoStyle({ theme, primary: shown.primary, bg: look.bg, shade }, kind !== null) }}>
+        <div className="look-preview" data-testid="look-preview" {...themeMark(theme)} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
+          <div className="stage-frame" data-testid="preview-stage" ref={frameAt} data-edit-place={editing && places.edit ? '' : undefined} {...(editing ? places.stage : {})} data-view={view} data-bg={onPhoto({ theme, bg }) ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
+            style={{ ...frame(theme, fonts).style, ...photoStyle({ theme, primary: shown.primary, bg, shade }, kind !== null) }}>
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
             {editing && places.guides.v !== null && <span className="place-guide" data-line="v" style={{ left: `${places.guides.v}%` }} />}
@@ -229,7 +251,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
           {fonts === 'system' && <p className="muted" style={{ margin: 0, fontSize: 15 }} data-testid="preview-font-note">舞台會換成主題自己的字型。</p>}
           {(part === 'main' || part === 'rules') && (
             // 和參加者手機頁同一份樣式（packages/ui 的 phone.css）
-            <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={phoneStyle}>
+            <div className="look-phone att" data-testid="preview-phone" {...themeMark(theme)} data-fonts="system" style={phoneStyle}>
               {part === 'main' ? (
                 <>
                   <PhoneBand look={look} name={eventName} />
@@ -302,20 +324,46 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
               </label>
               {look.logo && <div className="row"><img className="thumb" src={look.logo} alt="目前的 logo" /><button disabled={busy} onClick={() => void remove('logo')}>移除 logo</button></div>}
             </div>
-            <div className="stack">
-              <label>背景圖（建議 1920×1080 的橫式圖）
-                <input ref={bgInput} data-edit-bg type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickBackground(e.target.files?.[0])} />
-              </label>
-              {look.bg && <div className="row"><img className="thumb" src={look.bgSmall ?? look.bg} alt="目前的背景圖" /><button disabled={busy} onClick={() => void remove('bg')}>移除背景圖</button></div>}
-              {look.bg && (
+            <div className="stack" data-testid="look-bg">
+              {theme === 'blank' && <strong>背景</strong>}
+              {theme === 'blank' && (
+                <div className="chips" role="group" aria-label="要換哪一個畫面的背景">
+                  <button type="button" aria-pressed={bgView === null} data-testid="bg-all" onClick={() => setBgView(null)}>每個畫面</button>
+                  {BG_VIEWS.map((v) => <button key={v} type="button" aria-pressed={bgView === v} data-testid={`bg-${v}`} data-own={look.bgs[v] ? '' : undefined} onClick={() => setBgView(v)}>{BG_VIEW_LABELS[v]}</button>)}
+                </div>
+              )}
+              {theme === 'blank' && bgView ? (
+                <>
+                  <label>「{BG_VIEW_LABELS[bgView]}」自己的背景（建議 3840×2160 或 1920×1080）
+                    <input key={bgView} ref={viewInput} type="file" accept={IMAGE_ACCEPT} disabled={busy} data-testid="bg-view-file" onChange={(e) => pickViewBackground(bgView, e.target.files?.[0])} />
+                  </label>
+                  {look.bgs[bgView]
+                    ? <div className="row"><img className="thumb" src={look.bgs[bgView]} alt={`「${BG_VIEW_LABELS[bgView]}」的背景圖`} /><button disabled={busy} data-testid="bg-view-remove" onClick={() => void remove(`bg_${bgView}`)}>改用共用的那一張</button></div>
+                    : <p className="muted" style={{ margin: 0 }}>{look.bg ? '現在用共用的那一張。' : '現在是主色的底。'}</p>}
+                </>
+              ) : (
+                <>
+                  <label>背景圖（建議 3840×2160 或 1920×1080）
+                    <input ref={bgInput} data-edit-bg type="file" accept={IMAGE_ACCEPT} disabled={busy} onChange={(e) => pickBackground(e.target.files?.[0])} />
+                  </label>
+                  {look.bg && <div className="row"><img className="thumb" src={look.bgSmall ?? look.bg} alt="目前的背景圖" /><button disabled={busy} onClick={() => void remove('bg')}>移除背景圖</button></div>}
+                </>
+              )}
+              {(look.bg || used.length > 0) && (
                 <label>背景上的遮罩
                   <span className="row" style={{ flexWrap: 'nowrap' }}>
                     <span className="muted">淡</span>
-                    <input type="range" min={0} max={100} step={5} value={shade} data-testid="look-shade" aria-valuetext={shade === 0 ? '最淡，字剛好看得清楚' : shade === 100 ? '最濃' : `${shade}%`} style={{ flex: '1 1 0', minWidth: 0 }}
-                      onChange={(e) => { touching.current = true; setShade(Number(e.target.value)); }} onPointerUp={saveShade} onKeyUp={saveShade} onBlur={saveShade} />
+                    <input type="range" min={0} max={100} step={5} value={shade} data-testid="look-shade" aria-valuetext={shade === 0 ? (theme === 'blank' ? '不蓋' : '最淡，字剛好看得清楚') : shade === 100 ? '最濃' : `${shade}%`} style={{ flex: '1 1 0', minWidth: 0 }}
+                      onChange={(e) => { touching.current = true; setShade(Number(e.target.value)); }} onPointerUp={() => saveShade()} onKeyUp={() => saveShade()} onBlur={() => saveShade()} />
                     <span className="muted">濃</span>
                   </span>
                 </label>
+              )}
+              {dim.length > 0 && (
+                <div className="row" role="status" data-testid="bg-dim">
+                  <span>{dim.length === BG_VIEWS.length ? '背景太亮，字會看不清楚。' : `${dim.map((u) => `「${BG_VIEW_LABELS[u.v]}」`).join('')}的背景太亮，字會看不清楚。`}</span>
+                  <button disabled={busy} data-testid="bg-deepen" onClick={() => { setShade(deeper); saveShade(deeper); }}>自動加深</button>
+                </div>
               )}
             </div>
           </div>

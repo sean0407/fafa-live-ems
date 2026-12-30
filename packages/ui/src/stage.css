@@ -737,3 +737,16 @@
   33% { transform: translate(73.625cqw, 16.9375cqw); } 41% { transform: translate(57.1875cqw, 50.5cqw); } 50% { transform: translate(73.625cqw, 39.3125cqw); } 58% { transform: translate(79.4375cqw, 28.125cqw); }
   66% { transform: translate(68.3125cqw, 5.75cqw); } 75% { transform: translate(84.75cqw, 39.3125cqw); } 83% { transform: translate(57.1875cqw, 28.125cqw); } 91% { transform: translate(79.4375cqw, 50.5cqw); }
 }
+
+/* 空白主題（AC-CUS-09）：排版借用轉播，拿掉斜塊、網點與色條，字直接放在主辦的背景圖（或主色壓暗的底）上 */
+.stage-frame[data-blank] > .stage-sheet::before { display: none; }
+.stage-frame[data-blank] .stage-top-left { background: none; color: var(--on-ground); clip-path: none; }
+.stage-frame[data-blank] .card-stub { --stub-bg: var(--ground); color: var(--on-ground); }
+.stage-frame[data-blank] .card-stub::before, .stage-frame[data-blank] .card-stub::after { display: none; }
+.stage-frame[data-blank] .draw-label { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+.stage-frame[data-blank] .stage-panel.standby:not(.quiz) .stage-card { flex-direction: column-reverse; align-items: center; justify-content: center; gap: 2.4cqw; }
+.stage-frame[data-blank] .stage-panel.standby:not(.quiz) .card-stub { width: auto; padding: 0; align-items: center; }
+.stage-frame[data-blank] .stage-panel.standby:not(.quiz) .card-body { flex: none; width: 100%; padding: 0; align-items: center; text-align: center; }
+.stage-frame[data-blank] .stage-panel.standby:not(.quiz) .card-stub .logo-chip { align-self: center; }
+.stage-frame[data-blank] .stage-panel:is(.welcome, .board-winners) .stage-card[data-stub="none"] .card-body { align-items: center; text-align: center; }
+.stage-frame[data-blank] .stage-panel.draw:not([data-wide]) .card-stub { justify-content: center; }
