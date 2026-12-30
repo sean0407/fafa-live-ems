@@ -103,6 +103,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
     '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),
     '/quizzes': () => ({ quizzes }),
+    '/seats/print': () => ({ eventName: o.long ? '亞太區企業客戶暨策略夥伴發展事業群 2027 年度春酒聯歡晚會' : '2027 春酒晚會', map: seats, image: null, people: Array.from({ length: people }, (_, i) => ({ name: o.long && i % 5 === 0 ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `${'王林陳張李黃吳劉'[i % 8]}小明`, department: i % 3 ? (o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部') : null, table: i % 11 ? String((i % 50) + 1) : null, seat: i % 2 ? String((i % 10) + 1) : null })) }),
     '/seats': () => ({ map: seats, locked: !!o.clone, labels: o.tables ?? [] }),
     '/quiz-games': () => ({ games: [] }),
     '/stage-images': () => ({ images: [] }),

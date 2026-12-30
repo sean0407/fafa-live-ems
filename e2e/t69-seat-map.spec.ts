@@ -7,6 +7,8 @@ import { seatNames, type SeatMap } from '../packages/core/src/seats';
 import { autoSeats, loosen } from '../packages/core/src/seat-plan';
 import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { expectMobileLayoutOk, openAdmin } from './helpers';
+import { FAKE_EVENT, serveConsole } from './fake-console';
+import { buildLook, publicLook } from '../packages/core/src/color';
 import { makePng } from '../apps/api/test/png';
 
 // 座位圖（AC-SEA-01～04、12～17）：後台填桌數自動排、互換與插隊、排法、對不上的桌次；手機亮起自己那一桌。伺服器是假的。設 SHOTS=資料夾 會存截圖。
@@ -15,15 +17,17 @@ const SHOTS = process.env.SHOTS;
 let admin: { server: ViteDevServer; base: string };
 let phone: ViteDevServer;
 let phoneBase = '';
+let live: { server: ViteDevServer; base: string };
 test.beforeAll(async ({}, info) => {
   admin = await serveAdmin();
+  live = await serveConsole();
   phone = await createServer({ configFile: false, root: resolve('apps/attendee'), base: '/a/', plugins: [preact()], cacheDir: info.outputPath('vite'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } });
   await phone.listen();
   const at = phone.httpServer!.address();
   phoneBase = `http://127.0.0.1:${typeof at === 'object' && at ? at.port : 0}`;
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 });
-test.afterAll(async () => { await admin?.server.close(); await phone?.close(); });
+test.afterAll(async () => { await admin?.server.close(); await phone?.close(); await live?.server.close(); });
 const shot = async (page: Page, name: string, full = true) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/t69-${name}.png`, fullPage: full }); };
 
 async function open(page: Page, o: FakeAdminOptions = {}, width = 1366): Promise<void> {
@@ -263,4 +267,103 @@ test('AC-SEA-12、AC-SEA-04 沒有座位圖和以前一樣；沒填桌次請洽�
   await attend(page, { table: '9', seats: autoSeats(['1', '2']), seatmap: '/api/look/x/seatmap-1' }, 375);
   await expect(page.getByText('圖上找不到你的桌次，請洽報到台。')).toBeVisible();
   await expect(page.getByAltText('平面圖（點一下放大）')).toHaveCount(0);
+});
+
+// ---- 報到站 ----
+const PEOPLE = [
+  { id: 'p1', name: '林志強', table: '第 37 桌', seat: '5' }, { id: 'p2', name: '林美玲', table: '12', seat: null },
+  { id: 'p3', name: '林雅婷', table: '99', seat: null }, { id: 'p4', name: '林小明', table: null, seat: null },
+].map((p) => ({ ...p, eventId: FAKE_EVENT, employeeNo: null, department: '業務部', diet: null, note: null, category: 'employee', source: 'import' }));
+/** 假的報到站伺服器；down 打開就像斷網 */
+async function station(page: Page, seats: SeatMap | null, width: number): Promise<{ down: boolean }> {
+  const net = { down: false };
+  const look = publicLook(buildLook(FAKE_EVENT, { primary: '#d9232e', theme: 'roundtable', trial: false }));
+  const event = { id: FAKE_EVENT, code: 'ABCD2345', name: '2027 春酒晚會', status: 'open', opensAt: null };
+  const here = new Map<string, string>();
+  await page.setViewportSize({ width, height: 800 });
+  await page.route('**/api/station/**', async (route) => {
+    if (net.down) return route.abort('internetdisconnected');
+    const at = new URL(route.request().url()).pathname.replace('/api/station', '');
+    const body = (route.request().postDataJSON() ?? {}) as { attendee?: string; q?: string };
+    if (at.endsWith('/login')) return route.fulfill({ json: { token: 'fake-token' } });
+    if (at === '/state') return route.fulfill({ json: { station: { id: 's1', name: 'iPad', label: '一樓入口' }, event, counts: { checkedIn: here.size, total: PEOPLE.length }, look, seats } });
+    if (at === '/search') return route.fulfill({ json: { rows: PEOPLE.filter((p) => p.name.includes(body.q ?? '')).map((p) => ({ ...p, checkedInAt: here.get(p.id) ?? null })), more: false } });
+    if (at === '/checkin') { const p = PEOPLE.find((x) => x.id === body.attendee)!, t = new Date().toISOString(); here.set(p.id, t); return route.fulfill({ json: { result: 'ok', attendee: p, at: t, station: '一樓入口' } }); }
+    if (at === '/pack') return route.fulfill({ json: { v: 1, at: new Date().toISOString(), event: { ...event, date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), rosterVersion: 1, codeFloor: 1 }, station: { id: 's1', label: '一樓入口' }, look, syncKey: 'a'.repeat(43), here: [], seats,
+      roster: PEOPLE.map((p, i) => ({ i: p.id, s: i + 1, n: p.name, e: null, d: p.department, t: p.table, f: null, h: 'x'.repeat(22), ...(p.seat ? { q: p.seat } : {}) })) } });
+    return route.fulfill({ json: { here: [], status: 'open', opensAt: null } });
+  });
+  await page.goto(`${live.base}/live/station/abcd2345#k=fake-link-key-0123456789`);
+  await page.getByLabel('PIN（6 位數字）').fill('123456');
+  await page.getByLabel('這台裝置的名稱').fill('iPad');
+  await page.getByRole('button', { name: '進入報到站' }).click();
+  await expect(page.getByTestId('station-header')).toBeVisible();
+  return net;
+}
+async function checkIn(page: Page, name: string): Promise<void> {
+  await page.getByTestId('station-tabs').getByRole('button', { name: '搜尋', exact: true }).click();
+  await page.getByRole('searchbox').fill(name);
+  await page.getByRole('search').getByRole('button', { name: '搜尋' }).click();
+  await page.getByTestId('search-row').filter({ hasText: name }).getByRole('button', { name: '報到', exact: true }).click();
+}
+
+for (const width of [320, 375, 1024]) test(`AC-SEA-10 報到站 ${width}：報到完亮起那一桌；桌次對不上、沒有桌次會說`, async ({ page }) => {
+  await station(page, autoSeats(seatNames([], 50)), width);
+  await checkIn(page, '林志強');
+  await expect(page.getByTestId('result')).toHaveAttribute('data-kind', 'ok');
+  await expect(page.getByTestId('result')).toContainText('座位 5');
+  await expect(page.getByTestId('result-map').locator('[data-mine] text')).toHaveText('37');
+  await expect(page.getByTestId('result-map').locator('.seat-tag')).toHaveText('這一桌');
+  await expectMobileLayoutOk(page);
+  await shot(page, `station-${width}`);
+  await checkIn(page, '林雅婷');
+  await expect(page.getByTestId('result-no-seat')).toHaveText('座位圖上找不到這一桌，請問主辦。');
+  await expect(page.getByTestId('result-map')).toHaveCount(0);
+  await checkIn(page, '林小明');
+  await expect(page.getByTestId('result-no-seat')).toHaveText('名單上沒有桌次，請問主辦。');
+});
+
+test('AC-SEA-10 報到站下載過名單，斷網後報到一樣亮起那一桌；沒有座位圖就和以前一樣', async ({ page }) => {
+  const net = await station(page, autoSeats(seatNames([], 50)), 375);
+  await page.getByTestId('station-offline-toggle').click();
+  await page.getByTestId('station-download').click();
+  await page.getByTestId('station-download-confirm').click();
+  await expect(page.getByTestId('station-offline')).toHaveAttribute('data-ready', 'true');
+  net.down = true;
+  await page.reload(); // 斷網時重新開啟：位置圖來自這台存的名單
+  await page.getByLabel('PIN（6 位數字）').fill('123456');
+  await page.getByRole('button', { name: '解鎖' }).click();
+  await expect(page.getByTestId('station-header')).toBeVisible();
+  await checkIn(page, '林志強');
+  await expect(page.getByTestId('result-offline')).toBeVisible();
+  await expect(page.getByTestId('result-map').locator('[data-mine] text')).toHaveText('37');
+  await shot(page, 'station-offline');
+});
+
+test('AC-SEA-12 報到站沒有座位圖：只顯示桌次', async ({ page }) => {
+  await station(page, null, 375);
+  await checkIn(page, '林志強');
+  await expect(page.getByTestId('result')).toContainText('第 37 桌');
+  await expect(page.getByTestId('result-map')).toHaveCount(0);
+  await expect(page.getByTestId('result-no-seat')).toHaveCount(0);
+});
+
+// ---- 入口張貼 ----
+for (const width of [320, 1024]) test(`列印入口座位圖 ${width}：整張圖加姓名索引，沒有桌次的請洽報到台，可以不印部門`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await fakeAdmin(page, { people: 60, long: true, seats: autoSeats(seatNames([], 50)) });
+  await page.goto(`${admin.base}/app/seats/${FAKE_EVENT}`);
+  await expect(page.getByTestId('print-names').locator('li')).toHaveCount(60);
+  await expect(page.getByTestId('print-map').locator('.seat')).toHaveCount(50);
+  await expect(page.getByTestId('print-names')).toContainText('請洽報到台');
+  await expect(page.getByTestId('print-names')).toContainText('事業群');
+  await expectMobileLayoutOk(page);
+  await shot(page, `print-${width}`);
+  await page.getByLabel('名單印出部門（同名的人才分得出來）').uncheck();
+  await expect(page.getByTestId('print-names')).not.toContainText('事業群');
+  if (width === 1024) {
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.getByRole('button', { name: '列印' })).toBeHidden();
+    await shot(page, 'print-paper');
+  }
 });

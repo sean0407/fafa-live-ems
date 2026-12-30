@@ -6,6 +6,7 @@ import { SEAT_MARK_SIZE, SEAT_MARKS, SEAT_W, seatShort, type SeatMap } from '@fa
 export interface SeatMapProps {
   map: SeatMap;
   /** 亮起哪一桌（第幾個）；-1 是沒有 */ mine?: number;
+  /** 亮起那桌上面的標籤 */ tag?: string;
   /** 墊在下面的平面圖 */ image?: string | null;
   /** 給看不到畫面的人聽的說明 */ label: string;
   /** 正在調整的那一個，與疊到的桌子（後台） */ picked?: string | null; bad?: readonly number[];
@@ -17,7 +18,7 @@ const fontSize = (text: string, r: number) => Math.round(Math.min(r * 1.05, (r *
 const TAG_W = 230, TAG_H = 66;
 
 type Node = unknown;
-export const seatMapWith = <N>(h: (type: string, props: Record<string, unknown> | null, ...children: Node[]) => N) => function SeatMapView({ map, mine = -1, image, label, picked, bad = [], slots = [], drop }: SeatMapProps): N {
+export const seatMapWith = <N>(h: (type: string, props: Record<string, unknown> | null, ...children: Node[]) => N) => function SeatMapView({ map, mine = -1, tag = '你在這裡', image, label, picked, bad = [], slots = [], drop }: SeatMapProps): N {
   const rOf = (i: number) => Math.round(map.r * (i === mine ? 1.3 : map.tables[i]!.head ? 1.15 : 1));
   const table = (i: number) => {
     const t = map.tables[i]!, r = rOf(i), text = seatShort(t.n);
@@ -44,5 +45,5 @@ export const seatMapWith = <N>(h: (type: string, props: Record<string, unknown> 
     // 自己那桌最後畫，不會被旁邊的蓋住
     me ? table(mine) : null,
     me ? h('g', { key: 'tag', className: 'seat-tag', transform: `translate(${tagX} ${tagY})` },
-      h('rect', { key: 'r', x: -TAG_W / 2, y: -TAG_H / 2, width: TAG_W, height: TAG_H, rx: TAG_H / 2 }), h('text', { key: 'n', dy: '.35em' }, '你在這裡')) : null);
+      h('rect', { key: 'r', x: -TAG_W / 2, y: -TAG_H / 2, width: TAG_W, height: TAG_H, rx: TAG_H / 2 }), h('text', { key: 'n', dy: '.35em' }, tag)) : null);
 };

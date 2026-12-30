@@ -635,7 +635,7 @@ function ResultCard({ result }: { result: Result }) {
       {result.offline && <span className="result-note" data-testid="result-offline">記在這台裝置上，網路恢復後自動上傳。</span>}
       {result.kind === 'duplicate' && result.at && <span>先前在 {time(result.at)} 報到{result.station ? `（${result.station}）` : ''}，不用再報到。</span>}
       {guide && mine < 0 && <span className="result-note" data-testid="result-no-seat">{a!.table ? '座位圖上找不到這一桌，請問主辦。' : '名單上沒有桌次，請問主辦。'}</span>}
-      {guide && mine >= 0 && <div className="result-map" data-testid="result-map"><SeatMapView map={guide.map} mine={mine} image={guide.image} label={`座位圖，亮起的是${a!.table}`} /></div>}
+      {guide && mine >= 0 && <div className="result-map" data-testid="result-map"><SeatMapView map={guide.map} mine={mine} tag="這一桌" image={guide.image} label={`座位圖，亮起的是${a!.table}`} /></div>}
       {result.kind === 'not_found' && <span>這個 QR 無效，或已經重新產生。可以改用「搜尋」找人。</span>}
       {result.kind === 'not_open' && <span>主辦開放報到後才能受理。</span>}
       {result.kind === 'error' && <span>{result.message}</span>}
