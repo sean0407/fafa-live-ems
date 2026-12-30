@@ -79,7 +79,7 @@ ${drawLog}
 <div class="screen">${shot('stage-draw-broadcast', { alt: '同一個揭曉畫面換成「轉播」風格' })}</div>
 </div>
 </div>
-<p class="after">標題自己寫、位置自己拖，也能用公司的字型和背景圖，都不加價。</p>
+<p class="after">標題、字型、背景圖自己換，不加價。</p>
 </div></section>
 
 <section class="band net" data-scene="offline" aria-labelledby="offline"><div class="wrap">
