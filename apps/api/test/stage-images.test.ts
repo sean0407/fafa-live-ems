@@ -231,9 +231,9 @@ describe('現場讀全螢幕圖片', () => {
     const all = imagesOf(await add(ev.id, '菜單'));
     const read = (tk: string) => live(ev.id, 'stage/images', tk);
     const console = await read(await token(ev.id));
-    expect(console.json).toEqual({ images: all, intros: [], music: { mode: 'auto', spots: {} } });
+    expect(console.json).toEqual({ images: all, intros: [], music: { mode: 'auto', spots: {} }, seats: null });
     expect(console.headers.get('cache-control')).toContain('no-store');
-    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: all, intros: [], music: { mode: 'auto', spots: {} } });
+    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: all, intros: [], music: { mode: 'auto', spots: {} }, seats: null });
 
     // 用配對碼接上的舞台
     const secret = 'stage-secret-0001-abcdefghijklmnopqrstuvwxyz';

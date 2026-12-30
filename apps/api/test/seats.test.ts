@@ -63,7 +63,8 @@ describe('座位圖', () => {
     expect(await put(ev.id, short, draft)).toMatchObject({ status: 409, json: { code: 'seats_missing' } });
     expect((await put(ev.id, { ...draft, on: true }, draft)).status).toBe(200);
     const mine = await phone(ev, ev.ids[1]!);
-    expect(mine.json.seats).toEqual(draft);
+    const { plan: _plan, ...shown } = draft;
+    expect(mine.json.seats, '排桌用的格子不給手機').toEqual(shown);
     expect(mine.text).not.toContain('賓客0');
     const open = await call('GET', `/api/a/${ev.code}`);
     expect(open.text).not.toContain('"tables"');
@@ -90,7 +91,7 @@ describe('座位圖', () => {
     const clone = ((await asAdmin((c) => c.query('select id from events where rehearsal_of = $1', [ev.id]))).rows[0] as { id: string }).id;
     expect(await seats(clone)).toMatchObject({ map, locked: true });
     expect(await put(clone, null, map)).toMatchObject({ status: 409, json: { code: 'seats_in_rehearsal' } });
-    expect((await api('DELETE', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
+    expect((await api('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`)).status).toBeLessThan(300);
     const gone = await api('POST', `/api/events/${ev.id}/delete`, { confirmName: '座位測試', whole: false });
     expect(gone.status, gone.text).toBeLessThan(300);
     expect(((await asAdmin((c) => c.query('select seats from events where id = $1', [ev.id]))).rows[0] as { seats: unknown }).seats).toBeNull();
@@ -123,7 +124,7 @@ describe('座位圖', () => {
     expect((await api('POST', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
     const clone = ((await asAdmin((c) => c.query('select id from events where rehearsal_of = $1', [ev.id]))).rows[0] as { id: string }).id;
     expect(bare(await now(clone))).toEqual(changed);
-    await api('DELETE', `/api/events/${ev.id}/rehearsal`);
+    expect((await api('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`)).status).toBeLessThan(300);
     // 內容一樣再匯入一次：不算更新
     expect((await load([{ row_no: 1, employee_no: 'A1', name: '甲', table_label: '2', seat_no: '05', nickname: '阿甲', stage_ok: false }])).unchanged).toBe(1);
     const third = await load([{ row_no: 1, employee_no: 'A1', name: '甲', table_label: '3' }]);

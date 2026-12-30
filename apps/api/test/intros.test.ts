@@ -212,8 +212,8 @@ describe('現場讀出場頁', () => {
     const elsewhere = await makeEvent();
     const all = introsOf(await add(ev.id, { name: '林美華' }));
     const read = (tk: string) => live(ev.id, 'stage/images', tk);
-    expect((await read(await token(ev.id))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
-    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} } });
+    expect((await read(await token(ev.id))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} }, seats: null });
+    expect((await read(await token(ev.id, { r: 'stage', u: owner.id }))).json).toEqual({ images: [], intros: all, music: { mode: 'auto', spots: {} }, seats: null });
     await holdControl(ev.id);
     const pair = await call('POST', '/api/stage/pair', { body: { event: ev.id, secret: 'stage-secret-0001-abcdefghijklmnopqrstuvwxyz' } });
     const paired = await token(ev.id, { r: 'stage', p: pair.json.id });

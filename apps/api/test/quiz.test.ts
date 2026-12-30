@@ -429,7 +429,7 @@ describe('截止寫入與累計（房間物件呼叫的資料庫函式，AC-QUZ-
     expect(by[b]).toMatchObject({ s: 950, c: 1, t: 2000, ok: null, p: null });
     expect(by[d]).toMatchObject({ s: 1900, c: 1, t: 1000 });
     expect(by[c]).toMatchObject({ s: 0, c: 0, ok: false });
-    expect(st.mode).toBe('masked');
+    expect(st.mode).toBe('nick');
     expect(by[a]!.n).toMatch(/^參加者/);
     expect(rankStandings(st.rows).map((r) => [r.a, r.r])).toEqual([[a, 1], [d, 2], [b, 3], [c, 4]]);
   });

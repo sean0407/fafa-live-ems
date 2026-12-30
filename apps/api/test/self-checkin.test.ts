@@ -732,9 +732,9 @@ describe('動態 QR（AC-CHK-04）', () => {
 });
 
 describe('設定、看板、歡迎牆（AC-CHK-06）', () => {
-  it('自助報到與歡迎牆的設定：預設是固定 QR、遮名；可以改，會留紀錄；內容不對擋下；別家公司改不到', async () => {
+  it('自助報到與歡迎牆的設定：預設是固定 QR、暱稱（沒有暱稱的遮名）；可以改，會留紀錄；內容不對擋下；別家公司改不到', async () => {
     const ev = await makeEvent(PEOPLE, { open: false });
-    expect((await api('GET', `/api/events/${ev.id}/checkin`)).json).toMatchObject({ selfCheckin: 'static', welcomeNames: 'masked', code: ev.code });
+    expect((await api('GET', `/api/events/${ev.id}/checkin`)).json).toMatchObject({ selfCheckin: 'static', welcomeNames: 'nick', code: ev.code });
     expect((await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'dynamic', welcomeNames: 'full' })).status).toBe(200);
     expect((await api('GET', `/api/events/${ev.id}/checkin`)).json).toMatchObject({ selfCheckin: 'dynamic', welcomeNames: 'full' });
     expect((await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'yes', welcomeNames: 'full' })).status).toBe(400);
@@ -792,7 +792,7 @@ describe('設定、看板、歡迎牆（AC-CHK-06）', () => {
     const ev = await makeEvent(people);
     for (const p of people) expect((await self(ev.code, { employeeNo: p.employee_no, name: p.name })).json.result).toBe('ok');
     const feed = async () => (await admin<{ v: { n: number; total: number; mode: string; here: string[]; recent: string[] } }>('select app.welcome_feed($1, $2::uuid[]) as v', [ev.id, []]))[0]!.v;
-    expect(await feed()).toEqual({ n: 8, total: 8, mode: 'masked', here: [], recent: ['來賓7', '來賓6', '來賓5', '來賓4', '來賓3', '來賓2'], nicks: null, guests: [] });
+    expect(await feed()).toEqual({ n: 8, total: 8, mode: 'nick', here: [], recent: ['來賓7', '來賓6', '來賓5', '來賓4', '來賓3', '來賓2'], nicks: [null, null, null, null, null, null], guests: [] });
     await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'static', welcomeNames: 'off' });
     expect(await feed()).toMatchObject({ n: 8, mode: 'off', recent: [] });
     // 改設定時通知房間，歡迎牆馬上照新設定顯示

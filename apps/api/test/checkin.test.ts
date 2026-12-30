@@ -194,9 +194,9 @@ describe('座位卡與連結匯出（AC-CHK-02）', () => {
     expect(res.headers.get('content-disposition')).toContain('personal-links.csv');
     const lines = res.text.replace(/^﻿/, '').trim().split('\r\n');
     expect(lines[0]).toBe('員工編號,姓名,部門,桌次,座位號,暱稱,身分類別,個人連結');
-    expect(lines[1]).toBe(`0012,王小明,業務部,A1,員工,${await linkOf(ev.id, ev.ids[0]!)}`);
+    expect(lines[1]).toBe(`0012,王小明,業務部,A1,,,員工,${await linkOf(ev.id, ev.ids[0]!)}`);
     // 試算表會把 = 開頭當成公式：前面加上單引號
-    expect(lines[2]).toBe(`,'=cmd(),,,來賓,${await linkOf(ev.id, ev.ids[1]!)}`);
+    expect(lines[2]).toBe(`,'=cmd(),,,,,來賓,${await linkOf(ev.id, ev.ids[1]!)}`);
     const [log] = await admin<{ detail: unknown }>("select detail from audit_log where event_id = $1 and action = 'roster.export_links'", [ev.id]);
     expect(log!.detail).toEqual({ rows: 2 });
   });
@@ -441,7 +441,7 @@ describe('報到（AC-CHK-03）', () => {
     expect(res.status).toBe(200);
     expect(res.json).toEqual({
       result: 'ok', at: expect.any(String), station: '一樓／手機 A', counts: { checkedIn: 1, total: 2 },
-      attendee: { id: ev.ids[0], eventId: ev.id, name: '王小明', employeeNo: 'E001', department: '業務部', table: 'A1', diet: '素', note: '坐輪椅', category: 'employee', source: 'manual' },
+      attendee: { id: ev.ids[0], eventId: ev.id, name: '王小明', employeeNo: 'E001', department: '業務部', table: 'A1', diet: '素', note: '坐輪椅', category: 'employee', source: 'manual', seat: null },
     });
     expect(await events(ev.id)).toMatchObject([{ attendee_id: ev.ids[0], kind: 'checkin', method: 'qr', source: 'online' }]);
     const state = await station(token, 'GET', '/api/station/state');
@@ -637,7 +637,7 @@ describe('搜尋（AC-CHK-03）', () => {
     const res = await station(token, 'POST', '/api/station/search', { q: 'A0012' });
     expect(res.json).toEqual({
       more: false,
-      rows: [{ id: ev.ids[0], eventId: ev.id, name: '王小明', employeeNo: 'A0012', department: '業務部', table: 'A1', diet: '素', note: null, category: 'employee', source: 'manual', checkedInAt: expect.any(String) }],
+      rows: [{ id: ev.ids[0], eventId: ev.id, name: '王小明', employeeNo: 'A0012', department: '業務部', table: 'A1', diet: '素', note: null, category: 'employee', source: 'manual', seat: null, checkedInAt: expect.any(String) }],
     });
     expect(((await station(token, 'POST', '/api/station/search', { q: 'B0012' })).json.rows as { checkedInAt: unknown }[])[0]!.checkedInAt).toBeNull();
   });

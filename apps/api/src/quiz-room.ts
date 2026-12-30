@@ -260,7 +260,7 @@ export function scoreAnswers(rows: AnswerRow[], q: GameQuestion, at: number, end
 
 /** 資料庫回來的累計（app.quiz_standings）。 */
 export interface StandingsRow { a: string; s: number; c: number; t: number; ok: boolean | null; p: number | null; n: string; /** 名單上已經移除的人 */ gone?: boolean }
-export interface Standings { mode: 'off' | 'masked' | 'full'; voided: number[]; rows: StandingsRow[] }
+export interface Standings { mode: 'off' | 'masked' | 'nick' | 'full'; voided: number[]; rows: StandingsRow[] }
 
 const displayName = (mode: Standings['mode'], r: Pick<StandingsRow, 'n' | 'gone'>) => (r.gone ? '已移除' : mode === 'full' ? r.n : maskName(r.n));
 
