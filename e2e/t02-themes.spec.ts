@@ -145,7 +145,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   // 重新整理後台再進這場活動：選的主題還在
   const reopen = async () => { await page.goto('/app/'); await page.getByRole('button', { name: OWN_EVENT }).click(); await openAdmin(page, 'look'); await expect(page.getByTestId('theme-picker')).toBeVisible(); };
   await reopen();
-  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '宴會廳' })).toBeChecked();
+  await expect(page.getByTestId('theme-picker').getByRole('radio', { name: LABEL[THEMES.at(-1)!] })).toBeChecked();
   await saveTheme(page, 'newspaper');
   await reopen();
   await expect(page.getByTestId('theme-picker').getByRole('radio', { name: '號外' })).toBeChecked();
