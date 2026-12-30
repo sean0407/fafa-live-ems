@@ -183,9 +183,9 @@ describe('團康遊戲', () => {
     await api('PUT', path(ev.id), { on: true });
     const bank = await bankOf(ev.id);
     await expect(quizStart(ev.id, bank.id, 'solo', null)).rejects.toThrow('fafa:bad_option');
-    const g = await quizStart(ev.id, bank.id);
+    await quizStart(ev.id, bank.id);
     expect(await api('PUT', path(ev.id), { on: false })).toMatchObject({ status: 409, json: { code: 'party_running' } });
-    await admin("update quiz_games set status = 'ended' where id = $1", [g.id]);
+    await admin("update quiz_games set status = 'ended' where event_id = $1", [ev.id]);
     expect((await api('PUT', path(ev.id), { on: false })).status).toBe(200);
     await expect(quizStart(ev.id, bank.id)).rejects.toThrow('fafa:party_off');
     await api('PUT', path(ev.id), { on: true });
