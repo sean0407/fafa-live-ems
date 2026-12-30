@@ -1,5 +1,5 @@
 import { reportAsStation } from './report';
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { CATEGORY_LABELS, type Category } from '@fafa/core';
 import type { PublicLook } from '@fafa/core/color';
 import { PRIVACY_NOTICE } from '@fafa/core/keep';
@@ -25,7 +25,7 @@ interface State {
   /** 座位圖；主辦還沒開給賓客看就是 null */
   seats?: SeatMap | null;
 }
-const SeatMapView = seatMapWith(createElement);
+const SeatMapView = seatMapWith(createElement as unknown as (type: string, props: Record<string, unknown> | null, ...children: unknown[]) => ReactElement);
 /** 結果卡上的座位圖：每一個分頁都用同一份 */
 const Seats = createContext<{ map: SeatMap; image: string | null } | null>(null);
 type Tab = 'scan' | 'search' | 'qr' | 'walkin' | 'claim';

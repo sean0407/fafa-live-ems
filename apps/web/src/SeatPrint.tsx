@@ -1,9 +1,11 @@
 import '@fafa/ui/seat-map.css';
 import './seat-print.css';
-import { createElement, useEffect, useState } from 'react';
+import { createElement, useEffect, useState, type ReactElement } from 'react';
 import type { SeatMap } from '@fafa/core/seats';
 import { seatMapWith } from '@fafa/ui/seat-map';
 import { api } from './supabase';
+
+const View = seatMapWith(createElement as unknown as (type: string, props: Record<string, unknown> | null, ...children: unknown[]) => ReactElement);
 
 
 interface Person { name: string; department: string | null; table: string | null; seat: string | null }
