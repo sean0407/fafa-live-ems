@@ -31,6 +31,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
+  /** 排好、開給賓客看的座位圖 */ seats?: unknown;
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
@@ -146,7 +147,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { seq: room.synced.at(-1)?.seq ?? 0, hash: room.synced.at(-1)?.hash ?? null, open: 0, added: room.synced.length };
       }
       case 'connections': return { attendees: 231, partial: false };
-      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} } };
+      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} }, seats: o.seats ?? null };
       case 'stage/list': return { stages: [] };
       case 'stage/board': return { rules: ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
       case 'self-qr': return { mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30_000, checkin: 'open' };

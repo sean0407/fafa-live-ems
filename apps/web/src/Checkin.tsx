@@ -123,7 +123,7 @@ const MODES: [SelfMode, string, string][] = [
   ['off', '不開放', '由報到站掃座位卡'],
 ];
 /** 第三欄：報讀軟體唸的（只唸「王○明」聽不出是遮字） */
-const NAMES: [WelcomeNames, string, string][] = [['off', '只有人數', '只有人數'], ['masked', '王○明', '姓名遮住中間的字（王○明）'], ['full', '王小明', '完整姓名（王小明）']];
+const NAMES: [WelcomeNames, string, string][] = [['off', '只有人數', '只有人數'], ['nick', '暱稱', '名單上有暱稱就用暱稱，沒有的遮住中間的字（王○明）'], ['masked', '王○明', '姓名遮住中間的字（王○明）'], ['full', '王小明', '完整姓名（王小明）']];
 
 /** 自助報到、歡迎牆、平面圖（T07，AC-CHK-04、06）。 */
 function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, closed, look, onLookChanged, onChanged }: {

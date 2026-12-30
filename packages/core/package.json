@@ -22,6 +22,7 @@
     "./admin-place": "./src/admin-place.ts",
     "./music": "./src/music.ts",
     "./seats": "./src/seats.ts",
+    "./seat-welcome": "./src/seat-welcome.ts",
     "./seat-plan": "./src/seat-plan.ts",
     "./stage-custom": "./src/stage-custom.ts",
     "./stage-layout": "./src/stage-layout.ts"

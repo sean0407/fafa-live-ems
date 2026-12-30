@@ -15,6 +15,7 @@ export interface SeatMap {
   h: number; /** 一般桌子的半徑 */ r: number; tables: SeatTable[]; marks: SeatMark[];
   /** 排法：有的話，桌子都在格子上（座標照它算出來）；沒有就是墊著平面圖自己擺的 */ plan?: SeatPlan;
   /** 用上傳的座位圖墊在下面 */ bg?: true;
+  /** 大螢幕歡迎：一般與主桌各播幾秒，off 是不播；沒寫是 5 秒與 12 秒 */ show?: { s: number; h: number; off?: true };
   /** 排好了，給賓客看 */ on?: true;
 }
 /** 棋盤：直橫對齊；交錯：隔排錯半格；扇形：兩側往舞台靠 */
@@ -95,6 +96,13 @@ function toPlan(v: unknown, seats: number): SeatPlan | null {
   return { k: p.k, a: p.a as 0 | 1 | 2, rows: [...p.rows], cells: p.cells, ...(p.free === true ? { free: true } : {}) };
 }
 const int = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+/** 給賓客手機與報到站的那一份：只有畫圖要用的 */
+export function guestSeats(v: unknown): SeatMap | null {
+  const m = toSeatMap(v);
+  if (!m) return null;
+  const { plan: _, show: __, on: ___, ...rest } = m;
+  return rest;
+}
 /** 送來的座位圖對不對；不對回 null。只留認得的欄位 */
 export function toSeatMap(v: unknown): SeatMap | null {
   const m = v as Partial<SeatMap> | null;
@@ -114,5 +122,7 @@ export function toSeatMap(v: unknown): SeatMap | null {
   // 墊著平面圖的是自己擺的，沒有排法
   const plan = m.plan === undefined || m.bg === true ? undefined : toPlan(m.plan, tables.filter((t) => !t.head).length);
   if (plan === null) return null;
-  return { h: m.h, r: m.r, tables, marks, ...(plan ? { plan } : {}), ...(m.bg === true ? { bg: true } : {}), ...(m.on === true ? { on: true } : {}) };
+  const show = m.show;
+  if (show !== undefined && (!show || typeof show !== 'object' || !int(show.s, 3, 20) || !int(show.h, 3, 60))) return null;
+  return { h: m.h, r: m.r, tables, marks, ...(show ? { show: { s: show.s, h: show.h, ...(show.off === true ? { off: true as const } : {}) } } : {}), ...(plan ? { plan } : {}), ...(m.bg === true ? { bg: true } : {}), ...(m.on === true ? { on: true } : {}) };
 }

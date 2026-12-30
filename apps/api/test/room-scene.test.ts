@@ -608,3 +608,22 @@ describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
     expect(got(r.stage, 'music')).toEqual([{ t: 'music', v: { ...V, vol: 30 } }]);
   });
 });
+
+describe('房間：大螢幕歡迎', () => {
+  it('AC-SEA-08 剛報到的人只送控台與舞台，名字照主辦的設定遮；看不懂的設定當成不顯示', async () => {
+    const people = [{ k: 7, n: '李小哲', q: '阿哲', t: '3', at: 1 }, { k: 8, n: '王大明', q: null, t: null, at: 2 }];
+    for (const [mode, names, recent] of [['nick', ['阿哲', '王○明'], ['王○明', '阿哲']], ['masked', ['李○哲', '王○明'], ['王○明', '李○哲']], ['full', ['李小哲', '王大明'], ['王大明', '李小哲']], ['off', ['', ''], []], ['新設定', ['', ''], []]] as const) {
+      const r = makeRoom();
+      vi.mocked(queryOnce).mockImplementation((async () => [{ v: { n: 2, total: 9, mode, here: [], recent: mode === 'off' ? [] : ['王大明', '李小哲'], nicks: mode === 'nick' ? [null, '阿哲'] : null, guests: people } }]) as never);
+      await r.room.checkinChanged(EVENT);
+      const got = r.stage.sent.filter((m) => m.t === 'checkin.count').at(-1) as unknown as { recent: string[]; guests: { n: string }[] };
+      expect(got.recent, mode).toEqual(recent);
+      expect(got.guests.map((g) => g.n), mode).toEqual(names);
+      expect(JSON.stringify(got), '暱稱的來源欄位不送出去').not.toContain('"q"');
+      if (mode !== 'full') expect(JSON.stringify(got)).not.toContain('李小哲');
+      const desk = r.station.sent.filter((m) => m.t === 'checkin.count').at(-1);
+      expect(desk).toMatchObject({ n: 2, recent });
+      expect(desk).not.toHaveProperty('guests');
+    }
+  });
+});

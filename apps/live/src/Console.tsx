@@ -357,7 +357,7 @@ export function Console({ eventId }: { eventId: string }) {
         if (m.t === 'images') { setListChanges((n) => n + 1); if (live.current.holder) void off.current.refresh(); }
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
-        if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent });
+        if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent, ...(m.guests ? { guests: m.guests } : {}) });
       },
     });
     client.current = c;
@@ -809,7 +809,7 @@ export function Console({ eventId }: { eventId: string }) {
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
       {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
-        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
+        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
         {scene === 'image' && imageLoad === 'failed' && <span role="alert" data-testid="stage-mini-failed">圖片載不下來，舞台會停在待機</span>}
@@ -899,7 +899,7 @@ export function Console({ eventId }: { eventId: string }) {
     hold: mine && !offline && !fatal && !refusedNow && status !== 'online' ? (status === 'connecting' && !heard ? '連線中，連上就能播出。' : '網路斷了，正在重新連線。連上就能播出。') : null, need: onNeed.current, lost: onLost.current,
     acting: owner === 'quiz' || (owner === 'draw' && (draw?.phase !== 'revealed' || needs.draw !== null)),
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={v.image ? images.find((x) => x.ref === v.image)?.image ?? null : null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
-      feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} board={stageLocal.board} skew={skew} flat clip={null} onGone={noop} getToken={getToken.current} />),
+      feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat clip={null} onGone={noop} getToken={getToken.current} />),
   };
   const back = trail.prev;
   const airNode = (

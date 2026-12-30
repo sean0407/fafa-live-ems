@@ -361,4 +361,4 @@ button.google svg { flex: none; }
 .seat-choice > span { flex: 0 0 3em; }
 @media (max-width: 480px) { .seat-choice > span { flex-basis: 100%; } }
 [data-mode] .adm .seat-choice button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
-.seat-picked { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.seat-picked { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }

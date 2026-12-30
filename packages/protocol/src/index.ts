@@ -68,7 +68,8 @@ export type ClientMessage =
 
 /** 伺服器送給客戶端 */
 /** 歡迎牆與看板用的報到人數；recent 是剛報到的幾位（主辦關閉顯示時是空的，遮名時已經遮好）。 */
-export interface CheckinFeed { n: number; total: number; recent: string[] }
+/** guests：最近報到的人與桌次（排了座位圖才有；只給控台與舞台），名字已經照主辦的設定遮過 */
+export interface CheckinFeed { n: number; total: number; recent: string[]; guests?: { k: number; n: string; t: string | null; at: number }[] }
 
 /** 舞台與控台看到的獎項。image 是圖片網址（沒有圖是 null）。 */
 /** kind：一般、加碼、指定頒獎、問答頒獎（contest；這兩種不是抽獎，舞台不播抽獎動畫）。provider：提供者（加碼公告會顯示）。 */

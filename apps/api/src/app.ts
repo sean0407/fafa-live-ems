@@ -37,7 +37,7 @@ import { indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from 
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { toFlow } from '@fafa/core/flow';
-import { seatGaps, toSeatMap, type SeatLabel } from '@fafa/core/seats';
+import { guestSeats, seatGaps, toSeatMap, type SeatLabel } from '@fafa/core/seats';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
 import { FASTEST_MS, mailSetup, newTicket, readInquiry, readTicket, sourceKey, sourceOf, type Draft } from './inquiry.js';
@@ -268,7 +268,7 @@ app.post('/api/a/:eventCode/session', async (c) => {
     shard,
     you: { name: found.attendee_name, table: found.table_label, ...(found.seat_no ? { seat: found.seat_no } : {}) },
     // 座位圖：只有桌名與位置，沒有其他人的資料（AC-SEA-04）
-    seats: toSeatMap(found.seats),
+    seats: guestSeats(found.seats),
     checkedIn: found.checked_in,
     selfCheckin: found.self_checkin,
     checkin: checkinPhase(found.status),
@@ -603,9 +603,9 @@ app.post('/api/live/:eventId/stage/images', async (c) => {
   const eventId = c.req.param('eventId');
   const who = await stageReader(c);
   if (who instanceof Response) return who;
-  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null; music: unknown }>(c.env, 'select app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros, app.live_music($1, $2, $3) as music', [eventId, who.user, who.pairing]);
+  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null; music: unknown; seats: unknown }>(c.env, 'select app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros, app.live_music($1, $2, $3) as music, app.seats_shown($1) as seats', [eventId, who.user, who.pairing]);
   if (!row?.v || !row.intros) return err('請重新登入。', 401);
-  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros), music: toMusicSettings(row.music) }));
+  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros), music: toMusicSettings(row.music), seats: toSeatMap(row.seats) }));
 });
 
 /** 公司字型（AC-CUS-04）：控台與舞台用連線憑證讀，不在公開網址。 */
@@ -1480,7 +1480,7 @@ app.get('/api/station/state', async (c) => {
   const v = await stationCall(c, 'station_state', []);
   if (v instanceof Response) return v;
   const event = v.event as { id: string };
-  const res = c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)), seats: toSeatMap(v.seats) });
+  const res = c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)), seats: guestSeats(v.seats) });
   res.headers.set('cache-control', 'no-store');
   return res;
 });
@@ -1636,7 +1636,7 @@ app.get('/api/station/pack', async (c) => {
   const v = await stationCall(c, 'station_pack', []);
   if (v instanceof Response) return v;
   const event = v.event as { id: string };
-  return noStore(c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)), seats: toSeatMap(v.seats) }));
+  return noStore(c.json({ ...v, look: publicLook(buildLook(event.id, v.look as LookRow)), seats: guestSeats(v.seats) }));
 });
 
 /** 誰已報到、名單有沒有換過。報到站存了名單之後定期問。 */
@@ -2667,6 +2667,8 @@ orgScoped.put('/events/:id/seats', async (c) => {
     await q('select app.seats_put($1, $2::jsonb, $3::jsonb)', [id, map && JSON.stringify(map), was && JSON.stringify(was)]);
     return seatsOf(q, id);
   });
+  // 舞台與控台換成新的圖；剛報到的人也照新的設定重給
+  if (out) { imagesChanged(c, id); checkinChanged(c, id); }
   return out ? noStore(c.json(out)) : err(RULE_ERRORS.seats_missing![0], 409, 'seats_missing');
 });
 

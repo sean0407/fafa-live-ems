@@ -1,6 +1,7 @@
 import { createElement, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 import { SEAT_AISLES, SEAT_COLS_MAX, SEAT_LAYOUTS, SEAT_MARK_SIZE, SEAT_MARKS, SEAT_MARKS_MAX, SEAT_NAME_MAX, SEAT_TABLES_MAX, SEAT_W, seatGaps, seatKey, seatNames, seatOf, seatOverlaps, toSeatMap, type SeatLabel, type SeatLayout, type SeatMap, type SeatMarkKind } from '@fafa/core/seats';
 import { addTables, autoSeats, blockCell, cellToward, closeGaps, dropAt, dropTable, hasGaps, insertAt, loosen, moveMark, moveTo, nudge, seatCells, seatSpots, setFree, setHead, setLayout, setRow, swapHeads, tidy, type SeatDrop } from '@fafa/core/seat-plan';
+import { WELCOME_RANGE, WELCOME_TIMES, type WelcomeTimes } from '@fafa/core/seat-welcome';
 import { seatMapWith } from '@fafa/ui/seat-map';
 import '@fafa/ui/seat-map.css';
 import { api } from './supabase';
@@ -10,6 +11,7 @@ import { Help } from './Help';
 
 const View = seatMapWith(createElement as unknown as (type: string, props: Record<string, unknown> | null, ...children: unknown[]) => ReactElement);
 interface Seats { map: SeatMap | null; locked: boolean; labels: SeatLabel[] }
+const SECONDS = [3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60];
 const STEPS: Record<string, [number, number]> = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] };
 const ARROWS: [string, string, string][] = [['ArrowLeft', '←', '往左'], ['ArrowUp', '↑', '往上'], ['ArrowDown', '↓', '往下'], ['ArrowRight', '→', '往右']];
 const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
@@ -201,6 +203,8 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     setPicked(null); setRemoving(false); setSaved(true);
   });
 
+  const times: WelcomeTimes = map?.show ?? WELCOME_TIMES;
+  const showFor = (show: WelcomeTimes) => map && change({ ...map, show }, 'show');
   // 拖的時候畫在手指下面，放手才真的換
   const shown = map && live ? { ...map, tables: map.tables.map((t, j) => (live.id === `t${j}` ? { ...t, x: Math.round(live.x), y: Math.round(live.y) } : t)), marks: map.marks.map((m, j) => (live.id === `m${j}` ? { ...m, x: Math.round(live.x), y: Math.round(live.y) } : m)) } : map;
 
@@ -303,6 +307,15 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
               {!plan && <label>桌子大小<input type="range" min={20} max={80} value={Math.min(80, map.r)} disabled={busy} onChange={(e) => change({ ...map, r: Number(e.target.value) }, 'size')} data-testid="seat-size" /></label>}
               {(image || map.bg) && <label className="check"><input type="checkbox" checked={!!map.bg && !!image} disabled={busy || !image} onChange={(e) => underlay(e.target.checked)} data-testid="seat-bg" />用會場平面圖墊在下面</label>}
               <label className="check"><input type="checkbox" checked={!!map.on} disabled={busy || (!map.on && gaps!.missing.length > 0)} onChange={(e) => { const { on: _, ...rest } = map; change(e.target.checked ? { ...rest, on: true } : rest); }} data-testid="seat-on" />排好了，給賓客看</label>
+              <fieldset className="seat-picked stack" disabled={busy} data-testid="seat-show">
+                <legend>大螢幕歡迎 <Help label="大螢幕歡迎說明">勾了「給賓客看」之後，大螢幕的歡迎牆會換成整張座位圖：剛報到的人名字放大，那一桌亮起來。主桌排到下一位、停久一點。名字怎麼寫在「自助報到與歡迎牆」選；名單的「上大螢幕」填否的人不會播。</Help></legend>
+                <label className="check"><input type="checkbox" checked={!times.off} onChange={(e) => showFor(e.target.checked ? { s: times.s, h: times.h } : { ...times, off: true })} data-testid="seat-show-on" />剛報到的人一位一位歡迎</label>
+                {!times.off && <div className="row">
+                  {([['s', '一般幾秒'], ['h', '主桌幾秒']] as const).map(([k, name]) => (
+                    <label key={k} style={{ flex: '1 1 100px' }}>{name}<select value={times[k]} onChange={(e) => showFor({ ...times, [k]: Number(e.target.value) })} data-testid={`seat-show-${k}`}>{SECONDS.filter((n) => n <= WELCOME_RANGE[k][1]).map((n) => <option key={n} value={n}>{n} 秒</option>)}</select></label>
+                  ))}
+                </div>}
+              </fieldset>
               {fresh ? form : (
                 <div className="row">
                   <button className="primary" disabled={busy || !dirty || !valid || (!!map.on && gaps!.missing.length > 0)} onClick={() => void save(map)} data-testid="seat-save">儲存座位圖</button>

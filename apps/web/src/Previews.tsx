@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEMO_ROSTER, maskName, TRUE_FALSE, type Look, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
 import { optionLook } from '@fafa/core/quiz-look';
+import { welcomeName, type WelcomeNames } from '@fafa/core/seat-welcome';
 import type { DrawView, QuizView } from '@fafa/protocol';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageWelcome } from '@fafa/ui/stage-welcome';
@@ -96,8 +97,8 @@ export function QuestionPreview({ look, eventName, quizName, q, idx, total }: { 
 }
 
 export type SelfMode = 'off' | 'static' | 'dynamic';
-export type WelcomeNames = 'off' | 'masked' | 'full';
-const GUESTS = ['歐陽志強', '李小華', '王小明'];
+export type { WelcomeNames };
+const GUESTS: [string, string?][] = [['歐陽志強', '阿強'], ['李小華'], ['王小明']];
 
 /** 賓客會看到什麼：歡迎牆和手機。跟著還沒儲存的選擇走；名字是虛構的。 */
 export function CheckinPreview({ look, eventName, link, mode, names, counts, seatmap, closed }: {
@@ -106,7 +107,7 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
   // 人數是真的，只有姓名和桌次是示意
   const n = counts.checkedIn;
   const qr = mode !== 'off' && !closed;
-  const recent = names === 'off' ? [] : names === 'masked' ? GUESTS.map(maskName) : GUESTS;
+  const recent = GUESTS.map(([n, nick]) => welcomeName(names, n, nick)).filter(Boolean);
   return (
     <div className="pv-pair" data-testid="checkin-preview">
       <StageBox className="pv-stage" look={look} eventName={topName('welcome', eventName, look.texts, null, qr)(null)} bare={!!look.layout.welcome} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>

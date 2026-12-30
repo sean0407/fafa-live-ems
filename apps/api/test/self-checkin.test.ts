@@ -792,7 +792,7 @@ describe('設定、看板、歡迎牆（AC-CHK-06）', () => {
     const ev = await makeEvent(people);
     for (const p of people) expect((await self(ev.code, { employeeNo: p.employee_no, name: p.name })).json.result).toBe('ok');
     const feed = async () => (await admin<{ v: { n: number; total: number; mode: string; here: string[]; recent: string[] } }>('select app.welcome_feed($1, $2::uuid[]) as v', [ev.id, []]))[0]!.v;
-    expect(await feed()).toEqual({ n: 8, total: 8, mode: 'masked', here: [], recent: ['來賓7', '來賓6', '來賓5', '來賓4', '來賓3', '來賓2'] });
+    expect(await feed()).toEqual({ n: 8, total: 8, mode: 'masked', here: [], recent: ['來賓7', '來賓6', '來賓5', '來賓4', '來賓3', '來賓2'], nicks: null, guests: [] });
     await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'static', welcomeNames: 'off' });
     expect(await feed()).toMatchObject({ n: 8, mode: 'off', recent: [] });
     // 改設定時通知房間，歡迎牆馬上照新設定顯示

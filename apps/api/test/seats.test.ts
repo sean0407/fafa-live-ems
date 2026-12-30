@@ -29,6 +29,7 @@ async function makeEvent(tables: string[]) {
   }
   return { ...ev, ids };
 }
+const sqlAdmin = async (text: string, args: unknown[]) => (await asAdmin((c) => c.query(text, args))).rows as Record<string, unknown>[];
 const seats = async (id: string) => { const r = await api('GET', `/api/events/${id}/seats`); expect(r.status, r.text).toBe(200); return r.json as unknown as Seats; };
 const put = (id: string, map: unknown, was: unknown) => api('PUT', `/api/events/${id}/seats`, { map, was });
 const phone = async (ev: { id: string; code: string }, attendee: string) => {
@@ -131,6 +132,33 @@ describe('座位圖', () => {
     await expect(sql('select app.add_attendee($1, $2::jsonb, $3)', [ev.id, JSON.stringify({ name: '乙', nickname: 'A123456789' }), 'manual'])).rejects.toThrow(/attendees_/);
     expect((await api('POST', `/api/events/${ev.id}/delete`, { confirmName: '座位欄位', whole: false })).status).toBeLessThan(300);
     expect((await now()).filter((x) => x.q || x.k)).toEqual([]);
+  });
+
+  it('AC-SEA-06～09、12 大螢幕歡迎：給賓客看才有剛到的人；暱稱優先；不上大螢幕的不放；改桌次跟著換；不帶編號；不顯示姓名時連房間都拿不到', async () => {
+    const ev = await makeEvent(['1', '2', '主桌']);
+    await sqlAdmin("update attendees set nickname = '阿德' where id = $1", [ev.ids[0]]);
+    await sqlAdmin("update attendees set stage_ok = false where id = $1", [ev.ids[1]]);
+    expect((await api('POST', `/api/events/${ev.id}/open-checkin`, {})).status).toBeLessThan(300);
+    for (const id of ev.ids) await sqlAdmin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'self', now())", [orgId, ev.id, id]);
+    const feed = async () => (await sqlAdmin("select app.welcome_feed($1, '{}') as v", [ev.id]))[0]!.v as { n: number; mode: string; recent: string[]; nicks: (string | null)[] | null; guests: { k: number; n: string | null; q: string | null; t: string | null; at: number }[] };
+    // 新活動預設用暱稱；還沒給賓客看座位圖：沒有剛到的人
+    expect(await feed()).toMatchObject({ n: 3, mode: 'nick', recent: ['賓客2', '賓客0'], nicks: [null, '阿德'], guests: [] });
+    const map = { ...autoSeats(['主桌', '1', '2']), on: true };
+    expect((await put(ev.id, map, null)).status).toBe(200);
+    const v = await feed();
+    expect(v.guests.map(({ n, q, t }) => ({ n, q, t }))).toEqual([{ n: '賓客0', q: '阿德', t: '1' }, { n: '賓客2', q: null, t: '主桌' }]);
+    expect(Math.abs(v.guests[0]!.at - Date.now())).toBeLessThan(60_000);
+    expect(JSON.stringify(v), '不帶參加者編號').not.toContain(ev.ids[0]!);
+    await sqlAdmin("update attendees set table_label = '2' where id = $1", [ev.ids[0]]);
+    expect((await feed()).guests[0]!.t).toBe('2');
+    expect((await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'off', welcomeNames: 'off' })).status).toBe(200);
+    expect(await feed()).toMatchObject({ n: 3, recent: [], nicks: null, guests: [{ n: null, q: null, t: '2' }, { n: null, q: null, t: '主桌' }] });
+    // 超過 75 秒的不再給
+    await sqlAdmin("update events set welcome_names = 'full' where id = $1", [ev.id]);
+    await sqlAdmin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'cancel', 'search', now())", [orgId, ev.id, ev.ids[0]]);
+    expect((await feed()).guests.map((g) => g.n)).toEqual(['賓客2']);
+    expect((await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: 'off', welcomeNames: 'nick' })).status).toBe(200);
+    expect((await api('PUT', `/api/events/${ev.id}/seats`, { map: { ...map, show: { s: 2, h: 12 } }, was: map })).status).toBe(400);
   });
 
   it('上線前匯入的名單（指紋沒有新欄位）照樣可以復原', async () => {

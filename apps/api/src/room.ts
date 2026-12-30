@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { quizTakesStage } from '@fafa/core/quiz-look';
-import { MUSIC_START, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, maskName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
+import { MUSIC_START, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, welcomeName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
@@ -37,7 +37,7 @@ const IMAGE_CHECK_MS = 10_000;
 const sha256Hex = async (text: string): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('');
 
-interface FeedRow { n: number; total: number; mode: 'off' | 'masked' | 'full'; recent: string[]; here: string[] }
+interface FeedRow { n: number; total: number; mode: string; recent: string[]; nicks?: (string | null)[] | null; guests?: { k: number; n: string | null; q: string | null; t: string | null; at: number }[]; here: string[] }
 
 /** 整場活動已刪除的標記：left 是還沒清到的分片 */
 interface WipeMark { eventId: string; left: number[]; tries: number }
@@ -677,8 +677,12 @@ export class EventRoom extends DurableObject<Env> {
     }
     this.feedFailures = 0;
     if (!v) return;
-    this.feed = { n: v.n, total: v.total, recent: v.mode === 'masked' ? v.recent.map(maskName) : v.mode === 'full' ? v.recent : [] };
-    this.broadcastLocal({ t: 'checkin.count', ...this.feed });
+    this.feed = { n: v.n, total: v.total, recent: v.recent.map((n, i) => welcomeName(v.mode, n, v.nicks?.[i])).filter(Boolean),
+      ...(v.guests?.length ? { guests: v.guests.map((g) => ({ k: g.k, n: welcomeName(v.mode, g.n, g.q), t: g.t, at: g.at })) } : {}) };
+    this.broadcastLocal({ t: 'checkin.count', ...this.feed }, ['console', 'stage']);
+    // 報到站只要人數與名單，用不到剛到的人坐哪
+    const { guests: _, ...plain } = this.feed;
+    this.broadcastLocal({ t: 'checkin.count', ...plain }, ['station']);
     if (you.length === 0) return;
     // 同一批送給每一片有人連著的分片，由分片找出當事人：開放報到前後分片數不同，不猜他連在哪一片
     const here = new Set(v.here);

@@ -7,7 +7,7 @@ import { seatNames, type SeatMap } from '../packages/core/src/seats';
 import { autoSeats, loosen } from '../packages/core/src/seat-plan';
 import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { expectMobileLayoutOk, openAdmin } from './helpers';
-import { FAKE_EVENT, serveConsole } from './fake-console';
+import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
 import { buildLook, publicLook } from '../packages/core/src/color';
 import { makePng } from '../apps/api/test/png';
 
@@ -366,4 +366,133 @@ for (const width of [320, 1024]) test(`列印入口座位圖 ${width}：整張�
     await expect(page.getByRole('button', { name: '列印' })).toBeHidden();
     await shot(page, 'print-paper');
   }
+});
+
+// ── 大螢幕歡迎（AC-SEA-06～10、12） ──
+const hall = (n: number): SeatMap => { const m = autoSeats(seatNames([], n)); return { ...m, on: true, tables: m.tables.map(({ head: _, ...t }, i) => (i === 0 ? { ...t, n: '主桌', head: true as const } : t)) }; };
+async function stage(page: Page, o: FakeOptions, size = { width: 1920, height: 1080 }) {
+  await page.setViewportSize(size);
+  const fake = await fakeConsole(page, { people: 300, ...o });
+  await page.goto(`${live.base}/live/stage/${FAKE_EVENT}`);
+  await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-offline', 'false');
+  // 連上之後才收得到
+  await expect(async () => { fake.say({ t: 'scene', s: 'welcome' }); await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-view', 'welcome', { timeout: 500 }); }).toPass();
+  if (o.seats) await expect(page.getByTestId('seat-wall')).toBeVisible();
+  const list: { k: number; n: string; t: string | null; at: number }[] = [];
+  const come = (...who: [string, string | null, number?][]) => {
+    for (const [n, t, ago] of who) list.push({ k: list.length + 1, n, t, at: Date.now() - (ago ?? 0) });
+    fake.say({ t: 'checkin.count', n: 200 + list.length, total: 300, recent: list.slice(-6).reverse().map((x) => x.n), guests: list });
+  };
+  return { fake, come, list };
+}
+
+test('AC-SEA-06、09、10 大螢幕：一位一位亮那一桌，主桌排到下一位；換桌次跟著換；斷線停在整張圖、不補播', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { fake, come, list } = await stage(page, { seats: { ...hall(20), show: { s: 5, h: 4 } } });
+  const wall = page.getByTestId('seat-wall'), guests = page.getByTestId('seat-guests');
+  await expect(wall).toHaveAttribute('data-guests', '0');
+  await expect(wall.locator('.seat')).toHaveCount(20);
+  await shot(page, 'stage-idle', false);
+  come(['李○哲', '7']);
+  await expect(guests).toContainText('李○哲');
+  come(['王○明', '9'], ['阿德', '主桌']);
+  await expect(guests).toContainText('第 7 桌');
+  await expect(wall.locator('[data-lit]')).toHaveCount(1);
+  await expect(wall.locator('[data-lit]')).toContainText('7');
+  await shot(page, 'stage-one', false);
+  // 正在播的時候改了桌次：跟著換
+  list[0]!.t = '12';
+  come();
+  await expect(guests).toContainText('第 12 桌');
+  await expect(guests, '主桌先，不打斷上一位').toContainText('阿德', { timeout: 8_000 });
+  await expect(wall.locator('[data-lit]')).toHaveAttribute('data-head', '');
+  await shot(page, 'stage-head', false);
+  await expect(guests).toContainText('王○明', { timeout: 6_000 });
+  await expect(wall).toHaveAttribute('data-guests', '0', { timeout: 6_000 });
+  fake.drop();
+  await expect(page.getByTestId('stage-scene')).toBeVisible();
+  fake.back();
+  await page.waitForTimeout(500);
+  come(['太晚了', '3', 61_000]);
+  await page.waitForTimeout(500);
+  await expect(wall).toHaveAttribute('data-guests', '0');
+});
+
+test('AC-SEA-07 一下子來很多人：一次三位，字不疊、不超出', async ({ page }) => {
+  const { come } = await stage(page, { seats: hall(50) });
+  come(['Alexandria Montgomery-Wellington', '國際業務一部貴賓'], ['歐陽志強', '12'], ['司徒美玲', null], ['王○明', '9'], ['林○強', '10'], ['陳○', '11']);
+  await expect(page.getByTestId('seat-guests').locator('li')).toHaveCount(3);
+  await expect(page.getByTestId('seat-guests')).toContainText('請洽報到台');
+  await shot(page, 'stage-three', false);
+  await inside(page);
+});
+/** 右邊那一欄：每一塊都在欄內，彼此不重疊 */
+async function inside(page: Page): Promise<void> {
+  const bad = await page.locator('.seat-wall-side').evaluate((side) => {
+    const box = side.getBoundingClientRect(), kids = [...side.children].map((e) => ({ c: e.className, r: e.getBoundingClientRect(), over: e.scrollHeight - e.clientHeight }));
+    return kids.flatMap((k, i) => [...(k.r.left < box.left - 1 || k.r.right > box.right + 1 || k.r.bottom > box.bottom + 1 ? [`${k.c} 超出`] : []), ...(k.over > 2 && k.c !== 'welcome-recent' ? [`${k.c} 內容裝不下 ${k.over}`] : []), ...(kids[i + 1] && kids[i + 1]!.r.top < k.r.bottom - 1 ? [`${k.c} 疊到下一塊`] : [])]);
+  });
+  expect(bad).toEqual([]);
+}
+
+for (const theme of ['roundtable', 'ticket', 'newspaper', 'broadcast', 'blank'] as const) test(`大螢幕歡迎 ${theme}：名字、桌次、人數、QR 都看得到`, async ({ page }) => {
+  const { come } = await stage(page, { seats: hall(50), theme, solid: theme === 'blank', eventName: '2027 沃克思集團尾牙暨三十週年慶' });
+  come(['Alexandria Montgomery-Wellington', '36']);
+  await expect(page.getByTestId('seat-guests')).toContainText('第 36 桌');
+  await page.waitForTimeout(500);
+  await shot(page, `stage-${theme}`, false);
+  await inside(page);
+  await expect(page.getByTestId('welcome-qr')).toBeVisible();
+  await expect(page.getByTestId('welcome-count')).toContainText('201');
+});
+
+test('大螢幕 1024×768、直的會場圖：放得下', async ({ page }) => {
+  const { come } = await stage(page, { seats: hall(120) }, { width: 1024, height: 768 });
+  come(['歐陽志強', '88']);
+  await expect(page.getByTestId('seat-guests')).toContainText('第 88 桌');
+  await page.waitForTimeout(500);
+  await shot(page, 'stage-1024', false);
+  await inside(page);
+});
+
+test('AC-SEA-08、12 不顯示姓名時只指桌；關掉單獨歡迎只留整張圖；沒有座位圖和以前一樣', async ({ page, context }) => {
+  const { come } = await stage(page, { seats: hall(20) });
+  come(['', '7']);
+  await expect(page.getByTestId('seat-guests')).toContainText('歡迎入席');
+  await expect(page.getByTestId('seat-guests')).toContainText('第 7 桌');
+  const quiet = await context.newPage();
+  (await stage(quiet, { seats: { ...hall(20), show: { s: 5, h: 12, off: true } } })).come(['李○哲', '7']);
+  await expect(quiet.getByTestId('welcome-count')).toContainText('201');
+  await expect(quiet.getByTestId('seat-wall')).toHaveAttribute('data-guests', '0');
+  const plain = await context.newPage();
+  (await stage(plain, {})).come(['李○哲', '7']);
+  await expect(plain.getByTestId('welcome-count')).toContainText('201');
+  await expect(plain.getByTestId('seat-wall')).toHaveCount(0);
+  await expect(plain.getByTestId('stage-panel')).toBeVisible();
+});
+
+test('控台的縮圖和大螢幕一樣換成座位圖', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await fakeConsole(page, { seats: hall(20), stages: [{ s: 'welcome' }] });
+  await page.goto(`${live.base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  fake.say({ t: 'scene', s: 'welcome' });
+  fake.say({ t: 'checkin.count', n: 3, total: 300, recent: ['李○哲'], guests: [{ k: 1, n: '李○哲', t: '7', at: Date.now() }] });
+  await expect(page.getByTestId('stage-live').getByTestId('seat-guests')).toContainText('李○哲');
+  await shot(page, 'console-welcome', false);
+});
+
+for (const width of [320, 1366]) test(`後台 ${width}：大螢幕歡迎的秒數可以改、可以關，存得起來`, async ({ page }) => {
+  await open(page, { seats: hall(20) }, width);
+  const card = page.getByTestId('seat-show');
+  await expect(page.getByTestId('seat-show-s')).toHaveValue('5');
+  await expect(page.getByTestId('seat-show-h')).toHaveValue('12');
+  await page.getByTestId('seat-show-h').selectOption('20');
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, `show-${width}`, false);
+  if (width < 700) await expectMobileLayoutOk(page);
+  await page.getByTestId('seat-show-on').uncheck();
+  await expect(page.getByTestId('seat-show-h')).toHaveCount(0);
+  await page.getByTestId('seat-show-on').check();
+  await expect(page.getByTestId('seat-show-h')).toHaveValue('20');
 });

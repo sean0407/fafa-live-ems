@@ -8,9 +8,9 @@
 .seat-map .seat-mark text { font-size: 38px; }
 .seat-map .seat-mark[data-kind="stage"] rect { fill: var(--ink); }
 .seat-map .seat-mark[data-kind="stage"] text { fill: var(--face); }
-.seat-map .seat[data-mine] circle { fill: var(--lit); stroke: var(--ink); stroke-width: 6; }
-.seat-map .seat[data-mine] text { fill: var(--lit-ink); }
-.seat-map .seat[data-mine] .seat-pulse { fill: none; stroke: var(--lit); stroke-width: 8; }
+.seat-map .seat:is([data-mine], [data-lit]) circle { fill: var(--lit); stroke: var(--ink); stroke-width: 6; }
+.seat-map .seat:is([data-mine], [data-lit]) text { fill: var(--lit-ink); }
+.seat-map .seat:is([data-mine], [data-lit]) .seat-pulse { fill: none; stroke: var(--lit); stroke-width: 8; }
 .seat-map .seat-tag rect { fill: var(--ink); }
 .seat-map .seat-tag text { fill: var(--face); font-size: 44px; }
 /* 後台排桌：空格是虛線、不放桌子的打叉、放手會到的地方 */
@@ -20,5 +20,7 @@
 .seat-map .seat-drop[data-ring] { fill: none; stroke: var(--lit); stroke-width: 10; }
 @media (prefers-reduced-motion: no-preference) {
   .seat-map .seat-pulse { animation: seat-pulse 1.6s ease-out infinite; }
+  /* 大螢幕：閃三下就停，每秒不到兩下 */
+  .seat-map .seat[data-lit] .seat-pulse { animation: seat-pulse .6s ease-out 3 both; }
   @keyframes seat-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
 }
