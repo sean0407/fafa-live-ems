@@ -126,8 +126,14 @@ export function PartyConsole({ show: shown, eventId, online, view, team, skew, d
           </div>
           <button className="primary next-btn" disabled={!ready || !main || again} onClick={() => main && command(main.cmd)} data-testid="party-main">{label}</button>
           {canEnd && !confirm && <div className="row"><button disabled={!ready} onClick={() => setConfirm(true)}>提早結束</button></div>}
-          {canWrap && <div className="row"><button disabled={!ready || again} onClick={() => command('close')} data-testid="party-wrap">不再開號，公布 {view.won} 位贏家</button></div>}
-          {confirm && (
+          {canWrap && !confirm && <div className="row"><button disabled={!ready || again} onClick={() => setConfirm(true)} data-testid="party-wrap">不再開號，公布 {view.won} 位贏家</button></div>}
+          {confirm && canWrap && (
+            <div className="warn stack">
+              <span>還沒湊滿 {view.keep} 位，現在就公布 {view.won} 位贏家？公布後不能再開號。</span>
+              <div className="row"><button className="danger" disabled={!ready} onClick={() => command('close')} data-testid="party-wrap-yes">確定公布</button><button disabled={busy} onClick={() => setConfirm(false)}>繼續開號</button></div>
+            </div>
+          )}
+          {confirm && !canWrap && (
             <div className="warn stack">
               <span>現在結束「{PARTY_NAMES[view.kind]}」？這一場不會有{byTable(view.kind) ? '名次' : '贏家'}。</span>
               <div className="row"><button className="danger" disabled={busy} onClick={() => command('end')}>確定結束</button><button disabled={busy} onClick={() => setConfirm(false)}>先不要</button></div>
