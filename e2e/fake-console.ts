@@ -38,7 +38,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
-  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 剛結束的那一場有幾位贏家 */ won?: number; /** 第一次頒獎時名單剛好變了 */ wonChanged?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
+  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 剛結束的那一場有幾位贏家 */ won?: number; /** 第一次頒獎時名單剛好變了 */ wonChanged?: boolean; /** 前幾次讀的時候還沒存好 */ wonSlow?: number; /** 第一次頒獎：頒了，但回應沒收到 */ wonLost?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
@@ -129,8 +129,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   /** deaf：連線看起來還在，其實送不到；refuse：這個場景切不成；set：別人換了場景，這一頁沒收到通知 */
   const introForms: string[][] = [];
   const wonGames = Array.from({ length: o.won ? 1 : 0 }, () => ({ id: '77777777-0000-4000-8000-000000000001', kind: 'rps', at: '2027-01-22T12:30:00Z', rows: Array.from({ length: o.won! }, (_, i) => ({ id: `88888888-0000-4000-8000-${String(i).padStart(12, '0')}`, name: ['林志強', '亞歷山卓拉小熊維尼', '陳美惠'][i % 3]!, department: i % 2 ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', employeeNo: `A${i + 1}`, gone: false, won: [] as { prize: string; v: boolean }[] })) }));
-  let wonChanged = !!o.wonChanged;
-  const awarded: { game: string; exclude: string[]; name: string }[] = [];
+  let wonChanged = !!o.wonChanged, wonSlow = o.wonSlow ?? 0, wonLost = !!o.wonLost;
+  const awarded: { game: string; exclude: string[]; name: string; request: string }[] = [];
   const room = { prizes, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
@@ -254,16 +254,19 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         else showParty({ step, phase: 'ended' });
         return {};
       }
-      case 'award/party-winners': return { games: wonGames };
+      case 'award/party-winners': if (party?.phase === 'ended' && wonSlow-- > 0) return { games: [], saved: [] };
+        return { games: wonGames, saved: [...wonGames.map((g) => g.id), ...(party ? [party.game as string] : [])] };
       case 'award/party': {
-        const b = body as { game: string; exclude: string[]; name: string }, g = wonGames.find((x) => x.id === b.game)!;
+        const b = body as { game: string; exclude: string[]; name: string; request: string }, g = wonGames.find((x) => x.id === b.game)!;
         if (wonChanged) { wonChanged = false; g.rows[0]!.gone = true; return { __status: 409, error: '贏家名單剛剛有變動，和你確認的不是同一批人，所以沒有頒獎。請看過最新的名單再確認一次。', code: 'party_award_changed' }; }
         awarded.push(b);
+        if (awarded.length > 1 && awarded[0]!.request === b.request) return { view: draw, stage: true };
         const who = g.rows.filter((r) => !r.gone && !b.exclude.includes(r.id));
         for (const r of who) r.won.push({ prize: b.name, v: false });
         seq += 1;
         draw = { phase: 'revealed', prize: { id: 'pw', name: b.name, animation: 'slot', image: null, quantity: who.length, left: 0, kind: 'assigned', provider: null }, count: who.length, id: `a${seq}`, seq, round: 1, at: 1, winners: who.map((r) => ({ id: `w${r.id}`, n: r.name, d: r.department })) };
         toScene('draw'); send({ t: 'draw', d: draw });
+        if (wonLost) { wonLost = false; return { __status: 502, error: '現在沒辦法處理，請再試一次。' }; }
         return { view: draw, stage: true };
       }
       case 'quiz/board': return { epoch, status: 'checkin', tables: 24, depts: 3, games: [], quizzes: [{ id: QUIZ, name: '公司小學堂', count: bank.length }] };

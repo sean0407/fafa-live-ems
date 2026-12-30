@@ -300,6 +300,23 @@ describe('賓果連線：房間（AC-GAM-06）', () => {
     expect(h.state().party!.endSynced).toBe(true);
     expect(champs(h)).toEqual([[], []]);
   });
+  it('審查回歸：上一場的贏家還沒存好就按開始：先存好才開；存不進去就不開，贏家還在', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, { ...BINGO, opts: { ...BINGO.opts, keep: 1 } });
+    while (h.state().party!.flow.phase !== 'final') await h.step('next');
+    const won = h.state().party!.won!;
+    h.db.fail = 'party_finish';
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await h.step('next');
+    expect(await h.room.r.partyStart(EVENT, { ...REQ, request: 'r2' })).toEqual({ ok: false, code: 'party_saving' });
+    expect(h.state().party).toMatchObject({ champs: won, flow: { phase: 'ended' } });
+    h.db.fail = '';
+    const before = champs(h).length;
+    await h.room.r.partyStart(EVENT, { ...REQ, request: 'r2' });
+    expect(champs(h).slice(before)).toEqual([won]);
+    const order = h.sql.map((x) => x.q);
+    expect(order.findLastIndex((q) => q.includes('party_finish'))).toBeLessThan(order.findLastIndex((q) => q.includes('party_start')));
+  });
   it('開始之後才報到的等下一場；被取消報到的不算；沒有人報到時不開；被接手不抽', async () => {
     const h = setup();
     h.setHere(['p0', 'p1']);

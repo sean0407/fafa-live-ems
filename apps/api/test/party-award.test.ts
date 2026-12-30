@@ -78,11 +78,29 @@ describe('遊戲贏家頒獎', () => {
     const early = await play(ev, null), running = await play(ev, [a], false);
     expect(code(await give(ev, early, ev.ids))).toEqual([409, 'quiz_award_none']);
     expect(code(await give(ev, running, [a]))).toEqual([409, 'party_no_winners']);
-    expect((await games(ev)).map((g) => g.id)).toEqual([game]);
+    const board = (await desk(ev.id, 'party-winners')).json as { saved: string[]; games: { id: string }[] };
+    expect(board.games.map((g) => g.id)).toEqual([game]);
+    // 沒有贏家的也算存好了；還沒結束的不算
+    expect(board.saved.sort()).toEqual([game, early].sort());
     // 記好之後不能再改贏家
     await room('app.party_finish($1, $2, $3::uuid[])', [ev.id, game, [c]]);
     expect((await games(ev))[0]!.rows.map((r) => r.id).sort()).toEqual([a, b].sort());
     expect(await admin('select 1 from winners where event_id = $1', [ev.id])).toEqual([]);
+  });
+  it('頒錯了：作廢之後可以重頒同一個獎；超過 10 場時，最早的那一場還找得到', async () => {
+    const ev = await makeEvent(['林志強']);
+    const a = ev.ids[0]!, first = await play(ev, [a]);
+    const one = await give(ev, first, [a]);
+    expect(one.status, one.text).toBe(200);
+    const w = (await admin<{ id: string }>('select id from winners where event_id = $1', [ev.id]))[0]!.id;
+    const x = Math.floor(Date.now() / 1000) + 600;
+    const tk = await signRoomToken(SECRET, { e: ev.id, r: 'console', u: owner.id, i: x - 600, x, d: TEST_DEVICE } as never);
+    const off = await call('POST', `/api/live/${ev.id}/draw/void`, { body: { epoch: 0, winner: w, reason: 'mistake', returnToPool: false }, headers: { authorization: `Room ${tk}` } });
+    expect(off.status, off.text).toBe(200);
+    expect((await games(ev))[0]!.rows[0]!.won).toEqual([{ prize: '猜拳王獎', v: true }]);
+    expect((await give(ev, first, [a])).status).toBe(200);
+    for (let i = 0; i < 11; i += 1) await play(ev, [a]);
+    expect((await games(ev)).at(-1)!.id).toBe(first);
   });
   it('確認之後有人被取消報到：整筆不頒；重看之後只頒給還在的人', async () => {
     const ev = await makeEvent(['林志強', '陳美惠']);

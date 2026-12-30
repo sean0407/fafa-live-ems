@@ -22,21 +22,22 @@ language sql security definer set search_path = public, pg_temp as $$
   where id = p_game and event_id = p_event and not finished
 $$;
 
--- 控台：最近結束、有贏家的 10 場，各是哪些人。gone：已經取消報到或從名單刪掉，不能頒；won：這一場已經給過他的獎（v 是已作廢）
+-- 控台：最近結束、有贏家的 50 場，各是哪些人。saved：最近結束而且結果存好的（含沒有贏家的），控台靠它知道剛結束的那一場存好了沒。gone：已經取消報到或從名單刪掉，不能頒；won：這一場已經給過他的獎（v 是已作廢）
 create function app.live_party_winners(p_event uuid, p_user uuid) returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare v_org uuid := app.live_org(p_event, p_user);
 begin
   return (
     with here as materialized (select c.attendee_id from app.event_checkins(p_event) c),
-    g as (select * from public.party_games x where x.event_id = p_event and x.finished and cardinality(x.winners) > 0 order by x.ended_at desc limit 10)
-    select jsonb_build_object('games', coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'kind', g.kind, 'at', g.ended_at,
+    g as (select * from public.party_games x where x.event_id = p_event and x.finished and cardinality(x.winners) > 0 order by x.ended_at desc, x.id limit 50)
+    select jsonb_build_object('saved', coalesce((select jsonb_agg(s.id) from (select x.id from public.party_games x where x.event_id = p_event and x.finished order by x.ended_at desc, x.id limit 50) s), '[]'::jsonb),
+      'games', coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'kind', g.kind, 'at', g.ended_at,
       'rows', (select jsonb_agg(jsonb_build_object('id', w.id, 'name', a.name, 'department', a.department, 'employeeNo', a.employee_no,
           'gone', a.id is null or not exists (select 1 from here h where h.attendee_id = w.id),
           'won', coalesce((select jsonb_agg(jsonb_build_object('prize', d.rules->'prize'->>'name', 'v', app.winner_voided(x.id)) order by d.seq)
             from public.draws d join public.winners x on x.draw_id = d.id
             where d.event_id = p_event and d.rules->'party'->>'game' = g.id::text and x.attendee_id = w.id), '[]'::jsonb)) order by a.name, w.id)
-        from unnest(g.winners) as w(id) left join public.attendees a on a.id = w.id and a.event_id = p_event)) order by g.ended_at desc), '[]'::jsonb))
+        from unnest(g.winners) as w(id) left join public.attendees a on a.id = w.id and a.event_id = p_event)) order by g.ended_at desc, g.id), '[]'::jsonb))
     from g);
 end $$;
 

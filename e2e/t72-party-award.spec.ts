@@ -27,7 +27,7 @@ for (const width of [320, 375, 1280, 1366, 1440]) {
     await page.getByTestId('party-award-name').fill('全員猜拳大會冠軍獎');
     await panel.getByRole('checkbox').first().uncheck();
     await page.getByTestId('party-award-ask').click();
-    await expect(page.getByTestId('party-award-confirm')).toContainText('頒給這 11 位');
+    await expect(page.getByTestId('party-award-confirm')).toContainText('的這 11 位');
     if (width < 700) await expectMobileLayoutOk(page);
     await page.getByTestId('party-award-confirm').scrollIntoViewIfNeeded();
     await shot(page, `con-${width}`);
@@ -56,4 +56,33 @@ test('AC-GAM-10 沒有贏家就沒有按鈕；名單剛變了：不頒，換成�
   expect(fake.awarded).toEqual([]);
   await page.getByTestId('party-award-ask').click();
   await expect(page.getByTestId('party-award-confirm')).toContainText('這 2 位');
+});
+
+test('審查回歸：頒了但沒收到回應，名單重讀後還是能用同一個編號再送；確認框寫哪一場、不會自己關；自己取消的勾留著', async ({ page }) => {
+  const fake = await desk(page, { won: 3, wonLost: true }, 1366);
+  await page.getByTestId('party-award-open').click();
+  await page.getByTestId('party-award-name').fill('冠軍');
+  await page.getByTestId('party-award').getByRole('checkbox').nth(1).uncheck();
+  await page.getByTestId('party-award-ask').click();
+  await expect(page.getByTestId('party-award-confirm')).toContainText('全員猜拳大會（20:30 結束）的這 2 位');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('party-award-yes').click();
+  await page.getByTestId('work-party').click();
+  await expect(page.getByTestId('party-award-again')).toHaveText('再送一次：冠軍');
+  await expect(page.getByTestId('party-award-ask')).toBeDisabled();
+  await page.getByTestId('party-award-again').click();
+  await expect(page.getByTestId('party-award-done')).toContainText('頒給 2 位');
+  expect(new Set(fake.awarded.map((x) => x.request)).size).toBe(1);
+  await expect(page.getByTestId('party-award-again')).toHaveCount(0);
+});
+test('審查回歸：剛結束的那一場還沒存好時說明白，不先給別場；存好後按鈕自己出現', async ({ page }) => {
+  await desk(page, { won: 2, wonSlow: 3 }, 1366);
+  await page.getByTestId('party-start').click();
+  const main = page.getByTestId('party-main');
+  for (const t of ['開始第 1 輪', '提前截止', '系統出拳', '開始第 2 輪', '提前截止', '系統出拳', '公布贏家']) { await expect(main).toHaveText(t, { timeout: 5000 }); await main.click(); }
+  await expect(page.getByTestId('party-winners')).toBeVisible();
+  await main.click();
+  await expect(page.getByTestId('party-award-saving')).toHaveText('正在存剛結束的那一場…');
+  await expect(page.getByTestId('party-award-open')).toHaveCount(0);
+  await expect(page.getByTestId('party-award-open')).toContainText('全員猜拳大會', { timeout: 15_000 });
 });

@@ -1415,6 +1415,8 @@ export class EventRoom extends DurableObject<Env> {
       if (old && partyLive(old)) return old.request === req.request ? { ok: true, game: old.game } : { ok: false, code: 'party_live' };
       const other = currentGame(state.quiz, state.team);
       if (other && !other.ended) return { ok: false, code: 'quiz_running' };
+      // 上一場的贏家還沒寫進資料庫：先寫好才能開，不然就蓋掉了，再也不能頒獎
+      if (old && !old.endSynced) { await this.endParty(state, old); if (!old.endSynced) return { ok: false, code: 'party_saving' }; }
       let g: { game: string; status: string; here: number };
       // 分桌比賽：已經報到的人一個桌次都沒有就比不了，先說清楚
       if (byTable(req.kind) && (await this.db<PartySeat[]>('select app.party_tables($1) as v', [eventId])).length === 0) return { ok: false, code: 'party_no_tables' };

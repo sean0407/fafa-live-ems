@@ -31,6 +31,8 @@
  * 連上後 2 秒內在背景換新；失敗就加倍等），重連後接著作答；每 20 秒送 ping，45 秒沒收到任何東西也當作斷線；憑證到期前 1 分鐘換新。每一次都記下時間、分片、第幾題、
  * 關閉代碼、多久連回來。斷線照樣算錯誤；連回來之前錯過的題、沒送出的答案照樣算失敗。
  * --drop K：第 2 題開始作答時故意切斷 K 支手機，用來確認自動重連正常（切斷的也算錯誤）。
+ * 遊戲（--games all，或用逗號分開 rps,number,shake,bingo,song,photos；AC-GAM-12）：每個手機遊戲全部手機一起玩一場，
+ * 再各傳一張照片；伺服器的人數、名次、賓果、最快搶答和這裡自己算的逐項對，不符算錯誤（games.mjs）。有任何錯誤就以 exit 1 結束。
  * 重連風暴（AC-SCL-05）：所有連線同時切斷，每支手機照真手機的做法重連（同上），量 30 秒內回來的比例（從切斷那一刻算起），
  * 再廣播一次確認回來的都收得到；最後等背景換憑證都完成（最多 240 秒），report.reconnect.stateRefresh 是多久換到、被限流幾次。
  *   node tools/loadgen/run.mjs --cleanup [--target staging|local] --yes   （刪掉上次中斷留下的測試資料）
@@ -47,6 +49,7 @@ import { parseArgs } from 'node:util';
 import { loadStaging } from '../../scripts/staging-config.mjs';
 import { parseOutput, wrapQuery } from './local-sql.mjs';
 import { accept, dropStats, keepAlive, reconnect } from './phone-link.mjs';
+import { GAMES, runGames, TABLE_SIZE } from './games.mjs';
 import { answerKind, checkinStats, crossCheck, errorCount, quizStats, restartSign, stormStats, summary, verdict } from './stats.mjs';
 
 // 參數寫錯（例如 --questions -1 被當成另一個選項）一律以 2 結束，和其他參數檢查一樣
@@ -60,6 +63,7 @@ try {
     rounds: { type: 'string', default: '10' },
     questions: { type: 'string', default: '0' },
     drop: { type: 'string', default: '0' },
+    games: { type: 'string', default: '' },
     target: { type: 'string', default: 'staging' },
     label: { type: 'string', default: '' },
     yes: { type: 'boolean', default: false },
@@ -79,6 +83,7 @@ const RAMP_MS = Number(o.ramp) * 1000;
 const ROUNDS = Number(o.rounds);
 const QUESTIONS = Number(o.questions);
 const DROP = Number(o.drop);
+const PLAY = o.games === 'all' ? GAMES : o.games.split(',').filter(Boolean);
 function stop(message) {
   console.error(message);
   process.exit(2);
@@ -87,6 +92,7 @@ if (!(Number.isInteger(N) && Number.isInteger(ROSTER) && N > 0 && ROSTER >= N &&
   stop('參數不正確：n ≤ roster、rounds 1–50、ramp 0–600 秒、questions 0–20。');
 }
 if (!(Number.isInteger(DROP) && DROP >= 0 && DROP <= N) || (DROP > 0 && QUESTIONS < 2)) stop('參數不正確：drop 0 到 n，而且要有 2 題以上（questions ≥ 2）。');
+if (PLAY.some((g) => !GAMES.includes(g)) || (PLAY.length > 0 && QUESTIONS > 0)) stop(`參數不正確：games 是 all 或 ${GAMES.join('、')}，而且不能和 questions 一起用。`);
 // T03 的界線：Cloudflare 與 Supabase 沒有明文允許壓測前，同時連線只到 300（U15）。
 if (N > 300 && process.env.FAFA_LOADGEN_ALLOW_OVER_300 !== '1') {
   stop('超過 300 支手機要先確認服務商規定（U15），設定 FAFA_LOADGEN_ALLOW_OVER_300=1 才會執行。');
@@ -197,7 +203,8 @@ for (const kind of ['uncaughtException', 'unhandledRejection']) {
 }
 try {
   const [ev] = await T.sql(`insert into events (org_id, code, name, event_date, activated_at, attendee_limit) values ('${org.id}', '${code}', '探針測試', '2030-01-01', now(), ${ROSTER}) returning id`);
-  await T.sql(`insert into attendees (org_id, event_id, short_id, name) select '${org.id}', '${ev.id}', g, '測試' || g from generate_series(1, ${ROSTER}) g`);
+  await T.sql(`insert into attendees (org_id, event_id, short_id, name, table_label) select '${org.id}', '${ev.id}', g, '測試' || g, ((g - 1) / ${TABLE_SIZE} + 1)::text from generate_series(1, ${ROSTER}) g`);
+  if (PLAY.length) await T.sql(`update events set party_on = true where id = '${ev.id}'`);
   // 開放報到、可以自助報到（個人碼）
   await T.sql(`update events set status = 'checkin_open', self_checkin = 'static', shard_count = app.checkin_shards(id), checkin_opened_at = now() where id = '${ev.id}'`);
   const [sec] = await T.sql(`select encode(secret, 'hex') as s from event_secrets where event_id = '${ev.id}'`);
@@ -268,7 +275,7 @@ try {
         const sign = this.last.console?.game === v.game ? restartSign(this.last.console, v) : null;
         if (sign) addErr(`重啟跡象：控台問答${sign}`);
       }
-      if (who !== 'stage' && v.step >= this.step) this.step = v.step;
+      if (who !== 'stage' && who !== 'party' && v.step >= this.step) this.step = v.step;
       this.last[who] = v;
       this.waiters = this.waiters.filter((w) => {
         if (w.who !== who || !w.pred(v)) return true;
@@ -286,6 +293,8 @@ try {
   };
   let quizId = null;
   let stageWs = null;
+  let onPhotos = () => {};
+  const SONGS = ['my-0000000a', 'my-0000000b', 'my-0000000c'];
   if (QUESTIONS > 0) {
     // 題庫：每題 4 個選項、10 秒、標準計分（跟著測試組織一起刪）
     const [qz] = await T.sql(`insert into quizzes (org_id, event_id, name) values ('${org.id}', '${ev.id}', '探針問答') returning id`);
@@ -293,6 +302,8 @@ try {
     await T.sql(`insert into questions (org_id, event_id, quiz_id, position, kind, text, options, answer, time_limit, points)
       select '${org.id}', '${ev.id}', '${quizId}', g - 1, 'single', '探針第 ' || g || ' 題', '["甲","乙","丙","丁"]'::jsonb, g % 4, 10, 'standard'
       from generate_series(1, ${QUESTIONS}) g`);
+  }
+  if (QUESTIONS > 0 || PLAY.length) {
     // 舞台（同一個測試成員的舞台憑證）：量「舞台出現排行榜」。連不上算錯誤，但照樣跑完（排行榜出現時間會缺）。
     const stageTk = roomToken(secret, { e: ev.id, r: 'stage', u: consoleUser, i: issued, x: issued + 3600 });
     stageWs = await new Promise((resolve) => {
@@ -307,7 +318,13 @@ try {
       ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: 1, tk: stageTk }));
       ws.onmessage = guard('舞台', (e) => {
         const m = JSON.parse(e.data);
-        if (m.t === 'welcome') { welcomed = true; give(ws); }
+        if (m.t === 'welcome') {
+          welcomed = true;
+          // 和真的舞台一樣：回報畫面版本與這台電腦上有哪些歌
+          if (PLAY.length) { ws.send(JSON.stringify({ t: 'shown', on: { s: 'standby', p: 1 } })); ws.send(JSON.stringify({ t: 'songs', v: SONGS.map((id, i) => [id, `探針第 ${i + 1} 首`]) })); }
+          give(ws);
+        }
+        else if (m.t === 'photos') onPhotos(m.v);
         else if (m.t === 'quiz') quizWatch.seen('stage', m.v, now());
         else if (m.t === 'error') { if (welcomed) addErr(`舞台 error:${m.code}`); else give(null, `被拒 ${m.code}`); }
       });
@@ -353,7 +370,23 @@ try {
     const t1 = now();
     join.sessionMs.push(t1 - t0);
     shardsUsed.add(s.shard);
-    const phone = { short, s, ws: null, sent: new Map(), device: randomBytes(12).toString('hex'), seq: undefined };
+    const phone = { short, s, ws: null, sent: new Map(), device: randomBytes(12).toString('hex'), seq: undefined,
+      party: null, photo: 0, waits: [], replyWaits: new Map(),
+      say(m) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); },
+      seen() { this.waits = this.waits.filter((w) => !w()); },
+      until(pred, ms) {
+        return new Promise((resolve) => {
+          const v = pred();
+          if (v) { resolve(v); return; }
+          const w = () => { const x = pred(); if (x) { clearTimeout(t); resolve(x); } return !!x; };
+          const t = setTimeout(() => { this.waits = this.waits.filter((x) => x !== w); resolve(null); }, ms);
+          this.waits.push(w);
+        });
+      },
+      waitParty(pred, ms) { return this.until(() => (this.party && pred(this.party) ? this.party : null), ms); },
+      waitPhoto(n, ms) { return this.until(() => this.photo === n, ms).then((x) => x === true); },
+      waitReply(id, ms) { return new Promise((resolve) => { const t = setTimeout(() => { this.replyWaits.delete(id); resolve(null); }, ms); this.replyWaits.set(id, (k) => { clearTimeout(t); this.replyWaits.delete(id); resolve(k); }); }); },
+    };
     const r = await connect(phone, 20000);
     if (r.ok) {
       // 每支手機各自：出發（要憑證）到收到 welcome
@@ -363,7 +396,7 @@ try {
   }
 
   /** 手機該不該自動重連：加入之後到重連風暴之前。 */
-  const live = () => section === 'join' || section === 'broadcast' || section === 'quiz' || section === 'answers';
+  const live = () => section === 'join' || section === 'broadcast' || section === 'quiz' || section === 'answers' || section === 'games';
 
   /** 已經連上的手機斷線了：算錯誤、記下來，照真手機的做法自動重連。 */
   function dropped(phone, codeWhy) {
@@ -407,6 +440,10 @@ try {
         phone.lastSeen = t;
         if (e.data === 'pong') return;
         const m = JSON.parse(e.data);
+        // 手機版的遊戲訊息和 welcome 都帶完整的畫面；照片牆的 photo 只有數字
+        if (m.t === 'party' || (m.t === 'welcome' && 'party' in m)) { phone.party = m.t === 'party' ? m.v : m.party; phone.seen(); }
+        if (m.t === 'photo' || (m.t === 'welcome' && m.photo !== undefined)) { phone.photo = m.t === 'photo' ? m.n : m.photo; phone.seen(); }
+        if (typeof m.t === 'string' && m.t.startsWith('answer.')) phone.replyWaits.get(m.id)?.(m.t);
         if (m.t === 'welcome') {
           // 重連時 welcome 的 seq 比之前看過的小：房間的狀態回到舊的（重啟過）
           if (restartSign({ seq: phone.seq }, { seq: m.seq })) addErr('重啟跡象：手機 welcome 的 seq 倒退');
@@ -632,6 +669,7 @@ try {
     const m = JSON.parse(e.data);
     if (m.t === 'scene') { consoleSeq.set(m.seq, sendAt); lastSeq = m.seq; }
     else if (m.t === 'quiz') quizWatch.seen('console', m.v, now());
+    else if (m.t === 'party') quizWatch.seen('party', m.v, now());
     else if (m.t === 'error') addErr(`控台 error:${m.code}`);
   });
   consoleWs.onclose = guard('控台', (e) => { if (section !== 'done') addErr(`控台斷線 ${e.code}`); });
@@ -656,6 +694,14 @@ try {
     report.quiz = await runQuiz();
     console.log('問答', JSON.stringify({ ...report.quiz, perQuestion: undefined }));
     for (const q of report.quiz.perQuestion) console.log('  第', q.i, '題', JSON.stringify(q));
+  } else if (PLAY.length) {
+    section = 'games';
+    report.games = await runGames(PLAY, {
+      http: T.http, eventId: ev.id, headers: { authorization: `Room ${consoleTk}`, 'content-type': 'application/json' }, phones: sockets, songs: SONGS, addErr,
+      watch: async (pred, ms) => (quizWatch.last.party && pred(quizWatch.last.party) ? quizWatch.last.party : (await quizWatch.wait('party', pred, ms))?.v ?? null),
+      onPhotos: (f) => { onPhotos = f; }, tableOf: (p) => Math.floor((p.short - 1) / TABLE_SIZE) + 1,
+    });
+    for (const [k, v] of Object.entries(report.games)) console.log('遊戲', k, JSON.stringify({ ...v, perRound: undefined }));
   } else {
     // ---------------------------------------------------------------- 假作答（沒有出題，伺服器回「已截止」；量分片收答案、回覆的來回時間）
     section = 'answers';
@@ -756,6 +802,6 @@ async function finishReport() {
     for (const c of report.verdict.checks) console.log(`  ${c.pass ? '✓' : c.gate === false ? '·' : '✗'} ${c.name}：${JSON.stringify(c.value)}（${c.target}）`);
   }
   console.log('測試資料已刪除：', report.cleanedUp, '報告：', file.pathname.split('/').slice(-3).join('/'));
-  const failed = !report.cleanedUp || (report.verdict && !report.verdict.pass) || Object.keys(errors).some((k) => k.startsWith('程式'));
+  const failed = !report.cleanedUp || (PLAY.length > 0 && report.errorCount > 0) || (report.verdict && !report.verdict.pass) || Object.keys(errors).some((k) => k.startsWith('程式'));
   process.exit(failed ? 1 : 0);
 }
