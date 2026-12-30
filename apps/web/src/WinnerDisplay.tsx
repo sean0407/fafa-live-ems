@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { autoDrawRules, CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeClaimNote, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, type Look, type PrizeRules, type RulePrize, type Theme, type WinnerShow } from '@fafa/core';
+import { autoDrawRules, CLAIM_NOTE_MAX, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, normalizeClaimNote, normalizeDrawRules, WINNER_SHOW_LABELS, WINNER_SHOWS, type Look, type PrizeRules, type RulePrize, type StageFont, type Theme, type WinnerShow } from '@fafa/core';
 import { checkChars, type FontCheck } from './font-check';
 import { api } from './supabase';
 import { useAsync } from './hooks';
@@ -51,14 +51,14 @@ export function WinnerDisplayEditor({ eventId, look, readOnly, onChanged, onDraf
 }
 
 /** 名單字型檢查（AC-DRW-12）：列出這台電腦顯示不出來、或舞台字型沒有的字。要在接舞台的那台電腦上按。 */
-export function FontCheckCard({ eventId, theme }: { eventId: string; theme: Theme }) {
+export function FontCheckCard({ eventId, theme, font }: { eventId: string; theme: Theme; font: StageFont | null }) {
   const [result, setResult] = useState<(FontCheck & { total: number }) | null>(null);
   const { error, busy, run } = useAsync();
-  useEffect(() => { setResult(null); }, [theme]);
+  useEffect(() => { setResult(null); }, [theme, font]);
   const check = () => run(async () => {
     const { chars } = await api<{ chars: string }>(`/events/${eventId}/roster/chars`);
     const list = [...chars];
-    setResult({ ...(await checkChars(list, theme)), total: list.length });
+    setResult({ ...(await checkChars(list, theme, font)), total: list.length });
   });
   return (
     <section className="card stack" data-testid="font-check">

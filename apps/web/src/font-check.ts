@@ -1,4 +1,4 @@
-import { themeMark, type Theme } from '@fafa/core';
+import { themeMark, type StageFont, type Theme } from '@fafa/core';
 
 const PX = 40;
 const WEIGHT = 900;
@@ -12,11 +12,12 @@ export interface FontCheck {
   stageFont: string | null;
 }
 
-/** 舞台大字（--f-head）在這個主題的字型清單，照 packages/ui 的樣式算出來。 */
-function headStack(theme: Theme): string[] {
+/** 舞台大字（--f-head）在這個主題（主辦選了字體就是那一套）的字型清單，照 packages/ui 的樣式算出來。 */
+function headStack(theme: Theme, font: StageFont | null): string[] {
   const box = document.createElement('div');
   box.className = 'stage-frame';
   box.setAttribute('data-theme', themeMark(theme)['data-theme']);
+  if (font) { box.setAttribute('data-font', font); box.setAttribute('data-fonts', 'web'); }
   box.setAttribute('aria-hidden', 'true');
   box.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden';
   const span = document.createElement('span');
@@ -37,7 +38,7 @@ const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'system-ui', 'cursi
  *   同一個字用「那個字型，後備明體」和「那個字型，後備黑體」各畫一次，不一樣就表示用到了後備字型。
  * 只畫在記憶體裡的小畫布上，不會送出任何東西。
  */
-export async function checkChars(chars: string[], theme: Theme): Promise<FontCheck> {
+export async function checkChars(chars: string[], theme: Theme, font: StageFont | null = null): Promise<FontCheck> {
   const canvas = document.createElement('canvas');
   canvas.width = PX * 2; canvas.height = PX * 2;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -59,7 +60,7 @@ export async function checkChars(chars: string[], theme: Theme): Promise<FontChe
   ];
   const text = chars.join('');
   let stageFont: string | null = null;
-  for (const family of headStack(theme)) {
+  for (const family of headStack(theme, font)) {
     if (GENERIC.has(family)) break;
     // 帶進來的字型檔只在用到時才下載：先叫它把這些字要用的部分載進來（電腦內建的字型這一步什麼都不做）
     try { await document.fonts.load(`${WEIGHT} ${PX}px "${family}"`, text.slice(0, 2000) || '永'); } catch { /* 載不到就當作沒有 */ }

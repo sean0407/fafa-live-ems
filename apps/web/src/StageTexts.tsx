@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CHEER_COUNT, normalizeStageText, STAGE_FONT_KEYS, STAGE_FONTS, type StageFont, STAGE_TEXT_KEYS, STAGE_TEXTS, type Look, type StageTextKey, type StageTexts } from '@fafa/core';
 import { api } from './supabase';
 import { useAsync } from './hooks';
@@ -60,18 +60,25 @@ export function StageTextsEditor({ eventId, eventName, look, readOnly, onChanged
 
 /** 大字的字體（AC-CUS-03）：點了就存，預覽當場換。字樣是只有幾個字的小檔，選了才下載整套。 */
 export function StageFontPicker({ eventId, look, readOnly, onChanged }: { eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void }) {
-  const { error, busy, run } = useAsync();
-  /** 點了先換過去，存不進去再跳回原本的 */
+  const { error, run } = useAsync();
+  /** 點了先換過去，存不進去再跳回原本的。連著按方向鍵時一次只送一筆，最後那一個一定存到；不停用，焦點才不會掉 */
   const [want, setWant] = useState<StageFont | null | undefined>(undefined);
   const on = want === undefined ? look.font : want;
+  const last = useRef<StageFont | null | undefined>(undefined);
   const pick = (font: StageFont | null) => {
     setWant(font);
+    const sending = last.current !== undefined;
+    last.current = font;
+    if (sending) return;
     void run(async () => {
-      onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ font }) })).look);
-    }).finally(() => setWant(undefined));
+      for (let sent: StageFont | null | undefined; last.current !== sent;) {
+        sent = last.current;
+        onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ font: sent }) })).look);
+      }
+    }).finally(() => { last.current = undefined; setWant(undefined); });
   };
   return (
-    <fieldset className="font-picker" disabled={busy || readOnly} data-testid="font-picker">
+    <fieldset className="font-picker" disabled={readOnly} data-testid="font-picker">
       <legend>大字的字體</legend>
       <div className="font-options">
         {[null, ...STAGE_FONT_KEYS].map((k) => (

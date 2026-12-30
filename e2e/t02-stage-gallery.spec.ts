@@ -269,6 +269,8 @@ for (const theme of THEMES) {
 for (const font of ['sans', 'serif', 'round', 'kai', 'hand', 'poster'] as const) {
   test(`舞台樣張・字體 ${font}：五個主題的大字都用它，而且放得下`, async ({ page }) => {
     test.setTimeout(240_000);
+    const files = new Set<string>();
+    page.on('request', (r) => { const f = /\/fonts\/fafa-(sans|serif|round|kai|hand|poster)-\d+/.exec(r.url())?.[1]; if (f) files.add(f); });
     await page.setViewportSize({ width: 1280, height: 720 });
     for (const theme of THEMES) for (const state of ['own-standby', 'own-welcome-qr', 'own-winners', 'own-rules', 'own-cheer-1', 'draw-ready', 'x-reveal-40', 'draw-10', 'draw-50', 'quiz-open-long', 'quiz-podium', 'intro-long', 'intro-portrait', 'long-20', 'rules-claim']) {
       await open(page, { theme, state, font, logo: '1', marks: '1', ...(theme === 'blank' ? { bg: '1' } : {}) });
@@ -277,5 +279,7 @@ for (const font of ['sans', 'serif', 'round', 'kai', 'hand', 'poster'] as const)
       if (state === 'own-standby') expect(await page.locator('.stage-title').first().evaluate((el) => getComputedStyle(el).fontFamily.split(',')[0])).toBe(`"FaFa ${font[0]!.toUpperCase()}${font.slice(1)}"`);
       if (SHOTS && ['own-standby', 'draw-10', 'intro-portrait', 'quiz-open-long'].includes(state)) await page.screenshot({ path: `${SHOTS}/font-${font}-${theme}-${state}.png` });
     }
+    // 中文大檔只下載選到的這一套（數字也不另外抓）
+    expect([...files]).toEqual([font]);
   });
 }

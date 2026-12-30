@@ -372,7 +372,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         <div hidden={view !== 'look'}>{has('look') && <>
           <LookEditor part={lookPart} onPart={setLookPart} active={view === 'look'} eventId={id} eventName={event.name} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
           <StageImagesPanel eventId={id} closed={closed} />
-          <FontCheckCard eventId={id} theme={data.look.theme} />
+          <FontCheckCard eventId={id} theme={data.look.theme} font={data.look.font} />
         </>}</div>
 
         <div hidden={view !== 'live'}>
