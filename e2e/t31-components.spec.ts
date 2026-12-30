@@ -76,7 +76,7 @@ for (const [theme, mode] of LOOKS) {
 
     // 占滿整排的大按鈕按下只縮一點點；選項卡片裡的單選鈕是藏起來的，停用時也不能浮出來蓋住字
     expect(await page.locator('.next-btn').evaluate((el) => getComputedStyle(el).transform)).toMatch(/^matrix\(0\.985/);
-    for (const which of ['on', 'off']) expect(await page.locator(`[data-choices="${which}"] input`).evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity)), which).toEqual(Array(7).fill('0'));
+    for (const which of ['on', 'off']) expect(await page.locator(`[data-choices="${which}"] input`).evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity)), which).toEqual(Array(8).fill('0'));
 
     expect(await page.locator('[data-choices="off"] .pick').first().evaluate((el) => Number(getComputedStyle(el).opacity)), '停用的選項卡片看得出來').toBeLessThan(1);
 
