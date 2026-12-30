@@ -274,7 +274,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const shown = now.scene;
 
   const welcome = shown === 'welcome';
-  const qr = useSelfQr(eventId, welcome, askAsRoom(eventId, token.current)) ?? null;
+  const qr = useSelfQr(eventId, welcome || (shown === 'quiz' && quiz?.phase === 'lobby'), askAsRoom(eventId, token.current)) ?? null;
   const dark = shown === 'blackout';
   const holding = shown === 'hold';
   if (now.intro) cue.current = now.intro.id;
@@ -315,7 +315,7 @@ export function Stage({ eventId }: { eventId: string }) {
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
+      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={(view === 'welcome' || (view === 'quiz' && !teaming && quiz?.phase === 'lobby')) && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
         <RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />
         {readyClips.map((c) => <ClipPlayer key={`${c.id}:${c.at}`} clip={c} on={now.intro?.id === c.id} cue={cue.current === c.id}
           onState={(state) => setClipAt((was) => (state ? { id: c.id, state } : was?.id === c.id ? null : was))} />)}
@@ -323,7 +323,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
-        {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} />}
+        {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} qr={qr} />}
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
         {view === 'image' && now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}

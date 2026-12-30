@@ -6,6 +6,8 @@ import { cutQuizName } from '@fafa/core/winner';
 import type { QuizView } from '@fafa/protocol';
 import { fitName, optionLong, type NameCell } from './stage-fit';
 import { FitName } from './StageName';
+import { Qr } from './QrCode';
+import { showsQr, type WelcomeQr } from './StageWelcome';
 
 /** 排行、頒獎台的名字：放不下就縮字或排兩行；還放不下的，開頭維持大字、後段用小字接在下面（和名單格子同一套，見 fitName）。 */
 export function QuizName({ name }: { name: string }) {
@@ -48,6 +50,27 @@ const POINT_TEXT = { standard: '', double: '雙倍分數', none: '不計分' } a
  * 倒數用伺服器時間（skew 是伺服器減這台電腦），和手機同時歸零。
  * 正解、各選項人數、排行榜都要等控台按下一步才會送到舞台。
  */
+/**
+ * 用手機作答的開場：把活動 QR 再放一次。同一支手機掃了就回到自己的作答頁；關掉頁面、換手機、剛到的人從這裡進來。
+ * 不開放自助報到時沒有活動 QR，請大家掃座位卡上自己的那一張。
+ */
+function QuizJoin({ name, total, qr }: { name: string; total: number; qr: WelcomeQr }) {
+  return (
+    <div className="stage-panel quiz welcome quiz-join" data-testid="stage-quiz" data-phase="lobby" data-qr="on">
+      <div className="stage-card" data-band="問答">
+        <div className="card-stub welcome-qr" data-backdrop="--stub-bg" data-testid="quiz-qr" data-url={qr.url!}>
+          <Qr text={qr.url!} label="作答用的活動 QR" className="welcome-qr-code" />
+          <p className="welcome-qr-text">手機掃這裡作答</p>
+        </div>
+        <div className="card-body">
+          <p className="stage-title" data-size={titleSize(name)}>{name}</p>
+          <p className="stage-sub">共 <strong>{total}</strong> 題，已經打開頁面的不用再掃</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** 題庫名稱那一張（開始前、結束後）：和待機畫面同一個樣子。 */
 export function QuizTitle({ testid, phase, name, total, note }: { testid: string; phase: 'lobby' | 'ended'; name: string; total: number; note: string }) {
   return (
@@ -122,7 +145,7 @@ function GroupRanks({ view }: { view: QuizView }) {
 }
 
 /** still：後台編題目時的預覽，時間停住不倒數（view.end 就是剩下的毫秒數） */
-export function StageQuiz({ view, skew, theme, still = false }: { view: QuizView; skew: number; theme: Theme; still?: boolean }) {
+export function StageQuiz({ view, skew, theme, still = false, qr = null }: { view: QuizView; skew: number; theme: Theme; still?: boolean; /** 活動 QR：開場那一張要放 */ qr?: WelcomeQr | null }) {
   const ticking = !still && (view.phase === 'ready' || view.phase === 'open');
   const clock = useNow(ticking) + skew;
   const now = still ? 0 : clock;
@@ -131,9 +154,10 @@ export function StageQuiz({ view, skew, theme, still = false }: { view: QuizView
   const total = view.dist?.reduce((a, b) => a + b, 0) ?? 0;
 
   if (view.by === 'table' || view.by === 'dept') return <GroupRanks view={view} />;
+  if (view.phase === 'lobby' && qr && showsQr(qr)) return <QuizJoin name={view.name} total={view.total} qr={qr} />;
   // 結束後控台可以再叫出個人排行；沒選就是「問答結束」
   if (view.phase === 'lobby' || (view.phase === 'ended' && view.by !== 'person')) {
-    return <QuizTitle testid="stage-quiz" phase={view.phase} name={view.name} total={view.total} note={view.phase === 'lobby' ? '拿出手機，打開報到後的頁面作答' : '謝謝大家參與！'} />;
+    return <QuizTitle testid="stage-quiz" phase={view.phase} name={view.name} total={view.total} note={view.phase === 'lobby' ? (qr && !qr.url ? '拿出手機，掃座位卡上的 QR 作答' : '拿出手機，打開報到後的頁面作答') : '謝謝大家參與！'} />;
   }
   // 預備倒數，或已經進入作答但還沒到出題的那一刻：繼續倒數
   if (view.phase === 'ready' || (view.phase === 'open' && view.at !== undefined && now < view.at)) {

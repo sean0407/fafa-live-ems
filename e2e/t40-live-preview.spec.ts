@@ -180,6 +180,20 @@ test('審查回歸：名稱很長時紅字提醒還是看得到；舞台還停�
   }
 });
 
+test('問答開場再放一次活動 QR，開始作答就收起來；播出前的預覽也看得到', async ({ context }) => {
+  const { page, fake } = await openConsole(context, { theme: 'roundtable', stages: [{ s: 'quiz' }] }, 1366);
+  await page.getByTestId('work-quiz').click();
+  await expect(page.getByTestId('stage-cue').getByTestId('quiz-qr')).toBeVisible();
+  const quiz = { game: 'g1', name: '公司小學堂', total: 5, step: 1, phase: 'lobby' as const, idx: -1, round: 1 };
+  fake.say({ t: 'quiz', v: quiz });
+  fake.say({ t: 'scene', s: 'quiz' });
+  const live = page.getByTestId('stage-live');
+  await expect(live.getByTestId('quiz-qr')).toHaveAttribute('data-url', 'https://example.test/a/ABCD2345');
+  fake.say({ t: 'quiz', v: { ...quiz, step: 2, phase: 'ready', idx: 0, until: Date.now() + 3000 } });
+  await expect(live.getByTestId('quiz-qr')).toHaveCount(0);
+  await page.close();
+});
+
 test('審查回歸：縮圖捲出畫面後，場景、彩紙、拋券都停', async ({ context }) => {
   const page = await context.newPage();
   await drawAnyway(page);

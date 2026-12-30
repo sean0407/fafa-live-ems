@@ -26,7 +26,7 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
   getToken: () => Promise<string>;
 }) {
   const boardScene = scene === 'rules' || scene === 'winners';
-  const qr = useSelfQr(eventId, scene === 'welcome' && online, askAsRoom(eventId, getToken)) ?? null;
+  const qr = useSelfQr(eventId, (scene === 'welcome' || (scene === 'quiz' && !team && quiz?.phase === 'lobby')) && online, askAsRoom(eventId, getToken)) ?? null;
   const fetched = useStageBoard(eventId, boardScene && online && !offline, getToken);
   const shownBoard = offline ? board : fetched;
   const display = normalizeWinnerDisplay(look.look.winner);
@@ -38,9 +38,9 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
   const show = look.look.scene && !flat ? toShow({ view: clip ? 'rest' : view, name: scene === 'hold' ? HOLD.title : look.name, brand: look.look.primary, feed, recent: online && feed ? feed.recent : [], qr: welcome && showsQr(qr), draw: view === 'draw' ? draw : null, intro, photo: scenePhoto(look.look), display, reduced }) : null;
   return (
     <div className="stage-live" aria-hidden="true" data-testid={cue ? 'stage-cue' : 'stage-live'}>
-      <StageView look={look.look} name={look.name} settled={look.settled} loaded={look.loaded} scene={scene ?? 'standby'} view={view} offline={offline} show={show} flat={flat} light onGone={onGone} cover={clip && <video className="stage-rescue" data-on src={clip} muted autoPlay loop playsInline tabIndex={-1} data-testid="stage-live-clip" />} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={view === 'welcome' && showsQr(qr)}>
+      <StageView look={look.look} name={look.name} settled={look.settled} loaded={look.loaded} scene={scene ?? 'standby'} view={view} offline={offline} show={show} flat={flat} light onGone={onGone} cover={clip && <video className="stage-rescue" data-on src={clip} muted autoPlay loop playsInline tabIndex={-1} data-testid="stage-live-clip" />} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={(view === 'welcome' || (view === 'quiz' && !team && quiz?.phase === 'lobby')) && showsQr(qr)}>
         {view === 'draw' && draw && <StageDraw key={draw.phase === 'ready' ? `ready:${draw.prize.id}` : draw.id} draw={draw} display={display} {...(cue ? { pool: '⋯' } : {})} />}
-        {view === 'quiz' && (team ? <StageTeam view={team} theme={look.look.theme} /> : quiz && <StageQuiz view={quiz} skew={skew} theme={look.look.theme} />)}
+        {view === 'quiz' && (team ? <StageTeam view={team} theme={look.look.theme} /> : quiz && <StageQuiz view={quiz} skew={skew} theme={look.look.theme} qr={qr} />)}
         {view === 'standby' && <StageStandby name={scene === 'hold' ? HOLD.title : look.name} logo={look.look.logo} state={scene === 'hold' ? 'hold' : 'before'} />}
         {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
         {view === 'image' && image && <StagePicture src={image} />}

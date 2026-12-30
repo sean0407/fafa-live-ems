@@ -575,6 +575,10 @@
 
 /* 歡迎牆：QR 一個白方塊，旁邊是人數；底下是剛報到的人 */
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.welcome .stage-card:not([data-stub]) { width: 57cqw; display: grid; grid-template-columns: 23cqw minmax(0, 1fr); align-content: center; align-items: center; gap: 3cqw; }
+/* 問答開場的活動 QR：題庫名稱排在 QR 與桌子之間，字小一級才放得完 */
+:where(.stage-frame)[data-theme="roundtable"] .quiz-join .stage-title { font-size: 5.6cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-join .stage-title:is([data-size="l"], [data-size="xl"]) { font-size: 3.2cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .quiz-join .stage-sub { font-size: 1.8cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .welcome-qr-code { border-radius: 2.4cqw; padding: 1.4cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .welcome-count { font-size: 2cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .welcome-count > span { display: inline-block; white-space: nowrap; }

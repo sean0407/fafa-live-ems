@@ -184,6 +184,8 @@ export const STATES: Record<string, Shot> = {
   'play-cards-50': play('cards', 50),
   'play-balls-50': play('balls', 50),
   'quiz-lobby': q(quiz({ phase: 'lobby', q: undefined })),
+  'quiz-lobby-qr': { view: 'quiz', node: (look) => <StageQuiz view={quiz({ phase: 'lobby', q: undefined })} skew={0} theme={look.theme} qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} /> },
+  'quiz-lobby-qr-long': { view: 'quiz', node: (look) => <StageQuiz view={{ ...quiz({ phase: 'lobby', q: undefined }), name: X_PRIZE }} skew={0} theme={look.theme} qr={{ url: 'https://example.test/a/ABCD2345#k=abcdefgh12345678', checkin: 'open' }} /> },
   'quiz-ready': q(quiz({ phase: 'ready', readyUntil: FAR, at: FAR })),
   'quiz-open': q(quiz({ phase: 'open', end: FAR, count: 86 })),
   // 作答進度條：一半左右、全部答完（作答的人比連著的手機多時也只到滿格）、四位數的人數
@@ -247,7 +249,7 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: normalizeShade(params.has('shade') ? Number(params.get('shade')) : null) };
   const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
-    <StageView show={show} flat={!solid} look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>
+    <StageView show={show} flat={!solid} look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={(state === 'welcome-qr') || state.startsWith('quiz-lobby-qr')}>
       {shot.node(look)}
     </StageView>
   );
