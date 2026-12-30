@@ -270,7 +270,7 @@ export function Stage({ eventId }: { eventId: string }) {
   if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
   const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
   // 空白主題每個畫面的背景先抓好，換畫面時不會閃一下
-  usePreload(images, look.theme === 'blank' ? Object.values(look.bgs) : []);
+  usePreload(images, look.theme === 'blank' ? [...Object.values(look.bgs), ...(look.bg ? [look.bg] : [])] : []);
   const page = asked === 'intro' ? introNow(want.current, images, following ? local.intro : null) : undefined;
   const load = useImageLoad(asked === 'intro' ? page?.photo ?? null : ref ? stageImageUrl(eventId, ref) : null, asked === 'intro');
   const last = useRef<Shown>({ scene: 'standby', image: null });

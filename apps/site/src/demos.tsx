@@ -163,7 +163,8 @@ export function LookPicker() {
       </div>
       <div className="picker-set">
         <fieldset className="themes"><legend>風格</legend>
-          {THEMES.map((t) => <label key={t}><input type="radio" name="site-theme" checked={theme === t} onChange={() => setMine({ theme: t })} data-testid={`look-${t}`} /><span>{THEME_LABELS[t]}</span></label>)}
+          {/* 「空白」要放自己的圖才看得出樣子，官網不列 */}
+          {THEMES.filter((t) => t !== 'blank').map((t) => <label key={t}><input type="radio" name="site-theme" checked={theme === t} onChange={() => setMine({ theme: t })} data-testid={`look-${t}`} /><span>{THEME_LABELS[t]}</span></label>)}
         </fieldset>
         <fieldset className="colors"><legend>主色</legend>
           {SWATCHES.map(([c, label]) => <label key={c} style={{ background: c }} title={label}><input type="radio" name="site-color" aria-label={label} checked={(primary ?? THEME_PRIMARY[theme]) === c} onChange={() => setMine({ primary: c })} data-testid={`color-${c.slice(1)}`} /></label>)}
