@@ -45,8 +45,9 @@
 :where(.stage-frame)[data-theme="newspaper"] .stage-tab { display: grid; }
 :where(.stage-frame)[data-theme="newspaper"] .stage-ev { font-size: 2.6cqw; letter-spacing: .04em; }
 /* 得獎者總覽自己取的標題放在刊頭：最多 16 個字，要放得下 */
-:where(.stage-frame)[data-theme="newspaper"][data-view="winners"] .stage-top-left { max-width: 62cqw; }
-:where(.stage-frame)[data-theme="newspaper"][data-view="winners"] .stage-ev { max-width: 46cqw; }
+:where(.stage-frame)[data-theme="newspaper"][data-view="winners"] .stage-top-left { max-width: 55cqw; }
+:where(.stage-frame)[data-theme="newspaper"][data-view="winners"] .stage-ev { max-width: 44cqw; }
+.stage-frame[data-theme="newspaper"][data-view="winners"] > .stage-marks { left: 61cqw; }
 /* 轉播：左上角一塊主色的角標，有斜切色塊的畫面會跟色塊連成一片 */
 :where(.stage-frame)[data-theme="broadcast"] .stage-top-left { margin: -2.8cqw 0 0 -5cqw; padding: 2.8cqw 3.4cqw 0 5cqw; background: var(--brand); color: var(--on-brand); clip-path: polygon(0 0, 100% 0, calc(100% - 1.6cqw) 100%, 0 100%); }
 
