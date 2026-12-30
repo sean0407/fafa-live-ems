@@ -35,7 +35,7 @@ describe('抽獎給場景的資料', () => {
 });
 
 describe('哪個畫面演什麼', () => {
-  const base = { photo: null, name: '春酒', brand: '#d9232e', feed: { n: 3, total: 10 }, recent: ['王○明'], qr: false, draw: null, display: DEFAULT_WINNER_DISPLAY, reduced: false };
+  const base = { texts: {}, photo: null, name: '春酒', brand: '#d9232e', feed: { n: 3, total: 10 }, recent: ['王○明'], qr: false, draw: null, display: DEFAULT_WINNER_DISPLAY, reduced: false };
   it('待機、歡迎牆、抽獎各演各的；規則與名單共用一種；問答、圖片、全黑時場景休息', () => {
     const at = (view: string) => toShow({ ...base, view }).view;
     expect(['standby', 'welcome', 'draw', 'rules', 'winners', 'quiz', 'team', 'image', 'blackout'].map(at)).toEqual(['standby', 'welcome', 'draw', 'board', 'board', 'rest', 'rest', 'rest', 'rest']);
@@ -44,5 +44,11 @@ describe('哪個畫面演什麼', () => {
     expect(toShow({ ...base, view: 'welcome', draw: won([W]) }).draw).toBeNull();
     expect(toShow({ ...base, view: 'draw', draw: won([W]) }).draw).toMatchObject({ name: '歐陽志強' });
     expect(toShow({ ...base, view: 'welcome', feed: null })).toMatchObject({ n: 0, total: 0 });
+  });
+  it('審查回歸：主辦自己寫的待機大標與歡迎牆標題，畫在場景裡的字也要換；別的畫面照用活動名稱', () => {
+    const own = { ...base, texts: { title: '沃克思之夜', welcome: '歡迎回家' } };
+    expect(toShow({ ...own, view: 'standby' })).toMatchObject({ title: '沃克思之夜', hello: '歡迎回家' });
+    expect(toShow({ ...own, view: 'draw' }).title).toBe('春酒');
+    expect(toShow({ ...base, view: 'standby' })).toMatchObject({ title: '春酒', hello: '歡迎光臨' });
   });
 });

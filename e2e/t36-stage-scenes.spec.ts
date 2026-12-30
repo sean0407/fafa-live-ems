@@ -16,9 +16,9 @@ const SHOTS = process.env.SHOTS;
 const KINDS = [['roundtable', 'hall'], ['ticket', 'box'], ['broadcast', 'wall']] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
 const INTROS = ['intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare'];
-const STATES = [...INTROS, 'standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'long-20', 'long-50', 'winners-long', 'rules-claim'];
+const STATES = ['own-standby', 'own-welcome', 'own-welcome-qr', 'own-rules', 'own-winners', 'own-cheer', ...INTROS, 'standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-ready-bonus', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void', 'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50', 'long-20', 'long-50', 'winners-long', 'rules-claim'];
 /** 字數是一般情況的：名字與獎項一個字都不能少 */
-const WHOLE = [...INTROS, 'standby', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
+const WHOLE = [...INTROS, 'own-standby', 'own-welcome', 'own-rules', 'own-winners', 'standby', 'hold', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-one', 'draw-one-four', 'draw-one-void', 'draw-3', 'draw-10'];
 
 let server: ViteDevServer;
 let base = '';
@@ -63,6 +63,9 @@ for (const [theme, kind] of KINDS) for (const size of SIZES) test(`立體場景 
     expect.soft(m.clipped, `${where}：字被切到`).toEqual([]);
     expect.soft(m.squeezed, `${where}：擠成直排`).toEqual([]);
     expect.soft(m.outside, `${where}：超出自己那一塊`).toEqual([]);
+    // 場景裡畫的招呼（宴會廳的大螢幕）也不能被切掉；自己寫的歡迎牆標題一定有一個地方看得到
+    if (state === 'own-standby' && kind === 'hall') expect.soft(Number(await page.locator('.stage-scene > canvas').getAttribute('data-wide')), `${where}：場內螢幕的字`).toBeLessThanOrEqual(93);
+    if (state.startsWith('own-welcome')) expect.soft(await frame(page).evaluate((el) => (el as HTMLElement).innerText), where).toContain('歡迎回家辛苦了');
     expect.soft(m.scroll, `${where}：出現捲軸`).toBe(false);
     if (WHOLE.includes(state)) expect.soft([...m.ellipsis, ...m.cutNames], `${where}：字被截掉`).toEqual([]);
     expect.soft(errors, where).toEqual([]);

@@ -3,7 +3,7 @@ import type { DrawView, StageIntro } from '@fafa/protocol';
 import type { SceneKind } from '@fafa/core/color';
 import { maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import type { Show, ShowDraw, StageSetup, StageShow } from '@fafa/scenes/show';
-import { STAGE_TEXTS } from '@fafa/core/stage-custom';
+import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
 import { useReducedMotion } from './motion';
 import { denseIntro } from './StageIntro';
 
@@ -24,12 +24,12 @@ export function showDraw(draw: DrawView, display: WinnerDisplay, reduced: boolea
 }
 
 /** 舞台（或後台預覽）現在的樣子整理給場景用。畫面名稱照舞台的；問答、圖片、全黑時場景休息。 */
-export function toShow({ view, name, brand, feed, recent, qr, draw, intro = null, photo, display, reduced, hello = STAGE_TEXTS.welcome.was }: { /** 主辦自己改的歡迎牆標題 */ hello?: string | undefined;
+export function toShow({ view, name, brand, feed, recent, qr, draw, intro = null, photo, display, reduced, texts }: { /** 主辦自己改的標題；救場與斷線的待機給 {} */ texts: StageTexts;
   view: string; name: string; brand: string; feed: { n: number; total: number } | null; recent: readonly string[]; qr: boolean;
   draw: DrawView | null; /** 正在出場的那一頁；photo 是真的顯示得出來的照片 */ intro?: StageIntro | null; /** 主辦的背景圖（core 的 scenePhoto） */ photo: Show['photo']; display: WinnerDisplay; reduced: boolean;
 }): Show {
   const at = view === 'rules' || view === 'winners' ? 'board' : view === 'standby' || view === 'welcome' || view === 'draw' || (view === 'intro' && intro) ? view as Show['view'] : 'rest';
-  return { view: at, title: name || '發發互動', hello, n: feed?.n ?? 0, total: feed?.total ?? 0, recent, qr, brand, photo, draw: at === 'draw' && draw ? showDraw(draw, display, reduced) : null, intro: at === 'intro' && intro ? { id: intro.id, kind: intro.kind, big: intro.photo || denseIntro(intro) ? null : intro.name } : null };
+  return { view: at, title: (at === 'standby' && texts.title) || name || '發發互動', hello: texts.welcome ?? STAGE_TEXTS.welcome.was, n: feed?.n ?? 0, total: feed?.total ?? 0, recent, qr, brand, photo, draw: at === 'draw' && draw ? showDraw(draw, display, reduced) : null, intro: at === 'intro' && intro ? { id: intro.id, kind: intro.kind, big: intro.photo || denseIntro(intro) ? null : intro.name } : null };
 }
 
 /** 開了省流量模式：場景要多抓約 200 KB 的程式，不抓 */

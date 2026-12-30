@@ -574,8 +574,15 @@ export class Hall {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     if (!small) g.translate(0, h * 0.07);
-    g.font = `900 ${big.length > 4 ? 200 : 300}px ${face}`;
-    g.fillText(big, w / 2, h * 0.43);
+    // 主辦自己寫的招呼可能很長：超過 8 個字分兩行，還放不下就縮小
+    const chars = [...big], cut = chars.length > 8 && !small ? Math.ceil(chars.length / 2) : chars.length;
+    const rows = [chars.slice(0, cut).join('').trim(), chars.slice(cut).join('').trim()].filter(Boolean);
+    let px = big.length > 4 ? 200 : 300;
+    const wide = () => { g.font = `900 ${px}px ${face}`; return Math.max(0, ...rows.map((r) => g.measureText(r).width)); };
+    const over = wide() / (w - 120);
+    if (over > 1) { px = Math.floor(px / over); wide(); }
+    this.r.domElement.dataset.wide = String(Math.round((wide() / w) * 100));
+    rows.forEach((r, i) => g.fillText(r, w / 2, h * 0.43 + (i - (rows.length - 1) / 2) * px * 1.15));
     g.font = `900 84px ${face}`;
     if (!shown && ink === '#ffffff') g.fillStyle = '#fff1f2';
     g.fillText(small, w / 2, h * 0.8);

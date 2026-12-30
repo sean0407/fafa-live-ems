@@ -42,7 +42,7 @@ export function StageTextsEditor({ eventId, eventName, look, readOnly, onChanged
           <label key={k} className="stack" style={{ gap: 4 }}>{t.label}
             <input value={draft[k]} disabled={busy || readOnly} placeholder={k === 'title' ? eventName : t.was} data-testid={`text-${k}`} aria-invalid={over || undefined}
               onFocus={() => onSpot(k)} onChange={(e) => { onSpot(k); const v = e.target.value; setDraft((d) => ({ ...d, [k]: v })); }} />
-            <span className={over ? 'error' : 'muted'} data-testid={`text-${k}-count`}>{n}／{t.max} 字{k === 'cheer' ? `・${CHEER_COUNT} 會換成人數` : ''}</span>
+            <span className={over ? 'error' : 'muted'} data-testid={`text-${k}-count`}>{n}／{t.max} 字{k === 'cheer' ? `・${CHEER_COUNT} 會換成人數。LED 牆只抽一位時不顯示這一句` : ''}</span>
           </label>
         );
       })}

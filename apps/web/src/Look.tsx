@@ -27,6 +27,7 @@ const SAMPLE = { id: 'sample', n: '歐陽志強', d: '業務部', e: '123' };
 const SCENE_THUMBS = { hall: hallThumb, box: boxThumb, wall: wallThumb };
 const SAMPLE_PRIZE = { id: 'sample', name: '頭獎', animation: 'slot' as const, image: null, quantity: 1, left: 0, kind: 'normal' as const, provider: null };
 const SAMPLE_DRAW = { phase: 'revealed' as const, prize: SAMPLE_PRIZE, count: 1, id: 'sample', seq: 1, round: 1, winners: [SAMPLE] };
+const SAMPLE_CHEER = { ...SAMPLE_DRAW, count: 3, id: 'sample3', winners: [SAMPLE, { ...SAMPLE, id: 'sample-2', n: '林雅婷' }, { ...SAMPLE, id: 'sample-3', n: '陳冠宇' }] };
 
 /**
  * 外觀設定（AC-PLT-09、AC-DRW-12、AC-DRW-13）：一個大預覽，點哪一塊就改哪一塊。還沒儲存的也看得到。
@@ -48,6 +49,8 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const [texts, setTexts] = useState(look.texts);
   const [spot, setSpot] = useState<StageTextKey>('title');
   const view = part === 'main' ? 'standby' : part === 'winner' ? 'draw' : part === 'rules' ? 'rules' : TEXT_VIEW[spot];
+  // 改恭喜句時放三位得獎者：LED 牆只抽一位時底下不放這一句
+  const sample = part === 'texts' ? SAMPLE_CHEER : SAMPLE_DRAW;
   /** 規則是自己寫的（照畫面上現在選的，不是照存起來的） */
   const [ownRules, setOwnRules] = useState(look.rules !== null);
   const root = useRef<HTMLElement>(null);
@@ -159,8 +162,8 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   }
   // 大預覽演的和舞台是同一個場景；只在看這一頁時才演
   const show = kind && active ? toShow({
-    view, hello: texts.welcome, name: texts.title ?? eventName, brand: shown.primary, feed: SAMPLE_FEED, recent: [], qr: false,
-    draw: view === 'draw' ? SAMPLE_DRAW : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
+    view, texts, name: eventName, brand: shown.primary, feed: SAMPLE_FEED, recent: [], qr: false,
+    draw: view === 'draw' ? sample : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
   }) : null;
   const canvas = kind && show ? <StageScene kind={kind} show={show} onLive={setPainted} /> : null;
   const live = canvas && painted ? kind : null;
@@ -171,10 +174,10 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
         {canvas}
         {theme === 'roundtable' && !live && <StageHall seated={0.7} />}
         <div className="stage-top">
-          <div className="stage-top-left"><span className="stage-tab">{TABS[view]}</span><span className="stage-ev">{topName(view, eventName, texts, rules)}</span></div>
+          <div className="stage-top-left"><span className="stage-tab">{TABS[view]}</span><span className="stage-ev">{topName(view, eventName, texts, rules)(live)}</span></div>
           {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
         </div>
-        {view === 'draw' ? <StageDraw draw={SAMPLE_DRAW} display={winner} cheer={texts.cheer} />
+        {view === 'draw' ? <StageDraw draw={sample} display={winner} cheer={texts.cheer} />
           : view === 'welcome' ? <StageWelcome qr={{ url: null, checkin: 'open' }} feed={SAMPLE_FEED} online title={texts.welcome} />
             : view === 'winners' ? (
               <div className="stage-panel draw board-winners" data-phase="revealed">

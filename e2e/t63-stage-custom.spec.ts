@@ -33,7 +33,7 @@ test('改六處文字：改哪一處預覽就放哪個畫面，還沒存也看�
   for (const [k, text, view] of [['title', '沃克思之夜', 'standby'], ['sub', '六點半開席', 'standby'], ['welcome', '歡迎回家', 'welcome'], ['rules', '今晚怎麼抽', 'rules'], ['winners', '今晚的幸運兒', 'winners'], ['cheer', '{人數} 位幸運兒上台！', 'draw']] as const) {
     await field(k).fill(text);
     await expect(stage).toHaveAttribute('data-view', view);
-    await expect(stage).toContainText(k === 'cheer' ? '1 位幸運兒上台！' : text);
+    await expect(stage).toContainText(k === 'cheer' ? '3 位幸運兒上台！' : text);
     await shot(page, `t63-text-${k}-1280`);
   }
   // 太長：說清楚、不能存，預覽不會被撐破

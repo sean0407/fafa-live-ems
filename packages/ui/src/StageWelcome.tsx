@@ -20,7 +20,8 @@ export function StageWelcome({ qr, feed, online, title = STAGE_TEXTS.welcome.was
           </div>
         )}
         <div className="card-body welcome-main">
-          <p className="stage-title" data-size="m">{title}</p>
+          {/* 自己寫的長標題縮一級：宴會廳場景的這一欄很窄 */}
+          <p className="stage-title" data-size={[...title].length > 8 ? 'l' : 'm'}>{title}</p>
           {/* 有 QR 時旁邊已經寫「手機掃這裡報到」，不重複；還不知道能不能自助報到之前先不說話，免得閃一下錯的說明 */}
           {!showQr && <p className="stage-sub">
             {!qr ? '\u00a0' : qr.checkin === 'before' ? '報到即將開始' : '請到報到站出示座位卡上的 QR'}
