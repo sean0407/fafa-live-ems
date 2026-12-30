@@ -118,7 +118,9 @@ function fadeOut(ctx: AudioContext, d: Deck, secs: number): void {
   d.end(secs, () => { leaving.delete(d); d.gain.disconnect(); });
 }
 
-export interface MusicWant { /** 曲子代號；none 是安靜；undefined 是不換，繼續放原本的 */ track: string | undefined; /** 要不要出聲（暫停、救場、全黑時是 false） */ on: boolean; /** 馬上停（救場、全黑） */ cut?: boolean }
+/** 前奏搶答要這台放的歌：on 是放、停；停著時記得放到哪裡，接著放從那裡繼續 */
+export interface SongWant { track: string; on: boolean }
+export interface MusicWant { /** 前奏要馬上聽得到，不慢慢變大聲 */ now?: boolean; /** 曲子代號；none 是安靜；undefined 是不換，繼續放原本的 */ track: string | undefined; /** 要不要出聲（暫停、救場、全黑時是 false） */ on: boolean; /** 馬上停（救場、全黑） */ cut?: boolean }
 /** 照想要的樣子調整。同一首不會重頭播；還沒下載好時先留著原本那一首。 */
 export async function putMusic(want: MusicWant): Promise<void> {
   const mine = ++turn;
@@ -156,7 +158,7 @@ export async function putMusic(want: MusicWant): Promise<void> {
   const gain = ctx.createGain();
   gain.gain.value = 0;
   // 用漸近、不用直線：淡入到一半又換首時，取消才不會跳回零
-  gain.gain.setTargetAtTime(1, now, FADE_S / 4);
+  gain.gain.setTargetAtTime(1, now, want.now ? 0.03 : FADE_S / 4);
   gain.connect(w.to);
   const from = held?.id === id ? held.from : start;
   deck = { id, gain, ...(track && buf ? playBuilt(ctx, buf, track.loop, from, gain) : playOwn(ctx, id, url!, from, gain)) };
@@ -291,7 +293,7 @@ export function useMusicPlaying(): MusicPlaying {
 }
 
 /** 舞台：照場景、後台設定、控台調的放音樂，並把會用到的先存好。settings 還沒讀到時不放（免得先放錯一首）。 */
-export function useStageMusic(wanted: MusicSettings | null, asked: MusicState, at: MusicAt, intros: { music?: string | null }[], /** 這台電腦上自己的音樂；還在讀是 null */ songs: { id: string; url: string }[] | null, /** 有聲音的影片正在播：先停，播完接回來 */ hush = false): /** 播不出來的自己的音樂 */ string[] {
+export function useStageMusic(wanted: MusicSettings | null, asked: MusicState, at: MusicAt, intros: { music?: string | null }[], /** 這台電腦上自己的音樂；還在讀是 null */ songs: { id: string; url: string }[] | null, /** 有聲音的影片正在播：先停，播完接回來 */ hush = false, /** 前奏搶答正在放的；沒有就照平常 */ game: SongWant | null = null): /** 播不出來的自己的音樂 */ string[] {
   const [bad, setBad] = useState<string[]>([]);
   const state = withoutLost(asked, (id) => !songs || (songs.some((s) => s.id === id) && !bad.includes(id)));
   // 選了自己的音樂而清單還沒讀到：等一下，不要先放錯一首
@@ -303,11 +305,13 @@ export function useStageMusic(wanted: MusicSettings | null, asked: MusicState, a
   }, [songs]);
   const track = settings ? musicNow(settings, state, at) : undefined;
   const stop = musicStops(at.scene) || hush;
+  const gameKey = game ? `${game.track}:${game.on}:${game.track === NO_MUSIC || !!songs?.some((x) => x.id === game.track)}` : '';
   useEffect(() => {
+    if (game) { void putMusic({ ...game, cut: true, now: true }); return; }
     if (!settings) stopMusic();
     else void putMusic({ track: track ?? (deckOrHeld() || quiet ? undefined : at.scene === 'image' ? musicNow(settings, state, { scene: 'standby' }) : undefined), on: state.on && !stop, cut: stop });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看結果：設定換了但該放的沒變就不動
-  }, [settings === null, track, state.on, stop]);
+  }, [settings === null, track, state.on, stop, gameKey]);
   const silent = musicStops(at.scene);
   useEffect(() => { if (silent) stopSfx(); }, [silent]);
   useEffect(() => stopMusic, []);

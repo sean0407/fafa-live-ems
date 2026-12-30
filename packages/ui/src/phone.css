@@ -195,3 +195,5 @@ main.att > .sr { color: var(--on-ground); }
 .att .bingo li[data-on] { background: var(--on-card); color: var(--card); box-shadow: none; font-weight: 800; }
 .att .bingo li[data-new] { outline: 3px solid var(--on-card); outline-offset: 2px; }
 .att .bingo li[data-free] { font-size: 14px; }
+.att .song-pad b { font-size: 72px; }
+.att .song-pad[aria-pressed="true"] { opacity: .85; }

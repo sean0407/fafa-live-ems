@@ -204,7 +204,17 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       case 'party/command': {
         const v = party!, step = (v.step as number) + 1, now = Date.now();
         if (body.step !== v.step) return { __status: 409, error: '畫面上的狀態不是最新的。', code: 'party_stale' };
-        if (partyKind === 'bingo' && body.cmd !== 'end') {
+        if (partyKind === 'song' && body.cmd !== 'end') {
+          const picked = (partyOpts as unknown as { songs: string[]; buzz: boolean }), total = picked.songs.length, no = v.no as number;
+          const song = { total, buzz: picked.buzz, title: '月亮代表我的心' }, who = { n: '歐陽小明', t: '12', ms: 820 };
+          const go = (n: number) => showParty({ step, phase: 'open', no: n, round: step, at: now, end: now + 30_000, song });
+          if (v.phase === 'lobby') go(1);
+          else if (v.phase === 'open') showParty({ step, phase: 'closed', no, song: { ...song, ...(picked.buzz ? { who, more: 1 } : {}) } });
+          else if (v.phase === 'closed') { if (body.cmd === 'wrong') go(no); else showParty({ step, phase: 'reveal', no, won: body.cmd === 'right' ? 1 : v.won ?? 0, song: { ...song, ...(body.cmd === 'right' ? { who } : {}) } }); }
+          else if (v.phase === 'reveal') { if (body.cmd === 'next' && no < total) go(no + 1); else showParty({ step, phase: v.won ? 'final' : 'ended', no, won: v.won, song, rows: [['歐陽小明', 1, 1]] }); }
+          else showParty({ step, phase: 'ended' });
+        }
+        else if (partyKind === 'bingo' && body.cmd !== 'end') {
           const called = v.called as number[], won = v.won as number;
           if (v.phase === 'final') showParty({ step, phase: 'ended' });
           else if (body.cmd === 'close' || won >= partyOpts.keep) showParty({ step, phase: 'final', winners: Array.from({ length: won }, (_, i) => ({ n: ['歐陽小明', '林志強', '陳美'][i], t: String(12 + i) })) });

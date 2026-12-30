@@ -10,15 +10,17 @@ import { BingoArt, Hand, ShakeArt } from '@fafa/ui/stage-party';
 import { livePost } from './token';
 import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
 import { WorkPanel } from './Work';
+import { SONG_SETUP, SONG_WHAT, SongArt, songCue, SongPick, SongRun, songWhy, type SongSetup } from './SongGame';
+import type { OwnSong } from '@fafa/core/music';
 
 interface Board { epoch: number; status: string; on: boolean; here: number; total: number; /** 名單上有幾桌、不用手機的遊戲各有哪些清單（舊版的伺服器沒有） */ tables?: number; banks?: GameBank[] }
 type Failure = Error & { status?: number; code?: string };
 const LABEL = '遊戲（測試）';
 const AGAIN_MS = 1200;
-const WHAT: Record<PartyKind, string> = { rps: '全場跟系統猜拳，贏的留下', number: '猜系統的號碼，猜中的留下', shake: '搖手機，各桌比次數', bingo: '開號碼，手機自動標記' };
+const WHAT: Record<PartyKind, string> = { rps: '全場跟系統猜拳，贏的留下', number: '猜系統的號碼，猜中的留下', shake: '搖手機，各桌比次數', bingo: '開號碼，手機自動標記', song: SONG_WHAT };
 /** 連幾條線大約要開幾個號碼（用 100～300 人模擬的中間值） */
 const LINE_HINT: Record<number, string> = { 1: '約開 15 個號碼', 2: '約開 28 個號碼', 3: '約開 35 個號碼' };
-const ART: Record<PartyKind, ReactNode> = { rps: <Hand i={1} />, number: '?', shake: <ShakeArt />, bingo: <BingoArt /> };
+const ART: Record<PartyKind, ReactNode> = { rps: <Hand i={1} />, number: '?', shake: <ShakeArt />, bingo: <BingoArt />, song: <SongArt /> };
 
 function useNow(active: boolean): number {
   const [now, setNow] = useState(Date.now());
@@ -35,8 +37,8 @@ function useNow(active: boolean): number {
  * 控台的團康遊戲（AC-GAM-02～04、08）：選一個遊戲、看預覽、投放大螢幕；之後每一步都是右邊那一顆大按鈕。
  * 系統的拳（號碼）在按下公布的那一刻才由伺服器產生，這裡也看不到，更沒有地方可以指定。
  */
-export function PartyConsole({ show: shown, eventId, online, view, team, skew, drawing, quizOn, getToken }: {
-  show: boolean; eventId: string; online: boolean; view: PartyView | null; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
+export function PartyConsole({ show: shown, eventId, online, songs, view, team, skew, drawing, quizOn, getToken }: {
+  show: boolean; eventId: string; online: boolean; /** 舞台電腦上自己的音樂 */ songs: OwnSong[]; view: PartyView | null; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
   /** drawing：有抽獎還沒揭曉；quizOn：問答還在進行 */ drawing: boolean; quizOn: boolean; getToken: () => Promise<string>;
 }) {
   const desk = useDesk();
@@ -44,6 +46,8 @@ export function PartyConsole({ show: shown, eventId, online, view, team, skew, d
   const [kind, setKind] = useState<PartyKind>('rps');
   const [game, setGame] = useState<TeamGame | null>(null);
   const [opts, setOpts] = useState<PartyOptions>(PARTY_DEFAULTS);
+  const [skip, setSkip] = useState<string[]>([]);
+  const [songOpts, setSongOpts] = useState<SongSetup>(SONG_SETUP);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -94,10 +98,12 @@ export function PartyConsole({ show: shown, eventId, online, view, team, skew, d
       if (alive.current) setError(f.message);
     } finally { if (alive.current) setBusy(false); }
   }
+  const list = songs.filter((s) => !skip.includes(s.id)).map((s) => s.id);
   const start = () => {
-    const key = JSON.stringify([kind, opts]);
+    const options = kind === 'song' ? { ...PARTY_DEFAULTS, ...songOpts, songs: list } : opts;
+    const key = JSON.stringify([kind, options]);
     if (request.current?.key !== key) request.current = { id: crypto.randomUUID(), key };
-    void send('start', { kind, options: opts, request: request.current.id });
+    void send('start', { kind, options, request: request.current.id });
   };
   const command = (cmd: PartyCommand) => { if (view) void send('command', { game: view.game, cmd, step: view.step }); };
 
@@ -107,6 +113,14 @@ export function PartyConsole({ show: shown, eventId, online, view, team, skew, d
   const problem = error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>;
   const set = (patch: Partial<PartyOptions>) => { desk.open('party'); setOpts((o) => ({ ...o, ...patch })); };
 
+  if (view && running && view.kind === 'song') {
+    return (
+      <WorkPanel show={shown} label={LABEL} testid="party-console">
+        <SongRun view={view} ready={online && !!board} busy={busy} skew={skew} testid="party-console" button="party-start" onCommand={command}
+          note={<>{!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}{problem}</>} />
+      </WorkPanel>
+    );
+  }
   if (view && running) {
     const main = partyMain(view, { ...PARTY_DEFAULTS, keep: view.keep }, view.kind);
     const label = main?.label ?? partyPhase(view.kind, view.phase);
@@ -187,6 +201,22 @@ export function PartyConsole({ show: shown, eventId, online, view, team, skew, d
       </WorkPanel>
     );
   }
+  const ended = view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES[view.kind]}」已經結束。</p>;
+  if (kind === 'song') {
+    return (
+      <WorkPanel show={shown} label={LABEL} testid="party-console">
+        <CueSlot id="song" tab="party" testid="party-console" button="party-start" name={PARTY_NAMES.song} why={wait ?? songWhy(list.length, songOpts)} disabled={!online || busy} onPut={start}
+          note={<>{board ? `已報到 ${people} 人・` : ''}{list.length} 首</>} view={{ scene: 'party', party: songCue(list.length, songOpts.buzz) }}>
+          {problem}
+        </CueSlot>
+        <div className="side stack party-side">
+          {ended}
+          {picker}
+          <SongPick songs={songs} skip={skip} set={setSkip} opts={songOpts} setOpts={setSongOpts} online />
+        </div>
+      </WorkPanel>
+    );
+  }
   const n = choicesOf(kind, opts, people);
   return (
     <WorkPanel show={shown} label={LABEL} testid="party-console">
@@ -196,7 +226,7 @@ export function PartyConsole({ show: shown, eventId, online, view, team, skew, d
         {problem}
       </CueSlot>
       <div className="side stack party-side">
-        {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES[view.kind]}」已經結束。</p>}
+        {ended}
         {picker}
         {kind === 'bingo' ? (
           <div className="party-opts">

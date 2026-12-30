@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { offlineStageBoard, reconcileHref, TEAM_GAME_NAMES, type TeamGame } from '@fafa/core';
-import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
+import type { DrawView, OfflineSource, PartyView, StageBoard, TeamView } from '@fafa/protocol';
+import { SONG_SETUP, SONG_WHAT, SongArt, songCue, SongPick, SongRun, songWhy, useLocalSong, type SongSetup } from './SongGame';
+import { PARTY_NAMES } from '@fafa/core/party';
+import type { OwnSong } from '@fafa/core/music';
 import { DrawPanel } from './Draw';
 import { CueSlot, useAirNeed, useDesk, useWant } from './Desk';
 import { byOrder } from '@fafa/ui/reorder';
@@ -23,7 +26,8 @@ interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]
  * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
  * 這裡做的每件事都寫成這台的離線紀錄，回到線上後補傳。
  */
-export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw, onDraw, onQuiz, onQuizNext, resetDraw, onStage, pausedGame, tab, notes, held, onBackupDue }: {
+export function OfflinePanels({ songs, onSong, onSongScene, saveOrders, eventId, local, source, epoch, draw, onDraw, onQuiz, onQuizNext, resetDraw, onStage, pausedGame, tab, notes, held, onBackupDue }: {
+  /** 這台電腦上自己的音樂（前奏搶答用） */ songs: OwnSong[]; /** 離線的前奏搶答現在的樣子 */ onSong: (v: PartyView | null) => void; /** 前奏搶答往下走：大螢幕換到遊戲 */ onSongScene: (start: boolean) => void;
   /** 大螢幕正在放救場畫面 */ held: boolean;
   /** 在這台記下新的順序，回到線上後補傳 */ saveOrders: (of: OrderOf, ids: string[], was: string[]) => Promise<void>;
   eventId: string; local: LocalEvent; source: OfflineSource; epoch: number;
@@ -118,7 +122,7 @@ export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw,
       <OfflineTeam onStart={onQuiz} onNext={onQuizNext} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}:${orderKey}`}
         questions={(id) => byOrder((local.pack.quizzes.find((z) => z.id === id)?.questions ?? []) as unknown as (BankQuestion & { id: string })[], local.orders?.quizzes?.[id]?.ids)}
         saveOrder={(id, ids, was) => saveOrders({ quiz: id }, ids, was)} />
-      {local.pack.party && <OfflineGame onStart={onQuiz} onNext={onQuizNext} show={tab === 'party'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
+      {local.pack.party && <OfflineGame eventId={eventId} songs={songs} onSong={onSong} onSongScene={onSongScene} onStart={onQuiz} onNext={onQuizNext} show={tab === 'party'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
       <DrawPanel changed={orderKey} saveOrder={(ids, was) => saveOrders('prizes', ids, was)} show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       </>}
@@ -271,7 +275,7 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
 }
 
 /** 離線的團康遊戲（AC-GAM-07、12）：只列不用手機的；用手機玩的要等回到線上。 */
-function OfflineGame({ show, call, epoch, changed, onStart, onNext }: { show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string; onStart: () => void; onNext: () => void }) {
+function OfflineGame({ eventId, songs, onSong, onSongScene, show, call, epoch, changed, onStart, onNext }: { eventId: string; songs: OwnSong[]; onSong: (v: PartyView | null) => void; onSongScene: (start: boolean) => void; show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string; onStart: () => void; onNext: () => void }) {
   const desk = useDesk();
   const [board, setBoard] = useState<TeamBoard | null>(null);
   const [pick, setPick] = useState('');
@@ -292,7 +296,12 @@ function OfflineGame({ show, call, epoch, changed, onStart, onNext }: { show: bo
     } catch (e) { setError((e as Failure).message); void load(); } finally { setBusy(false); }
   };
   const view = board?.view?.kind ? board.view : null;
-  useAirNeed('party', view ? 'act' : null);
+  const [songPick, setSongPick] = useState(false);
+  const [skip, setSkip] = useState<string[]>([]);
+  const [songOpts, setSongOpts] = useState<SongSetup>(SONG_SETUP);
+  const song = useLocalSong(eventId, onSong);
+  const songOn = !!song.view && song.view.phase !== 'ended';
+  useAirNeed('party', view || songOn ? 'act' : null);
   const problem = error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>;
   const heading = <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>遊戲（測試）</h2><span className="tag offline-tag">離線產生</span></div>;
   if (view) {
@@ -303,6 +312,15 @@ function OfflineGame({ show, call, epoch, changed, onStart, onNext }: { show: bo
       </WorkPanel>
     );
   }
+  if (songOn) {
+    return (
+      <WorkPanel show={show} label="遊戲（測試）" testid="offline-game">
+        <SongRun view={song.view!} ready busy={false} testid="offline-game" button="offline-game-start" head={heading} onCommand={(cmd) => { song.command(cmd); if (cmd !== 'end' && song.view!.phase !== 'final') onSongScene(false); }} />
+      </WorkPanel>
+    );
+  }
+  const list = songs.filter((x) => !skip.includes(x.id));
+  const songGame = songPick || !board?.games.length;
   const game = board?.games.find((g) => g.id === pick) ?? board?.games[0];
   const tables = board?.tables ?? [];
   const own = teams.custom || tables.length < 2;
@@ -310,24 +328,31 @@ function OfflineGame({ show, call, epoch, changed, onStart, onNext }: { show: bo
   const why = !board ? '讀取中⋯' : board.view ? '問答還在進行，結束後才能開始' : !game ? '這台電腦上沒有可以玩的清單' : own && names.length < 2 ? '先填隊名，至少 2 隊' : null;
   return (
     <WorkPanel show={show} label="遊戲（測試）" testid="offline-game">
-      <CueSlot tab="party" testid="offline-game" button="offline-game-start" name={game?.name ?? null} id={game?.id ?? null} disabled={busy} why={why}
+      {songGame ? (
+        <CueSlot tab="party" testid="offline-game" button="offline-game-start" name={PARTY_NAMES.song} id="song" why={!board ? '讀取中⋯' : board.view ? '問答還在進行，結束後才能開始' : songWhy(list.length, songOpts)}
+          onPut={() => { song.start(list, songOpts.limit); onSongScene(true); }} note={`${list.length} 首・舉手或搶麥`} view={{ scene: 'party', party: songCue(list.length, false) }} />
+      ) : <CueSlot tab="party" testid="offline-game" button="offline-game-start" name={game?.name ?? null} id={game?.id ?? null} disabled={busy} why={why}
         onPut={() => { if (game) void run('team/start', { quiz: game.id, ...(own ? { teams: names } : {}) }); }}
         note={game && <>{game.questions} 項，{own ? names.length : tables.length} 隊・不用手機</>}
         view={game ? { scene: 'quiz', team: teamCueView({ game: game.game, name: game.name, count: game.questions }, own ? names : tables) } : null}>
         {problem}
-      </CueSlot>
+      </CueSlot>}
       <div className="side stack party-side">
         {heading}
         <p className="muted" style={{ margin: 0 }}>離線時只能玩不用手機的遊戲。用手機玩的要等回到線上。</p>
         {board?.last?.kind && board.last.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{board.last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
         <div className="party-kinds" role="group" aria-label="遊戲">
           {board?.games.map((g) => (
-            <button key={g.id} type="button" aria-pressed={g.id === game?.id} data-testid={`party-kind-${g.game}`} onClick={() => { desk.open('party'); setPick(g.id); }}>
+            <button key={g.id} type="button" aria-pressed={!songGame && g.id === game?.id} data-testid={`party-kind-${g.game}`} onClick={() => { desk.open('party'); setSongPick(false); setPick(g.id); }}>
               <span className="party-kind-art" aria-hidden="true"><TeamArt game={g.game} /></span><strong>{TEAM_GAME_NAMES[g.game]}</strong><small>{TEAM_WHAT[g.game]}</small>
             </button>
           ))}
+          <button type="button" aria-pressed={songGame} data-testid="party-kind-song" onClick={() => { desk.open('party'); setSongPick(true); }}>
+            <span className="party-kind-art" aria-hidden="true"><SongArt /></span><strong>{PARTY_NAMES.song}</strong><small>{SONG_WHAT}</small>
+          </button>
         </div>
-        <TeamPick tables={tables.length} {...teams} busy={busy} set={(custom, text) => { desk.open('party'); setTeams({ custom, text }); }} />
+        {song.view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES.song}」已經結束。</p>}
+        {songGame ? <SongPick songs={songs} skip={skip} set={setSkip} opts={songOpts} setOpts={setSongOpts} online={false} /> : <TeamPick tables={tables.length} {...teams} busy={busy} set={(custom, text) => { desk.open('party'); setTeams({ custom, text }); }} />}
       </div>
     </WorkPanel>
   );

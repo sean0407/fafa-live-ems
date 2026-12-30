@@ -96,6 +96,7 @@ for (const width of [320, 375, 1280, 1366, 1440]) {
 // ---- 大螢幕 ----
 const base = { game: 'p1', step: 3, round: 1, no: 2, keep: 1, tie: false, left: 48 };
 const now = () => Date.now();
+const SONG = { ...base, kind: 'song', n: 0, left: null, won: 0, song: { total: 8, buzz: true } };
 const VIEWS: [string, () => Record<string, unknown>][] = [
   ['lobby', () => ({ ...base, kind: 'rps', n: 3, no: 0, left: null, phase: 'lobby' })],
   ['ready', () => ({ ...base, kind: 'rps', n: 3, phase: 'ready', readyUntil: now() + 60_000 })],
@@ -117,6 +118,14 @@ const VIEWS: [string, () => Record<string, unknown>][] = [
   ['bingo-won', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'reveal', lines: 1, called: CALLED, won: 3, near: 41 })],
   ['bingo-final5', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'final', called: CALLED, won: 5, winners: Array.from({ length: 5 }, (_, i) => ({ n: i % 2 ? '李○哲' : '亞歷山卓拉小熊維尼', t: `第 ${i + 1} 桌` })) })],
   ['bingo-final20', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'final', called: CALLED, won: 20, winners: Array.from({ length: 20 }, (_, i) => ({ n: i % 3 ? '李○哲' : '亞歷山卓拉小熊維尼', t: i % 4 ? String(i + 1) : null })) })],
+  ['song-lobby', () => ({ ...SONG, no: 0, phase: 'lobby' })],
+  ['song-ready', () => ({ ...SONG, no: 0, phase: 'ready', readyUntil: now() + 60_000 })],
+  ['song-open', () => ({ ...SONG, phase: 'open', at: now() - 10, end: now() + 30_000 })],
+  ['song-who', () => ({ ...SONG, phase: 'closed', song: { ...SONG.song, who: { n: '亞歷山卓拉小熊維尼', t: '貴賓暨長官親友桌（靠舞台）', ms: 820 } } })],
+  ['song-stop', () => ({ ...SONG, phase: 'closed' })],
+  ['song-title', () => ({ ...SONG, phase: 'reveal', song: { ...SONG.song, title: '明天會更好', who: { n: '李○哲', t: '3', ms: 820 } } })],
+  ['song-long', () => ({ ...SONG, phase: 'reveal', song: { ...SONG.song, title: 'Unchained Melody 現…' } })],
+  ['song-final', () => ({ ...SONG, phase: 'final', won: 12, rows: Array.from({ length: 12 }, (_, i) => [i % 3 ? '李○哲' : '亞歷山卓拉小熊維尼', 12 - i, i + 1]) })],
   ['final1', () => ({ ...base, kind: 'rps', n: 3, phase: 'final', winners: [{ n: '歐陽○明', t: '12' }] })],
   ['final3', () => ({ ...base, kind: 'rps', n: 3, phase: 'final', keep: 3, winners: [{ n: '亞歷山卓拉小熊維尼', t: '第 12 桌靠舞台' }, { n: '李○哲', t: null }, { n: 'Alexandra', t: '3' }] })],
 ];
@@ -166,7 +175,7 @@ async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; firs
     if (m.t === 'hello') ws.send(JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, scene: 'party', quiz: null, party: o.first ?? null }));
     if (m.t === 'time') ws.send(JSON.stringify({ t: 'time', c: m.c, s: Date.now() }));
     if (m.t === 'ping') ws.send(JSON.stringify({ t: 'pong' }));
-    if (m.t === 'shake') sent.push(m);
+    if (m.t === 'shake' || m.t === 'buzz') sent.push(m);
     if (m.t === 'answer') { sent.push(m); if (room.ack) ws.send(JSON.stringify({ t: 'answer.ok', id: m.id })); }
   }); });
   await page.goto(`${phoneBase}/a/abcd2345#t=personal-code-1`);
@@ -536,4 +545,123 @@ test('AC-GAM-06 開始後才報到的人：請等下一場，不給卡', async (
   await attend(page, { first: { ...base, kind: 'bingo', n: 75, left: null, lines: 1, in: false, phase: 'reveal', no: 3, called: [1, 2, 3], won: 0 } }, 320);
   await expect(page.getByTestId('bingo-wait')).toHaveText('這一場已經開始了，下一場再一起玩。');
   await expect(page.getByTestId('bingo-card')).toHaveCount(0);
+});
+
+// ---- 前奏搶答（AC-GAM-08） ----
+const LIST = [{ id: 'my-0000000a', name: '月亮代表我的心' }, { id: 'my-0000000b', name: 'Unchained Melody 現…' }, { id: 'my-0000000c', name: '暖場音樂' }];
+for (const width of [320, 375, 1280, 1366]) {
+  test(`AC-GAM-08 控台 ${width}：選歌、勾授權、放、搶到、答錯、答對、公布名次`, async ({ page }) => {
+    const fake = await desk(page, { party: true }, width);
+    await page.getByTestId('work-party').click();
+    await page.getByTestId('party-kind-song').click();
+    await expect(page.getByTestId('song-none')).toBeVisible();
+    await expect(page.getByTestId('party-start')).toBeDisabled();
+    fake.say({ t: 'songs', v: LIST });
+    await expect(page.getByTestId('song-pick')).toHaveCount(3);
+    await page.getByTestId('song-pick').nth(2).uncheck();
+    await expect(page.getByTestId('party-start')).toBeDisabled();
+    await page.getByTestId('song-licensed').check();
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-song-${width}-0`);
+    await page.getByTestId('party-start').click();
+    const main = page.getByTestId('party-main');
+    await expect(main).toHaveText('放第 1 首');
+    await main.click();
+    await expect(main).toHaveText('停');
+    await expect(page.getByTestId('song-title')).toHaveText('這首是月亮代表我的心');
+    await shot(page, `con-song-${width}-1`);
+    await main.click();
+    await expect(page.getByTestId('song-who')).toContainText('歐陽小明');
+    await expect(main).toHaveText('答對');
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-song-${width}-2`);
+    await page.getByTestId('song-wrong').click();
+    await expect(main).toHaveText('停');
+    await main.click();
+    await expect(main).toHaveText('答對');
+    await main.click();
+    await expect(main).toHaveText('放第 2 首');
+    await shot(page, `con-song-${width}-3`);
+    await page.getByTestId('party-wrap').click();
+    await page.getByTestId('party-ask-yes').click();
+    await expect(page.getByTestId('party-rows')).toContainText('歐陽小明');
+    await expect(main).toHaveText('結束這一場');
+    await main.click();
+    await expect(page.getByTestId('party-start')).toBeVisible();
+  });
+}
+for (const width of [320, 375]) for (const theme of THEMES) {
+  test(`AC-GAM-08 手機 ${width} ${theme}：開始才能按，按一次就好；輪到自己、答過了都說得清楚`, async ({ page }) => {
+    const v = (phase: string, over: object = {}, song: object = {}) => ({ ...SONG, phase, in: true, song: { ...SONG.song, ...song }, ...over });
+    const p = await attend(page, { theme, first: v('open', { at: Date.now() - 500, end: Date.now() + 30_000 }) }, width);
+    const pad = page.getByTestId('song-pad');
+    const box = (await pad.boundingBox())!;
+    expect(box.height).toBeGreaterThan(200); expect(box.y + box.height).toBeLessThanOrEqual(568);
+    await shot(page, `phone-song-${width}-${theme}-open`);
+    await pad.click();
+    await pad.click();
+    await expect(pad).toContainText('搶了！');
+    await expect.poll(() => p.sent.filter((m) => m.t === 'buzz').length).toBeGreaterThan(1);
+    expect(new Set(p.sent.filter((m) => m.t === 'buzz').map((m) => JSON.stringify(m))).size).toBe(1);
+    p.say({ t: 'party', v: v('closed', { step: 4 }, { mine: true }) });
+    await expect(page.getByTestId('party-result')).toContainText('你最快！');
+    await expectMobileLayoutOk(page);
+    await shot(page, `phone-song-${width}-${theme}-mine`);
+    p.say({ t: 'party', v: v('open', { step: 5, round: 2, at: Date.now() - 100, end: Date.now() + 30_000 }, { tried: true }) });
+    await expect(page.getByTestId('song-tried')).toBeVisible();
+    await expect(pad).toHaveCount(0);
+    p.say({ t: 'party', v: v('reveal', { step: 6 }, { title: '月亮代表我的心' }) });
+    await expect(page.getByTestId('party-result')).toContainText('月亮代表我的心');
+    await expect(page.locator('body')).not.toContainText('測試');
+  });
+}
+test('AC-GAM-08 離線：不用手機也能玩，歌名公布前大螢幕看不到；重新整理接得上', async ({ page, context }) => {
+  const fake = await desk(page, { party: true }, 1366);
+  await page.getByTestId('work-music').click();
+  await page.getByTestId('song-file').setInputFiles(['e2e/fixtures/song-a.mp3', 'e2e/fixtures/song-b.mp3']);
+  await expect(page.getByTestId('song-row')).toHaveCount(2);
+  await page.getByTestId('work-gear').click();
+  await page.getByTestId('offline-enter').click();
+  await page.getByText(/全部名單都算已到/).click();
+  await page.getByTestId('offline-confirm').click();
+  await expect(page.getByTestId('offline-area')).toBeAttached();
+  const stage = await context.newPage();
+  await stage.setViewportSize({ width: 1280, height: 720 });
+  await stage.addInitScript(() => {
+    const real = window.Audio, all: HTMLAudioElement[] = [];
+    (window as unknown as { songs: HTMLAudioElement[] }).songs = all;
+    window.Audio = function (src?: string) { const a = new real(src); if (src) all.push(a); return a; } as unknown as typeof Audio;
+  });
+  const other = await fakeConsole(stage, { people: 120, party: true, report: true });
+  other.room.down = true;
+  await stage.goto(`${live.base}/live/stage/${FAKE_EVENT}`);
+  const playing = () => stage.evaluate(() => (window as unknown as { songs: HTMLAudioElement[] }).songs.filter((a) => !a.paused).length);
+  await page.getByTestId('work-party').click();
+  await page.getByTestId('party-kind-song').click();
+  await page.getByTestId('song-licensed').check();
+  await shot(page, 'song-off-0');
+  await page.getByTestId('offline-game-start').click();
+  const main = page.getByTestId('party-main');
+  await expect(stage.getByTestId('stage-party')).toHaveAttribute('data-phase', 'lobby');
+  await main.click();
+  await expect(main).toHaveText('停', { timeout: 10_000 });
+  await expect(stage.getByTestId('stage-party')).toHaveAttribute('data-phase', 'open');
+  await stage.mouse.click(640, 360);
+  await expect.poll(playing).toBe(1);
+  await expect(stage.getByTestId('stage-scene')).not.toContainText('song-a');
+  await shot(stage, 'song-off-stage');
+  await main.click();
+  await expect.poll(playing).toBe(0);
+  await page.getByTestId('song-wrong').click();
+  await expect.poll(playing).toBe(1);
+  fake.room.down = true;
+  await page.reload();
+  await expect(main).toHaveText('停');
+  await main.click();
+  await expect(main).toHaveText('公布歌名');
+  await expect(main).toBeEnabled();
+  await main.click();
+  await expect(stage.getByTestId('stage-song-title')).toHaveText('song-a');
+  await expect(main).toHaveText('放第 2 首');
+  await shot(page, 'song-off-1');
 });

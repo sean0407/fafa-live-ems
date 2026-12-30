@@ -396,3 +396,15 @@ describe('手機抖抖樂：收次數（AC-GAM-05）', () => {
     d.clock.now = 60_000; expect(await core.shake('p1', 4, 1)).toBe(false);
   });
 });
+
+describe('前奏搶答：收搶答（AC-GAM-08）', () => {
+  it('同一個人只算第一次；別首、還沒開始、太晚的不收；再送一次回同一個時間', async () => {
+    const d = deps({ join: async () => ({ seq: 0, scene: 'party', quiz: { round: 4, at: 1_000, end: 31_000, n: 0, buzz: true as const }, alive: null }) }); const core = new ShardCore(d);
+    d.clock.now = 500; expect(await core.buzz('p1', 4, 0)).toBeNull();
+    d.clock.now = 2_000; expect(await core.buzz('p1', 4, 700)).toEqual(['p1', 700]);
+    d.clock.now = 3_000; expect(await core.buzz('p1', 4, 1)).toEqual(['p1', 700]);
+    expect(await core.buzz('p2', 4, 1)).toEqual(['p2', 500]);
+    expect(await core.buzz('p2', 3, 1)).toBeNull();
+    d.clock.now = 90_000; expect(await core.buzz('p3', 4, 1)).toBeNull();
+  });
+});

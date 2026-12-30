@@ -39,7 +39,7 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
   const display = normalizeWinnerDisplay(look.look.winner);
   const texts = look.look.texts ?? {}, layout = look.look.layout ?? {};
   const quizOn = team !== null || quiz !== null;
-  const view: StageViewName = scene === 'blackout' ? 'blackout' : scene === 'draw' && draw ? 'draw' : scene === 'quiz' && quizOn ? 'quiz' : scene === 'party' && party && !offline ? 'party'
+  const view: StageViewName = scene === 'blackout' ? 'blackout' : scene === 'draw' && draw ? 'draw' : scene === 'quiz' && quizOn ? 'quiz' : scene === 'party' && party && (!offline || party.kind === 'song') ? 'party'
     : scene === 'welcome' ? 'welcome' : scene === 'image' && image ? 'image' : scene === 'intro' && intro ? 'intro' : boardScene ? scene : 'standby';
   const reduced = useReducedMotion();
   const fontReady = useLiveFont(eventId, look.look, getToken);

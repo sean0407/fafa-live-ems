@@ -531,3 +531,8 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
   .work-tabs:has(> [data-testid="work-party"]) button { flex: 1 0 22%; }
   .work-tabs:has(> [data-testid="work-party"]) button[data-testid="work-party"] { flex-basis: 40%; }
 }
+/* 前奏搶答：歌名只給控台看；搶到的人要最顯眼 */
+.song-now { margin: 0; overflow-wrap: anywhere; }
+.song-now strong { margin-left: 6px; }
+.song-who { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.song-who strong { font-size: 26px; margin-right: 6px; }

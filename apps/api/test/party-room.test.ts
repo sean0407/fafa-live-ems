@@ -50,7 +50,7 @@ function setup(over: object = {}) {
   const make = () => new EventRoom(ctx as never, env);
   const room = { r: make() };
   const state = () => store.get('state') as { party: RoomParty | null; scene: string; quizRound: number };
-  const step = async (cmd: 'next' | 'cancel' | 'close' | 'end', epoch = 1) => room.r.partyCommand(EVENT, 'g1', cmd, state().party!.flow.step, epoch);
+  const step = async (cmd: 'next' | 'cancel' | 'close' | 'end' | 'right' | 'wrong', epoch = 1) => room.r.partyCommand(EVENT, 'g1', cmd, state().party!.flow.step, epoch);
   const at = async (ms: number) => { vi.setSystemTime(ms); await room.r.alarm(); };
   return { seats, room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
 }
@@ -296,6 +296,96 @@ describe('賓果連線：房間（AC-GAM-06）', () => {
     const lost = setup(); await lost.room.r.partyStart(EVENT, BINGO); lost.db.gate = 'control_lost';
     expect(await lost.step('next')).toMatchObject({ ok: false, error: 'control_lost' });
     expect(lost.state().party!.drawn).toBeUndefined();
+  });
+});
+
+describe('前奏搶答：房間（AC-GAM-08）', () => {
+  const A = 'my-0000000a', B = 'my-0000000b';
+  const SONGS = { songs: [{ by: 's1', v: [{ id: A, name: '月亮代表我的心' }, { id: B, name: '朋友' }] }] };
+  const req = (over: object = {}) => ({ ...REQ, kind: 'song' as PartyKind, opts: { ...PARTY_DEFAULTS, limit: 30, songs: [A, B], licensed: true, ...over } });
+  const play = async (h: ReturnType<typeof setup>) => { await h.step('next'); await h.at(h.state().party!.flow.readyUntil!); const f = h.state().party!.flow; expect(f.phase).toBe('open'); vi.setSystemTime(f.at! + 1_000); return f; };
+  /** 這幾個人按了，等到看誰最快 */
+  const buzz = async (h: ReturnType<typeof setup>, list: [string, number][]) => { await h.room.r.partyBuzz(EVENT, h.state().party!.flow.round, list); await h.at(Date.now() + 700); };
+  const last = (list: { t: string; v?: PartyView }[]) => list.filter((m) => m.t === 'party').at(-1)!.v!;
+
+  it('先送到的不一定贏：反應快的搶到；答錯換下一位；沒人了接著放，答過的不能再搶；答對才得分', async () => {
+    const h = setup(SONGS);
+    expect(await h.room.r.partyStart(EVENT, req())).toEqual({ ok: true, game: 'g1' });
+    const f = await play(h);
+    expect(h.shard.at(-1)!.snap!.quiz).toMatchObject({ round: f.round, buzz: true });
+    await h.room.r.partyBuzz(EVENT, f.round, [['p1', 900]]);
+    await buzz(h, [['p0', 700]]);
+    expect(h.state().party!.flow.phase).toBe('closed');
+    expect(last(h.stage).song).toMatchObject({ who: { n: '王○○0', ms: 700 }, track: A });
+    expect(last(h.consoleSent).song).toMatchObject({ who: { n: '王小p0' }, more: 1, title: '月亮代表我的心' });
+    // 歌名公布之前，舞台與手機都拿不到；手機也看不到是誰
+    for (const m of [...h.stage, ...h.shard]) if (m.t === 'party') expect(m.v?.song).not.toHaveProperty('title');
+    expect(last(h.shard).song).toEqual({ total: 2, buzz: true, turn: 'p0' });
+    expect(await h.step('next')).toMatchObject({ ok: false, error: 'bad_state' });
+    expect(await h.step('wrong')).toMatchObject({ ok: true, view: { phase: 'closed', song: { who: { n: '王小p1' }, more: 0 } } });
+    expect(await h.step('wrong')).toMatchObject({ ok: true, view: { phase: 'open', no: 1 } });
+    expect(last(h.shard).song).toMatchObject({ out: ['p0', 'p1'] });
+    vi.setSystemTime(h.state().party!.flow.at! + 2_000);
+    await h.room.r.partyBuzz(EVENT, h.state().party!.flow.round, [['p0', 1]]);
+    await buzz(h, [['p2', 1500]]);
+    expect(await h.step('right')).toMatchObject({ ok: true, view: { phase: 'reveal', won: 1, song: { title: '月亮代表我的心', who: { n: '王小p2' } } } });
+    expect(last(h.shard).song!.title).toBe('月亮代表我的心');
+    expect(h.sql.filter((x) => x.q.includes('party_round')).at(-1)!.args[5]).toEqual(['p2']);
+    // 第二首：重新來過，上一首答錯的人可以搶
+    await play(h);
+    await buzz(h, [['p0', 300]]);
+    await h.step('right');
+    const r = await h.step('next');
+    expect(r).toMatchObject({ ok: true, view: { phase: 'final', rows: [['王小p2', 1, 1], ['王小p0', 1, 1]] } });
+    expect(last(h.stage).rows).toEqual([['王○○2', 1, 1], ['王○○0', 1, 1]]);
+    expect(await h.step('next')).toMatchObject({ ok: true });
+  });
+  it('按的人都沒報到就繼續放；時間到沒人搶就公布歌名；全部沒人答對就沒有名次', async () => {
+    const h = setup(SONGS);
+    await h.room.r.partyStart(EVENT, req({ songs: [A] }));
+    const f = await play(h);
+    await buzz(h, [['zz', 10]]);
+    expect(h.state().party!.flow.phase).toBe('open');
+    await h.at(f.end!); await h.at(f.end! + 60_000);
+    expect(h.state().party!.flow.phase).toBe('closed');
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'reveal', song: { title: '月亮代表我的心' } } });
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'ended' } });
+  });
+  it('最後一秒按的算：時間到之後收得到的還是搶到；讀不到名單時等一下再判', async () => {
+    const h = setup(SONGS);
+    await h.room.r.partyStart(EVENT, req());
+    const f = await play(h);
+    await h.at(f.end!);
+    expect(h.state().party!.flow.phase).toBe('closing');
+    await h.room.r.partyBuzz(EVENT, f.round, [['p3', 29_900]]);
+    h.db.fail = 'party_here';
+    await h.at(f.end! + 60_000);
+    expect(h.state().party!.flow.phase).toBe('closing');
+    h.db.fail = ''; await h.at(f.end! + 61_000);
+    expect(last(h.consoleSent)).toMatchObject({ phase: 'closed', song: { who: { n: '王小p3' } } });
+  });
+  it('舉手搶答：不收手機的；停、繼續放、公布都能用', async () => {
+    const h = setup(SONGS);
+    await h.room.r.partyStart(EVENT, req({ buzz: false }));
+    const f = await play(h);
+    expect(h.shard.at(-1)!.snap!.quiz).toBeNull();
+    await h.room.r.partyBuzz(EVENT, f.round, [['p0', 1]]);
+    expect(h.state().party!.song!.queue).toEqual([]);
+    expect(await h.step('close')).toMatchObject({ ok: true, view: { phase: 'closed' } });
+    expect(await h.step('wrong')).toMatchObject({ ok: true, view: { phase: 'open', no: 1 } });
+    await h.step('close');
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'reveal' } });
+  });
+  it('舞台電腦上沒有的歌不開始；被接手時判對錯不算', async () => {
+    const none = setup();
+    expect(await none.room.r.partyStart(EVENT, req())).toEqual({ ok: false, code: 'party_songs' });
+    const h = setup(SONGS);
+    await h.room.r.partyStart(EVENT, req());
+    await play(h); await buzz(h, [['p0', 100]]);
+    h.db.gate = 'control_lost';
+    expect(await h.step('right')).toMatchObject({ ok: false, error: 'control_lost' });
+    expect(h.state().party!.song!.got).toEqual([]);
+    expect(h.state().party!.flow.phase).toBe('closed');
   });
 });
 

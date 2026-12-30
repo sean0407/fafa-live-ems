@@ -23,6 +23,38 @@ export function BingoArt() {
   return <svg viewBox="0 0 100 100" className="hand" aria-hidden="true">{[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => <rect key={`${r}${c}`} x={14 + c * 25} y={14 + r * 25} width="21" height="21" rx="4" opacity={r === c ? 1 : 0.35} />))}<path className="hand-bar" d="M16 16L84 84" style={{ strokeWidth: 6 }} /></svg>;
 }
 
+/** 前奏搶答的圖：音符 */
+export function SongArt() {
+  return <svg viewBox="0 0 100 100" className="hand" aria-hidden="true"><path d="M38 24L78 14V66A12 10 0 1 1 68 56V34L48 39V76A12 10 0 1 1 38 66Z" /></svg>;
+}
+
+const WAVE = [5, 8, 4, 10, 7, 9, 3, 8, 10, 6, 9, 5, 7, 10, 4, 8, 6];
+/** 前奏搶答：放歌、有人搶到、公布歌名（AC-GAM-08） */
+function SongStage({ view, left }: { view: PartyView; left: number }) {
+  const s = view.song ?? { total: 0, buzz: false }, who = s.who, shown = view.phase === 'reveal';
+  const text = shown ? (who ? '答對了！' : '答案是這首歌') : view.phase === 'open' ? '聽前奏，猜歌名！' : who ? '搶到了！請說歌名' : view.phase === 'closing' ? '看看誰最快' : '猜得出來嗎？';
+  const big = shown ? s.title ?? '' : who?.n;
+  return (
+    <div className="stage-panel quiz question party" data-testid="stage-party" data-kind="song" data-phase={view.phase}>
+      <div className="quiz-qrow">
+        <div className="stage-card quiz-q">
+          <div className="card-stub" data-backdrop="--stub-bg"><span className="quiz-step">第 <em>{view.no}</em> 首</span></div>
+          <div className="card-body"><p className="quiz-text" data-testid="stage-party-text" data-size="s">{text}</p></div>
+        </div>
+        <div className="quiz-clock">{view.phase === 'open' ? <span className="quiz-timer" data-testid="stage-party-left">{left}</span> : <span className="party-sys"><SongArt /></span>}</div>
+      </div>
+      <div className="song-body">
+        {big !== undefined
+          ? <div className="song-big" key={big} data-testid={shown ? 'stage-song-title' : 'stage-song-who'}>{!shown && who?.t && <span className="song-table">{tableText(who.t)}</span>}<span className="song-name" data-len={[...big].length > 14 ? 'l' : [...big].length > 8 ? 'm' : undefined}>{big}</span></div>
+          : <div className="song-wave" data-on={view.phase === 'open' ? '' : undefined} aria-hidden="true">{WAVE.map((h, i) => <span key={i} style={{ '--h': h / 10, '--d': `${(i * 137) % 700}ms` } as React.CSSProperties} />)}</div>}
+      </div>
+      <div className="stage-foot" data-tab="遊戲" data-big="">
+        <p className="stage-sub">{shown ? (who ? <>{who.t && `${tableText(who.t)} `}<strong>{who.n}</strong> 得 1 分</> : `第 ${view.no} 首，共 ${s.total} 首`) : who ? `前奏開始 ${(who.ms / 1000).toFixed(2)} 秒就按了` : view.phase === 'closed' ? '等主持人公布歌名' : s.buzz ? '知道就按手機的「搶答」' : '知道就舉手'}</p>
+      </div>
+    </div>
+  );
+}
+
 function useNow(active: boolean): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -34,7 +66,7 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const howOf = (v: PartyView) => (v.kind === 'bingo' ? `連 ${v.lines ?? 1} 條線就賓果` : v.kind === 'shake' ? '搖手機，各桌比次數' : v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
+const howOf = (v: PartyView) => (v.kind === 'song' ? (v.song?.buzz ? '聽前奏，用手機搶答' : '聽前奏，舉手搶答') : v.kind === 'bingo' ? `連 ${v.lines ?? 1} 條線就賓果` : v.kind === 'shake' ? '搖手機，各桌比次數' : v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
 const shakeScore = (s: number, avg?: boolean) => (avg ? s.toFixed(1) : String(s));
 /** 進行中最多放幾桌：再多字就太小，後排看不到 */
 const RACE_ROWS = 8;
@@ -96,7 +128,7 @@ function BingoBoard({ view }: { view: PartyView }) {
 }
 
 /** 大標換行時從這裡斷，不會剩一個字在下一行 */
-const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].replace(/(大會|抖抖樂)/, '|$1').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
+const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].replace(/(大會|抖抖樂|搶答)/, '|$1').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
 
 /**
  * 大螢幕的團康遊戲：全員猜拳大會、終極密碼（AC-GAM-02～04、10）。
@@ -135,9 +167,9 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
   if (view.phase === 'ready' || (view.phase === 'open' && view.at !== undefined && now < view.at)) {
     return (
       <div className="stage-panel quiz" {...panel} data-phase="ready">
-        <p className="stage-sub">{view.kind === 'shake' ? name : `第 ${view.no} 輪`}{view.left !== null && `・還有 ${view.left} 人`}</p>
+        <p className="stage-sub">{view.kind === 'shake' ? name : view.kind === 'song' ? `第 ${Math.min(view.no + 1, view.song?.total ?? 1)} 首` : `第 ${view.no} 輪`}{view.left !== null && `・還有 ${view.left} 人`}</p>
         <p className="quiz-countdown" data-testid="stage-party-ready">{left(view.at ?? view.readyUntil)}</p>
-        <p className="stage-sub">準備好手機</p>
+        <p className="stage-sub">{view.kind === 'song' ? (view.song?.buzz ? '準備好手機，仔細聽' : '仔細聽') : '準備好手機'}</p>
       </div>
     );
   }
@@ -154,6 +186,17 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
       </div>
     );
   }
+  if (view.phase === 'final' && view.kind === 'song') {
+    const all = view.rows ?? [], top = all.slice(0, 12), cols = top.length > 6 ? 2 : 1;
+    return (
+      <div className="stage-panel quiz list" {...panel}>
+        <p className="quiz-heading">{name}・名次{all.length > top.length && `（共 ${all.length} 人）`}</p>
+        <ol className="quiz-podium" data-testid="stage-party-winners" data-many="" data-cols={cols} style={{ '--rows': Math.ceil(top.length / cols) } as React.CSSProperties}>
+          {top.map(([n, c, r], i) => <li key={i} data-rank={r}><span className="quiz-rank">第 {r} 名</span><QuizName name={n} /><span className="quiz-score">{c} 首</span></li>)}
+        </ol>
+      </div>
+    );
+  }
   if (view.phase === 'final') {
     const all = view.winners ?? [], winners = all.slice(0, 16), cols = winners.length > 6 ? 2 : 1;
     return (
@@ -165,6 +208,7 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
       </div>
     );
   }
+  if (view.kind === 'song') return <SongStage view={view} left={left(view.end)} />;
   if (view.kind === 'bingo') return <BingoBoard view={view} />;
   // 作答中、時間到、公布
   if (view.kind === 'shake') return <ShakeRace view={view} left={left(view.end)} />;

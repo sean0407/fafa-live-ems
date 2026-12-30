@@ -39,6 +39,7 @@ import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
 import { TEAM_PHASE_LABELS } from './TeamConsole';
 import { PARTY_NAMES } from '@fafa/core/party';
 import { PartyConsole } from './PartyConsole';
+import { clearLocalSong, forStage } from './SongGame';
 import { partyPhase } from './party-labels';
 import { adminHash } from '@fafa/core/admin-place';
 import { ConsolePlace } from './ConsolePlace';
@@ -242,6 +243,8 @@ export function Console({ eventId }: { eventId: string }) {
     setDraw(view);
   });
   /** 離線時舞台視窗要顯示的抽獎與問答畫面（同一台電腦的第二個視窗） */
+  /** 離線的前奏搶答：在這台算，舞台視窗跟著 */
+  const [songHere, setSongHere] = useState<PartyView | null>(null);
   const [stageLocal, setStageLocal] = useState<{ draw: DrawView | null; team: TeamView | null; board: StageBoard | null }>({ draw: null, team: null, board: null });
   const onStage = useRef((v: { draw: DrawView | null; team: TeamView | null; board: StageBoard | null }) => setStageLocal(v));
   // 抽獎 API 用的控台憑證：和連線用的是同一種，快到期才換新的
@@ -644,8 +647,8 @@ export function Console({ eventId }: { eventId: string }) {
   // 遮名的設定照這台存的離線資料；沒有就當作要遮
   const stageMask = data.local?.pack.look.winner?.mask;
   const stateNow = useRef((): LocalMessage => ({ t: 'state', scene: null, offline: null }));
-  stateNow.current = () => ({ t: 'state', scene, image, ...(shownIntro ? { intro: shownIntro } : {}), music: { state: music, settings: musicSettings }, ...(unsent.current?.rescue ? { rescue: unsent.current.scene === 'hold' ? 'on' as const : 'off' as const } : {}), offline: offSource ? { source: offSource } : null, ...(offSource ? maskForStage(stageLocal, stageMask) : {}) });
-  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, shownIntro, offSource, stageLocal, stageMask, music, listed]);
+  stateNow.current = () => ({ t: 'state', scene, image, ...(shownIntro ? { intro: shownIntro } : {}), music: { state: music, settings: musicSettings }, ...(unsent.current?.rescue ? { rescue: unsent.current.scene === 'hold' ? 'on' as const : 'off' as const } : {}), offline: offSource ? { source: offSource } : null, ...(offSource ? { ...maskForStage(stageLocal, stageMask), party: songHere && forStage(songHere) } : {}) });
+  useEffect(() => { if (mine) channel.current?.postMessage(stateNow.current()); }, [mine, scene, image, shownIntro, offSource, stageLocal, songHere, stageMask, music, listed]);
   // 離線時在這台操作的畫面（抽獎、舞台模式問答）
   const offlineHere = !!offline && mine && data.local !== null;
   localDraw.current = offlineHere;
@@ -683,11 +686,12 @@ export function Console({ eventId }: { eventId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看有沒有要送的、能不能送
   }, [canSend, owedKey, ordersTry, eventId]);
   const shownTeam = offlineHere ? stageLocal.team : team;
+  const shownParty = offlineHere ? songHere : party;
   // 回到線上：離線時的抽獎畫面（這台算的）收起來，之後聽房間的
   const wasOfflineHere = useRef(false);
   useEffect(() => {
     if (!offlineHere) setTab((t) => (t === 'claim' ? 'draw' : t));
-    if (wasOfflineHere.current && !offlineHere) { resetDraw.current(null); setStageLocal({ draw: null, team: null, board: null }); }
+    if (wasOfflineHere.current && !offlineHere) { resetDraw.current(null); setStageLocal({ draw: null, team: null, board: null }); setSongHere(null); clearLocalSong(eventId); }
     wasOfflineHere.current = offlineHere;
   }, [offlineHere]);
   // 切到離線時線上正在進行的問答：離線時不能繼續，提醒操作者
@@ -820,7 +824,7 @@ export function Console({ eventId }: { eventId: string }) {
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
       {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
-        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} party={party} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
+        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} party={shownParty} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
         {scene === 'image' && imageLoad === 'failed' && <span role="alert" data-testid="stage-mini-failed">圖片載不下來，舞台會停在待機</span>}
@@ -828,7 +832,7 @@ export function Console({ eventId }: { eventId: string }) {
           ? <span data-testid="stage-mini-draw" className="stage-mini-draw"><span className="stage-mini-name">{stageDrawNow.prize.name}</span><span>{PHASE_LABELS[stageDrawNow.phase]}</span></span>
           : <span data-testid="stage-mini-draw">還沒選獎項</span>)}
         {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・${shownTeam.kind ? '' : '舞台模式・'}${shownTeam.kind && shownTeam.phase === 'question' ? '進行中' : TEAM_PHASE_LABELS[shownTeam.phase]}` : stageQuiz && stageQuiz.phase !== 'ended' ? `${stageQuiz.name}・${QUIZ_PHASE_LABELS[stageQuiz.phase]}` : '沒有進行中的問答'}</span>}
-        {scene === 'party' && <span data-testid="stage-mini-party">{party && party.phase !== 'ended' ? `${PARTY_NAMES[party.kind]}・${partyPhase(party.kind, party.phase)}` : '沒有進行中的遊戲'}</span>}
+        {scene === 'party' && <span data-testid="stage-mini-party">{shownParty && shownParty.phase !== 'ended' ? `${PARTY_NAMES[shownParty.kind]}・${partyPhase(shownParty.kind, shownParty.phase)}` : '沒有進行中的遊戲'}</span>}
         {scene === 'intro' && real?.s === 'intro' && real.video && <span data-testid="stage-mini-clip">影片播放中</span>}
         {scene === 'welcome' && feed && <span>已報到 {feed.n}／{feed.total}</span>}
         {stageNote && <span className="stage-mini-odd" role="status" data-testid="stage-mini-odd">{stageNote}</span>}
@@ -838,7 +842,7 @@ export function Console({ eventId }: { eventId: string }) {
   );
   // 播出區在操作的是哪一個：轉動中的抽獎最優先，再來是大螢幕上的那一個，再來是還沒做完的
   const quizRunning = shownTeam ? shownTeam.phase !== 'ended' : !offlineHere && !!quiz && quiz.phase !== 'ended';
-  const partyRunning = !offlineHere && !!party && party.phase !== 'ended';
+  const partyRunning = !!shownParty && shownParty.phase !== 'ended';
   /** 進行到一半的互動（問答和遊戲同時只有一個） */
   /** 不用手機的團康遊戲：大螢幕是問答那一個場景，操作在「遊戲」分頁 */
   const teamGame = quizRunning && !!shownTeam?.kind;
@@ -860,7 +864,7 @@ export function Console({ eventId }: { eventId: string }) {
   /** 有一題還在作答（不管大螢幕現在放什麼） */
   const answering = shownTeam ? shownTeam.phase === 'question' : !offlineHere && (quiz?.phase === 'open' || quiz?.phase === 'closing');
   const midway = draw?.phase === 'spinning' && scene === 'draw' ? '抽獎還在轉動'
-    : scene === 'quiz' && answering ? (teamGame ? '遊戲還在進行' : '問答還在作答') : scene === 'party' && partyRunning && (party.phase === 'open' || party.phase === 'closing') ? '遊戲還在作答' : null;
+    : scene === 'quiz' && answering ? (teamGame ? '遊戲還在進行' : '問答還在作答') : scene === 'party' && partyRunning && (shownParty.phase === 'open' || shownParty.phase === 'closing') ? (shownParty.kind === 'song' ? '歌還在放' : '遊戲還在作答') : null;
   useEffect(() => { if (!midway) setAsking(null); }, [midway]);
   /** 已經答應要換了：接下來那個動作裡不再問第二次 */
   const agreed = useRef(false);
@@ -1097,7 +1101,7 @@ export function Console({ eventId }: { eventId: string }) {
       <div className="con-notes" ref={setNotes} />
       <Desk.Provider value={desk}>
         {frame(!fatal && offlineHere && offline && data.local && view
-          ? <DeskLock.Provider value={offBusy}><fieldset className="plain" disabled={offBusy}><OfflinePanels saveOrders={saveOrders} eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
+          ? <DeskLock.Provider value={offBusy}><fieldset className="plain" disabled={offBusy}><OfflinePanels songs={songs.items?.map((x) => ({ id: x.id, name: ownName(x.name) })) ?? []} onSong={setSongHere} onSongScene={(start) => { if (!(unsent.current?.rescue && unsent.current.scene === 'hold') && quizTakesStage(scene, drawNow.current?.phase === 'spinning', start, 'party')) toScene.current('party'); }} saveOrders={saveOrders} eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
               resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} /></fieldset></DeskLock.Provider>
           : !fatal && (
             <DeskLock.Provider value={!mine || !!offline || unsynced || offBusy || refusedNow}>
@@ -1106,7 +1110,7 @@ export function Console({ eventId }: { eventId: string }) {
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
                 {!offline && <QuizConsole changed={ordersRound} onBank={(quiz, sorted) => { if (sorted) orderSaved({ quiz }); void data.refresh(); }} show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team?.kind ? null : team} skew={skew} gaming={teamGame} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
-                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} view={party} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
+                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} songs={stageSongs} view={party} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
                 {!offline && <DrawPanel changed={String(ordersRound)} saveOrder={async (ids) => { await hostPost(`/events/${eventId}/prizes/order`, { ids }, 'PUT'); orderSaved('prizes'); void data.refresh(); }} show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
                   epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} stageHeld={stageHeld} onDenied={onDrawDenied.current} />}
               </fieldset>

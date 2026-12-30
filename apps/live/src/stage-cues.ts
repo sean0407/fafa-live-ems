@@ -47,6 +47,8 @@ export function partyCue(v: PartyView | null, now: number): Cue | null {
   if (!v) return null;
   const id = v.game;
   if (v.phase === 'ready' || (v.phase === 'open' && v.at !== undefined && now < v.at)) return { id, token: `ready:${left(v.at ?? v.readyUntil, now)}` };
+  // 前奏搶答：開始放歌之後不出倒數的聲音，不蓋過前奏；有人搶到時一聲
+  if (v.kind === 'song' && ['open', 'closing', 'closed'].includes(v.phase)) return { id, token: v.phase === 'closed' && v.song?.who ? `buzz:${v.round}:${v.song.who.n}` : 'play' };
   if (v.phase === 'open') { const t = left(v.end, now); return { id, token: t === 0 ? 'end' : t <= COUNT_FROM ? `open:${t}` : 'open' }; }
   if (v.kind === 'bingo' && v.phase === 'reveal') return { id, token: `draw:${v.no}:${v.won ?? 0}` };
   return { id, token: v.phase === 'closing' || v.phase === 'closed' ? 'end' : v.phase === 'reveal' ? 'answer' : v.phase };
@@ -69,6 +71,7 @@ export function cueSound(prev: Cue | null, next: Cue | null): SoundKind | null {
   if (t === 'open' || t.startsWith('open:')) return wasReady ? 'go' : t.startsWith('open:') ? 'count' : null;
   if (t === 'end') return prev.token === 'open' || prev.token.startsWith('open:') || wasReady ? 'end' : null;
   if (t === 'answer') return 'answer';
+  if (t.startsWith('buzz:')) return 'go';
   // 賓果開號：每個號碼一聲，有人賓果時換一種
   if (t.startsWith('draw:')) return Number(t.split(':')[2]) > Number(prev.token.split(':')[2] ?? 0) ? 'answer' : 'count';
   if (t === 'final') return 'reveal';
