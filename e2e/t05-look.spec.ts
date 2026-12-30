@@ -46,7 +46,7 @@ test('主視覺套用到後台預覽、舞台、參加者頁；兩場活動長�
   // logo 與背景圖。背景用最難壓縮的雜訊圖（2400×1350，約 10 MB）：手機用的小圖還是要壓到 60 KB 以內
   await page.getByLabel('Logo（PNG、JPEG 或 WebP）').setInputFiles(png('logo.png', makePng(600, 200, (x) => (x < 300 ? [220, 30, 30] : [30, 30, 220]))));
   await expect(page.getByAltText('目前的 logo')).toBeVisible();
-  await page.getByLabel('背景圖（建議 1920×1080 的橫式圖）').setInputFiles(png('bg.png', noisePng(2400, 1350)));
+  await page.getByLabel('背景圖（建議 3840×2160 或 1920×1080）').setInputFiles(png('bg.png', noisePng(2400, 1350)));
   await expect(page.getByAltText('目前的背景圖')).toBeVisible({ timeout: 30_000 });
 
   const look = ((await (await page.request.get(`/api/look/${eventA}`)).json()) as { look: { logo: string; bg: string; bgSmall: string } }).look;
@@ -164,7 +164,7 @@ test('四種主題各 12 種極端主色：畫面上實際量到的文字對比�
 
   await page.getByLabel('Logo（PNG、JPEG 或 WebP）').setInputFiles(png('logo.png', makePng(64, 64, () => [0, 120, 60])));
   await expect(page.getByAltText('目前的 logo')).toBeVisible();
-  await page.getByLabel('背景圖（建議 1920×1080 的橫式圖）').setInputFiles(png('bg.png', makePng(320, 180, (x, y) => [x % 256, y % 256, 90])));
+  await page.getByLabel('背景圖（建議 3840×2160 或 1920×1080）').setInputFiles(png('bg.png', makePng(320, 180, (x, y) => [x % 256, y % 256, 90])));
   await expect(page.getByAltText('目前的背景圖')).toBeVisible();
   await page.getByRole('button', { name: '移除背景圖' }).click();
   await expect(page.getByAltText('目前的背景圖')).toHaveCount(0);
@@ -179,7 +179,7 @@ test('100 個字的活動名稱不超出舞台畫框；全黑時仍標示試用�
   await createEvent(page, name);
   await setColor(page, '#000080');
   await openAdmin(page, 'look');
-  await page.getByLabel('背景圖（建議 1920×1080 的橫式圖）').setInputFiles(png('bg.png', makePng(640, 360, (x, y) => [x % 256, y % 256, 90])));
+  await page.getByLabel('背景圖（建議 3840×2160 或 1920×1080）').setInputFiles(png('bg.png', makePng(640, 360, (x, y) => [x % 256, y % 256, 90])));
   await expect(page.getByAltText('目前的背景圖')).toBeVisible();
   await addAttendee(page, { name: '王小明' });
   await openAdmin(page, 'roster');

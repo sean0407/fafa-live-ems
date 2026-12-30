@@ -7,9 +7,11 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, open
 
 const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable', 'blank'] as const;
 type Theme = (typeof THEMES)[number];
-const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱' };
+/** 畫面上標的主題：空白借用 LED 牆的排版（data-theme 是 broadcast，另外標 data-blank） */
+const mark = (t: Theme): string => (t === 'blank' ? 'broadcast' : t);
+const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱', blank: '空白' };
 /** 控台與報到站（tool）的底色 */
-const BG: Record<Theme, string> = { roundtable: 'rgb(253, 238, 241)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(243, 236, 217)' };
+const BG: Record<Theme, string> = { roundtable: 'rgb(253, 238, 241)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(243, 236, 217)', blank: 'rgb(16, 29, 61)' };
 
 /** 一頁一頁往下捲著拍（整頁截圖在縮窄視窗後會重複拼接頂端，看不出真正的版面）。 */
 async function shot(page: Page, name: string) {
@@ -68,7 +70,7 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
     await consolePage.reload();
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
     const html = consolePage.locator('html');
-    await expect(html).toHaveAttribute('data-theme', theme);
+    await expect(html).toHaveAttribute('data-theme', mark(theme));
     await expect(html).toHaveAttribute('data-mode', 'tool');
     await expect(consolePage.locator('body')).toHaveCSS('background-color', BG[theme]);
     await consolePage.getByRole('button', { name: '待機' }).click();
@@ -93,7 +95,7 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
     // 報到站：同一個主題；記在這台（下次登入畫面也用它）
     await station.reload();
     await expect(station.getByTestId('station-header')).toBeVisible();
-    await expect(station.locator('html')).toHaveAttribute('data-theme', theme);
+    await expect(station.locator('html')).toHaveAttribute('data-theme', mark(theme));
     await expect(station.locator('body')).toHaveCSS('background-color', BG[theme]);
     expect(JSON.parse((await station.evaluate((k) => localStorage.getItem(k), `fafa.station.look.${url.split('/station/')[1]!.split('#')[0]}`))!)).toMatchObject({ theme });
     // 離線備援平常收起來，點狀態鈕才展開
