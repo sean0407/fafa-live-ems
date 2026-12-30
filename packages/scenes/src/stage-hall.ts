@@ -1,7 +1,7 @@
 import { canvas, sharp, ticker } from './kit';
 import { Hall, type View } from './hall';
 import { Paper } from './paper';
-import { introMood, pinTo, type Show, type StageSetup, type StageShow } from './show';
+import { hallFront, hallWords, introMood, pinTo, type Show, type StageSetup, type StageShow } from './show';
 
 // 宴會廳：待機與歡迎牆看得到整座會場，報到一位就坐下一位；抽獎、規則、名單時鏡頭推到場內的大螢幕前，字就貼在那面螢幕上。
 
@@ -28,7 +28,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const paper = new Paper(setup.paper, setup);
   let pinned = '';
   let phase = '';
-  const front = () => show.view === 'draw' || show.view === 'board' || show.view === 'intro';
+  const front = () => hallFront(show);
   const tick = ticker((dt) => {
     hall.frame(dt, setup.still);
     if (!front()) return;
@@ -63,9 +63,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   };
   /** 場內大螢幕上的字；正對大螢幕時字在網頁上，這裡只畫底 */
   const says = () => {
-    if (front()) hall.text('', '');
-    else if (show.view === 'welcome' && show.total > 0) hall.text(String(show.n), `已報到，共 ${show.total} 位`);
-    else hall.text(show.hello, '');
+    hall.text(...hallWords(show));
   };
   const apply = (first: boolean) => {
     const { chairs, taken } = seats();

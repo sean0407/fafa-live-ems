@@ -166,7 +166,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   function jump(e: MouseEvent<HTMLElement>) {
     if (readOnly || editing) return;
     const el = e.target as Element;
-    const at = part === 'texts' ? `[data-testid="text-${view === 'standby' && el.closest('.card-stub') ? 'sub' : spot === 'sub' ? 'title' : spot}"]`
+    const at = part === 'texts' ? `[data-testid="text-${view === 'standby' && el.closest('.card-stub, [data-item="sub"]') ? 'sub' : spot === 'sub' ? 'title' : spot}"]`
       : part === 'winner' ? '[data-testid="winner-show"]'
       : part === 'rules' ? (el.closest('[data-edit="claim"]') || (!ownRules && el.closest('.rules-list > li:last-child')) ? '[data-testid="claim-text"]' : ownRules ? '[data-testid="rules-text"]' : '[data-testid="rules-editor"] input:checked')
         : el.closest('.logo-chip') ? '[data-edit-logo]'

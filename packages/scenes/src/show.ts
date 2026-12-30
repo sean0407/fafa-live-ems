@@ -155,3 +155,9 @@ export const introMood = (kind: ShowIntro['kind'], still: boolean): { sweep: boo
   still ? { sweep: false, cheer: 0 } : { sweep: kind === 'show', cheer: kind === 'host' ? 2.5 : 4.5 };
 /** 是不是換了一位上台：同一位改了字、照片晚到，換內容就好，不再進場一次；中間換過別的畫面（空字串）就再進場。before 是上一次的回傳值，中間換過畫面就給空字串。 */
 export const introWho = (s: Pick<Show, 'view' | 'intro'>): string => (s.view === 'intro' && s.intro ? `${s.intro.id}:${s.intro.kind}` : '');
+
+/** 宴會廳鏡頭在正前方：字由網頁放在場內那面螢幕上 */
+export const hallFront = (show: Pick<Show, 'view'>): boolean => show.view === 'draw' || show.view === 'board' || show.view === 'intro';
+/** 宴會廳場內那面螢幕寫什麼（大字、下面一行）；主辦自己排的畫面不寫，免得和排好的字重複 */
+export const hallWords = (show: Pick<Show, 'view' | 'bare' | 'n' | 'total' | 'hello'>): [string, string] =>
+  hallFront(show) || show.bare ? ['', ''] : show.view === 'welcome' && show.total > 0 ? [String(show.n), `已報到，共 ${show.total} 位`] : [show.hello, ''];

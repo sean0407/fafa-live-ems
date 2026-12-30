@@ -13,9 +13,10 @@ export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 
 export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.primary), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
 
 /** 大螢幕預覽的畫框：後台與官網共用。裡面放真的舞台元件（StageDraw、StageQuiz、StageWelcome）。 */
-export function StageBox({ look, eventName, tab, view, label, seated = 0.7, aside = false, fonts, className = '', children }: {
+export function StageBox({ look, eventName, tab, view, label, seated = 0.7, aside = false, fonts, className = '', bare = false, children }: {
   look: BoxLook; eventName: string; tab: string; view: 'draw' | 'quiz' | 'welcome' | 'intro' | 'standby'; label: string;
   /** 宴會廳坐了幾成 */ seated?: number; /** 左邊有 QR：桌子往右讓，和真的舞台一樣 */ aside?: boolean;
+  /** 主辦自己排的畫面：沒有刊頭 */ bare?: boolean;
   /** system：不為了預覽多抓字型檔 */ fonts?: 'web' | 'system'; className?: string; children: ReactNode;
 }) {
   return (
@@ -24,10 +25,10 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
       {view === 'standby' ? children : (
         <div className="stage-sheet">
           {look.theme === 'roundtable' && <StageHall seated={seated} aside={aside} />}
-          <div className="stage-top">
+          {!bare && <div className="stage-top">
             <div className="stage-top-left"><span className="stage-tab">{tab}</span><span className="stage-ev">{eventName}</span></div>
             {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
-          </div>
+          </div>}
           {children}
         </div>
       )}

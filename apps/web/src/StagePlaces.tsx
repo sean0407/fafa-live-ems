@@ -50,6 +50,17 @@ export function usePlaces({ eventId, look, readOnly, onChanged, frame }: { event
   /** 疊到的兩塊：疊到 QR、人數、照片的不能存，其他的只提醒 */
   const pairs = !place ? [] : shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => overlaps(boxes[a]!, boxes[b]!)).map((b) => [a, b] as const));
   const solid = pairs.filter((p) => p.some((k) => SOLID.includes(k)));
+  /** 每個畫面、每種出場內容上次量的結果：沒在看的那個疊到了，一樣不能存 */
+  const [seen, setSeen] = useState<Record<string, { view: LayoutView; name: string; sig: string; bad: boolean }>>({});
+  const spot = view === 'intro' ? `intro:${intro}` : view;
+  const others = Object.entries(seen).filter(([k, v]) => k !== spot && v.bad && layout[v.view] && JSON.stringify(layout[v.view]) === v.sig).map(([, v]) => v.name);
+  const blocked = solid.length > 0 || others.length > 0;
+  const measured = (b: Record<string, Box>) => {
+    setBoxes((was) => (JSON.stringify(was) === JSON.stringify(b) ? was : b));
+    if (!place) return;
+    const keys = Object.keys(b), sig = JSON.stringify(place), bad = keys.some((k) => SOLID.includes(k) && keys.some((o) => o !== k && overlaps(b[o]!, b[k]!)));
+    setSeen((was) => (was[spot]?.sig === sig && was[spot].bad === bad ? was : { ...was, [spot]: { view, name: view === 'intro' ? `出場頁（${INTRO_SAMPLES[intro]}）` : VIEW_NAMES[view], sig, bad } }));
+  };
 
   /** 換成新的位置；同一件事連著做（拖一次、連按方向鍵）只算一步 */
   const change = (next: StageLayout, what: string | null) => {
@@ -117,7 +128,7 @@ export function usePlaces({ eventId, look, readOnly, onChanged, frame }: { event
     <section className="stack" data-testid="places-editor">
       <h3 style={{ margin: 0 }}>位置 <Help label="位置說明">在預覽上用滑鼠或手指拖；點一下再按方向鍵可以微調，按住 Shift 移動比較多。靠近中線和邊界會自動對齊。出場頁的排法每一位共用。</Help></h3>
       <div className="chips" role="group" aria-label="要排哪一個畫面">
-        {LAYOUT_VIEWS.map((v) => <button key={v} type="button" aria-pressed={view === v} data-testid={`place-${v}`} onClick={() => { setView(v); setBoxes({}); setPicked(Object.keys(LAYOUT_ITEMS[v])[0]!); tag.current = null; }}>{VIEW_NAMES[v]}</button>)}
+        {LAYOUT_VIEWS.map((v) => <button key={v} type="button" aria-pressed={view === v} data-testid={`place-${v}`} onClick={() => { if (v === view) return; setView(v); setBoxes({}); setPicked(Object.keys(LAYOUT_ITEMS[v])[0]!); tag.current = null; }}>{VIEW_NAMES[v]}</button>)}
       </div>
       {!readOnly && (
         <div className="row" role="radiogroup" aria-label={`${VIEW_NAMES[view]}怎麼排`}>
@@ -156,14 +167,15 @@ export function usePlaces({ eventId, look, readOnly, onChanged, frame }: { event
       )}
       {!readOnly && (
         <div className="row">
-          <button className="primary" disabled={busy || !dirty || solid.length > 0} onClick={() => void save()} data-testid="place-save">儲存位置</button>
+          <button className="primary" disabled={busy || !dirty || blocked} onClick={() => void save()} data-testid="place-save">儲存位置</button>
           <button disabled={busy || undos === 0} onClick={undo} data-testid="place-undo">上一步</button>
           <button disabled={busy || Object.keys(layout).length === 0} onClick={() => change({}, null)} data-testid="place-reset">全部照主題排</button>
           {dirty && <span className="muted" role="status">還沒儲存。</span>}
         </div>
       )}
+      {!readOnly && others.length > 0 && <p className="error" role="alert" data-testid="place-bad-other">{others.join('、')}有東西疊在一起，移開才能儲存。</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
-  return { view, intro, place, edit: place && !readOnly ? { picked: at, bad: solid.flat() } : undefined, onBoxes: (b) => setBoxes((was) => (JSON.stringify(was) === JSON.stringify(b) ? was : b)), guides, stage, panel };
+  return { view, intro, place, edit: place && !readOnly ? { picked: at, bad: solid.flat() } : undefined, onBoxes: measured, guides, stage, panel };
 }

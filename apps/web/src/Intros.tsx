@@ -92,7 +92,7 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
         : <p className="muted" style={{ margin: 0 }}>已經 {INTRO_LIMIT} 頁了，要加請先刪除一頁。</p>)}
       {!closed && draft && (
         <IntroForm key={draft.n} start={draft.start} latest={list.find((i) => i.id === draft.start.id)} save={save} onDirty={setDirty} onBusy={setSaving} cancel={() => { if (okToLeave('出場頁')) setDraft(null); }}
-          preview={(d) => <StageBox className="pv-stage" look={look} eventName={eventName} tab="出場" view="intro" label="大螢幕預覽"><StageIntro intro={{ ...d, name: d.name.trim() || '名稱', title: d.title.trim(), line: d.line.trim() }} photo={d.photo} /></StageBox>} />
+          preview={(d) => <StageBox className="pv-stage" look={look} eventName={eventName} tab="出場" view="intro" bare={!!look.layout.intro} label="大螢幕預覽"><StageIntro intro={{ ...d, name: d.name.trim() || '名稱', title: d.title.trim(), line: d.line.trim() }} photo={d.photo} place={look.layout.intro} logo={look.logo} /></StageBox>} />
       )}
       {working && <p className="muted" role="status" style={{ margin: 0 }}>處理中…</p>}
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}

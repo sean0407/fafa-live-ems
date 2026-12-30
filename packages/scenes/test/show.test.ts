@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrast } from '@fafa/core/color';
-import { bigLines, drawKey, introMood, introWho, lit, newcomers, pinTo, rolling, seatOrder, ticketNames, type Show, type ShowDraw } from '../src/show';
+import { bigLines, drawKey, hallWords, introMood, introWho, lit, newcomers, pinTo, rolling, seatOrder, ticketNames, type Show, type ShowDraw } from '../src/show';
 
 // 立體場景共用的小工具：大字怎麼折行、字怎麼貼到場內的大螢幕上、轉動時顯示誰。
 
@@ -97,5 +97,15 @@ describe('出場', () => {
     expect(at('b', '勁舞社')).not.toBe(at('a', '勁舞社'));
     // 中間去抽獎再回來：要再進場
     expect(introWho({ view: 'draw', intro: null })).toBe('');
+  });
+});
+
+describe('宴會廳場內那面螢幕寫什麼', () => {
+  it('平常寫招呼或人數；鏡頭在正前方、或主辦自己排的畫面不寫', () => {
+    const at = { view: 'welcome', bare: false, n: 12, total: 100, hello: '歡迎光臨' } as const;
+    expect(hallWords(at)).toEqual(['12', '已報到，共 100 位']);
+    expect(hallWords({ ...at, total: 0 })).toEqual(['歡迎光臨', '']);
+    expect(hallWords({ ...at, bare: true })).toEqual(['', '']);
+    expect(hallWords({ ...at, view: 'draw' })).toEqual(['', '']);
   });
 });

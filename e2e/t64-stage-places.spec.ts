@@ -173,6 +173,33 @@ test('歡迎牆：疊到 QR 或人數時說清楚、不能存；出場頁三種�
   }
 });
 
+test('疊到的畫面沒在看也不能存；再點一次同一個畫面不會弄丟欄位；出場與報到的預覽跟著排好的樣子', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await open(page);
+  await page.getByTestId('place-welcome').click();
+  await page.getByTestId('place-own').check();
+  await dragTo(page, 'title', 20, 50);
+  await expect(page.getByTestId('place-bad')).toBeVisible();
+  // 再點一次「歡迎牆」：欄位都還在，還是不能存
+  await page.getByTestId('place-welcome').click();
+  await expect(page.getByTestId('place-size')).toBeVisible();
+  await expect(page.getByTestId('place-save')).toBeDisabled();
+  // 切到待機：說是哪個畫面疊到，還是不能存
+  await page.getByTestId('place-standby').click();
+  await expect(page.getByTestId('place-bad-other')).toContainText('歡迎牆');
+  await expect(page.getByTestId('place-save')).toBeDisabled();
+  await page.getByTestId('place-welcome').click();
+  await page.getByTestId('place-undo').click();
+  await page.getByTestId('place-intro').click();
+  await page.getByTestId('place-own').check();
+  await page.getByTestId('place-save').click();
+  await expect(page.getByTestId('place-save')).toBeDisabled();
+  await openAdmin(page, 'live');
+  await expect(page.getByTestId('checkin-preview').locator('.free-item')).not.toHaveCount(0);
+  await expect(page.getByTestId('checkin-preview').locator('.stage-top')).toHaveCount(0);
+  await shot(page, 'checkin-preview');
+});
+
 for (const width of [320, 375]) test(`手機寬 ${width}：手指拖得動、頁面不跟著捲；用按鈕也能移 @layout`, async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width, height: 740 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();

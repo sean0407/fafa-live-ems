@@ -5,6 +5,7 @@ import type { DrawView, QuizView } from '@fafa/protocol';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageWelcome } from '@fafa/ui/stage-welcome';
 import { StageBox } from '@fafa/ui/stage-box';
+import { topName } from '@fafa/ui/stage-rules';
 import { PhoneBand, PhoneBox, PhonePad, PhonePass } from '@fafa/ui/phone';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { api } from './supabase';
@@ -108,8 +109,8 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
   const recent = names === 'off' ? [] : names === 'masked' ? GUESTS.map(maskName) : GUESTS;
   return (
     <div className="pv-pair" data-testid="checkin-preview">
-      <StageBox className="pv-stage" look={look} eventName={eventName} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
-        <StageWelcome qr={{ url: qr ? link : null, checkin: closed ? 'closed' : 'open' }} feed={{ n, total: counts.total, recent }} online />
+      <StageBox className="pv-stage" look={look} eventName={topName('welcome', eventName, look.texts, null, qr)(null)} bare={!!look.layout.welcome} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
+        <StageWelcome qr={{ url: qr ? link : null, checkin: closed ? 'closed' : 'open' }} feed={{ n, total: counts.total, recent }} online title={look.texts.welcome} place={look.layout.welcome} logo={look.logo} />
       </StageBox>
       <PhoneBox look={look} testid="checkin-phone" data={{ 'data-mode': mode }}
         label={closed ? '賓客的手機：活動已經結束' : mode === 'static' ? '賓客的手機：填員工編號和姓名就能報到' : mode === 'dynamic' ? '賓客的手機：要先掃現場大螢幕' : '賓客的手機：請到報到站出示 QR'}>
