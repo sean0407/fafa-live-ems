@@ -883,8 +883,9 @@ export function Console({ eventId }: { eventId: string }) {
     const stay = owner !== null && scene === owner ? owner : null;
     const own = to !== 'flow' && isCueTab(to) ? to : null;
     if (own) lastCue.current = own;
-    looking.current = own !== null && stay !== null && stay !== own;
-    const show = stay ?? own;
+    // 問答頒獎在「問答」分頁操作，大螢幕放出得獎者時不換分頁：後面可能還要頒
+    const show = stay === 'draw' && draw?.prize.kind === 'contest' ? tab : stay ?? own;
+    looking.current = own !== null && show !== own;
     if (show) setTab((t) => (isCueTab(t) ? show : t));
   }, [wants.current.n]);
   onlyRoster.current = scene === 'welcome' && want !== null;

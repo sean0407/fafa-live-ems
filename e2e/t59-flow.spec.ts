@@ -242,6 +242,19 @@ test('最後一個獎揭曉後：預覽準備下一項，下面還留在抽獎�
   await expect(page.getByTestId('draw-result')).toBeHidden();
 });
 
+test('在「問答」分頁頒獎：大螢幕放出得獎者，操作的分頁留在問答，可以接著頒下一個', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fake = await open(page, { prizes: ['頭獎'], intros: 1, flow: null });
+  await openTab(page, 'quiz');
+  const prize = { id: '77777777-7777-4777-8777-777777777777', name: '問答優勝獎', kind: 'contest', animation: 'slot', image: null, provider: null };
+  fake.say({ t: 'draw', d: { phase: 'revealed', id: '88888888-8888-4888-8888-888888888888', seq: 1, round: 1, prize, count: 1, winners: [{ id: '99999999-9999-4999-8999-999999999999', n: '李小華', d: '業務部' }] } });
+  fake.say({ t: 'scene', s: 'draw' });
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎');
+  await expect(page.getByTestId('draw-result')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId('work-quiz')).toHaveAttribute('aria-selected', 'true');
+});
+
 test('審查回歸：抽獎的回應比房間慢時，預覽還是流程的下一個獎，不會變成清單的下一個', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const probe = await fakeConsole(await page.context().newPage(), { prizes: ['三獎', '二獎', '頭獎'] });

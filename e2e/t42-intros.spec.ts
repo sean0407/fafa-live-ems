@@ -147,7 +147,8 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(panel(stage)).toContainText('臨時嘉賓');
   await next.click();
   await expect(panel(stage)).toContainText('林美華');
-  await expect(cued).toHaveText('臨時嘉賓');
+  // 每一位都播過了：預覽準備流程的下一項，不會回頭再放一次臨時嘉賓
+  await expect(cued).toHaveText('得獎者總覽');
 
   await expect(phonePage.getByTestId('attendee-scene')).toHaveAttribute('data-scene', 'intro');
   await expect(phonePage.getByTestId('attendee-scene')).toHaveText('請看大螢幕。');
