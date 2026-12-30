@@ -5,7 +5,7 @@ import {
 } from '@fafa/core';
 import { api } from './supabase';
 import { Help } from './Help';
-import { keptUntil, trialDeleteText } from './DataPanel';
+import { keptUntil, trialDeleteText } from './trial';
 
 type View = 'result' | 'draws';
 const VIEWS: Record<View, string> = { result: '活動成果', draws: '抽獎說明' };
