@@ -454,3 +454,43 @@ test('審查回歸：重新整理後先點了「出場」，流程晚一點才�
   await expect(page.getByTestId('console-scene')).toHaveText('王小明');
   await expect(cue(page)).toHaveText('得獎者總覽');
 });
+
+test('審查回歸：還不是主控時點過分頁，接手之後預覽照常跟著流程', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await fakeConsole(page, { holder: 'other', intros: 2, flow: [{ id: 'standby', k: 'standby' }, { id: 'winners', k: 'winners' }] });
+  await page.goto(`${live.base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  await openTab(page, 'intro');
+  await page.getByTestId('control-takeover').click();
+  await page.getByTestId('control-takeover-confirm').click();
+  await expect(cue(page)).toHaveText('得獎者總覽');
+});
+
+test('審查回歸：大螢幕放著出場頁時重開，流程與出場清單先後讀到，都不搶走人剛選的分頁；換了大螢幕才跟', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await fakeConsole(page, { intros: 2, flow: [{ id: 'standby', k: 'standby' }, { id: 'winners', k: 'winners' }] });
+  await page.goto(`${live.base}/live/console/${FAKE_EVENT}`);
+  await openTab(page, 'intro');
+  await expect(cue(page)).toHaveText('王小明');
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('王小明');
+  let flowIn = () => undefined as void, listIn = () => undefined as void;
+  const flowGate = new Promise<void>((done) => { flowIn = done; }), listGate = new Promise<void>((done) => { listIn = done; });
+  await page.evaluate(async () => { for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name!); });
+  await page.route(/\/flow$/, async (route) => { await flowGate; await route.fallback(); });
+  await page.route(/\/offline\/pack$/, (route) => route.abort());
+  await page.route(/\/images$/, async (route) => { await listGate; await route.fallback(); });
+  await page.reload();
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  await openTab(page, 'draw');
+  await expect(cue(page)).toHaveText('三獎 氣炸鍋');
+  flowIn();
+  await expect(page.getByTestId('flow-row')).toHaveCount(2);
+  await page.waitForTimeout(400);
+  listIn();
+  await expect(page.getByTestId('console-scene')).toHaveText('王小明');
+  await page.waitForTimeout(400);
+  await expect(cue(page)).toHaveText('三獎 氣炸鍋');
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('抽獎');
+});

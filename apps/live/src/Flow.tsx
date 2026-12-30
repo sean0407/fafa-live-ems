@@ -35,6 +35,8 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
   /** 自己點的那一列；播出之後就照順序走 */
   const [chosen, setChosen] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
+  /** 主控自己動了流程幾次（點一列、跳過、重新走、改順序） */
+  const acts = useRef(0);
   const setEdit = (v: Edit | null) => { setEditState(v); write(editKey, v); };
   const setAt = (v: FlowAt) => { setAtState(v); write(atKey, v); };
   const onSaved = useRef(saved);
@@ -115,14 +117,15 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
     // 拿掉又加回來的：重新等著播，不算播過
     const back = new Set(to.map((x) => x.id).filter((id) => !rows.some((r) => r.id === id)));
     if ([...at.done, ...at.skip].some((id) => back.has(id))) setAt({ at: at.at !== null && back.has(at.at) ? null : at.at, done: at.done.filter((id) => !back.has(id)), skip: at.skip.filter((id) => !back.has(id)) });
+    acts.current += 1;
     setError(''); setEdit({ items: bare(to), was: latest.current ? latest.current.was : base?.items ?? null });
   };
   return {
-    rows, rest, at, cue, again, error, on: match, over: rows.length > 0 && next === null,
-    choose: (id: string) => { if (idle(id)) return; setChosen(id); setAgain((n) => n + 1); },
-    skip: () => { if (next) { setChosen(null); setAt({ ...at, skip: [...at.skip.filter((x) => x !== next.id), next.id] }); } },
+    rows, rest, at, cue, again, acts: acts.current, error, on: match, over: rows.length > 0 && next === null,
+    choose: (id: string) => { if (idle(id)) return; acts.current += 1; setChosen(id); setAgain((n) => n + 1); },
+    skip: () => { if (next) { acts.current += 1; setChosen(null); setAt({ ...at, skip: [...at.skip.filter((x) => x !== next.id), next.id] }); } },
     // 大螢幕正放著第一項時從頭走：第一項算播了，直接準備第二項
-    restart: () => { setChosen(null); setAt(rows[0] && idle(rows[0].id) ? flowGo(rows, FLOW_START, rows[0].id) : FLOW_START); setAgain((n) => n + 1); },
+    restart: () => { acts.current += 1; setChosen(null); setAt(rows[0] && idle(rows[0].id) ? flowGo(rows, FLOW_START, rows[0].id) : FLOW_START); setAgain((n) => n + 1); },
     save,
   };
 }
