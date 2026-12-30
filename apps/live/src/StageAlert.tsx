@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /** 大螢幕的狀況，一次只說最要緊的一件（AC-CON-05 的 S2、S3、S12） */
-export function StageAlert({ active, count, sound, open }: { /** 現在要不要說。控台自己斷線時不說，但要記得連上過 */ active: boolean; /** 連著幾台舞台；null 是還不知道 */ count: number | null; /** 沒有聲音的說明 */ sound: string; open: () => void }) {
+export function StageAlert({ active, count, sound, wake, canWake, open }: { /** 現在要不要說。控台自己斷線時不說，但要記得連上過 */ active: boolean; /** 連著幾台舞台；null 是還不知道 */ count: number | null; /** 沒有聲音的說明 */ sound: string; /** 從這裡打開聲音；null 是現在不能按（正在抽獎） */ wake: (() => void) | null; /** 這個問題按「打開聲音」有用 */ canWake: boolean; open: () => void }) {
   /** 連著的舞台什麼時候不見的；這次還沒連過是 null */
   const [lostAt, setLostAt] = useState<number | null>(null);
   const [met, setMet] = useState(false);
@@ -35,7 +35,7 @@ export function StageAlert({ active, count, sound, open }: { /** 現在要不要
     );
   }
   if (count && sound && quiet !== sound) {
-    return <div className="warn row con-alert" role="status" data-testid="stage-alert" data-k="sound"><span>{sound}</span><button type="button" onClick={() => setQuiet(sound)}>知道了</button></div>;
+    return <div className="warn row con-alert" role="status" data-testid="stage-alert" data-k="sound"><span>{sound}</span><span className="row">{canWake && <button type="button" className="primary" disabled={!wake} onClick={() => wake?.()} data-testid="stage-alert-wake">打開聲音</button>}<button type="button" onClick={() => setQuiet(sound)}>知道了</button></span></div>;
   }
   return null;
 }

@@ -50,6 +50,24 @@ for (const width of [1366, 375, 320]) {
   });
 }
 
+test('舞台還沒有聲音：控台按「打開聲音」就重新載入由這台打開的舞台；靜音時同一顆直接打開', async ({ context }) => {
+  const { page, fake } = await open(context, 'console', { stages: [{ s: 'standby', snd: 'on', vol: 70 }] });
+  const [stage] = await Promise.all([context.waitForEvent('page'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await stage.waitForURL(/\/live\/stage\//);
+  fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'wait', vol: 70 }] });
+  for (const at of ['stage-wake', 'stage-alert-wake']) {
+    const again = stage.waitForRequest((r) => r.isNavigationRequest() && /\/live\/stage\/[^?]+\?r=\d+/.test(r.url()));
+    await page.getByTestId(at).click();
+    await again;
+  }
+  fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', vol: 70 }] });
+  await expect(page.getByTestId('stage-wake')).toHaveCount(0);
+  await expect(page.getByTestId('stage-alert')).toHaveCount(0);
+  fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'off', vol: 70 }] });
+  await page.getByTestId('stage-alert-wake').click();
+  await expect.poll(() => fake.gears.at(-1)).toEqual({ on: true, vol: 70 });
+});
+
 test('沒有舞台、舊版的舞台、只能看的控台：按不動', async ({ context }) => {
   const { page, fake } = await open(context, 'console', { stages: [] });
   await expect(page.getByTestId('stage-vol-range')).toBeDisabled();

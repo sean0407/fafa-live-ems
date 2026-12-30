@@ -332,6 +332,14 @@ describe('示範活動（尾牙test）', () => {
     // 照名單、照抽的順序
     expect((await admin<{ n: string }>('select employee_no as n from attendees where event_id = $1 order by short_id limit 2', [id])).map((r) => r.n)).toEqual(['D001', 'D002']);
     expect(((await get(`/api/events/${id}/prizes`)).prizes as { name: string }[]).map((p) => p.name)).toEqual(['三獎 咖啡機', '二獎 平板電腦', '頭獎 雙人機票']);
+    // 獎項與三位出場的人都有照片，彩排那一份也有
+    for (const event of [id, detail.rehearsal as string]) {
+      const prizes = (await get(`/api/events/${event}/prizes`)).prizes as { image: string | null }[];
+      const intros = (await get(`/api/events/${event}/intros`)).intros as { name: string; photo: string | null }[];
+      expect(intros.map((x) => x.name)).toEqual(['林佳穎', '星光鼓樂團', '張志宏']);
+      for (const url of [...prizes.map((x) => x.image), ...intros.map((x) => x.photo)]) expect(url).toMatch(/^\/api\/look\//);
+      expect(prizes).toHaveLength(3);
+    }
   });
 
   it('每個組織各有一份，彼此看不到；按「試跑」打開的是自己那一場，不會多做；刪掉了再按會重新放一場', async () => {

@@ -4,7 +4,7 @@ import { HSTS, securityHeaders } from './page-files.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
-  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_HERE, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
+  ASSET_MAX_BYTES, ASSET_MAX_SIDE, auditActionLabel, buildLook, checkRosterRow, containsTwId, DEMO_DAYS_AHEAD, DEMO_HERE, DEMO_INTROS, DEMO_NAME, DEMO_PRIZES, DEMO_QUIZ, DEMO_ROSTER, deployBlockReason, imageSize, MAX_SHARDS,
   maskName, normalizeHex, publicLook, INTRO_KINDS, INTRO_MAX, STAGE_IMAGE_NAME_MAX, THEMES, WINNER_SHOWS, PRIZE_TYPES, VALUE_BASES, VOID_REASON_LABELS, CANCEL_REASONS, CANCEL_REASON_LABELS, ROSTER_BATCH, ROSTER_MAX_ROWS, shardCount, shardFor, signPersonalCode, signRoomToken, secretFromString,
   sniffImage, parsePersonalCode, personalCodeFromScan, taipeiDateTime, toCsv, CATEGORY_LABELS,
   SELF_PASS_SECONDS, SELF_QR_STEP_SECONDS, selfQrCode, selfQrStep, selfQrValid, signSelfPass, verifySelfPass, verifyRoomToken,
@@ -24,6 +24,7 @@ import type { AssetKind, EventSummary, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
+import { DEMO_PICTURES } from './demo-pictures.js';
 import { clock } from './clock.js';
 import { AuthUnavailable, getUser, type AuthUser } from './auth.js';
 import { queryOnce, withTx, type Query } from './db.js';
@@ -1981,7 +1982,11 @@ async function demoEvent(env: Env, ctx: { userId: string; orgId: string }): Prom
     await q("select app.audit_write('event.create', $1, '{\"demo\": true}')", [id]);
     const people = DEMO_ROSTER.map((p) => ({ employee_no: p.employeeNo, name: p.name, department: p.department, table_label: p.table, category: 'employee', lottery_eligible: true, tags: [] }));
     await q("select app.add_attendee($1, r, 'manual') from jsonb_array_elements($2::jsonb) with ordinality as x(r, n) order by n", [id, JSON.stringify(people)]);
-    for (const p of DEMO_PRIZES) await q('select app.prize_save($1, null, $2, $3, $4, null, null, $5, $6::jsonb, null)', [id, p.name, p.quantity, p.perDraw, p.animation, JSON.stringify(p.rules)]);
+    for (const p of DEMO_PRIZES) {
+      const [prize] = await q<{ id: string }>('select app.prize_save($1, null, $2, $3, $4, null, null, $5, $6::jsonb, null) as id', [id, p.name, p.quantity, p.perDraw, p.animation, JSON.stringify(p.rules)]);
+      await q("select app.set_prize_image($1, $2, 'image/webp', decode($3, 'base64'))", [id, prize!.id, DEMO_PICTURES[p.picture]]);
+    }
+    for (const p of DEMO_INTROS) await q("select app.intro_save($1, null, $2, $3, $4, $5, 'set', 'image/webp', decode($6, 'base64'))", [id, p.kind, p.name, p.title, p.line, DEMO_PICTURES[p.picture]]);
     const [quiz] = await q<{ id: string }>('select app.quiz_save($1, null, $2, null) as id', [id, DEMO_QUIZ.name]);
     await q('select app.quiz_set_questions($1, $2, $3::jsonb, 1)', [id, quiz!.id, JSON.stringify(DEMO_QUIZ.questions)]);
     await q("select app.set_live_options($1, 'static', 'full')", [id]);

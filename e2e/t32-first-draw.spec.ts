@@ -93,6 +93,8 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
   const next = desk.getByTestId('draw-panel').locator('.next');
   const rounds = [3, 1, 1, 1];
   for (const [i, n] of rounds.entries()) {
+    // 預覽平常照流程排下一項；點「抽獎」分頁就是準備還沒抽完的獎
+    await openTab(desk, 'draw');
     // 「準備抽」「這個獎項再抽一輪」「下一個獎」：都是當時最大的那一顆
     const big = next.locator('button.primary');
     await expect(big).toHaveCount(1);
@@ -104,6 +106,7 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
   }
 
   // 三個獎都抽完了，沒有下一個
+  await openTab(desk, 'draw');
   await expect(next.getByTestId('draw-next')).toHaveText('獎項都抽完了');
   await expect(next.getByTestId('draw-next')).toBeDisabled();
 

@@ -150,16 +150,77 @@ test('斷網時改的先留著，連上再送；後台同時改過就不蓋掉�
   await expect(page.getByTestId('flow-row')).toHaveCount(1);
 });
 
-test('沒排過流程：照常見順序列出來，但不會自己換預覽；點一列才開始照流程走', async ({ page }) => {
+test('沒排過流程：照常見順序，一打開就準備第一項；一路按同一顆按鈕，不用點左邊', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await open(page, { prizes: ['三獎', '頭獎'], intros: 2 });
+  await open(page, { prizes: ['三獎', '頭獎'], intros: 2, flow: null });
   await expect(page.getByTestId('flow-row')).toHaveCount(7);
-  await expect(cue(page)).toHaveText('三獎');
-  await expect(next(page)).not.toHaveAttribute('data-flow');
+  const names = await page.getByTestId('flow-row').locator('strong').allTextContents();
+  for (const [i, name] of names.slice(0, 4).entries()) {
+    await expect(cue(page)).toHaveText(name);
+    await expect(next(page)).toHaveAttribute('data-flow', '');
+    await expect(next(page)).toBeEnabled();
+    await next(page).click();
+    await expect(row(page, name)).toHaveAttribute('data-state', 'air');
+    await expect(cue(page)).toHaveText(names[i + 1]!);
+  }
+});
+
+test('預覽永遠是還沒播的那一項：正在播的不佔著預覽，大按鈕一直按得到', async ({ page }) => {
+  await page.setViewportSize({ width: 1739, height: 929 });
+  await planned(page);
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+  const ready = async () => { await expect(cue(page)).toHaveText('王小明'); await expect(next(page)).toHaveText('投放大螢幕'); await expect(next(page)).toBeEnabled(); };
+  await ready();
+  // 大螢幕放著第一項時按「從頭走」：第一項已經在播，直接準備第二項
+  await page.getByTestId('flow-restart').click();
+  await ready();
+  // 點正在播的那一列、切到「報到」分頁：都不會變成按不下去
+  await row(page, '歡迎牆').getByRole('button').click();
+  await ready();
+  await openTab(page, 'checkin');
+  await ready();
+  // 臨時換到待機再回來，也不會停在正在播的那一項
+  await page.locator('.air-quick').getByRole('button', { name: '待機' }).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('待機');
+  await ready();
   await row(page, '歡迎牆').getByRole('button').click();
   await expect(cue(page)).toHaveText('歡迎牆');
+  await expect(next(page)).toBeEnabled();
   await next(page).click();
-  await expect(cue(page)).toHaveText('王小明');
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+  await ready();
+  // 沒按之前，大螢幕不動
+  await row(page, '三獎').getByRole('button').click();
+  await expect(cue(page)).toHaveText('三獎');
+  await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
+});
+
+test('問答還在進行、大螢幕放著別的：右邊的按鈕都完整看得到，不會被切掉一半', async ({ page }) => {
+  await page.setViewportSize({ width: 1739, height: 929 });
+  const fake = await planned(page);
+  await row(page, '公司小學堂').getByRole('button').click();
+  await expect(cue(page)).toHaveText('公司小學堂');
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('問答');
+  fake.say({ t: 'scene', s: 'welcome' });
+  await expect(page.getByTestId('air-back')).toBeVisible();
+  for (const height of [929, 860, 800]) {
+    await page.setViewportSize({ width: 1739, height });
+    await page.waitForTimeout(200);
+    await shot(page, `air-${height}`);
+    expect(await page.locator('.air-act').evaluate((el) => el.scrollHeight - el.clientHeight), `${height}`).toBeLessThanOrEqual(1);
+  }
+  // 再加上「舞台還沒有聲音」的提示
+  fake.say({ t: 'stages', v: [{ s: 'welcome', snd: 'wait', vol: 70 }] });
+  await expect(page.getByTestId('stage-alert-wake')).toBeVisible();
+  await expect(page.getByTestId('stage-wake')).toBeVisible();
+  for (const height of [929, 860, 800]) {
+    await page.setViewportSize({ width: 1739, height });
+    await page.waitForTimeout(200);
+    await shot(page, `air-sound-${height}`);
+    expect(await page.locator('.air-act').evaluate((el) => el.scrollHeight - el.clientHeight), `聲音 ${height}`).toBeLessThanOrEqual(1);
+  }
 });
 
 test('審查回歸：抽獎的回應比房間慢時，預覽還是流程的下一個獎，不會變成清單的下一個', async ({ page }) => {
@@ -212,9 +273,12 @@ test('審查回歸：連點兩下「投放大螢幕」只播一項；點了舊�
   await next(page).click({ force: true });
   await page.waitForTimeout(400);
   await expect(page.getByTestId('console-scene')).toHaveText('王小明');
-  // 想重放王小明又改變主意，改播頭獎
+  // 點正在播的那一列：預覽不動，還是下一項
   await row(page, '王小明').getByRole('button').click();
-  await expect(cue(page)).toHaveText('王小明');
+  await expect(cue(page)).toHaveText('三獎');
+  // 想重放歡迎牆又改變主意，改播三獎
+  await row(page, '歡迎牆').getByRole('button').click();
+  await expect(cue(page)).toHaveText('歡迎牆');
   await openTab(page, 'draw');
   await page.getByTestId('draw-prizes').locator('button').filter({ hasText: '三獎' }).first().click();
   await expect(next(page)).toBeEnabled();
@@ -257,7 +321,7 @@ test('審查回歸：窄螢幕停在「流程」分頁再拉寬，設定區不�
 for (const [width, height] of [[320, 700], [375, 700], [1024, 768], [1280, 720], [1440, 900]] as const) {
   test(`控台 ${width} 寬：流程很長、名稱很長也排得好`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await open(page, { prizes: Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）Montgomery`), intros: 12, long: true } as FakeOptions);
+    await open(page, { prizes: Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）Montgomery`), intros: 12, long: true, flow: null } as FakeOptions);
     if (width < 1200) await page.getByTestId('work-flow').click();
     await expect(page.getByTestId('flow-row').first()).toBeVisible();
     await expect(page.getByTestId('flow-row')).toHaveCount(29);

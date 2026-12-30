@@ -21,7 +21,7 @@ function fromPack(p: OfflinePack): Reply {
 /**
  * 節目流程（AC-CON-19）：讀後台排好的順序，記著走到哪裡，並決定預覽要準備哪一項。
  * 走到哪裡記在這台；換了主控的電腦時，從大螢幕現在放的那一項接著走。
- * 後台排過、或在這裡點過其中一列，才會「照流程走」：播出一項之後預覽自動換成下一項。
+ * 預覽一直是還沒播的下一項：流程沒有要改時，主控一路按中間的「投放大螢幕」就走得完。後台沒排過就照常見順序。
  */
 export function useFlow({ eventId, online, sure, active, nudge, pack, shown, saved }: {
   eventId: string; online: boolean; /** 知道大螢幕現在放什麼了 */ sure: boolean; /** 這台能操作 */ active: boolean;
@@ -32,7 +32,6 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
   const [edit, setEditState] = useState<Edit | null>(() => read<Edit | null>(editKey, null));
   const [at, setAtState] = useState<FlowAt>(() => ({ ...FLOW_START, ...read<Partial<FlowAt>>(atKey, {}) }));
   const [error, setError] = useState('');
-  const [on, setOn] = useState(false);
   /** 自己點的那一列；播出之後就照順序走 */
   const [chosen, setChosen] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
@@ -87,11 +86,14 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
   const rows = useMemo(() => (base ? flowRows(items, base) : []), [base, items]);
   const rest = useMemo(() => (base ? flowRest(rows, base) : []), [base, rows]);
   const ahead = flowNext(rows, at);
-  const next = rows.find((r) => r.id === chosen) ?? ahead;
-  const going = active && sure && rows.length > 0 && (on || items !== null);
+  const picked = rows.find((r) => r.id === chosen) ?? null;
+  const going = active && sure && rows.length > 0;
 
   // 大螢幕換了：走到那一列
-  const match = sure ? flowMatch(rows, shown, going ? next?.id ?? null : null, at) : null;
+  const match = sure ? flowMatch(rows, shown, going ? (picked ?? ahead)?.id ?? null : null, at) : null;
+  /** 已經在大螢幕上、再播一次也沒有事做的那一列（獎項與問答可以再抽、再玩）：不佔著預覽，預覽留給還沒播的 */
+  const idle = (id: string | null) => id !== null && id === match && !rows.some((r) => r.id === id && (r.k === 'prize' || r.k === 'quiz'));
+  const next = picked && !idle(picked.id) ? picked : ahead;
   const shownKey = shown ? `${shown.k}:${shown.ref ?? shown.name ?? ''}` : '';
   // 上一次處理的是哪一個畫面：網路閃斷又連上時還是同一個，不能把剛剛點的那一列清掉
   const seen = useRef<{ row: string | null; /** undefined 是這台還沒看過大螢幕 */ aired: string | undefined }>({ row: null, aired: undefined });
@@ -100,7 +102,9 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
     const aired = shown && (shown.k === 'prize' || shown.k === 'quiz' || shown.k === 'intro') ? shownKey : null;
     if (sure && seen.current.aired === undefined) seen.current.aired = aired ?? '';
     else if (sure && aired !== null && seen.current.aired !== aired) { seen.current.aired = aired; setAgain((n) => n + 1); }
-    if (match === null || seen.current.row === `${match}|${shownKey}`) return;
+    if (match === null) return;
+    // 臨時換走又換回同一列：剛剛點的就是它的話，已經在播了
+    if (seen.current.row === `${match}|${shownKey}`) { if (idle(match)) setChosen((id) => (id === match ? null : id)); return; }
     seen.current.row = `${match}|${shownKey}`;
     setChosen(null);
     if (at.at !== match || !at.done.includes(match)) setAt(flowGo(rows, at, match));
@@ -115,9 +119,10 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
   };
   return {
     rows, rest, at, cue, again, error, on: match, over: rows.length > 0 && next === null,
-    choose: (id: string) => { setOn(true); setChosen(id); setAgain((n) => n + 1); },
-    skip: () => { if (next) { setOn(true); setChosen(null); setAt({ ...at, skip: [...at.skip.filter((x) => x !== next.id), next.id] }); } },
-    restart: () => { setOn(true); setChosen(null); setAt(FLOW_START); setAgain((n) => n + 1); },
+    choose: (id: string) => { setChosen(idle(id) ? null : id); setAgain((n) => n + 1); },
+    skip: () => { if (next) { setChosen(null); setAt({ ...at, skip: [...at.skip.filter((x) => x !== next.id), next.id] }); } },
+    // 大螢幕正放著第一項時從頭走：第一項算播了，直接準備第二項
+    restart: () => { setChosen(null); setAt(rows[0] && idle(rows[0].id) ? flowGo(rows, FLOW_START, rows[0].id) : FLOW_START); setAgain((n) => n + 1); },
     save,
   };
 }

@@ -354,6 +354,10 @@ li[data-sorting] > .sort-arrows { order: 2; }
   .panel > .side .draw-winners { max-height: none; }
   /* 畫面矮的時候縮小監看畫面，留位置給按鈕 */
   .air .stage-live { max-width: calc((100vh - 546px) * 16 / 9); min-width: 236px; margin-inline: auto; }
+  /* 多了「換回問答」或提醒那一條：監看畫面讓出高度，下面的按鈕才不會被切掉一半 */
+  .air:has(.air-back) .stage-live { max-width: calc((100vh - 610px) * 16 / 9); }
+  .air:has(> .con-alert) .stage-live { max-width: calc((100vh - 620px) * 16 / 9); }
+  .air:has(.air-back):has(> .con-alert) .stage-live { max-width: calc((100vh - 684px) * 16 / 9); }
   .air:has(.scene-images:not([hidden])) .stage-live { max-width: calc((100vh - 666px) * 16 / 9); min-width: 240px; }
 }
 @media (min-width: 1000px) {
@@ -499,3 +503,8 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
 .con-track > span { min-width: 0; overflow-wrap: anywhere; }
 .con-track small { font-weight: 400; font-size: 14px; }
 .con-track[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+
+/* 提示裡的按鈕排在一起，寬度夠就和文字同一行 */
+.con-alert { flex-wrap: wrap; }
+.con-alert > span:first-child { flex: 1 1 auto; }
+.con-alert > .row { flex: none; width: auto; margin: 0; }

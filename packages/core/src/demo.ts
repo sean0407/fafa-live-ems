@@ -1,4 +1,5 @@
 import { DEFAULT_RULES, type PrizeAnimation } from './draw.js';
+import type { IntroKind } from './color.js';
 import type { Question } from './quiz.js';
 
 // 示範資料：每個組織一建好就有一場「尾牙test」，報到、抽獎、問答都能跑完，也能重來。人名、公司都是虛構的。
@@ -21,11 +22,21 @@ export const DEMO_ROSTER = PEOPLE.map(([name, department], i) => ({
 /** 正式控台和彩排一開始就算已報到的人數（正式的那一份寫在資料庫的 app.demo_fill）：前兩桌到了（馬上能抽獎），第三桌留給測試的人用手機報到 */
 export const DEMO_HERE = 12;
 
+/** 示範活動預設的照片（圖片本身在伺服器） */
+export type DemoPicture = 'coffee' | 'tablet' | 'ticket' | 'host' | 'band' | 'boss';
+
+/** 三位出場的人：主持人、表演團體、長官 */
+export const DEMO_INTROS: { kind: IntroKind; name: string; title: string; line: string; picture: DemoPicture }[] = [
+  { kind: 'host', name: '林佳穎', title: '今晚的主持人', line: '準備好一起嗨了嗎？', picture: 'host' },
+  { kind: 'show', name: '星光鼓樂團', title: '開場表演', line: '用鼓聲打開今晚的好運', picture: 'band' },
+  { kind: 'guest', name: '張志宏', title: '總經理', line: '感謝大家這一年的努力', picture: 'boss' },
+];
+
 /** 三個獎項、三種動畫，照抽的順序（小獎先抽） */
-export const DEMO_PRIZES: { name: string; quantity: number; perDraw: number; animation: PrizeAnimation; rules: typeof DEFAULT_RULES }[] = [
-  { name: '三獎 咖啡機', quantity: 3, perDraw: 3, animation: 'cards', rules: DEFAULT_RULES },
-  { name: '二獎 平板電腦', quantity: 2, perDraw: 1, animation: 'balls', rules: DEFAULT_RULES },
-  { name: '頭獎 雙人機票', quantity: 1, perDraw: 1, animation: 'slot', rules: DEFAULT_RULES },
+export const DEMO_PRIZES: { name: string; quantity: number; perDraw: number; animation: PrizeAnimation; rules: typeof DEFAULT_RULES; picture: DemoPicture }[] = [
+  { name: '三獎 咖啡機', quantity: 3, perDraw: 3, animation: 'cards', rules: DEFAULT_RULES, picture: 'coffee' },
+  { name: '二獎 平板電腦', quantity: 2, perDraw: 1, animation: 'balls', rules: DEFAULT_RULES, picture: 'tablet' },
+  { name: '頭獎 雙人機票', quantity: 1, perDraw: 1, animation: 'slot', rules: DEFAULT_RULES, picture: 'ticket' },
 ];
 
 export const DEMO_QUIZ: { name: string; questions: Question[] } = {

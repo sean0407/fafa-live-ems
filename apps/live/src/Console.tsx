@@ -76,6 +76,8 @@ const within = <T,>(work: Promise<T>, ms: number) => Promise.race([work, new Pro
 const unreachable = (e: unknown) => (e as { code?: string }).code === 'network' || ((e as { status?: number }).status === undefined && !(e as { fatal?: boolean }).fatal);
 
 /** 瀏覽器不讓開新視窗時（彈出式視窗被擋） */
+/** 舞台重新載入之後，這麼久還沒有聲音就是瀏覽器不認 */
+const WAKE_WAIT_MS = 6000;
 const STAGE_BLOCKED = '瀏覽器擋住了舞台視窗。請在網址列旁允許這個網站的彈出式視窗，再按一次。';
 
 /** 離線時換的順序沒送成：隔多久再送一次 */
@@ -159,10 +161,12 @@ export function Console({ eventId }: { eventId: string }) {
   const [tab, setTab] = useState<WorkTab>('draw');
   /** 預覽跟著環節走；開音樂、設備、領獎時留著上一個 */
   const lastCue = useRef<CueTab>('draw');
-  if (isCueTab(tab)) lastCue.current = tab;
+  /** 歡迎牆在大螢幕上時打開「報到」分頁是要看名單：預覽留著流程的下一項 */
+  const roster = useRef(false);
+  const onlyRoster = useRef(false);
+  if (isCueTab(tab) && !(tab === 'checkin' && roster.current)) lastCue.current = tab;
   /** 流程的下一項沒有自己的分頁（待機、圖片、得獎者⋯）：預覽由流程自己畫 */
   const [flowCue, setFlowCue] = useState(false);
-  const cueTab: CueTab = flowCue ? 'flow' : lastCue.current;
   /** 預覽與播出區的位置：各面板把自己的那一塊畫到這裡 */
   const [cueBox, setCueBox] = useState<HTMLElement | null>(null);
   const [airBox, setAirBox] = useState<HTMLElement | null>(null);
@@ -184,7 +188,7 @@ export function Console({ eventId }: { eventId: string }) {
   const [roomPlays, setRoomPlays] = useState(true);
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
-  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); if (isCueTab(t)) setFlowCue(false); });
+  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); roster.current = t === 'checkin' && onlyRoster.current; if (isCueTab(t) && !roster.current) setFlowCue(false); });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
@@ -379,9 +383,12 @@ export function Console({ eventId }: { eventId: string }) {
     return () => { stop = true; clearInterval(timer); document.removeEventListener('visibilitychange', shown); };
   }, [eventId, askPhones]);
 
+  /** 從這裡打開過的舞台視窗：聲音被瀏覽器擋住時，重新載入它就會響 */
+  const stageWins = useRef<Window[]>([]);
   async function openStage() {
     const w = window.open('', '_blank');
     if (!w) { setError(STAGE_BLOCKED); return; }
+    stageWins.current = [...stageWins.current.filter((x) => !x.closed), w];
     setError((e) => (e === STAGE_BLOCKED ? '' : e));
     try {
       const token = await fetchRoomToken(eventId, 'stage');
@@ -391,6 +398,21 @@ export function Console({ eventId }: { eventId: string }) {
       if (unreachable(e)) w.location.href = `/live/stage/${eventId}`;
       else { w.close(); setError((e as Error).message); }
     }
+  }
+  /** 瀏覽器規定：網頁要有人點過才能出聲。由這台打開的舞台，從這裡重新載入就算點過；別台電腦的、或瀏覽器不認的，只能到那台點一下 */
+  const [mustTap, setMustTap] = useState(false);
+  const wakeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(wakeTimer.current), []);
+  async function wakeStage() {
+    const wins = stageWins.current.filter((x) => !x.closed);
+    if (!wins.length) { setMustTap(true); return; }
+    try {
+      const token = await fetchRoomToken(eventId, 'stage');
+      // 帶一個每次不同的參數：只換 # 後面的字，瀏覽器不會重新載入
+      for (const w of wins) w.location.href = `/live/stage/${eventId}?r=${Date.now()}#tk=${encodeURIComponent(token)}`;
+      clearTimeout(wakeTimer.current);
+      wakeTimer.current = setTimeout(() => setMustTap(true), WAKE_WAIT_MS);
+    } catch (e) { setError((e as Error).message); }
   }
 
   // 離線資料：主控而且連著線時持續存到這台電腦
@@ -769,7 +791,13 @@ export function Console({ eventId }: { eventId: string }) {
     : odd ? `${seen.length > 1 ? '有一台舞台' : '舞台'}現在放的是「${nameOf(odd.s, odd.i)}」` : cannot && !flatStage && eventLook.look.scene ? '這台只能預覽平面版，舞台是立體的' : '', 1500);
   const oddNote = useSteady(odd ? 'odd' : '', 1500);
   // 剛打開舞台、剛點下去的那一秒不提醒
-  const musicTrouble = useSteady(soundTrouble(seen), 1500);
+  const trouble = useSteady(soundTrouble(seen), 1500);
+  const soundWaits = !!gearNow?.wait || !!seen?.some((s) => s?.snd === 'wait');
+  const anyLoud = !!sounding;
+  useEffect(() => { if (anyLoud) { setMustTap(false); clearTimeout(wakeTimer.current); } }, [anyLoud]);
+  const musicTrouble = trouble && !anyLoud && soundWaits && mustTap ? '舞台還沒有聲音：瀏覽器規定要在舞台那台電腦的畫面上點一下。' : trouble;
+  // 正在抽獎時不重新載入舞台
+  const wake = draw?.phase === 'spinning' ? null : () => void wakeStage();
   const stageBox = (
     /* 舞台現在的畫面：縮圖給眼睛看，下面一行字說明現在是什麼 */
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
@@ -847,6 +875,8 @@ export function Console({ eventId }: { eventId: string }) {
     setFlowCue(to === 'flow');
     if (to !== 'flow' && isCueTab(to)) { lastCue.current = to; setTab((t) => (isCueTab(t) ? to : t)); }
   }, [wants.current.n]);
+  onlyRoster.current = scene === 'welcome' && want !== null;
+  const cueTab: CueTab = flowCue ? 'flow' : lastCue.current;
   // 視窗拉寬後流程一直在旁邊，沒有「流程」分頁了
   const wide = useWide();
   useEffect(() => { if (wide && tab === 'flow') setTab(lastCue.current); }, [wide, tab]);
@@ -863,7 +893,7 @@ export function Console({ eventId }: { eventId: string }) {
     <section className="air" aria-label="大螢幕播出區" data-testid="air" data-live={!stale && !!scene || undefined}>
       <p className="desk-head"><span className="desk-tag" data-k="air">{stale ? '斷線前' : '播出中'}</span><strong data-testid="console-scene">{scene ? nameOf(scene, image) : '—'}</strong></p>
       {stageBox}
-      {!fatal && <StageAlert active={!refusedNow && control?.holder === 'me' && status === 'online' && !offline} count={seen ? seen.length : null} sound={musicTrouble} open={() => void openStage()} />}
+      {!fatal && <StageAlert active={!refusedNow && control?.holder === 'me' && status === 'online' && !offline} count={seen ? seen.length : null} sound={musicTrouble} canWake={!!seen?.length && !anyLoud && !(soundWaits && mustTap)} wake={soundWaits ? wake : () => gearNow && putGear({ on: true, vol: gearNow.vol || 40 })} open={() => void openStage()} />}
       {asking && midway && (
         <div className="warn stack air-ask" role="alertdialog" aria-label="確認換畫面" data-testid="air-ask" ref={askBox}>
           <span>{midway}，要把大螢幕換成「{nameOf(asking.scene, asking.image)}」嗎？</span>
@@ -965,7 +995,7 @@ export function Console({ eventId }: { eventId: string }) {
           </div>
         </details>
         <span className="con-gap" />
-        {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} />}
+        {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} wake={wake} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
         <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? lastCue.current : 'gear')}>設備</button>
         <button className="con-open" onClick={() => void openStage()}>開啟舞台視窗</button>

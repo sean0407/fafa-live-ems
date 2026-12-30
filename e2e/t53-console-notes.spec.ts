@@ -61,7 +61,13 @@ for (const width of [1366, 375, 320]) {
     await expect(note.getByRole('button', { name: '開啟舞台視窗' })).toBeVisible();
     await shot(page, `s2-${width}`);
     fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'wait' }] });
-    await expect(note).toContainText('到舞台那台電腦，在畫面上點一下');
+    await expect(note).toContainText('舞台還沒有聲音');
+    await expectMobileLayoutOk(page);
+    await shot(page, `s3-${width}`);
+    // 舞台不是從這台打開的：說清楚要到那台點一下
+    await note.getByRole('button', { name: '打開聲音' }).click();
+    await expect(note).toContainText('要在舞台那台電腦的畫面上點一下');
+    await expect(note.getByRole('button', { name: '打開聲音' })).toHaveCount(0);
     await expectMobileLayoutOk(page);
     await note.getByRole('button', { name: '知道了' }).click();
     await expect(note).toHaveCount(0);
