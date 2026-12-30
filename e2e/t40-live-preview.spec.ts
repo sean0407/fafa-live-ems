@@ -194,6 +194,24 @@ test('問答開場再放一次活動 QR，開始作答就收起來；播出前�
   await page.close();
 });
 
+test('審查回歸：舞台的問答開場放活動 QR；切成離線就收起來，恢復連線再放回來', async ({ context }) => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const fake = await fakeConsole(page);
+  await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
+  await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
+  fake.say({ t: 'quiz', v: { game: 'g1', name: '公司小學堂', total: 5, step: 1, phase: 'lobby', idx: -1, round: 1 } });
+  fake.say({ t: 'scene', s: 'quiz' });
+  await expect(page.getByTestId('quiz-qr')).toBeVisible();
+  fake.say({ t: 'offline', on: true });
+  await expect(page.getByTestId('offline-mark')).toBeVisible();
+  await expect(page.getByTestId('stage-quiz')).toBeVisible();
+  await expect(page.getByTestId('quiz-qr')).toHaveCount(0);
+  fake.say({ t: 'offline', on: false });
+  await expect(page.getByTestId('quiz-qr')).toBeVisible();
+  await page.close();
+});
+
 test('審查回歸：縮圖捲出畫面後，場景、彩紙、拋券都停', async ({ context }) => {
   const page = await context.newPage();
   await drawAnyway(page);

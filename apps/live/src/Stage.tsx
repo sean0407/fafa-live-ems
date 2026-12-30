@@ -274,7 +274,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const shown = now.scene;
 
   const welcome = shown === 'welcome';
-  const qr = useSelfQr(eventId, welcome || (shown === 'quiz' && quiz?.phase === 'lobby'), askAsRoom(eventId, token.current)) ?? null;
+  const qr = useSelfQr(eventId, welcome || (!offline && shown === 'quiz' && quiz?.phase === 'lobby'), askAsRoom(eventId, token.current)) ?? null;
   const dark = shown === 'blackout';
   const holding = shown === 'hold';
   if (now.intro) cue.current = now.intro.id;
