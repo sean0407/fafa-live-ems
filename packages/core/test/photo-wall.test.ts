@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cellOrder, cellsFor, fillCells, leastCells, PHOTO_COPIES, photoProblem, PHOTO_LIMITS, PHOTO_SHAPES, placePhotos, shapeMask, toPhotoSetup, wallGrid } from '../src/photo-wall.js';
+import { cleanJpeg, cellOrder, cellsFor, fillCells, leastCells, PHOTO_COPIES, photoProblem, PHOTO_LIMITS, PHOTO_SHAPES, placePhotos, shapeMask, toPhotoSetup, wallGrid } from '../src/photo-wall.js';
 
-const jpeg = (w: number, h: number, extra: number[] = [], pad = 0) => new Uint8Array([0xff, 0xd8, ...extra, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0, 0, ...new Array<number>(pad).fill(0)]);
+const jpeg = (w: number, h: number, extra: number[] = [], pad = 0) => new Uint8Array([0xff, 0xd8, ...extra, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0, 0, ...new Array<number>(pad).fill(0), 0xff, 0xd9]);
 
 describe('照片牆：圖案與格子（AC-GAM-14）', () => {
   it('1、10、100、500 張：每一張都有位置，不重疊、不超出，格子至少填一半以上', () => {
@@ -61,5 +61,17 @@ describe('照片牆：能不能收（AC-GAM-15）', () => {
     const seen = cellOrder(400).slice(0, 200).map((c) => c % 20), per = Array.from({ length: 20 }, (_, x) => seen.filter((v) => v === x).length);
     expect(Math.max(...per)).toBeLessThan(18);
     expect(Math.min(...per)).toBeGreaterThan(3);
+  });
+  it('送出前拿掉附加資訊：iPhone 重存時自己補的 Exif 不在了，影像一個位元都不變；看不懂的檔不動', () => {
+    const seg = (k: number, ...b: number[]) => [0xff, k, 0, b.length + 2, ...b];
+    const jfif = seg(0xe0, 74, 70, 73, 70, 0), size = seg(0xc0, 8, 0, 100, 0, 100, 1, 1, 0x11, 0), scan = [...seg(0xda, 1), 5, 0xff, 0, 0xe1, 7, 0xff, 0xd9];
+    const iphone = Uint8Array.from([0xff, 0xd8, ...jfif, ...seg(0xe1, 69, 120, 105, 102), ...seg(0xed, 1, 2), ...seg(0xfe, 9), ...size, ...scan]);
+    expect(photoProblem(iphone)).toBe('type');
+    const clean = cleanJpeg(iphone);
+    expect([...clean]).toEqual([0xff, 0xd8, ...jfif, ...size, ...scan]);
+    expect(photoProblem(clean)).toBeNull();
+    expect(photoProblem(clean.slice(0, -2))).toBe('type');
+    const odd = Uint8Array.from([0xff, 0xd8, 1, 2, 3]);
+    expect(cleanJpeg(odd)).toBe(odd);
   });
 });

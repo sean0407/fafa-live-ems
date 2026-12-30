@@ -209,10 +209,10 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       case 'photos/board': return { ...photo.setup, epoch, status: 'checkin_open', on: true, photos: photo.rows.filter((r) => !photo.blocked.includes(r.who)).slice().reverse(), blocked: photo.rows.filter((r, i, l) => photo.blocked.includes(r.who) && l.findIndex((x) => x.who === r.who) === i).map(({ who, name, table }) => ({ who, name, table })) };
       case 'photos/set': photo.setup = body.setup as typeof photo.setup; sendPhotos(); return { ok: true };
       case 'photos/act': {
-        const { act, id } = body as { act: string; id: string | null };
-        if (act === 'ok') for (const r of photo.rows) { if (!id || r.id === id) r.wait = false; }
+        const { act, ids } = body as { act: string; ids: string[] }, id = ids[0]!;
+        if (act === 'ok') for (const r of photo.rows) { if (ids.includes(r.id)) r.wait = false; }
         if (act === 'off') photo.rows = photo.rows.filter((r) => r.id !== id);
-        if (act === 'block') photo.blocked.push(id!);
+        if (act === 'block') photo.blocked.push(id);
         if (act === 'unblock') photo.blocked = photo.blocked.filter((b) => b !== id);
         sendPhotos();
         return { ok: true };

@@ -35,6 +35,8 @@ export interface Snapshot {
   /** 團康遊戲還沒淘汰的人；null 或沒有是大家都在 */
   alive?: string[] | null;
   offline?: boolean;
+  /** 照片牆：每人可以傳幾張，0 是現在沒在收 */
+  photo?: number;
 }
 
 export interface AnswerRow {
@@ -110,6 +112,9 @@ export class ShardCore {
     this.apply(snap);
     return this.snapshot!;
   }
+
+  /** 手上的這一份（還沒問過房間是 null） */
+  latestSnap(): Snapshot | null { return this.snapshot ?? null; }
 
   /** 收到廣播：比手上新才採用，回傳要不要轉發給手機。 */
   apply(snap: Snapshot): boolean {

@@ -26,6 +26,7 @@ const FEED_DELAY_MS = 250;
 const FEED_TIMEOUT_MS = 3_000;
 const FEED_RETRIES = 3;
 const FEED_RETRY_MS = 1_000;
+const PHOTO_RETRY_MS = 15_000;
 /** 還沒送出的「你已報到」通知最多留這麼多則，超過就丟掉最舊的（手機重新整理也看得到）。 */
 /** 一次通知最多幾位得獎者（一輪抽獎最多 300 位）。 */
 const MAX_PRIZE_NOTICE = 400;
@@ -88,8 +89,10 @@ interface RoomState {
   teamEndedAt?: number;
   /** 進行中（或剛結束）的團康遊戲 */
   party?: RoomParty | null;
-  /** 正在收照片：手機看得到「傳照片」 */
-  photo?: true;
+  /** 照片牆：每人可以傳幾張，0 是現在沒在收；沒用過就沒有 */
+  photo?: number;
+  /** 照片牆有變但一直讀不到：再試，拿掉的照片不能留在大螢幕上 */
+  photoStale?: true;
   /** 現在的主控（API 在資料庫寫好之後通知；只有主控的控台能切換場景） */
   control?: RoomControl | null;
   /** 現場現在是離線進行（API 在資料庫記好之後通知）：source 是離線期間抽獎用的報到資料 */
@@ -109,8 +112,8 @@ export interface RoomSnapshot {
   offline?: boolean;
   /** 已經開放報到 */
   open?: true;
-  /** 正在收照片 */
-  photo?: true;
+  /** 照片牆：每人可以傳幾張，0 是現在沒在收；沒用過就沒有 */
+  photo?: number;
 }
 
 export type QuizCommandResult = { ok: true; view: QuizView } | { ok: false; error: 'stale' | 'bad_state' | 'no_game' | 'control_lost' | 'event_offline'; view?: QuizView };
@@ -693,15 +696,20 @@ export class EventRoom extends DurableObject<Env> {
       this.report('photos', e);
       // 拿掉的照片不能因為一次讀不到就留在大螢幕上
       if (tries < FEED_RETRIES) { await new Promise((r) => setTimeout(r, FEED_RETRY_MS * (tries + 1))); return this.refreshPhotos(eventId, tries + 1); }
+      const s = await this.load();
+      if (s?.eventId === eventId) { s.photoStale = true; await this.ctx.storage.put('state', s); await this.ensureAlarm(Date.now() + PHOTO_RETRY_MS); }
       return;
     }
     this.broadcastLocal({ t: 'photos', v }, ['console', 'stage']);
     const state = await this.load();
-    if (!state || state.eventId !== eventId || !!state.photo === !!v?.open) return;
-    if (v?.open) state.photo = true; else delete state.photo;
+    const n = v ? (v.open ? v.per : 0) : undefined;
+    if (!state || state.eventId !== eventId || (state.photo === n && !state.photoStale)) return;
+    delete state.photoStale;
+    if (state.photo === n) { await this.ctx.storage.put('state', state); return; }
+    if (n === undefined) delete state.photo; else state.photo = n;
     state.seq += 1;
     await this.ctx.storage.put('state', state);
-    await this.broadcast(state, { t: 'photo', seq: state.seq, on: !!v?.open }, false);
+    await this.broadcast(state, { t: 'photo', seq: state.seq, n: n ?? 0 }, false);
   }
 
   private async refreshFeed(eventId: string): Promise<void> {
@@ -832,7 +840,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   private snapOf(state: RoomState): RoomSnapshot {
-    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), /* 結束的那一場不能影響之後的問答：可作答人數會只算到贏家 */ alive: partyLive(state.party) ? state.party.alive : null } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}), ...(state.photo ? { photo: true as const } : {}) };
+    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), /* 結束的那一場不能影響之後的問答：可作答人數會只算到贏家 */ alive: partyLive(state.party) ? state.party.alive : null } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}), ...(state.photo !== undefined ? { photo: state.photo } : {}) };
   }
 
   /**
@@ -1930,6 +1938,8 @@ export class EventRoom extends DurableObject<Env> {
     // 抽獎畫面放太久（活動結束後沒有人收起來）：丟掉，得獎者的姓名不留在房間的儲存裡。還沒到期就記得到期時再醒來一次。
     const state = await this.load();
     let expireAt: number | null = null;
+    // 等問到為止；問的時候會自己排下一次，不卡住這一輪
+    if (state?.photoStale) void this.photosChanged(state.eventId).catch(() => undefined);
     if (state?.draw) {
       if (drawExpired(state.draw, state.drawAt, nowMs)) {
         state.draw = null;

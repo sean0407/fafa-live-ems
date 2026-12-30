@@ -1,3 +1,4 @@
+import { photoProblem } from '../packages/core/src/photo-wall';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -218,7 +219,7 @@ async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; on?:
   });
   await page.routeWebSocket(/\/ws\/a\//, (ws) => { room.ws = ws; ws.onMessage((raw) => {
     const m = JSON.parse(String(raw)) as { t: string; c?: number };
-    if (m.t === 'hello') ws.send(JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, scene: 'photos', quiz: null, party: o.party ?? null, ...(wall.open ? { photo: true } : {}) }));
+    if (m.t === 'hello') ws.send(JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, scene: 'photos', quiz: null, party: o.party ?? null, photo: wall.open ? wall.per : 0 }));
     if (m.t === 'time') ws.send(JSON.stringify({ t: 'time', c: m.c, s: Date.now() }));
     if (m.t === 'ping') ws.send(JSON.stringify({ t: 'pong' }));
   }); });
@@ -245,7 +246,8 @@ for (const width of [320, 375]) for (const theme of THEMES) {
     await expect(page.getByTestId('photo-note')).toHaveText('傳好了，請看大螢幕！');
     expect(p.sent).toEqual(['image/jpeg']);
     const jpg = await page.evaluate(() => (window as unknown as { put: number[][] }).put[0]!);
-    expect([jpg[0], jpg[1], jpg.length <= 80 * 1024]).toEqual([0xff, 0xd8, true]);
+    // 和伺服器收件時同一個檢查：iPhone 的瀏覽器重存時會自己補拍攝資訊的欄位，送出前要拿掉
+    expect(photoProblem(Uint8Array.from(jpg))).toBeNull();
     const size = await page.evaluate(async (b) => { const m = await createImageBitmap(new Blob([Uint8Array.from(b)], { type: 'image/jpeg' })); return [m.width, m.height]; }, jpg);
     expect(size).toEqual([640, 480]);
     await choose(page); await page.getByTestId('photo-send').click();
@@ -264,7 +266,7 @@ test('AC-GAM-15 手機：沒報到、沒在收都看不到；張數用完、先�
   const p = await attend(page, { on: false, review: true }, 320);
   await page.waitForTimeout(400);
   await expect(page.getByTestId('photo-card')).toHaveCount(0);
-  p.wall.open = true; p.say({ t: 'photo', seq: 2, on: true });
+  p.wall.open = true; p.say({ t: 'photo', seq: 2, n: p.wall.per });
   await expect(page.getByTestId('photo-choose')).toBeVisible();
   await page.getByTestId('photo-file').setInputFiles({ name: '壞掉.png', mimeType: 'image/png', buffer: Buffer.from('不是圖') });
   await expect(page.getByTestId('photo-card').getByRole('alert')).toContainText('打不開');
@@ -274,16 +276,16 @@ test('AC-GAM-15 手機：沒報到、沒在收都看不到；張數用完、先�
   await expect(page.getByTestId('photo-left')).toContainText('先刪掉自己傳過的');
   await shot(page, 'phone-full');
   // 停止收：自己的還看得到、刪得掉
-  p.wall.open = false; p.say({ t: 'photo', seq: 3, on: false });
+  p.wall.open = false; p.say({ t: 'photo', seq: 3, n: 0 });
   await expect(page.getByTestId('photo-choose')).toHaveCount(0);
   await expect(page.getByTestId('photo-mine')).toBeVisible();
-  p.wall.photos = []; p.wall.used = 1; p.wall.open = true; p.say({ t: 'photo', seq: 4, on: true });
+  p.wall.photos = []; p.wall.used = 1; p.wall.open = true; p.say({ t: 'photo', seq: 4, n: p.wall.per });
   await expect(page.getByTestId('photo-choose')).toBeEnabled();
   await choose(page);
   p.fail.next = { status: 409, error: '照片牆已經滿了，謝謝你的參與，請看大螢幕。' };
   await page.getByTestId('photo-send').click();
   await expect(page.getByTestId('photo-card').getByRole('alert')).toContainText('已經滿了');
-  p.wall.blocked = true; p.say({ t: 'photo', seq: 5, on: false }); p.say({ t: 'photo', seq: 6, on: true });
+  p.wall.blocked = true; p.say({ t: 'photo', seq: 5, n: 0 }); p.say({ t: 'photo', seq: 6, n: p.wall.per });
   await expect(page.getByTestId('photo-card')).toContainText('已經停止這支手機');
   await expectMobileLayoutOk(page);
 });

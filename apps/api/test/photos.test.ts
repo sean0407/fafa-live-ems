@@ -16,7 +16,7 @@ beforeAll(async () => {
 }, 60_000);
 
 /** 一張合格的照片；n 不同內容就不同 */
-const jpeg = (n: number, w = 640) => new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 224, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, n, n >> 8]);
+const jpeg = (n: number, w = 640) => new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 224, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, n, n >> 8, 0xff, 0xd9]);
 type Ev = { id: string; ids: string[] };
 type Mine = { open: boolean; per: number; used: number; blocked: boolean; photos: { id: string; hash: string; wait: boolean }[] };
 async function makeEvent(names: string[], here = names.length): Promise<Ev> {
@@ -78,25 +78,29 @@ describe('照片牆', () => {
     await set(ev, { review: true, per: 1 });
     await send(ev, 0, jpeg(1)); await send(ev, 1, jpeg(2));
     expect(await wall(ev)).toMatchObject({ wait: 2, list: [] });
+    // 「全部放上牆」只算操作的人看到的那幾張
+    await desk(ev, 'act', { act: 'ok', ids: [crypto.randomUUID()] });
+    expect(await wall(ev)).toMatchObject({ wait: 2, list: [] });
+    expect((await desk(ev, 'act', { act: 'ok', ids: [] })).status).toBe(400);
     const board = (await desk(ev, 'board')).json as { photos: { id: string; hash: string; who: string; name: string; wait: boolean }[] };
     expect(board.photos.map((p) => [p.name, p.wait])).toEqual([['陳美惠', true], ['林志強', true]]);
     const [b, a] = board.photos;
-    expect((await desk(ev, 'act', { act: 'ok', id: a!.id })).status).toBe(200);
+    expect((await desk(ev, 'act', { act: 'ok', ids: [a!.id] })).status).toBe(200);
     expect(await wall(ev)).toMatchObject({ wait: 1, list: [[a!.id, a!.hash]] });
-    await desk(ev, 'act', { act: 'off', id: a!.id });
+    await desk(ev, 'act', { act: 'off', ids: [a!.id] });
     expect((await wall(ev))!.list).toEqual([]);
     expect((await call('GET', `/api/look/${ev.id}/photo-${a!.id}-${a!.hash}`)).status).toBe(404);
     expect(await admin('select status, bytes from wall_photos where id = $1', [a!.id])).toEqual([{ status: 'off', bytes: null }]);
     expect((await call('POST', '/api/a/photos/drop', { headers: await guest(ev, 0), body: { id: a!.id } })).json).toMatchObject({ used: 1, photos: [] });
-    expect(await send(ev, 0, jpeg(1))).toMatchObject({ status: 200, json: { photos: [] } });
+    expect(await send(ev, 0, jpeg(1))).toMatchObject({ status: 409, json: { code: 'photo_removed' } });
     expect(await send(ev, 0, jpeg(9))).toMatchObject({ status: 409, json: { code: 'photo_limit' } });
-    await desk(ev, 'act', { act: 'ok', id: null });
+    await desk(ev, 'act', { act: 'ok', ids: board.photos.map((p) => p.id) });
     expect((await wall(ev))!.list).toEqual([[b!.id, b!.hash]]);
-    await desk(ev, 'act', { act: 'block', id: b!.who });
+    await desk(ev, 'act', { act: 'block', ids: [b!.who] });
     expect((await wall(ev))!.list).toEqual([]);
     expect(await send(ev, 1, jpeg(3))).toMatchObject({ status: 409, json: { code: 'photo_blocked' } });
     expect((await desk(ev, 'board')).json).toMatchObject({ photos: [], blocked: [{ who: b!.who, name: '陳美惠' }] });
-    await desk(ev, 'act', { act: 'unblock', id: b!.who });
+    await desk(ev, 'act', { act: 'unblock', ids: [b!.who] });
     expect(await mine(ev, 1)).toMatchObject({ blocked: false });
     expect((await admin<{ action: string }>("select action from audit_log where event_id = $1 and action like 'photo.%' order by id", [ev.id])).map((x) => x.action).sort()).toEqual(['photo.block', 'photo.off', 'photo.open', 'photo.unblock']);
   });
@@ -129,10 +133,10 @@ describe('照片牆', () => {
     await send(ev, 0, jpeg(1)); await send(far, 0, jpeg(2));
     const his = (await mine(ev, 0)).photos[0]!, away = (await mine(far, 0)).photos[0]!;
     expect((await desk(ev, 'board', {}, stranger)).status).toBe(401);
-    expect((await desk(ev, 'act', { act: 'off', id: his.id }, stranger)).status).toBe(401);
-    await desk(ev, 'act', { act: 'off', id: away.id });
+    expect((await desk(ev, 'act', { act: 'off', ids: [his.id] }, stranger)).status).toBe(401);
+    await desk(ev, 'act', { act: 'off', ids: [away.id] });
     expect((await wall(far))!.list).toHaveLength(1);
-    expect(await desk(ev, 'act', { act: 'block', id: far.ids[0] })).toMatchObject({ status: 404, json: { code: 'photo_gone' } });
+    expect(await desk(ev, 'act', { act: 'block', ids: [far.ids[0]] })).toMatchObject({ status: 404, json: { code: 'photo_gone' } });
     await call('POST', '/api/a/photos/drop', { headers: await guest(ev, 1), body: { id: his.id } });
     expect((await wall(ev))!.list).toHaveLength(1);
     expect((await call('GET', `/api/look/${far.id}/photo-${his.id}-${his.hash}`)).status).toBe(404);
@@ -147,6 +151,22 @@ describe('照片牆', () => {
     }
     expect((await set(ev, {}, 7)).status).toBe(409);
     await expect(asApp({}, (c) => c.query('select * from wall_photos'))).rejects.toThrow();
+  });
+  it('同時上傳、改設定、拿掉照片：不會互相卡住，張數也不會超過', async () => {
+    const ev = await makeEvent(['林志強', '陳美惠', '王大明']);
+    await set(ev, { per: 3 });
+    const all = await Promise.all(Array.from({ length: 30 }, (_, i) => i % 5 === 4 ? set(ev, { per: 3, review: i % 2 === 0 }) : i % 5 === 3 ? desk(ev, 'act', { act: 'unblock', ids: [ev.ids[0]!] }) : send(ev, i % 3, jpeg(100 + i))));
+    expect(all.filter((r) => r.status >= 500).map((r) => r.text)).toEqual([]);
+    expect((await admin<{ n: number }>('select max(n)::int as n from (select count(*) as n from wall_photos where event_id = $1 group by attendee_id) x', [ev.id]))[0]!.n).toBeLessThanOrEqual(3);
+  }, 30_000);
+  it('控台發現大螢幕對不上：請房間重讀一次；一般重讀不會', async () => {
+    const ev = await makeEvent(['林志強']);
+    await set(ev);
+    const before = photoed.length;
+    await desk(ev, 'board');
+    expect(photoed).toHaveLength(before);
+    expect((await desk(ev, 'board', { again: true })).status).toBe(200);
+    expect(photoed.slice(before)).toEqual([ev.id]);
   });
   it('AC-GAM-11 清除個資時照片與設定一起刪', async () => {
     const ev = await makeEvent(['林志強', '陳美惠']);

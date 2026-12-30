@@ -274,8 +274,8 @@ export const wallPhotoUrl = (eventId: string, id: string, hash: string): string 
 export type ServerMessage =
   /** 照片牆有變（只給控台與舞台）；null 是這一場沒用過 */
   | { t: 'photos'; v: PhotoWall | null }
-  /** 現在收不收照片（只給手機） */
-  | { t: 'photo'; seq: number; on: boolean }
+  /** 照片牆收不收（只給手機）：每人可以傳幾張，0 是現在沒在收 */
+  | { t: 'photo'; seq?: number; n: number }
   /** 背景音樂現在的狀態（只給控台與舞台） */
   | { t: 'music'; v: MusicState }
   /** 舞台那台電腦上自己的音樂（只給控台） */
@@ -284,7 +284,7 @@ export type ServerMessage =
   | { t: 'sfx'; k: SfxId }
   /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
   | { t: 'stages'; v: (StageShown | null)[] }
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 正在收照片（只給手機） */ photo?: true; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 還沒有人開場：舞台顯示準備用的設定（只給舞台） */ idle?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null; party?: PartyView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 同 photo 訊息；這一場沒用過照片牆就沒有（只給手機） */ photo?: number; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 還沒有人開場：舞台顯示準備用的設定（只給舞台） */ idle?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null; party?: PartyView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */

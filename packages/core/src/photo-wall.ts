@@ -28,11 +28,37 @@ export function photoProblem(bytes: Uint8Array): 'type' | 'size' | null {
   // 逐段看檔頭：APP1 放的是拍攝時間、地點
   for (let i = 2; i + 4 <= bytes.length && bytes[i] === 0xff;) {
     const kind = bytes[i + 1]!;
-    if (kind === 0xda) return null;
     if (kind === 0xe1) return 'type';
+    if (kind === 0xda) {
+      // 後面是影像本身：FF 後面只會是 00 或重新開始的記號。沒有結尾的是壞掉的檔
+      for (let k = i + 2; k + 1 < bytes.length; k++) if (bytes[k] === 0xff && bytes[k + 1] === 0xe1) return 'type';
+      return bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9 ? null : 'type';
+    }
     i += 2 + ((bytes[i + 2]! << 8) | bytes[i + 3]!);
   }
   return 'type';
+}
+
+/**
+ * 手機送出前：拿掉 JPEG 檔頭裡的附加資訊（APP1、APP13、註解…），只留顯示用得到的 JFIF、色彩描述、Adobe 色彩。
+ * iPhone 的瀏覽器重存照片時會自己補一段拍攝資訊的欄位，不拿掉伺服器不收。看不懂的檔原樣交回。
+ */
+export function cleanJpeg(bytes: Uint8Array): Uint8Array {
+  const keep: [number, number][] = [[0, 2]];
+  let i = 2;
+  while (i + 4 <= bytes.length && bytes[i] === 0xff) {
+    const kind = bytes[i + 1]!;
+    if (kind === 0xda) { keep.push([i, bytes.length]); break; }
+    const end = i + 2 + ((bytes[i + 2]! << 8) | bytes[i + 3]!);
+    const extra = kind === 0xfe || (kind >= 0xe1 && kind <= 0xef && kind !== 0xe2 && kind !== 0xee);
+    if (!extra) keep.push([i, end]);
+    i = end;
+  }
+  if (keep.at(-1)![1] !== bytes.length) return bytes;
+  const out = new Uint8Array(keep.reduce((n, [a, b]) => n + b - a, 0));
+  let at = 0;
+  for (const [a, b] of keep) { out.set(bytes.subarray(a, b), at); at += b - a; }
+  return out;
 }
 
 /** 圖案：w×h 個點，1 是圖案裡面 */
