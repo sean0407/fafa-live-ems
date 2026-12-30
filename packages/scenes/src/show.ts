@@ -29,6 +29,8 @@ export interface Show {
   title: string;
   /** 宴會廳場內那面螢幕上的招呼 */
   hello: string;
+  /** 主辦自己排了這個畫面：場景只當背景，不再畫名稱和人數的大字 */
+  bare: boolean;
   /** 已報到與名單人數；名單還是空的時 total 是 0 */
   n: number;
   total: number;

@@ -309,3 +309,34 @@ test('活動頁載入失敗可以重試或返回；晚回來的名單不會把�
   await openAdmin(page, 'look');
   await expect(page.getByLabel('色碼')).toHaveValue('#000080');
 });
+
+test('大螢幕的文字與位置：後台存好，開著的舞台不用重新整理就換；斷網重開還在（AC-CUS-01、05、07）', async ({ page }) => {
+  test.setTimeout(240_000);
+  await loginAndCreateOrg(page);
+  await createEvent(page, '改字尾牙');
+  const stage = await openStage(page);
+  await expect(stage.getByTestId('stage-panel')).toContainText('改字尾牙');
+  await openAdmin(page, 'look');
+  await page.getByTestId('look-texts').click();
+  await page.getByTestId('text-title').fill('一起走過的這一年');
+  await page.getByTestId('text-sub').fill('六點半開席');
+  await page.getByTestId('texts-save').click();
+  await expect(page.getByTestId('texts-save')).toBeDisabled();
+  await page.getByTestId('look-place').click();
+  await page.getByTestId('place-own').check();
+  await page.getByTestId('place-item-sub').click();
+  await page.getByTestId('place-align-r').click();
+  await page.getByTestId('place-save').click();
+  await expect(page.getByTestId('place-save')).toBeDisabled();
+  const at = (p: Page, root: string, k: string) => p.locator(root).evaluate((f, key) => { const o = f.getBoundingClientRect(), r = f.querySelector(`[data-item="${key}"]`)!.getBoundingClientRect(); return [(r.left - o.left) / o.width, (r.top - o.top) / o.height, r.width / o.width].map((n) => n * 100); }, k);
+  // 舞台每分鐘重讀一次外觀
+  await expect(stage.locator('[data-item="title"]')).toContainText('一起走過的這一年', { timeout: 90_000 });
+  await expect(stage.locator('[data-item="sub"]')).toContainText('六點半開席');
+  await stage.evaluate(() => document.fonts.ready);
+  const same = async () => { for (const k of ['title', 'sub']) { const a = await at(page, '[data-testid="preview-stage"]', k), b = await at(stage, '[data-testid="stage-scene"]', k); if (a.some((n, i) => Math.abs(n - b[i]!) > 1)) return `${k} ${JSON.stringify([a, b])}`; } return 'ok'; };
+  await expect.poll(same, { timeout: 20_000 }).toBe('ok');
+  // 這台記下來的外觀也有：讀不到伺服器時重開，還是改過的樣子
+  await stage.route(/\/api\/look\//, (r) => r.abort());
+  await stage.reload();
+  await expect(stage.locator('[data-item="title"]')).toContainText('一起走過的這一年');
+});

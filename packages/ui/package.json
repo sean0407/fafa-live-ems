@@ -18,6 +18,7 @@
     "./stage-quiz": "./src/StageQuiz.tsx",
     "./stage-defs": "./src/StageDefs.tsx",
     "./stage-hall": "./src/StageHall.tsx",
+    "./stage-free": "./src/StageFree.tsx",
     "./stage-rules": "./src/StageRules.tsx",
     "./stage-intro": "./src/StageIntro.tsx",
     "./intro-form": "./src/IntroForm.tsx",

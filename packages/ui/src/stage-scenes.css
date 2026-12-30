@@ -216,3 +216,34 @@
   .stage-frame[data-theme="wall"] .stage-panel.draw[data-single] .reel.spinning span { filter: none; }
 }
 @keyframes ticket-up { from { transform: translateY(30cqw) rotateX(80deg) rotate(-8deg); opacity: 0; } }
+
+/* ======== 主辦自己排的畫面（StageFree）========
+   每一塊照百分比定位，不用主題的版面；字後面墊一塊和底同色的底，壓在圖案或立體場景上也看得清楚。 */
+.stage-frame .stage-panel.free.free { inset: 0 !important; width: auto !important; height: auto !important; padding: 0 !important; margin: 0; display: block; transform: none !important; z-index: 2; color: inherit; }
+.free-item {
+  --n: calc(var(--s) * var(--fit, 1));
+  position: absolute; left: calc((var(--x) + var(--nx, 0)) * 1cqw); top: calc((var(--y) + var(--ny, 0)) * 1cqh); width: max-content; max-width: calc(92cqw / var(--s)); box-sizing: border-box; z-index: 1;
+  display: flex; flex-direction: column; gap: .8cqw; padding: .5cqw 1.2cqw; border-radius: 1cqw;
+  transform-origin: left center; transform: translate(0, -50%) scale(var(--n)); text-align: left; align-items: flex-start;
+}
+.free-item[data-a="c"] { transform-origin: center; transform: translate(-50%, -50%) scale(var(--n)); text-align: center; align-items: center; }
+.free-item[data-a="r"] { transform-origin: right center; transform: translate(-100%, -50%) scale(var(--n)); text-align: right; align-items: flex-end; }
+.free-item:is([data-item="qr"], [data-item="count"]) { z-index: 2; }
+.free-item:is([data-item="logo"], [data-item="photo"]) { padding: 0; }
+/* 底下有圖案或立體場景才墊；有背景圖的平面版整張已經有遮罩 */
+.stage-frame:is([data-live], [data-theme="roundtable"]:not([data-bg])) .free-item:not([data-item="logo"], [data-item="photo"]) { background: color-mix(in srgb, var(--free-bg, var(--ground)) 86%, transparent); }
+.stage-frame .free .free-item :is(.stage-title, .stage-sub, .welcome-count, .intro-role, .intro-line) { display: block !important; opacity: 1; margin: 0; padding: 0; background: none; text-align: inherit; max-width: 100%; }
+.stage-frame .free .free-item .logo-chip { height: 7cqw; max-width: 30cqw; }
+.stage-frame .free .free-item[data-item="count"] { max-width: calc(46cqw / var(--s)); }
+.stage-frame .free .welcome-count strong { color: inherit; }
+.stage-frame .free .welcome-recent { justify-content: inherit; }
+.free-item[data-a="c"] .welcome-recent { justify-content: center; }
+.free-item[data-a="r"] .welcome-recent { justify-content: flex-end; }
+.free .welcome-qr { display: flex; flex-direction: column; }
+.stage-frame .free .intro-photo { max-width: 36cqw; height: auto; }
+.stage-frame .free .intro-photo img { width: auto; height: auto; max-width: 36cqw; max-height: 38cqw; }
+.stage-frame .free .intro-text { max-width: calc(50cqw / var(--s)); max-height: none; align-items: inherit; text-align: inherit; }
+.stage-frame .free.intro:not([data-photo]) .intro-text { max-width: calc(80cqw / var(--s)); }
+/* 宴會廳：待機與歡迎牆是亮的，出場時燈暗下來 */
+.stage-frame[data-theme="hall"] .free { --free-bg: var(--card); }
+.stage-frame[data-theme="hall"] .free.intro { --free-bg: var(--brand); color: var(--on-brand); }

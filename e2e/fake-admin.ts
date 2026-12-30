@@ -75,7 +75,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     animation: 'slot', rules: { requireEligible: true, categories: o.only ?? [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, image: null, drawn: 0, rounds: 0, eligible: people, version: 1, kind: 'normal', autoReveal: null,
   }));
   const quizzes = o.questions ? [{ id: 'z1', name: o.long ? `${LONG}小學堂` : '公司小學堂', version: 1, questions: Array.from({ length: o.questions }, (_, i) => ({ id: `q${i}`, kind: 'single', text: `第 ${i + 1} 題：公司成立至今幾年？`, options: ['十年', '十五年'], answer: 0, limit: 20, points: 'standard', image: null })) }] : [];
-  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, shade: 60, logo: null, bg: o.bg ?? null, bgSmall: null, seatmap: o.seatmap ?? null, texts: {}, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
+  const look = { theme: 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: !!o.clone, shade: 60, logo: null, bg: o.bg ?? null, bgSmall: null, seatmap: o.seatmap ?? null, texts: {}, layout: {}, rules: null, claim: null, winner: { show: 'name_dept', mask: false } };
   const status = o.status ?? 'draft';
   const event = { id: FAKE_ADMIN_EVENT, code: 'ABCD2345', name, event_date: date, starts_at: null, status, demo: !!o.demo, trial: true, shard_count: null, rehearsal_of: o.clone ? '99999999-2222-4333-8444-555555555555' : null, trial_delete_at: null };
   const others = Array.from({ length: o.others ?? 0 }, (_, i) => ({

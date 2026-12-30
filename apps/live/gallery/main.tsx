@@ -2,6 +2,7 @@
 // e2e/t02-stage-gallery.spec.ts 會開這一頁，量每個畫面有沒有超出畫框、字有沒有被切到，並存截圖。
 // 網址參數：theme（roundtable、newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
 // bg=1（有背景圖）、logo=1（square 是正方形的）、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）、total=18（名單人數，只影響立體場景）。
+import { LAYOUT_START, type LayoutView, type StageLayout, type ViewLayout } from '@fafa/core/stage-layout';
 import { topName } from '@fafa/ui/stage-rules';
 import '@fafa/ui/base.css';
 import { scenePhoto } from '@fafa/core/theme';
@@ -84,7 +85,12 @@ const intro = (over: Partial<Parameters<typeof StageIntro>[0]['intro']>, photo: 
 };
 const LONG_INTRO = { name: 'Alexandria Montgomery-Wellington 歐陽菲菲菲菲', title: '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展與企業社會責任推動委員會主委', line: '從第一間辦公室開始一路陪著公司走過二十年，帶領團隊完成三次轉型，今晚要親自為大家揭曉年度最大獎並分享明年的三個新目標' };
 
-interface Shot { view: StageViewName; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; /** 給立體場景用的出場頁 */ i?: IntroPage; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
+interface Shot { view: StageViewName; /** 主辦自己排的位置 */ layout?: StageLayout; name?: string; /** 給立體場景用的抽獎狀態 */ d?: DrawView; /** 給立體場景用的出場頁 */ i?: IntroPage; play?: { spin: DrawView; reveal: DrawView }; display?: WinnerDisplay; node: (look: PublicLook) => ReactNode }
+const free = <V extends LayoutView>(view: V, place: ViewLayout, node: (place: ViewLayout, look: PublicLook) => ReactNode): Shot => ({ view, layout: { [view]: place }, node: (look) => node(place, look) });
+const freeIntro = (over: Parameters<typeof intro>[0], photo: string | null = null): Shot => {
+  const was = intro(over, photo);
+  return { ...was, layout: { intro: LAYOUT_START.intro }, node: (look) => <StageIntro intro={was.i!} photo={photo} place={LAYOUT_START.intro} logo={look.logo} /> };
+};
 const draw = (d: DrawView, display?: WinnerDisplay): Shot => ({ view: 'draw', d, display, node: () => <StageDraw draw={d} display={display} /> });
 /** 又長又像的名字（前幾個字都一樣），混一些短的；伺服器給到 40 個字 */
 const LONG_NAMES = [(i: number) => `歐陽菲菲菲菲・Alexandria Wellington 三世${i}`, (i: number) => `Christopher Bartholomew Montgomery ${i}`, (i: number) => `歐陽上官諸葛司馬${i}號`, (i: number) => person(i).n, (i: number) => `瓦歷斯・諾幹・${GIVEN[i % GIVEN.length]}`];
@@ -110,6 +116,16 @@ const FEED = { n: 128, total: 300, recent: people(9).map((p) => p.n.replace(/^(.
 
 export const STATES: Record<string, Shot> = {
   'standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} state="before" /> },
+  // 主辦自己排的位置（AC-CUS-06、07、08）：剛切過去的樣子、排到角落又放大、會疊到所以要自己縮的
+  'free-standby': free('standby', LAYOUT_START.standby, (place, look) => <StageStandby name={EVENT} logo={look.logo} state="before" place={place} />),
+  'free-standby-edge': free('standby', { title: { x: 98, y: 98, s: 160, a: 'r' }, sub: { x: 1, y: 40, s: 200, a: 'l' }, logo: { x: 2, y: 2, s: 150, a: 'l' } }, (place, look) => <StageStandby name={EVENT} logo={look.logo} state="before" texts={OWN} place={place} />),
+  'free-welcome-qr': free('welcome', LAYOUT_START.welcome, (place, look) => <StageWelcome qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} feed={FEED} online place={place} logo={look.logo} />),
+  'free-welcome': free('welcome', LAYOUT_START.welcome, (place, look) => <StageWelcome qr={{ url: null, checkin: 'open' }} feed={FEED} online place={place} logo={look.logo} title={OWN.welcome} />),
+  'free-welcome-tight-qr': free('welcome', { ...LAYOUT_START.welcome, title: { x: 38, y: 36, s: 200, a: 'l' } }, (place, look) => <StageWelcome qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} feed={FEED} online place={place} logo={look.logo} title={OWN.welcome} />),
+  'free-intro-photo': freeIntro({}, face(600, 800)),
+  'free-intro-wide': freeIntro({ kind: 'show', name: '勁舞社', title: '開場熱舞', line: '' }, face(1600, 900)),
+  'free-intro-text': freeIntro({}),
+  'free-intro-long': freeIntro(LONG_INTRO, face(600, 800)),
   // 主辦自己改的標題，每一處都寫到上限（AC-CUS-01）
   'own-standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} state="before" texts={OWN} /> },
   'own-welcome': { view: 'welcome', node: () => <StageWelcome qr={{ url: null, checkin: 'open' }} feed={FEED} online title={OWN.welcome} /> },
@@ -257,8 +273,8 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
   // solid=1：演立體場景（要真的顯示卡）；seated 只有歡迎牆用
   const solid = params.get('solid') === '1';
-  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: normalizeShade(params.has('shade') ? Number(params.get('shade')) : null) };
-  const show = solid ? toShow({ view: shot.view, texts: state.startsWith('own-') ? OWN : {}, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state.endsWith('welcome-qr'), draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
+  const look: PublicLook = { ...base, layout: shot.layout ?? {}, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: normalizeShade(params.has('shade') ? Number(params.get('shade')) : null) };
+  const show = solid ? toShow({ view: shot.view, own: state.startsWith('own-') ? { texts: OWN } : shot.layout ? { layout: shot.layout } : null, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state.endsWith('welcome-qr'), draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
     <StageView show={show} flat={!solid} look={look} name={topName(shot.view, shot.name ?? EVENT, state.startsWith('own-') ? OWN : {}, null, state.endsWith('welcome-qr'))} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={(state === 'welcome-qr') || state.startsWith('quiz-lobby-qr')}>
       {shot.node(look)}

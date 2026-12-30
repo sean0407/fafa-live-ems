@@ -29,3 +29,4 @@ export * from './in-app-browser.js';
 export * from './site-style.js';
 export * from './music.js';
 export * from './stage-custom.js';
+export * from './stage-layout.js';

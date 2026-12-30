@@ -130,7 +130,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
       return;
     }
     was = '';
-    if (show.view === 'welcome') { light(show.total > 0); wall.play('crowd', show.total > 0 ? crowd : field(false, null, false)); return; }
+    if (show.view === 'welcome') { const full = show.total > 0 && !show.bare; light(full); wall.play(full ? 'crowd' : 'crowd-off', full ? crowd : field(false, null, false)); return; }
     if (show.view === 'intro' && show.intro) {
       const { id, kind, big: name } = show.intro, brand = litColor(show.brand);
       const lines = name === null ? null : fits(name, 3);

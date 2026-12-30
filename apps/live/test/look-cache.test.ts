@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LAYOUT_START } from '@fafa/core/stage-layout';
 import { buildLook, publicLook } from '@fafa/core/color';
 import { readRememberedLook } from '../src/look';
 
@@ -6,9 +7,9 @@ import { readRememberedLook } from '../src/look';
 describe('舞台記下來的主視覺', () => {
   const id = '00000000-0000-4000-8000-000000000001';
   it('得獎者顯示格式、自訂規則、領獎說明都留著', () => {
-    const look = publicLook(buildLook(id, { theme: 'broadcast', primary: '#e5182a', winner: { show: 'name_no', mask: true }, rules: '到服務台領獎', claim: '九點半前領', texts: { title: '沃克思之夜' } }));
+    const look = publicLook(buildLook(id, { theme: 'broadcast', primary: '#e5182a', winner: { show: 'name_no', mask: true }, rules: '到服務台領獎', claim: '九點半前領', texts: { title: '沃克思之夜' }, layout: { standby: LAYOUT_START.standby } }));
     const back = readRememberedLook(id, JSON.stringify({ name: '尾牙', look }));
-    expect(back?.look).toMatchObject({ theme: 'broadcast', winner: { show: 'name_no', mask: true }, rules: '到服務台領獎', claim: '九點半前領', texts: { title: '沃克思之夜' } });
+    expect(back?.look).toMatchObject({ theme: 'broadcast', winner: { show: 'name_no', mask: true }, rules: '到服務台領獎', claim: '九點半前領', texts: { title: '沃克思之夜' }, layout: { standby: LAYOUT_START.standby } });
   });
   it('壞掉的不用；不合格的設定退回預設', () => {
     expect(readRememberedLook(id, '{')).toBeNull();

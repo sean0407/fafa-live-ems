@@ -314,3 +314,15 @@ button.google svg { flex: none; }
   .roster-table td[data-label]::before { content: attr(data-label); display: block; font-size: 13px; color: var(--muted); }
   .roster-table td:is([data-label="部門"], .link) { grid-column: 1 / -1; }
 }
+/* 大螢幕自己排位置：選到的那一塊有框；手指拖的時候頁面不跟著捲 */
+.look-preview [data-edit-place] .free-item { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; outline: .25cqw dashed color-mix(in srgb, currentColor 45%, transparent); outline-offset: .3cqw; }
+.look-preview [data-edit-place] .free-item:active { cursor: grabbing; }
+.look-preview [data-edit-place] .free-item:is([data-picked], :focus-visible) { outline: .5cqw solid #1d6bff; box-shadow: 0 0 0 .9cqw #fff8; }
+.look-preview [data-edit-place] .free-item[data-bad] { outline: .6cqw solid #e00020; }
+.look-preview [data-edit-place] .free-item img { -webkit-user-drag: none; pointer-events: none; }
+.place-guide { position: absolute; z-index: 7; pointer-events: none; background: #1d6bff; }
+.place-guide[data-line="v"] { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
+.place-guide[data-line="h"] { left: 0; right: 0; height: 2px; margin-top: -1px; }
+[data-mode] .adm button.arrow { min-width: 48px; padding-inline: 0; }
+/* 編輯時不演進場動畫：字一直在，才拖得準 */
+.look-preview [data-edit-place] .free-item, .look-preview [data-edit-place] .free-item * { animation: none !important; }

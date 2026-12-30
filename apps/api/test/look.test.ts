@@ -1,3 +1,4 @@
+import { LAYOUT_START } from '@fafa/core';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, signPersonalCode } from '@fafa/core';
@@ -47,7 +48,7 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 60, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null, texts: {} } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 60, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null, texts: {}, layout: {} } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
@@ -461,7 +462,7 @@ describe('公開讀取只給主視覺', () => {
     await asApp({ userId: owner.id, orgId }, (c) => c.query(`select app.add_attendee($1, '{"name": "不該出現的人", "employee_no": "SECRET1"}', 'manual')`, [ev.id]));
     const res = await call('GET', `/api/look/${ev.id}`);
     expect(Object.keys(res.json).sort()).toEqual(['look', 'name']);
-    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
+    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
     expect(res.text).not.toContain('不該出現的人');
     expect(res.text).not.toContain(ev.code);
     expect(res.text).not.toContain(orgId);
@@ -479,7 +480,7 @@ describe('公開讀取只給主視覺', () => {
     const code = await signPersonalCode(new Uint8Array(secret), 1, 1);
     const session = async () => (await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look as LookJson;
     expect(await session()).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', trial: true, bg: expect.stringContaining(`/api/look/${ev.id}/bg-`), bgSmall: expect.stringContaining(`/api/look/${ev.id}/bg_small-`) });
-    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
+    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
     await admin('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]);
     expect((await session()).trial).toBe(false);
   });
@@ -744,8 +745,39 @@ describe('大螢幕的標題文字（AC-CUS-01、12、13、15）', () => {
   it('別家公司改不到；活動結束後不能改', async () => {
     const ev = await makeEvent();
     expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org: other.orgId, body: { texts: { title: '改掉' } } })).status).toBeGreaterThanOrEqual(400);
-    await admin("update events set status = 'closed' where id = $1", [ev.id]);
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { texts: { title: '改掉' } } })).status).toBeGreaterThanOrEqual(400);
     expect(await textsOf(ev.id)).toBeNull();
+  });
+});
+
+describe('大螢幕自己排位置（AC-CUS-06、12、13、15）', () => {
+  const layoutOf = async (id: string) => (await admin<{ s: unknown }>("select settings->'layout' as s from events where id = $1", [id]))[0]!.s;
+  it('存進去馬上讀得到；只改這一項；複製活動會帶走；全部照主題就拿掉', async () => {
+    const ev = await makeEvent('排位置的尾牙');
+    const put = (layout: unknown) => api('PUT', `/api/events/${ev.id}/look`, { body: { layout } });
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { texts: { title: '沃克思之夜' } } });
+    const own = { standby: LAYOUT_START.standby, intro: LAYOUT_START.intro };
+    expect((await put(own)).json.look).toMatchObject({ layout: own, texts: { title: '沃克思之夜' } });
+    expect((await lookOf(ev.id)).look).toMatchObject({ layout: own });
+    const copy = await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '明年的尾牙', date: '2028-01-21' } });
+    expect(await layoutOf((copy.json.event as { id: string }).id)).toEqual(own);
+    expect((await put({})).json.look).toMatchObject({ layout: {} });
+    expect(await layoutOf(ev.id)).toBeNull();
+  });
+  it('不合格的不收，原本的留著；資料庫自己也擋；別家公司與已結束的活動改不到', async () => {
+    const ev = await makeEvent();
+    const own = { standby: LAYOUT_START.standby };
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { layout: own } });
+    for (const layout of ['x', [], { draw: {} }, { standby: { title: { x: 1, y: 1, s: 100, a: 'l' } } }, { standby: { ...LAYOUT_START.standby, title: { x: 101, y: 1, s: 100, a: 'l' } } }]) {
+      const res = await api('PUT', `/api/events/${ev.id}/look`, { body: { layout } });
+      expect([res.status, res.json.code], JSON.stringify(layout)).toEqual([400, 'bad_stage_layout']);
+    }
+    for (const bad of ['{"draw":{}}', '{"standby":5}', '[]', JSON.stringify({ standby: { a: 'x'.repeat(5000) } })])
+      await expect(asApp({ userId: owner.id, orgId }, (c) => c.query('select app.set_stage_layout($1, $2::jsonb)', [ev.id, bad]))).rejects.toThrow(/bad_stage_layout/);
+    expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org: other.orgId, body: { layout: {} } })).status).toBeGreaterThanOrEqual(400);
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { layout: {} } })).status).toBeGreaterThanOrEqual(400);
+    expect(await layoutOf(ev.id)).toEqual(own);
   });
 });
