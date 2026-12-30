@@ -333,6 +333,13 @@ describe('作答訊息格式', () => {
     expect(parseClientMessage(JSON.stringify({ t: 'answer', q: 1.5, c: 0, id: 'a' }))).toBeNull();
   });
 
+  it('舞台回報認得到第幾批遊戲；舊版沒有這一項，亂填的不收', async () => {
+    const { parseClientMessage, STAGE_PARTY } = await import('../src/index.js');
+    const parse = (p: unknown) => parseClientMessage(JSON.stringify({ t: 'shown', on: { s: 'party', p } }));
+    expect(parse(STAGE_PARTY)).toEqual({ t: 'shown', on: { s: 'party', p: STAGE_PARTY } });
+    for (const p of [undefined, 0, -1, 1.5, '1', 1e9]) expect(parse(p)).toEqual({ t: 'shown', on: { s: 'party' } });
+  });
+
   it('切換場景：自訂圖片一定要帶格式正確的代號；其他場景帶了也不理；不認得的場景不收', async () => {
     const { parseClientMessage, stageImageUrl, isStageImageRef } = await import('../src/index.js');
     const ref = '0b7e1f7e-1c1d-4e2f-8a3b-4c5d6e7f8091-0123456789abcdef';

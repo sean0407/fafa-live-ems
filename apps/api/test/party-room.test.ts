@@ -39,11 +39,14 @@ function setup(over: object = {}) {
     if (q.includes('party_names')) return [{ v: { mode: 'nick', rows: (args[1] as string[]).map((a) => ({ n: `王小${a}`, k: null, t: '3' })) } }];
     return [{ v: null }];
   }) as never);
-  const sock = (role: string, out: object[]) => ({ readyState: 1, send: (d: string) => { out.push(JSON.parse(d) as object); }, close: () => undefined, serializeAttachment: () => undefined, deserializeAttachment: () => ({ role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 6000 }) });
+  /** 舞台回報的畫面；p 是認得到第幾批遊戲 */
+  const later: Promise<unknown>[] = [];
+  const seen: { shown: { s: string; p?: number } | undefined } = { shown: { s: 'welcome', p: 1 } };
+  const sock = (role: string, out: object[]) => ({ readyState: 1, send: (d: string) => { out.push(JSON.parse(d) as object); }, close: () => undefined, serializeAttachment: () => undefined, deserializeAttachment: () => ({ role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 6000 , ...(role === 'stage' ? { shown: seen.shown, saidAt: Date.now() } : {}) }) });
   const sockets = [sock('stage', stage), sock('console', consoleSent)];
   const ctx = {
     storage: { get: async (k: string) => structuredClone(store.get(k)), put: async (k: string, v: unknown) => { store.set(k, structuredClone(v)); }, getAlarm: async () => null, setAlarm: async () => undefined },
-    getWebSockets: () => sockets, setWebSocketAutoResponse: () => undefined, getWebSocketAutoResponseTimestamp: () => null, waitUntil: () => undefined,
+    getWebSockets: () => sockets, setWebSocketAutoResponse: () => undefined, getWebSocketAutoResponseTimestamp: () => null, waitUntil: (p: Promise<unknown>) => { later.push(p); },
   };
   const stub = { deliver: async (...a: unknown[]) => { const m = a.find((x) => (x as { t?: string })?.t) as never; const snap = a.find((x) => x && typeof x === 'object' && 'seq' in x && 'scene' in x) as never; shard.push({ ...(m as object), snap } as never); return null; }, collect: async () => answers.rows, purgeAnswers: vi.fn(async () => undefined), configure: async () => undefined };
   const env = { ROOM_SHARD: { idFromName: (n: string) => n, get: () => stub } } as unknown as Env;
@@ -52,7 +55,7 @@ function setup(over: object = {}) {
   const state = () => store.get('state') as { party: RoomParty | null; scene: string; quizRound: number };
   const step = async (cmd: 'next' | 'cancel' | 'close' | 'end' | 'right' | 'wrong', epoch = 1) => room.r.partyCommand(EVENT, 'g1', cmd, state().party!.flow.step, epoch);
   const at = async (ms: number) => { vi.setSystemTime(ms); await room.r.alarm(); };
-  return { seats, room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
+  return { seen, settle: () => Promise.all(later), seats, room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
 }
 /** 從大廳走到截止；picks 是每個人選什麼 */
 async function playTo(h: ReturnType<typeof setup>, picks: Record<string, number>) {
@@ -375,6 +378,37 @@ describe('前奏搶答：房間（AC-GAM-08）', () => {
     expect(await h.step('wrong')).toMatchObject({ ok: true, view: { phase: 'open', no: 1 } });
     await h.step('close');
     expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'reveal' } });
+  });
+  it('更新前就開著的舞台不認得這個遊戲：先請人重新整理，不開始；其他遊戲照常', async () => {
+    const h = setup(SONGS);
+    h.seen.shown = { s: 'welcome' };
+    expect(await h.room.r.partyStart(EVENT, req())).toEqual({ ok: false, code: 'party_old_stage' });
+    h.seen.shown = undefined; // 剛連上，還沒回報
+    expect(await h.room.r.partyStart(EVENT, req())).toMatchObject({ ok: true });
+    const old = setup();
+    old.seen.shown = { s: 'welcome' };
+    expect(await old.room.r.partyStart(EVENT, REQ)).toMatchObject({ ok: true });
+  });
+  it('有人剛按、還在等誰最快時主持人按了停：照樣算搶到', async () => {
+    const h = setup(SONGS);
+    await h.room.r.partyStart(EVENT, req());
+    const f = await play(h);
+    await h.room.r.partyBuzz(EVENT, f.round, [['p1', 900], ['p0', 700]]);
+    expect(await h.step('close')).toMatchObject({ ok: true, view: { phase: 'closed', song: { who: { n: '王小p0' }, more: 1 } } });
+    expect(await h.step('wrong')).toMatchObject({ ok: true, view: { phase: 'closed', song: { who: { n: '王小p1' } } } });
+  });
+  it('放到一半大螢幕換到救場：先停、不再收搶答；按繼續放才接著來', async () => {
+    const h = setup(SONGS);
+    await h.room.r.partyStart(EVENT, req());
+    const f = await play(h);
+    const r = h.room.r as unknown as { load(): Promise<object>; toScene(s: object, scene: string): Promise<void> };
+    await r.toScene(await r.load(), 'hold');
+    await h.settle();
+    expect(h.state().party!.flow.phase).toBe('closed');
+    await h.room.r.partyBuzz(EVENT, f.round, [['p0', 900]]);
+    expect(h.state().party!.song!.queue).toEqual([]);
+    await r.toScene(await r.load(), 'party');
+    expect(await h.step('wrong')).toMatchObject({ ok: true, view: { phase: 'open', no: 1 } });
   });
   it('舞台電腦上沒有的歌不開始；被接手時判對錯不算', async () => {
     const none = setup();

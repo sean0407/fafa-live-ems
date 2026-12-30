@@ -128,7 +128,7 @@ function BingoBoard({ view }: { view: PartyView }) {
 }
 
 /** 大標換行時從這裡斷，不會剩一個字在下一行 */
-const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].replace(/(大會|抖抖樂|搶答)/, '|$1').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
+const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{(PARTY_NAMES[kind] ?? '遊戲').replace(/(大會|抖抖樂|搶答)/, '|$1').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
 
 /**
  * 大螢幕的團康遊戲：全員猜拳大會、終極密碼（AC-GAM-02～04、10）。
@@ -137,7 +137,7 @@ const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].rep
 export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: number; /** 活動 QR：開場那一張要放 */ qr?: WelcomeQr | null }) {
   const now = useNow(view.phase === 'ready' || view.phase === 'open') + skew;
   const left = (until?: number) => (until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0);
-  const name = PARTY_NAMES[view.kind];
+  const name = PARTY_NAMES[view.kind] ?? '遊戲';
   const rps = view.kind === 'rps';
   const panel = { 'data-testid': 'stage-party', 'data-kind': view.kind, 'data-phase': view.phase };
 
