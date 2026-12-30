@@ -152,12 +152,15 @@ test('審查回歸：上一筆還在存的時候又調，最後那個值也會�
     await page.setViewportSize({ width: 1366, height: 768 });
     await fakeAdmin(page, { people: 30, prizes: 3, bg: PHOTO });
     const sent: number[] = [];
-    let fail = false;
+    let fail = false, pressed = () => undefined as void;
+    const done = new Promise<void>((r) => { pressed = r; });
     await page.route(/\/look$/, async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback();
       sent.push((route.request().postDataJSON() as { shade: number }).shade);
       if (fail) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: '現在連不上，請再試一次。' }) });
-      await new Promise((r) => setTimeout(r, 500));
+      // 第一筆等四下都按完才存好：主機再忙也是「還在存的時候又調」
+      await done;
+      await new Promise((r) => setTimeout(r, 300));
       return route.fallback();
     });
     await page.goto(`${admin.base}/app/`);
@@ -166,6 +169,7 @@ test('審查回歸：上一筆還在存的時候又調，最後那個值也會�
     await openAdmin(page, 'look');
     const slider = page.getByTestId('look-shade');
     for (let i = 0; i < 4; i += 1) await slider.press('ArrowRight');
+    pressed();
     await expect.poll(() => sent).toEqual([65, 80]);
     await page.waitForTimeout(700);
     await expect(slider).toHaveValue('80');
