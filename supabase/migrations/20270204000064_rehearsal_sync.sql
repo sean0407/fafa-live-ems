@@ -1,12 +1,15 @@
 -- 彩排開著時，正式活動後來改的外觀與素材自動帶到彩排分身（AC-CUS-13）
 --
 -- * 帶過去的：主題、主色、大螢幕的文字、位置、字體、遮罩、得獎者顯示、規則與領獎說明、背景音樂、logo 與背景圖、全螢幕圖片、出場頁。
+-- * 只帶這一次真的有改的那一項：在彩排裡試的其他設定不會被蓋掉（例如正式活動只換字體，彩排自己的遮名設定不動）。
+-- * 座位圖不帶（可能印著姓名、桌次）。彩排自己換過的 logo、背景，正式活動移除時留著。
+-- * 帶過去的不受張數上限：彩排自己又加了幾張時可能超過，不會讓正式活動的修改失敗。
 -- * 不帶的：名單、報到、獎項、題庫、抽獎紀錄、流程表。彩排已經抽過、答過的不會變。只有正式活動 → 分身這個方向。
 -- * 用觸發器做，不管從哪一個函式改都跟得上。鎖的順序和開始、結束彩排一樣：先正式活動、再分身。
 -- * stage_images、intros 多 source_id：分身裡的這一張是從哪一張來的。分身自己加的沒有，不會被動到。
 -- * app.rehearsal_twin：這場現在的分身與對應的那一張，API 用來通知分身的舞台。
 --
--- 上線前就開著的彩排：同一張圖（內容、名稱都一樣而且只有一張）會對起來，對不起來的照舊，重新開始彩排就會對上。
+-- 上線前就開著的彩排：已經帶過去的那幾張分不出是帶過去的還是彩排自己加的，不猜；重新開始彩排就會對上。之後新增的照常帶過去。
 -- 上線順序：先套用這個 migration，再部署 API。舊版 API 配新的資料庫照常能用（分身的舞台要重新整理才看到新圖）。
 -- 退回：先退回舊版 API，再執行
 --   drop trigger rehearsal_look on public.events; drop trigger rehearsal_assets on public.event_assets;
@@ -14,19 +17,14 @@
 --   drop function app.sync_look(), app.sync_assets(), app.sync_images(), app.sync_intros(), app.rehearsal_live(uuid), app.look_settings(jsonb), app.rehearsal_twin(uuid, uuid);
 --   app.copy_setup 換回 20270127000056 的版本；alter table public.stage_images drop column source_id; alter table public.intros drop column source_id。
 
+-- 先鎖 events 再鎖素材表，和開始彩排同一個順序，部署時不會互相卡死；等太久就整個不做，再套用一次即可
+do $$ begin
+  perform set_config('lock_timeout', '15s', true);
+  lock table public.events in share row exclusive mode;
+end $$;
 alter table public.stage_images add column source_id uuid;
 alter table public.intros add column source_id uuid;
 
-update public.stage_images c set source_id = s.id
-  from public.events x, public.stage_images s
-  where x.id = c.event_id and x.rehearsal_of = s.event_id and s.hash = c.hash and s.name = c.name
-    and (select count(*) from public.stage_images o where o.event_id = s.event_id and o.hash = s.hash and o.name = s.name) = 1
-    and (select count(*) from public.stage_images o where o.event_id = c.event_id and o.hash = c.hash and o.name = c.name) = 1;
-update public.intros c set source_id = s.id
-  from public.events x, public.intros s
-  where x.id = c.event_id and x.rehearsal_of = s.event_id and s.kind = c.kind and s.name = c.name and s.title = c.title and s.line = c.line and s.hash is not distinct from c.hash
-    and (select count(*) from public.intros o where o.event_id = s.event_id and o.kind = s.kind and o.name = s.name) = 1
-    and (select count(*) from public.intros o where o.event_id = c.event_id and o.kind = c.kind and o.name = c.name) = 1;
 create unique index stage_images_source on public.stage_images (event_id, source_id) where source_id is not null;
 create unique index intros_source on public.intros (event_id, source_id) where source_id is not null;
 
@@ -95,7 +93,7 @@ end $$;
 -- 還能改的分身（結束、唯讀的留著當紀錄）；順便鎖住
 create function app.rehearsal_live(p_event uuid) returns uuid
 language sql security definer set search_path = public, pg_temp as $$
-  select x.id from public.events x where x.rehearsal_of = p_event and x.status not in ('ended', 'readonly') for update
+  select x.id from public.events x where x.rehearsal_of = p_event and x.status not in ('ended', 'readonly') for no key update
 $$;
 
 -- settings 裡屬於外觀的那幾項
@@ -107,15 +105,25 @@ $$;
 
 create function app.sync_look() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare v uuid;
+declare
+  v uuid;
+  a jsonb := app.look_settings(old.settings);
+  b jsonb := app.look_settings(new.settings);
+  v_gone text[];
+  v_set jsonb;
 begin
+  select coalesce(array_agg(k), '{}') into v_gone from jsonb_object_keys(a) k where not b ? k;
+  select coalesce(jsonb_object_agg(k.key, k.value), '{}'::jsonb) into v_set from jsonb_each(b) k where a->k.key is distinct from k.value;
   -- 流程、示範名單這些也存在 settings：外觀沒變就不動分身
   if new.theme is not distinct from old.theme and new.primary_color is not distinct from old.primary_color and new.music is not distinct from old.music
-     and app.look_settings(new.settings) = app.look_settings(old.settings) then return null; end if;
+     and v_gone = '{}' and v_set = '{}'::jsonb then return null; end if;
   v := app.rehearsal_live(new.id);
   if v is not null then
-    update public.events e set theme = new.theme, primary_color = new.primary_color, music = new.music,
-        settings = (e.settings - array['flat', 'shade', 'winner', 'draw_rules', 'claim_note', 'texts', 'layout', 'font']) || app.look_settings(new.settings)
+    update public.events e set
+        theme = case when new.theme is distinct from old.theme then new.theme else e.theme end,
+        primary_color = case when new.primary_color is distinct from old.primary_color then new.primary_color else e.primary_color end,
+        music = case when new.music is distinct from old.music then new.music else e.music end,
+        settings = (e.settings - v_gone) || v_set
       where e.id = v;
   end if;
   return null;
@@ -125,11 +133,15 @@ create trigger rehearsal_look after update of theme, primary_color, music, setti
 
 create function app.sync_assets() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare v uuid := app.rehearsal_live(case when tg_op = 'DELETE' then old.event_id else new.event_id end);
+declare
+  v uuid;
+  v_kind text := case when tg_op = 'DELETE' then old.kind else new.kind end;
 begin
+  if v_kind not in ('logo', 'bg', 'bg_small') and v_kind not like 'bg\_%' then return null; end if;
+  v := app.rehearsal_live(case when tg_op = 'DELETE' then old.event_id else new.event_id end);
   if v is null then return null; end if;
   if tg_op = 'DELETE' then
-    delete from public.event_assets a where a.event_id = v and a.kind = old.kind;
+    delete from public.event_assets a where a.event_id = v and a.kind = old.kind and a.hash = old.hash;
   else
     insert into public.event_assets (event_id, org_id, kind, content_type, bytes, hash) values (v, new.org_id, new.kind, new.content_type, new.bytes, new.hash)
       on conflict (event_id, kind) do update set content_type = excluded.content_type, bytes = excluded.bytes, hash = excluded.hash;
@@ -149,7 +161,12 @@ begin
     insert into public.stage_images (org_id, event_id, name, position, content_type, bytes, hash, source_id)
       values (new.org_id, v, new.name, new.position, new.content_type, new.bytes, new.hash, new.id);
   else
-    update public.stage_images s set name = new.name, position = new.position, content_type = new.content_type, bytes = new.bytes, hash = new.hash, updated_at = new.updated_at
+    update public.stage_images s set updated_at = new.updated_at,
+        name = case when new.name <> old.name then new.name else s.name end,
+        position = case when new.position <> old.position then new.position else s.position end,
+        content_type = case when new.hash <> old.hash then new.content_type else s.content_type end,
+        bytes = case when new.hash <> old.hash then new.bytes else s.bytes end,
+        hash = case when new.hash <> old.hash then new.hash else s.hash end
       where s.event_id = v and s.source_id = new.id;
   end if;
   return null;
@@ -167,21 +184,33 @@ begin
     insert into public.intros (org_id, event_id, kind, name, title, line, position, content_type, bytes, hash, music, source_id)
       values (new.org_id, v, new.kind, new.name, new.title, new.line, new.position, new.content_type, new.bytes, new.hash, new.music, new.id);
   else
-    update public.intros i set kind = new.kind, name = new.name, title = new.title, line = new.line, position = new.position,
-        content_type = new.content_type, bytes = new.bytes, hash = new.hash, music = new.music, updated_at = new.updated_at
+    update public.intros i set updated_at = new.updated_at,
+        kind = case when new.kind <> old.kind then new.kind else i.kind end,
+        name = case when new.name <> old.name then new.name else i.name end,
+        title = case when new.title <> old.title then new.title else i.title end,
+        line = case when new.line <> old.line then new.line else i.line end,
+        position = case when new.position <> old.position then new.position else i.position end,
+        music = case when new.music is distinct from old.music then new.music else i.music end,
+        content_type = case when new.hash is distinct from old.hash then new.content_type else i.content_type end,
+        bytes = case when new.hash is distinct from old.hash then new.bytes else i.bytes end,
+        hash = case when new.hash is distinct from old.hash then new.hash else i.hash end
       where i.event_id = v and i.source_id = new.id;
   end if;
   return null;
 end $$;
 create trigger rehearsal_intros after insert or update or delete on public.intros for each row execute function app.sync_intros();
 
+-- 還能改的分身、對應的那一張、分身自己現在要不要遮名。要刪東西時（p_item 有給）先鎖住正式活動：查到的和待會刪到的才會是同一個分身
 create function app.rehearsal_twin(p_event uuid, p_item uuid) returns jsonb
-language sql stable security definer set search_path = public, pg_temp as $$
-  select jsonb_build_object('event', x.id, 'item', coalesce(
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_org uuid := app.authorized_org();
+begin
+  if p_item is not null then perform 1 from public.events e where e.id = p_event and e.org_id = v_org for update; end if;
+  return (select jsonb_build_object('event', x.id, 'mask', coalesce(x.settings->'winner'->>'mask', '') = 'true', 'item', coalesce(
       (select s.id from public.stage_images s where s.event_id = x.id and s.source_id = p_item),
       (select i.id from public.intros i where i.event_id = x.id and i.source_id = p_item)))
-  from public.events x where x.rehearsal_of = p_event and x.org_id = app.authorized_org()
-$$;
+    from public.events x where x.rehearsal_of = p_event and x.org_id = v_org and x.status not in ('ended', 'readonly'));
+end $$;
 
 revoke all on function app.rehearsal_live(uuid), app.look_settings(jsonb), app.sync_look(), app.sync_assets(), app.sync_images(), app.sync_intros(), app.rehearsal_twin(uuid, uuid) from public, anon, authenticated;
 grant execute on function app.rehearsal_twin(uuid, uuid) to fafa_app;
