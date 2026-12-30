@@ -105,7 +105,7 @@ for (const width of [320, 375]) {
     await page.getByRole('button', { name: '儲存主色' }).click();
     await page.getByLabel('Logo（PNG、JPEG 或 WebP）').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(makePng(900, 120, () => [200, 30, 30])) });
     await expect(page.getByAltText('目前的 logo')).toBeVisible();
-    await page.getByLabel('背景圖（建議 1920×1080 的橫式圖）').setInputFiles({ name: 'bg.png', mimeType: 'image/png', buffer: Buffer.from(makePng(640, 360, (x, y) => [x % 256, y % 256, 120])) });
+    await page.getByLabel('背景圖（建議 3840×2160 或 1920×1080）').setInputFiles({ name: 'bg.png', mimeType: 'image/png', buffer: Buffer.from(makePng(640, 360, (x, y) => [x % 256, y % 256, 120])) });
     await expect(page.getByAltText('目前的背景圖')).toBeVisible();
     await page.getByTestId('look-editor').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);

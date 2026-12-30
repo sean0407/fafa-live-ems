@@ -7,10 +7,12 @@ import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, pain
 
 const THEMES = ['newspaper', 'broadcast', 'ticket', 'roundtable', 'blank'] as const;
 type Theme = (typeof THEMES)[number];
-const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱' };
+/** 畫面上標的主題：空白借用 LED 牆的排版（data-theme 是 broadcast，另外標 data-blank） */
+const mark = (t: Theme): string => (t === 'blank' ? 'broadcast' : t);
+const LABEL: Record<Theme, string> = { roundtable: '宴會廳', newspaper: '號外', broadcast: 'LED 牆', ticket: '摸彩箱', blank: '空白' };
 /** 每個主題整片的底色，與沒有自己選主色時的預設主色 */
-const GROUND: Record<Theme, string> = { roundtable: 'rgb(249, 185, 198)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)' };
-const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f' };
+const GROUND: Record<Theme, string> = { roundtable: 'rgb(249, 185, 198)', newspaper: 'rgb(242, 237, 225)', broadcast: 'rgb(13, 15, 19)', ticket: 'rgb(12, 90, 71)', blank: 'rgb(16, 29, 61)' };
+const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f', blank: '#2a5fe8' };
 /** 這台電腦關掉立體場景：舞台是平面版，用平面版自己的主色 */
 const FLAT: Record<Theme, string> = { ...BRAND, broadcast: '#ffd60a', ticket: '#0c5a47' };
 
@@ -35,7 +37,7 @@ const usedFonts = (page: Page) => page.evaluate(async () => {
   await document.fonts.ready;
   return [...document.fonts].filter((f) => f.status !== 'unloaded').map((f) => f.family.replace(/"/g, '')).sort();
 });
-const FONTS_USED: Record<Theme, string[]> = { roundtable: ['FaFa Sans'], newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: ['FaFa Sans'] };
+const FONTS_USED: Record<Theme, string[]> = { roundtable: ['FaFa Sans'], newspaper: ['FaFa Serif'], broadcast: ['FaFa Sans'], ticket: ['FaFa Sans'], blank: ['FaFa Sans'] };
 
 async function saveTheme(page: Page, theme: Theme) {
   await openAdmin(page, 'look');
@@ -45,7 +47,7 @@ async function saveTheme(page: Page, theme: Theme) {
   // 存好了：「還沒儲存」的提示消失、按鈕不能再按
   await expect(page.getByTestId('theme-unsaved')).toHaveCount(0);
   await expect(save).toBeDisabled();
-  await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', theme);
+  await expect(page.getByTestId('preview-stage')).toHaveAttribute('data-theme', mark(theme));
 }
 
 test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著換；主辦主色在四種主題都套得上、字都看得清楚', async ({ page, browser }) => {
@@ -60,7 +62,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
   // 新活動是圓桌；還沒改之前不能按儲存
   const picker = page.getByTestId('theme-picker');
   await openAdmin(page, 'look');
-  await expect(picker.getByRole('radio')).toHaveCount(4);
+  await expect(picker.getByRole('radio')).toHaveCount(THEMES.length);
   await expect(picker.getByRole('radio', { name: '宴會廳' })).toBeChecked();
   await expect(page.getByRole('button', { name: '儲存主題' })).toBeDisabled();
   await expect(page.getByLabel('色碼')).toHaveValue(BRAND.roundtable);
@@ -97,7 +99,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
     await stage.setViewportSize({ width: 1920, height: 1080 });
     await stage.reload();
     const scene = stage.getByTestId('stage-scene');
-    await expect(scene).toHaveAttribute('data-theme', theme);
+    await expect(scene).toHaveAttribute('data-theme', mark(theme));
     await expect(scene).toHaveCSS('background-color', GROUND[theme]);
     await expect(scene).toHaveAttribute('data-fonts', 'web');
     await expect(stage.getByTestId('stage-panel')).toContainText('主題測試春酒');
@@ -114,7 +116,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
     // 手機：同一個主題；不抓任何字型檔
     await phonePage.goto(link);
     await expect(phonePage.getByTestId('attendee-scene')).toBeVisible();
-    await expect(phonePage.getByTestId('attendee-page')).toHaveAttribute('data-theme', theme);
+    await expect(phonePage.getByTestId('attendee-page')).toHaveAttribute('data-theme', mark(theme));
     expect(await paintsColor(phonePage.getByTestId('attendee-page'), BRAND[theme])).toBe(true);
     const phoneWorst = await worstTextContrast(phonePage.getByTestId('attendee-page'));
     expect(phoneWorst.ratio, `${theme} 手機：${JSON.stringify(phoneWorst)}`).toBeGreaterThanOrEqual(4.5);
@@ -133,7 +135,7 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
     await openAdmin(page, 'look');
     await expect(page.getByLabel('色碼')).toHaveValue('#123e9c');
     await stage.reload();
-    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', theme);
+    await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', mark(theme));
     expect(await paintsColor(stage.getByTestId('stage-scene'), '#123e9c'), `${theme} 套主辦主色`).toBe(true);
     expect((await worstTextContrast(stage.getByTestId('stage-scene'))).ratio).toBeGreaterThanOrEqual(4.5);
   }
