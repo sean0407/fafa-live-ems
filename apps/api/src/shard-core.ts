@@ -8,7 +8,7 @@
  *   物件醒來後從已存的批次重建「答過了」清單，重啟後重送也不會存兩筆。
  * - 截止時 EventRoom 來收這一題的答案（collect），順便清掉更早的題目。
  */
-import { acceptsAnswer } from '@fafa/core';
+import { acceptsAnswer, acceptsPick } from '@fafa/core';
 
 /** 正在作答的那一題：第幾次出題、開始與截止（伺服器時間）、有幾個選項。 */
 export interface QuizWindow {
@@ -150,14 +150,14 @@ export class ShardCore {
     return this.members.set.has(attendeeId);
   }
 
-  /** 可以改的答案：等著寫的那一筆直接換掉；已經寫進去的再寫一筆，收的時候以最後一筆為準。 */
+  /** 可以改的答案：每改一次多寫一筆，收的時候以截止前的最後一筆為準。 */
   private change(w: QuizWindow, attendeeId: string, key: string, row: AnswerRow, reply: Reply): SubmitResult {
     if (w.round !== row.q || row.c >= w.n || !this.isIn(attendeeId)) return 'closed';
     this.edits.add(row.q);
-    if (!acceptsAnswer(row.at, w.end)) return 'late';
+    if (!acceptsPick(row.at, w.at, w.end)) return row.at < w.at ? 'closed' : 'late';
     this.latest.set(key, row.c);
-    const old = this.pending.find((p) => p.key === key && p.replies);
-    if (old) { old.row = row; old.replies!.push(reply); } else this.pending.push({ key, row, replies: [reply] });
+    // 每一次都留著，收的時候再挑：主持人提前截止的通知比較晚到時，太晚的那一次不能把前面有效的蓋掉
+    this.pending.push({ key, row, replies: [reply] });
     return 'queued';
   }
 
@@ -235,8 +235,9 @@ export class ShardCore {
   /**
    * EventRoom 截止時來收這一題的答案：先把還在記憶體裡的寫進去，再讀出這一題全部的答案。
    * 更早的題目已經計過分，順便清掉（儲存空間只是暫存）。
+   * end：真正的截止時間。可以改的那一種要先丟掉太晚的，再挑每個人最後一次；手機之後看到的也是真正算數的那一個。
    */
-  async collect(round: number): Promise<AnswerRow[]> {
+  async collect(round: number, end?: number): Promise<AnswerRow[]> {
     await this.ensureLoaded();
     await this.flush();
     const all = await this.deps.listBatches('ans:');
@@ -252,21 +253,29 @@ export class ShardCore {
     for (const [k, batch] of all) {
       if (roundOfKey(k) !== round) continue;
       for (const r of batch) {
+        if (r.e && end !== undefined && !acceptsAnswer(r.at, end)) continue;
         const had = seen.get(r.a);
         if (had === undefined) { seen.set(r.a, rows.length); rows.push(r); } else if (r.e && r.at >= rows[had]!.at) rows[had] = r;
       }
     }
+    if (end !== undefined && this.edits.has(round)) {
+      for (const k of [...this.choices.keys()]) if (Number(k.slice(k.lastIndexOf(':') + 1)) === round) this.choices.delete(k);
+      for (const r of rows) this.choices.set(`${r.a}:${round}`, r.c);
+    }
     return rows;
   }
 
-  /** 問答結束：答案都已經寫進資料庫，暫存的全部清掉（作答紀錄是個資，不留副本）。 */
-  async purge(): Promise<void> {
+  /** 問答結束：答案都已經寫進資料庫，暫存的清掉（作答紀錄是個資，不留副本）。
+   * upTo：只清到這一次出題為止。清的動作可能晚到，那時下一場已經開始收答案了，不能一起清掉。
+   */
+  async purge(upTo = Infinity): Promise<void> {
     await this.ensureLoaded();
     await this.flush();
     const all = await this.deps.listBatches('ans:');
-    if (all.length > 0) await this.deps.deleteBatches(all.map(([k]) => k));
-    for (const [k, v] of [...this.answered]) if (v === 'stored') { this.answered.delete(k); this.choices.delete(k); }
-    this.stored.clear();
+    const old = all.map(([k]) => k).filter((k) => roundOfKey(k) <= upTo);
+    if (old.length > 0) await this.deps.deleteBatches(old);
+    for (const [k, v] of [...this.answered]) if (v === 'stored' && Number(k.slice(k.lastIndexOf(':') + 1)) <= upTo) { this.answered.delete(k); this.choices.delete(k); }
+    for (const r of [...this.stored.keys()]) if (r <= upTo) this.stored.delete(r);
   }
 
   /**

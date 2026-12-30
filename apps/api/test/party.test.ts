@@ -76,6 +76,21 @@ describe('團康遊戲', () => {
     await expect(start(ev.id)).rejects.toThrow('fafa:event_closed');
   });
 
+  it('AC-GAM-01 彩排開始一場和正式活動關掉開關同時按：不會變成關著卻還在玩', async () => {
+    const ev = await makeEvent(['林志強'], false);
+    await api('PUT', path(ev.id), { on: true });
+    expect((await api('POST', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
+    const clone = (await admin<{ id: string }>('select id from events where rehearsal_of = $1', [ev.id]))[0]!.id;
+    await admin("update events set status = 'checkin' where id = $1", [clone]);
+    for (let i = 0; i < 4; i++) {
+      await api('PUT', path(ev.id), { on: true });
+      await Promise.allSettled([start(clone), api('PUT', path(ev.id), { on: false })]);
+      const [r] = await admin<{ on: boolean; n: string }>("select party_on as on, (select count(*) from party_games where event_id = $2 and status = 'running') as n from events where id = $1", [ev.id, clone]);
+      expect(!r!.on && Number(r!.n) > 0).toBe(false);
+      await admin("update party_games set status = 'ended' where event_id = $1", [clone]);
+    }
+  });
+
   it('AC-GAM-02 只算已經報到的人；一輪只記一次，換一個結果記不進去；結束的場次不能再記；贏家名字照順序', async () => {
     const ev = await makeEvent(['林志強', '陳美惠']);
     const elsewhere = await makeEvent(['別場的人']);

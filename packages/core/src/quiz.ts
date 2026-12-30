@@ -111,6 +111,13 @@ export function answerTime(reportedMs: number, observedMs: number, limitMs: numb
 export function acceptsAnswer(receivedAt: number, end: number): boolean {
   return receivedAt <= end + GRACE_MS;
 }
+/** 兩邊的時鐘差一點點時，提早這麼多還算數 */
+export const EARLY_MS = 500;
+/**
+ * 團康遊戲可以改的選擇還收不收：還沒開始的不收；截止之後的寬限和問答一樣（給網路慢的手機）。
+ * 寬限期內改也佔不到便宜：系統出的要等寬限過了、答案收完、主持人按下公布才產生。
+ */
+export const acceptsPick = (receivedAt: number, start: number, end: number): boolean => receivedAt >= start - EARLY_MS && acceptsAnswer(receivedAt, end);
 
 export interface Standing {
   /** 參加者編號 */

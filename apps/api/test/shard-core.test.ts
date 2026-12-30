@@ -343,6 +343,31 @@ describe('團康遊戲：倒數內可以改，以最後一次為準（AC-GAM-03�
     expect([core.isIn('p1'), core.isIn('p3')]).toEqual([true, false]);
   });
 
+  it('提前截止的通知晚到：太晚才改的那一次不算，前面有效的還在（寫好了、還沒寫都一樣）', async () => {
+    for (const flushed of [true, false]) {
+      const d = game(); const core = new ShardCore(d);
+      await send(core, 'p1', 0); if (flushed) await core.flush();
+      const early = d.clock.now + 10;
+      d.clock.now = early + 1_600; await send(core, 'p1', 1);
+      expect((await core.collect(1, early)).map((r) => r.c)).toEqual([0]);
+      expect(await core.choiceOf('p1', 1)).toBe(0);
+    }
+  });
+
+  it('還沒開始就送來的不收', async () => {
+    const d = game({ at: 5_000 }); d.clock.now = 4_000;
+    expect(await send(new ShardCore(d), 'p1', 0)).toBe('closed');
+  });
+
+  it('上一場的清理晚到：不能把下一場已經收下的答案一起清掉', async () => {
+    const d = game({ round: 2 }); const core = new ShardCore(d);
+    await core.submit('p1', 2, 1, 'a', undefined, () => {}); await core.flush();
+    await core.purge(1);
+    expect((await core.collect(2)).map((r) => r.c)).toEqual([1]);
+    await core.purge(2);
+    expect(d.store.size).toBe(0);
+  });
+
   it('超出這一輪選項數的不收', async () => {
     expect(await send(new ShardCore(game()), 'p1', 3)).toBe('closed');
   });

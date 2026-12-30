@@ -245,7 +245,7 @@ export type ServerMessage =
   | { t: 'team'; v: TeamView | null }
   /** 團康遊戲有變；null 是沒有 */
   | { t: 'party'; seq?: number; v: PartyView | null }
-  /** 重新連上時：這個人在這一輪已經選了什麼 */
+  /** 重新連上、截止時：這個人在這一輪算數的是哪一個；-1 是沒有 */
   | { t: 'you.pick'; game: string; round: number; c: number }
   /** 校時的回應：c 是手機送來的時間，s 是伺服器收到時的時間 */
   | { t: 'time'; c: number; s: number }

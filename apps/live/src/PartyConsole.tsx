@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { autoRange, choicesOf, choiceText, HANDS, NUMBER_RANGES, PARTY_DEFAULTS, PARTY_KEEPS, PARTY_KINDS, PARTY_LIMITS, PARTY_NAMES, partyMain, type PartyCommand, type PartyKind, type PartyOptions } from '@fafa/core/party';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { autoRange, choicesOf, choiceText, HANDS, NUMBER_RANGES, PARTY_DEFAULTS, PARTY_KEEPS, PARTY_KINDS, PARTY_LIMITS, PARTY_NAMES, partyCanEnd, partyMain, type PartyCommand, type PartyKind, type PartyOptions } from '@fafa/core/party';
 import { PARTY_PHASE_LABELS } from './party-labels';
 import { tableText } from '@fafa/core/seats';
 import type { PartyView } from '@fafa/protocol';
@@ -11,6 +11,7 @@ import { WorkPanel } from './Work';
 interface Board { epoch: number; status: string; on: boolean; here: number; total: number }
 type Failure = Error & { status?: number; code?: string };
 const LABEL = '遊戲（測試）';
+const AGAIN_MS = 1200;
 const WHAT: Record<PartyKind, string> = { rps: '全場跟系統猜拳，贏的留下', number: '猜系統的號碼，猜中的留下' };
 
 function useNow(active: boolean): number {
@@ -59,6 +60,17 @@ export function PartyConsole({ show: shown, eventId, online, view, skew, drawing
     return () => clearInterval(t);
   }, [online, load]);
   useEffect(() => setConfirm(false), [view?.step]);
+  // 換到下一步之後，同一個位置的按鈕先鎖一下：連點兩下的第二下不能變成「開始下一輪」或「取消倒數」
+  const [again, setAgain] = useState(false);
+  const step = view ? `${view.game}:${view.step}` : '';
+  const seen = useRef(step);
+  useLayoutEffect(() => {
+    if (seen.current === step) return;
+    seen.current = step;
+    setAgain(true);
+    const t = setTimeout(() => setAgain(false), AGAIN_MS);
+    return () => clearTimeout(t);
+  }, [step]);
 
   async function send(path: string, body: Record<string, unknown>) {
     if (!board) return;
@@ -90,7 +102,7 @@ export function PartyConsole({ show: shown, eventId, online, view, skew, drawing
   if (view && running) {
     const main = partyMain(view, { ...PARTY_DEFAULTS, keep: view.keep }, view.kind);
     const label = main?.label ?? PARTY_PHASE_LABELS[view.phase];
-    const canEnd = ['lobby', 'ready', 'closed', 'reveal'].includes(view.phase);
+    const canEnd = partyCanEnd(view, view);
     return (
       <WorkPanel show={shown} label={LABEL} testid="party-console">
         <CueSlot tab="party" testid="party-console" button="party-start" name={PARTY_NAMES[view.kind]} id={view.game} view={{ scene: 'party', party: view }} why="正在進行" onPut={() => undefined} />
@@ -103,7 +115,7 @@ export function PartyConsole({ show: shown, eventId, online, view, skew, drawing
             {view.count !== undefined && <span data-testid="party-count">已選 <strong>{view.count}</strong> 人</span>}
             {view.left !== null && <span data-testid="party-alive">還有 <strong>{view.left}</strong> 人</span>}
           </div>
-          <button className="primary next-btn" disabled={!ready || !main} onClick={() => main && command(main.cmd)} data-testid="party-main">{label}</button>
+          <button className="primary next-btn" disabled={!ready || !main || again} onClick={() => main && command(main.cmd)} data-testid="party-main">{label}</button>
           {canEnd && !confirm && <div className="row"><button disabled={!ready} onClick={() => setConfirm(true)}>提早結束</button></div>}
           {confirm && (
             <div className="warn stack">

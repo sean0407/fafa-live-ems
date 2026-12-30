@@ -57,6 +57,13 @@ describe('流程', () => {
     expect(final.phase).toBe('final');
     expect(ok(applyParty(final, 'next', final.step, 0, O)).phase).toBe('ended');
   });
+  it('已經有贏家、只差公布：不能提早結束成沒有贏家', () => {
+    const closed = toClosed(newPartyFlow(0, 3));
+    const won = ok(applyParty(closed, 'next', closed.step, 0, O, { sys: 0, dist: [0, 1, 0], kept: 1, void: false }));
+    expect(applyParty(won, 'end', won.step, 0, O)).toBe('bad_state');
+    const more = ok(applyParty(closed, 'next', closed.step, 0, O, { sys: 0, dist: [0, 2, 0], kept: 2, void: false }));
+    expect(ok(applyParty(more, 'end', more.step, 0, O)).phase).toBe('ended');
+  });
   it('全部淘汰：這一輪不算，人數不變，輪數也不加', () => {
     const c = { ...toClosed(newPartyFlow(0, 3)), left: 4, no: 3 };
     const r = ok(applyParty(c, 'next', c.step, 0, O, { sys: 0, dist: [2, 0, 2], kept: 0, void: true }));

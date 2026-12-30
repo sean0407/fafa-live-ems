@@ -90,6 +90,10 @@ const bump = (f: PartyFlow, patch: Partial<PartyFlow>): PartyFlow => {
 /** 剩下的人已經不超過設定的人數：這一場有結果了 */
 export const partyDone = (f: PartyFlow, opts: PartyOptions): boolean => f.left !== null && f.left > 0 && f.left <= opts.keep;
 
+/** 現在能不能提早結束（這一場就沒有贏家） */
+export const partyCanEnd = (f: Pick<PartyFlow, 'phase' | 'left'>, opts: Pick<PartyOptions, 'keep'>): boolean =>
+  ['lobby', 'ready', 'closed'].includes(f.phase) || (f.phase === 'reveal' && !(f.left !== null && f.left > 0 && f.left <= opts.keep));
+
 /**
  * 控台按下的指令。settled：按「系統出拳」時伺服器剛產生的結果（只有截止之後用得到，由房間物件算好帶進來）。
  * 回傳新的流程，或不做的原因。
@@ -112,7 +116,8 @@ export function applyParty(f: PartyFlow, cmd: PartyCommand, step: number, now: n
     case 'close':
       return f.phase === 'open' ? bump(f, { phase: 'closing', end: Math.min(f.end ?? now, now) }) : 'bad_state';
     case 'end':
-      return ['lobby', 'ready', 'closed', 'reveal', 'final'].includes(f.phase) ? bump(f, { phase: 'ended' }) : 'bad_state';
+      // 已經有贏家了（只差公布）：不能當作沒有這一場，先公布再結束
+      return partyCanEnd(f, opts) || f.phase === 'final' ? bump(f, { phase: 'ended' }) : 'bad_state';
   }
 }
 

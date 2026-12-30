@@ -32,7 +32,7 @@ function setup(over: object = {}) {
     if (db.fail && q.includes(db.fail)) throw new Error('連不上');
     if (db.gate && q.includes('room_gate')) throw new Error(`fafa:${db.gate}`);
     if (q.includes('party_start')) return [{ v: { game: 'g1', status: 'running', here: people.length } }];
-    if (q.includes('party_here')) return [{ v: (args[1] as string[]).filter((a) => here.has(a)) }];
+    if (q.includes('party_here')) return [{ v: ((args[1] as string[] | null) ?? [...here]).filter((a) => here.has(a)) }];
     if (q.includes('party_names')) return [{ v: { mode: 'nick', rows: (args[1] as string[]).map((a) => ({ n: `王小${a}`, k: null, t: '3' })) } }];
     return [{ v: null }];
   }) as never);
@@ -109,17 +109,24 @@ describe('團康遊戲：房間', () => {
     expect(h.shard.at(-1)!.v).not.toHaveProperty('winners');
     expect(await h.step('next')).toMatchObject({ ok: true });
     expect(h.state().party!.endSynced).toBe(true);
-    expect(h.stub.purgeAnswers).toHaveBeenCalled();
+    // 只清到這一場為止：清理晚到時，下一場的答案不能一起不見
+    expect(h.stub.purgeAnswers).toHaveBeenCalledWith(EVENT, 0, h.state().party!.flow.round);
+    // 結束之後還沒淘汰的名單不再送給分片：不然之後問答的可作答人數只算到贏家
+    expect(h.shard.at(-1)!.snap!.alive ?? null).toBeNull();
   });
 
   it('全部淘汰：這一輪不算，同一批人再來，輪數不加', async () => {
     const h = setup();
+    h.setHere(people.slice(0, 5));
     await h.room.r.partyStart(EVENT, REQ);
     await playTo(h, { p0: 0, p1: 2 });
     vi.spyOn(crypto, 'getRandomValues').mockImplementation(((b: Uint8Array) => b.fill(0)) as never);
     expect(await h.step('next')).toMatchObject({ ok: true, view: { void: true, left: null } });
-    expect(h.state().party!.alive).toBeNull();
-    await playTo(h, {});
+    // 重來的是同一批人：這時才報到的不加進來
+    expect(h.state().party!.alive).toEqual(people.slice(0, 5));
+    h.setHere(people);
+    await playTo(h, { p5: 1 });
+    expect(h.state().party!.picks).toEqual([]);
     expect(h.state().party!.flow.no).toBe(1);
   });
 
@@ -176,7 +183,7 @@ describe('團康遊戲：計算', () => {
   const rp = (flow: Partial<PartyFlow>, alive: string[] | null = null): RoomParty => ({ game: 'g', request: 'r', kind: 'rps', opts: PARTY_DEFAULTS, here: 9, alive, flow: { ...newPartyFlow(0, 3), ...flow } });
   it('收答案：每人最後一次、時間內、還沒淘汰、選項對', () => {
     const row = (a: string, c: number, at: number) => ({ a, q: 1, c, id: a, at });
-    expect(takePicks([row('a', 0, 10), row('a', 2, 20), row('b', 1, 99_999), row('c', 1, 10), row('d', 5, 10)], rp({}, ['a', 'b', 'd']), 3, 1000)).toEqual([['a', 2]]);
+    expect(takePicks([row('a', 0, 10), row('a', 2, 20), row('b', 1, 99_999), row('c', 1, 10), row('d', 5, 10)], rp({}, ['a', 'b', 'd']), 3, 0, 1000)).toEqual([['a', 2]]);
   });
   it('只有作答中與收答案時收；第二輪起帶還在的人', () => {
     expect(partyWindow(rp({ phase: 'ready' }))).toBeNull();

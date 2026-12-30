@@ -245,8 +245,8 @@ export class RoomShard extends DurableObject<Env> {
   }
 
   /** EventRoom 截止時呼叫：這一題這一片收到的全部答案。 */
-  async collect(eventId: string, shard: number, round: number): Promise<AnswerRow[]> {
-    return this.coreFor(eventId, shard).collect(round);
+  async collect(eventId: string, shard: number, round: number, end?: number): Promise<AnswerRow[]> {
+    return this.coreFor(eventId, shard).collect(round, end);
   }
 
   /** 整場活動被刪掉了（結束彩排）：切斷這一片的手機，清掉暫存的作答與狀態。 */
@@ -273,9 +273,9 @@ export class RoomShard extends DurableObject<Env> {
     return phones.length;
   }
 
-  /** EventRoom 在問答結束、答案都寫進資料庫之後呼叫：暫存的作答紀錄清掉。 */
-  async purgeAnswers(eventId: string, shard: number): Promise<void> {
-    await this.coreFor(eventId, shard).purge();
+  /** EventRoom 在問答結束、答案都寫進資料庫之後呼叫：暫存的作答紀錄清掉（到 upTo 那一次出題為止）。 */
+  async purgeAnswers(eventId: string, shard: number, upTo?: number): Promise<void> {
+    await this.coreFor(eventId, shard).purge(upTo);
   }
 
   /**
@@ -340,6 +340,17 @@ export class RoomShard extends DurableObject<Env> {
     await room.quizCount(eventId, shard, w.round, count, this.waiting(w.round), Date.now());
   }
 
+  /** 截止了：告訴每支手機真正算數的是哪一個（最後一次改可能太晚、沒算到）；c 是 -1 代表沒有。 */
+  private async tellPicks(eventId: string, shard: number, v: PartyView): Promise<void> {
+    const core = this.coreFor(eventId, shard);
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (att?.role !== 'attendee' || !att.attendeeId || !canReceive(att, Math.floor(Date.now() / 1000)) || !core.isIn(att.attendeeId)) continue;
+      const c = await core.choiceOf(att.attendeeId, v.round);
+      try { this.send(ws, { t: 'you.pick', game: v.game, round: v.round, c: c ?? -1 }); } catch { /* 手機已斷線 */ }
+    }
+  }
+
   /** EventRoom 呼叫：把廣播送給這一群手機。比手上舊的廣播不轉發。回傳這一片連著、這一題還沒作答的人數。 */
   async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<number> {
     const round = snap.quiz?.round ?? -1;
@@ -361,6 +372,7 @@ export class RoomShard extends DurableObject<Env> {
         // 斷掉的連線由平台清理
       }
     }
+    if (message.t === 'party' && message.v?.phase === 'closed') await this.tellPicks(eventId, shard, message.v).catch(() => undefined);
     return this.waiting(round);
   }
 

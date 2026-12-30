@@ -224,3 +224,43 @@ test('網路不穩：沒收到回覆會用同一個編號再送，改了就送�
   await expect(page.getByTestId('party-chosen')).toHaveText('已選石頭，還能改');
   expect(p.sent.at(-1)?.c).toBe(1);
 });
+
+test('改得太晚：回到伺服器算數的那一個；截止時照伺服器說的，不會顯示沒有選', async ({ page }) => {
+  const p = await attend(page, { first: open() }, 320);
+  await page.getByTestId('party-option').first().click();
+  await expect(page.getByTestId('party-chosen')).toHaveText('已選剪刀，還能改');
+  p.room.ack = false;
+  await page.getByTestId('party-option').nth(1).click();
+  await expect.poll(() => p.sent.at(-1)?.c).toBe(1);
+  p.say({ t: 'answer.no', id: p.sent.at(-1)!.id, why: 'late' });
+  await expect(page.getByTestId('party-chosen')).toHaveText('沒改到，還是剪刀');
+  // 又改了一次、還沒收到回覆就截止：先給畫面，再告訴它真正算數的
+  await page.getByTestId('party-option').nth(2).click();
+  p.say({ t: 'party', v: { ...open(), phase: 'closed', step: 4 } });
+  p.say({ t: 'you.pick', game: 'p1', round: 1, c: 0 });
+  await expect(page.getByTestId('attendee-party')).toContainText('你出剪刀');
+  p.say({ t: 'you.pick', game: 'p1', round: 1, c: -1 });
+  await expect(page.getByTestId('attendee-party')).toContainText('這一輪你沒有選');
+});
+
+test('一秒內改很多次：只送最後一個，不會多到被斷線', async ({ page }) => {
+  const p = await attend(page, { first: open() }, 320);
+  await page.getByTestId('party-option').first().waitFor();
+  await page.evaluate(async () => { const b = [...document.querySelectorAll<HTMLElement>('[data-testid=party-option]')]; for (let i = 0; i < 20; i++) { b[i % 3]!.click(); await new Promise((r) => setTimeout(r, 40)); } });
+  await expect(page.getByTestId('party-chosen')).toHaveText('已選石頭，還能改');
+  expect(p.sent.at(-1)?.c).toBe(1);
+  expect(p.sent.length).toBeLessThanOrEqual(5);
+});
+
+test('控台連點兩下：第二下不會變成取消倒數', async ({ page }) => {
+  await desk(page, { party: true }, 1366);
+  await page.getByTestId('work-party').click();
+  await page.getByTestId('party-start').click();
+  const main = page.getByTestId('party-main');
+  await expect(main).toHaveText('開始第 1 輪');
+  await expect(main).toBeEnabled();
+  await main.click();
+  await expect(main).toHaveText('取消倒數');
+  await expect(main).toBeDisabled();
+  await expect(main).toHaveText('提前截止', { timeout: 6000 });
+});

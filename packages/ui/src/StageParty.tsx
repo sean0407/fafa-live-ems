@@ -24,7 +24,7 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const HOW = { rps: '贏系統的人留下來', number: '猜中號碼的人留下來' } as const;
+const howOf = (v: PartyView) => (v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
 /** 大標換行時從這裡斷，不會剩一個字在下一行 */
 const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].replace('大會', '|大會').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
 
@@ -47,7 +47,7 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
             <Qr text={qr.url!} label="一起玩的活動 QR" className="welcome-qr-code" />
             <p className="welcome-qr-text">手機掃這裡一起玩</p>
           </div>
-          <div className="card-body"><p className="stage-title"><Name kind={view.kind} /></p><p className="stage-sub">{HOW[view.kind]}</p></div>
+          <div className="card-body"><p className="stage-title"><Name kind={view.kind} /></p><p className="stage-sub">{howOf(view)}</p></div>
         </div>
       </div>
     );
@@ -57,7 +57,7 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
       <div className="stage-panel quiz standby" {...panel}>
         <div className="stage-card" data-band="遊戲">
           <div className="card-stub" data-backdrop="--stub-bg"><p className="stub-word">{view.phase === 'lobby' ? '準備開始' : '遊戲結束'}</p></div>
-          <div className="card-body"><p className="stage-title"><Name kind={view.kind} /></p><p className="stage-sub">{view.phase === 'lobby' ? HOW[view.kind] : '謝謝大家一起玩！'}</p></div>
+          <div className="card-body"><p className="stage-title"><Name kind={view.kind} /></p><p className="stage-sub">{view.phase === 'lobby' ? howOf(view) : '謝謝大家一起玩！'}</p></div>
         </div>
       </div>
     );

@@ -78,6 +78,8 @@ begin
   select * into e from public.events where id = p_event;
   if e.rehearsal_of is not null then raise exception 'fafa:party_in_rehearsal'; end if;
   if e.party_on = p_on then return; end if;
+  -- 和開始一場排隊：不然彩排剛好在開始，兩邊都看不到對方，會變成關著卻還在玩
+  perform pg_advisory_xact_lock(hashtextextended('party:' || p_event::text, 0));
   -- 玩到一半不能關（彩排正在玩的也算）
   if not p_on and exists (select 1 from public.party_games g join public.events x on x.id = g.event_id
       where g.status = 'running' and (x.id = p_event or x.rehearsal_of = p_event)) then raise exception 'fafa:party_running'; end if;
@@ -106,6 +108,7 @@ declare
 begin
   if p_request is null or p_epoch is null or p_kind is null or p_options is null then raise exception 'fafa:bad_option'; end if;
   select * into e from public.events where id = p_event for update;
+  perform pg_advisory_xact_lock(hashtextextended('party:' || coalesce(e.rehearsal_of, e.id)::text, 0));
   if not app.party_is_on(p_event) then raise exception 'fafa:party_off'; end if;
   if e.status = 'draft' then raise exception 'fafa:party_not_open'; end if;
   if e.status in ('ended', 'readonly') then raise exception 'fafa:event_closed'; end if;
@@ -125,10 +128,10 @@ begin
 end $$;
 
 -- 房間物件呼叫的 ------------------------------------------------------------------
--- 這幾個人裡已經報到的：沒報到的人用連結進來作答不算
+-- 這幾個人裡已經報到的（沒給是全部）：沒報到的人用連結進來作答不算
 create function app.party_here(p_event uuid, p_ids uuid[]) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(jsonb_agg(c.attendee_id), '[]'::jsonb) from app.event_checkins(p_event) c where c.attendee_id = any(p_ids)
+  select coalesce(jsonb_agg(c.attendee_id), '[]'::jsonb) from app.event_checkins(p_event) c where p_ids is null or c.attendee_id = any(p_ids)
 $$;
 
 -- 記下一輪的結果。同一輪已經記過的不改（再送一次是同一份）

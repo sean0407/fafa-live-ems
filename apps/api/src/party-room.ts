@@ -2,7 +2,7 @@
  * 房間物件裡團康遊戲的計算（不依賴 Cloudflare，方便測試；room.ts 是外殼）：
  * 每個角色看得到什麼、哪些答案算數。規則在 packages/core 的 party.ts。
  */
-import { acceptsAnswer, COLLECT_MARGIN_MS, GRACE_MS, welcomeName } from '@fafa/core';
+import { acceptsPick, COLLECT_MARGIN_MS, GRACE_MS, welcomeName } from '@fafa/core';
 import type { PartyFlow, PartyKind, PartyOptions, PartyPick } from '@fafa/core/party';
 import type { PartyView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
@@ -17,6 +17,8 @@ export interface RoomParty {
   flow: PartyFlow;
   /** 還沒淘汰的人；null 是第一輪還沒有結果（全場都在） */
   alive: string[] | null;
+  /** 第一輪截止時已經報到的人：那一輪全部淘汰時，重來的是這一批，後來才報到的不加進來 */
+  pool?: string[];
   /** 這一輪收到、算數的答案（截止之後才有） */
   picks?: PartyPick[];
   /** 這一輪系統出的：先記下來再寫資料庫，資料庫沒回應時再按一次還是同一個，不會重抽 */
@@ -68,11 +70,11 @@ export function partyWindow(rp: RoomParty | null | undefined): QuizWindow | null
 }
 
 /** 收到的答案裡算數的：每人最後一次、時間內、選項對、還沒淘汰。 */
-export function takePicks(rows: readonly AnswerRow[], rp: Pick<RoomParty, 'alive'>, n: number, end: number): PartyPick[] {
+export function takePicks(rows: readonly AnswerRow[], rp: Pick<RoomParty, 'alive'>, n: number, start: number, end: number): PartyPick[] {
   const alive = rp.alive && new Set(rp.alive);
   const last = new Map<string, AnswerRow>();
   for (const r of rows) {
-    if (r.c < 0 || r.c >= n || !acceptsAnswer(r.at, end) || (alive && !alive.has(r.a))) continue;
+    if (r.c < 0 || r.c >= n || !acceptsPick(r.at, start, end) || (alive && !alive.has(r.a))) continue;
     const old = last.get(r.a);
     if (!old || r.at >= old.at) last.set(r.a, r);
   }

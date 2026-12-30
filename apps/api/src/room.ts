@@ -788,7 +788,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   private snapOf(state: RoomState): RoomSnapshot {
-    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), alive: state.party.alive } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}) };
+    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), /* 結束的那一場不能影響之後的問答：可作答人數會只算到贏家 */ alive: partyLive(state.party) ? state.party.alive : null } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}) };
   }
 
   /**
@@ -1176,7 +1176,7 @@ export class EventRoom extends DurableObject<Env> {
    * 向每一片收這一次出題的答案（問答與團康遊戲共用）。有分片沒回應就排好下一次再試，這次回 null；
    * 試了幾次還是沒有，就用收到的，missing 是少了幾片。
    */
-  private async gather(state: RoomState, round: number): Promise<{ c: NonNullable<EventRoom['collected']>; missing: number } | null> {
+  private async gather(state: RoomState, round: number, end?: number): Promise<{ c: NonNullable<EventRoom['collected']>; missing: number } | null> {
     if (this.collected?.round !== round) this.collected = { round, rows: new Map(), tries: 0, since: Date.now(), slowest: 0 };
     const c = this.collected;
     const got = c.rows;
@@ -1184,7 +1184,7 @@ export class EventRoom extends DurableObject<Env> {
     const ask = (state.shards ?? []).filter((i) => !got.has(i));
     const results = await Promise.allSettled(ask.map((i) => {
       const stub = this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${state.eventId}:${i}`), { locationHint: 'apac' });
-      return withTimeout(stub.collect(state.eventId, i, round), FANOUT_TIMEOUT_MS, '分片沒有回應').finally(() => { c.slowest = Math.max(c.slowest, Date.now() - asked); });
+      return withTimeout(stub.collect(state.eventId, i, round, end), FANOUT_TIMEOUT_MS, '分片沒有回應').finally(() => { c.slowest = Math.max(c.slowest, Date.now() - asked); });
     }));
     results.forEach((r, k) => { if (r.status === 'fulfilled') got.set(ask[k]!, r.value); });
     const missing = (state.shards ?? []).filter((i) => !got.has(i)).length;
@@ -1308,7 +1308,7 @@ export class EventRoom extends DurableObject<Env> {
       // 答案都已經寫進資料庫：分片暫存的作答紀錄清掉（個資不留副本；清不掉的下一場收答案時也會清）
       await Promise.allSettled((state.shards ?? []).map((i) => {
         const stub = this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${state.eventId}:${i}`), { locationHint: 'apac' });
-        return withTimeout(stub.purgeAnswers(state.eventId, i), FANOUT_TIMEOUT_MS, '分片沒有回應');
+        return withTimeout(stub.purgeAnswers(state.eventId, i, rq.flow.round), FANOUT_TIMEOUT_MS, '分片沒有回應');
       }));
     } catch (e) {
       this.logQuiz('end_failed', e);
@@ -1387,6 +1387,8 @@ export class EventRoom extends DurableObject<Env> {
         }
         // 全部淘汰的那一輪不算：留下來的還是原本那些人
         if (!round.void) rp.alive = kept;
+        else rp.alive ??= rp.pool ?? null;
+        delete rp.pool;
         delete rp.picks;
       } else {
         next = applyParty(f, cmd, step, Date.now(), rp.opts);
@@ -1430,12 +1432,14 @@ export class EventRoom extends DurableObject<Env> {
       }
       const due = partyDueAt(rp.flow);
       if (rp.flow.phase !== 'closing' || due === null || now < due) return;
-      const got = await this.gather(state, rp.flow.round);
+      const got = await this.gather(state, rp.flow.round, rp.flow.end);
       if (!got) return;
-      const picks = takePicks([...got.c.rows.values()].flat(), rp, rp.flow.n, rp.flow.end!);
+      const picks = takePicks([...got.c.rows.values()].flat(), rp, rp.flow.n, rp.flow.at!, rp.flow.end!);
       try {
         // 還沒報到的人（用連結進來、或中途被取消報到）不算
-        const here = new Set(picks.length > 0 ? await this.db<string[]>('select app.party_here($1, $2::uuid[]) as v', [state.eventId, picks.map(([a]) => a)]) : []);
+        const list = rp.alive && picks.length === 0 ? [] : await this.db<string[]>('select app.party_here($1, $2::uuid[]) as v', [state.eventId, rp.alive ? picks.map(([a]) => a) : null]);
+        const here = new Set(list);
+        if (!rp.alive) rp.pool = list;
         rp.picks = picks.filter(([a]) => here.has(a));
       } catch (e) {
         this.logQuiz('party_here_failed', e);
@@ -1461,7 +1465,7 @@ export class EventRoom extends DurableObject<Env> {
       // 分片暫存的作答清掉（個資不留副本）
       await Promise.allSettled((state.shards ?? []).map((i) => {
         const stub = this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${state.eventId}:${i}`), { locationHint: 'apac' });
-        return withTimeout(stub.purgeAnswers(state.eventId, i), FANOUT_TIMEOUT_MS, '分片沒有回應');
+        return withTimeout(stub.purgeAnswers(state.eventId, i, rp.flow.round), FANOUT_TIMEOUT_MS, '分片沒有回應');
       }));
     } catch (e) {
       this.logQuiz('party_end_failed', e);
