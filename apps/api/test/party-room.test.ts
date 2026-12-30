@@ -1,0 +1,189 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { GRACE_MS, COLLECT_MARGIN_MS } from '@fafa/core';
+import { newPartyFlow, PARTY_DEFAULTS, type PartyFlow, type PartyKind } from '@fafa/core/party';
+import type { PartyView } from '@fafa/protocol';
+import { queryOnce } from '../src/db.js';
+import { EventRoom } from '../src/room.js';
+import { partyView, partyWindow, takePicks, type RoomParty } from '../src/party-room.js';
+import type { Env } from '../src/env.js';
+
+// 房間物件跑完整場團康遊戲：不需要資料庫，也不需要 Workers 環境。
+vi.mock('cloudflare:workers', () => ({ DurableObject: class { constructor(readonly ctx: unknown, readonly env: unknown) {} } }));
+vi.mock('../src/db.js', () => ({ queryOnce: vi.fn() }));
+vi.mock('../src/errors.js', () => ({ recordError: vi.fn(async () => undefined) }));
+vi.stubGlobal('WebSocketRequestResponsePair', class {});
+
+const EVENT = '11111111-1111-4111-8111-111111111111';
+const REQ = { user: 'u1', kind: 'rps' as PartyKind, opts: PARTY_DEFAULTS, epoch: 1, request: 'r1' };
+const people = ['p0', 'p1', 'p2', 'p3', 'p4', 'p5'];
+
+type Row = { a: string; q: number; c: number; id: string; at: number; e?: 1 };
+function setup(over: object = {}) {
+  const store = new Map<string, unknown>([['state', { eventId: EVENT, seq: 5, scene: 'welcome', quizRound: 3, shards: [0], ...over }]]);
+  const sql: { q: string; args: unknown[] }[] = [];
+  const answers: { rows: Row[] } = { rows: [] };
+  const shard: { t: string; v?: PartyView; snap?: { quiz?: { round: number; only?: string[] } | null; alive?: string[] | null } }[] = [];
+  const stage: { t: string; v?: PartyView; s?: string }[] = [];
+  const consoleSent: { t: string; v?: PartyView }[] = [];
+  let here = new Set(people);
+  const db = { fail: '' as string, gate: '' };
+  vi.mocked(queryOnce).mockImplementation((async (_e: unknown, q: string, args: unknown[]) => {
+    sql.push({ q, args });
+    if (db.fail && q.includes(db.fail)) throw new Error('連不上');
+    if (db.gate && q.includes('room_gate')) throw new Error(`fafa:${db.gate}`);
+    if (q.includes('party_start')) return [{ v: { game: 'g1', status: 'running', here: people.length } }];
+    if (q.includes('party_here')) return [{ v: (args[1] as string[]).filter((a) => here.has(a)) }];
+    if (q.includes('party_names')) return [{ v: { mode: 'nick', rows: (args[1] as string[]).map((a) => ({ n: `王小${a}`, k: null, t: '3' })) } }];
+    return [{ v: null }];
+  }) as never);
+  const sock = (role: string, out: object[]) => ({ readyState: 1, send: (d: string) => { out.push(JSON.parse(d) as object); }, close: () => undefined, serializeAttachment: () => undefined, deserializeAttachment: () => ({ role, eventId: EVENT, openedAt: 0, exp: Math.floor(Date.now() / 1000) + 6000 }) });
+  const sockets = [sock('stage', stage), sock('console', consoleSent)];
+  const ctx = {
+    storage: { get: async (k: string) => structuredClone(store.get(k)), put: async (k: string, v: unknown) => { store.set(k, structuredClone(v)); }, getAlarm: async () => null, setAlarm: async () => undefined },
+    getWebSockets: () => sockets, setWebSocketAutoResponse: () => undefined, getWebSocketAutoResponseTimestamp: () => null, waitUntil: () => undefined,
+  };
+  const stub = { deliver: async (...a: unknown[]) => { const m = a.find((x) => (x as { t?: string })?.t) as never; const snap = a.find((x) => x && typeof x === 'object' && 'seq' in x && 'scene' in x) as never; shard.push({ ...(m as object), snap } as never); return null; }, collect: async () => answers.rows, purgeAnswers: vi.fn(async () => undefined), configure: async () => undefined };
+  const env = { ROOM_SHARD: { idFromName: (n: string) => n, get: () => stub } } as unknown as Env;
+  const make = () => new EventRoom(ctx as never, env);
+  const room = { r: make() };
+  const state = () => store.get('state') as { party: RoomParty | null; scene: string; quizRound: number };
+  const step = async (cmd: 'next' | 'cancel' | 'close' | 'end', epoch = 1) => room.r.partyCommand(EVENT, 'g1', cmd, state().party!.flow.step, epoch);
+  const at = async (ms: number) => { vi.setSystemTime(ms); await room.r.alarm(); };
+  return { room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
+}
+/** 從大廳走到截止；picks 是每個人選什麼 */
+async function playTo(h: ReturnType<typeof setup>, picks: Record<string, number>) {
+  expect(await h.step('next')).toMatchObject({ ok: true });
+  await h.at(h.state().party!.flow.readyUntil!);
+  const f = h.state().party!.flow;
+  expect(f.phase).toBe('open');
+  h.answers.rows = Object.entries(picks).map(([a, c]) => ({ a, q: f.round, c, id: a, at: f.at! + 100, e: 1 as const }));
+  await h.at(f.end!);
+  expect(h.state().party!.flow.phase).toBe('closing');
+  await h.at(f.end! + GRACE_MS + COLLECT_MARGIN_MS);
+  expect(h.state().party!.flow.phase).toBe('closed');
+  return f.round;
+}
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(1_800_000_000_000); return () => { vi.useRealTimers(); vi.restoreAllMocks(); }; });
+
+describe('團康遊戲：房間', () => {
+  it('開始：舞台換到遊戲、同一個請求再送一次是同一場、進行中不能再開', async () => {
+    const h = setup();
+    expect(await h.room.r.partyStart(EVENT, REQ)).toEqual({ ok: true, game: 'g1' });
+    expect(h.state().scene).toBe('party');
+    expect(await h.room.r.partyStart(EVENT, REQ)).toEqual({ ok: true, game: 'g1' });
+    expect(await h.room.r.partyStart(EVENT, { ...REQ, request: 'r2' })).toEqual({ ok: false, code: 'party_live' });
+    expect(h.sql.filter((x) => x.q.includes('party_start')).length).toBe(1);
+  });
+
+  it('問答還在進行時不能開；救場畫面不掀開', async () => {
+    const quiz = { game: 'q1', name: '暖身', questions: [], flow: { phase: 'lobby', step: 1, round: 0, idx: -1, total: 1 } };
+    expect(await setup({ quiz }).room.r.partyStart(EVENT, REQ)).toEqual({ ok: false, code: 'quiz_running' });
+    const h = setup({ scene: 'hold' });
+    await h.room.r.partyStart(EVENT, REQ);
+    expect(h.state().scene).toBe('hold');
+  });
+
+  it('一整場：只留贏的人，剩一個人就公布贏家；編號接著問答的數', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, REQ);
+    expect(await playTo(h, { p0: 0, p1: 1, p2: 2, p3: 1 })).toBe(4);
+    // 截止後、還沒按：誰都看不到系統的拳，房間裡也還沒有
+    expect(h.state().party!.drawn).toBeUndefined();
+    for (const m of [...h.stage, ...h.consoleSent, ...h.shard]) if (m.t === 'party') expect(m.v).not.toHaveProperty('sys');
+    for (const m of [...h.stage, ...h.consoleSent]) if (m.t === 'party') expect(m.v).not.toHaveProperty('dist');
+    vi.spyOn(crypto, 'getRandomValues').mockImplementation(((b: Uint8Array) => b.fill(0)) as never);
+    const r = await h.step('next');
+    expect(r).toMatchObject({ ok: true, view: { phase: 'reveal', sys: 0, left: 2, dist: [1, 2, 1] } });
+    expect(h.state().party!.alive).toEqual(['p1', 'p3']);
+    expect(h.shard.at(-1)!.snap?.alive).toEqual(['p1', 'p3']);
+    // 手機收到的沒有各選項幾人
+    expect(h.shard.at(-1)!.v).not.toHaveProperty('dist');
+    await playTo(h, { p1: 1, p3: 0, p0: 1 });
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { left: 1, dist: [1, 1, 0] } });
+    const w = await h.step('next');
+    expect(w).toMatchObject({ ok: true, view: { phase: 'final', winners: [{ n: '王小p1', t: '3' }] } });
+    // 舞台照主辦選的顯示方式（沒填暱稱就遮名），不是全名
+    expect(h.stage.at(-1)!.v?.winners?.[0]?.n).not.toBe('王小p1');
+    expect(h.shard.at(-1)!.v).not.toHaveProperty('winners');
+    expect(await h.step('next')).toMatchObject({ ok: true });
+    expect(h.state().party!.endSynced).toBe(true);
+    expect(h.stub.purgeAnswers).toHaveBeenCalled();
+  });
+
+  it('全部淘汰：這一輪不算，同一批人再來，輪數不加', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, REQ);
+    await playTo(h, { p0: 0, p1: 2 });
+    vi.spyOn(crypto, 'getRandomValues').mockImplementation(((b: Uint8Array) => b.fill(0)) as never);
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { void: true, left: null } });
+    expect(h.state().party!.alive).toBeNull();
+    await playTo(h, {});
+    expect(h.state().party!.flow.no).toBe(1);
+  });
+
+  it('沒報到的人不算；讀不到報到名單就等一下再收，不會把大家都算淘汰', async () => {
+    const h = setup();
+    h.setHere(['p1']);
+    await h.room.r.partyStart(EVENT, REQ);
+    await h.step('next'); await h.at(h.state().party!.flow.readyUntil!);
+    const f = h.state().party!.flow;
+    h.answers.rows = ['p0', 'p1'].map((a) => ({ a, q: f.round, c: 1, id: a, at: f.at! + 1 }));
+    h.db.fail = 'party_here';
+    await h.at(f.end!); await h.at(f.end! + 60_000);
+    expect(h.state().party!.flow.phase).toBe('closing');
+    h.db.fail = '';
+    await h.at(f.end! + 61_000);
+    expect(h.state().party!.picks).toEqual([['p1', 1]]);
+  });
+
+  it('按了系統出拳但資料庫沒回應：再按一次（就算房間重開過）還是同一個結果，不會重抽', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, REQ);
+    await playTo(h, { p0: 0, p1: 1, p2: 2 });
+    h.db.fail = 'party_round';
+    await expect(h.step('next')).rejects.toThrow();
+    const drawn = h.state().party!.drawn!.sys;
+    // 還沒公布的結果不能從任何地方看到
+    expect(partyView(h.state().party!, 'console')).not.toHaveProperty('sys');
+    h.db.fail = '';
+    h.room.r = h.make();
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { sys: drawn } });
+  });
+
+  it('被別台接手：不出拳、不前進；舊的步驟編號不做', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, REQ);
+    expect(await h.room.r.partyCommand(EVENT, 'g1', 'next', 99, 1)).toMatchObject({ ok: false, error: 'stale' });
+    await playTo(h, { p0: 0 });
+    h.db.gate = 'control_lost';
+    expect(await h.step('next')).toMatchObject({ ok: false, error: 'control_lost' });
+    expect(h.state().party!.drawn).toBeUndefined();
+    expect(h.state().party!.flow.phase).toBe('closed');
+  });
+
+  it('結束很久之後：名字與編號從房間清掉', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, REQ);
+    await h.step('end');
+    await h.at(Date.now() + 13 * 3600_000);
+    expect(h.state().party).toBeNull();
+  });
+});
+
+describe('團康遊戲：計算', () => {
+  const rp = (flow: Partial<PartyFlow>, alive: string[] | null = null): RoomParty => ({ game: 'g', request: 'r', kind: 'rps', opts: PARTY_DEFAULTS, here: 9, alive, flow: { ...newPartyFlow(0, 3), ...flow } });
+  it('收答案：每人最後一次、時間內、還沒淘汰、選項對', () => {
+    const row = (a: string, c: number, at: number) => ({ a, q: 1, c, id: a, at });
+    expect(takePicks([row('a', 0, 10), row('a', 2, 20), row('b', 1, 99_999), row('c', 1, 10), row('d', 5, 10)], rp({}, ['a', 'b', 'd']), 3, 1000)).toEqual([['a', 2]]);
+  });
+  it('只有作答中與收答案時收；第二輪起帶還在的人', () => {
+    expect(partyWindow(rp({ phase: 'ready' }))).toBeNull();
+    expect(partyWindow(rp({ phase: 'open', at: 1, end: 2 }, ['a']))).toMatchObject({ edit: true, only: ['a'] });
+  });
+  it('主辦選了不顯示姓名：舞台的贏家也遮起來', () => {
+    const v = partyView({ ...rp({ phase: 'final' }), winners: [{ n: '王小明', k: '阿明', t: null }], mode: 'off' }, 'stage');
+    expect(v.winners).toEqual([{ n: '王○明', t: null }]);
+  });
+});

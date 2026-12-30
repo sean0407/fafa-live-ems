@@ -1,0 +1,156 @@
+// 團康遊戲的規則（AC-GAM-01～04）。伺服器（房間物件）、控台、舞台、手機都用這一份。
+// 這一份是「一輪一輪淘汰」的兩個遊戲：全員猜拳大會、終極密碼。
+//
+// 公平：系統的拳（號碼）在大家的答案都收完、主持人按下一步之後才產生，由伺服器產生，任何指令都不能帶結果進來。
+
+export const PARTY_KINDS = ['rps', 'number'] as const;
+export type PartyKind = (typeof PARTY_KINDS)[number];
+export const isPartyKind = (v: unknown): v is PartyKind => (PARTY_KINDS as readonly unknown[]).includes(v);
+export const PARTY_NAMES: Record<PartyKind, string> = { rps: '全員猜拳大會', number: '終極密碼' };
+
+/** 猜拳：0 剪刀、1 石頭、2 布。後一個贏前一個（石頭贏剪刀、布贏石頭、剪刀贏布）。 */
+export const HANDS = ['剪刀', '石頭', '布'] as const;
+/** 我出 mine、系統出 sys：1 贏、0 平手、-1 輸 */
+export const rpsResult = (mine: number, sys: number): 1 | 0 | -1 => (mine === sys ? 0 : (sys + 1) % 3 === mine ? 1 : -1);
+
+/** 每輪作答秒數 */
+export const PARTY_LIMITS = [5, 10, 15, 20] as const;
+/** 剩到幾個人就結束 */
+export const PARTY_KEEPS = [1, 2, 3] as const;
+/** 終極密碼的範圍：1 到幾（0 是依剩下的人數自動） */
+export const NUMBER_RANGES = [0, 2, 3, 5, 6, 8, 10] as const;
+export const PARTY_READY_MS = 3_000;
+
+export interface PartyOptions {
+  limit: number;
+  keep: number;
+  /** 猜拳：平手留下（預設平手也坐下） */
+  tie: boolean;
+  /** 終極密碼：1 到幾；0 是自動 */
+  range: number;
+}
+export const PARTY_DEFAULTS: PartyOptions = { limit: 10, keep: 1, tie: false, range: 0 };
+
+/** 控台送來的設定：不認得的一律不收（不默默改成預設）。 */
+export function toPartyOptions(raw: unknown): PartyOptions | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = { ...PARTY_DEFAULTS, ...(raw as Record<string, unknown>) } as Record<string, unknown>;
+  const has = (list: readonly number[], v: unknown) => list.includes(v as number);
+  if (!has(PARTY_LIMITS, r.limit) || !has(PARTY_KEEPS, r.keep) || !has(NUMBER_RANGES, r.range) || typeof r.tie !== 'boolean') return null;
+  return { limit: r.limit as number, keep: r.keep as number, tie: r.tie, range: r.range as number };
+}
+
+/** 自動的號碼範圍：人少時縮小，不會連續好幾輪沒人猜中。 */
+export const autoRange = (people: number): number => (people >= 200 ? 10 : people >= 100 ? 8 : people >= 40 ? 6 : people >= 20 ? 5 : people >= 6 ? 3 : 2);
+/** 這一輪有幾個選項 */
+export const choicesOf = (kind: PartyKind, opts: PartyOptions, people: number): number => (kind === 'rps' ? HANDS.length : opts.range || autoRange(people));
+
+/** 大廳 → 預備 → 作答中 → 收答案 → 截止 → 公布 →（下一輪）… → 贏家 → 結束。計時的那幾步自己走，其他都要主持人按。 */
+export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'reveal' | 'final' | 'ended';
+export const PARTY_COMMANDS = ['next', 'cancel', 'close', 'end'] as const;
+export type PartyCommand = (typeof PARTY_COMMANDS)[number];
+
+export interface PartyFlow {
+  phase: PartyPhase;
+  /** 每變一次加一；控台的指令要帶著它看到的編號，連點兩下只算一次 */
+  step: number;
+  /** 這個房間第幾次出題（和問答共用，答案靠它對應） */
+  round: number;
+  /** 第幾輪（給人看的）；全部淘汰、那一輪不算時不加 */
+  no: number;
+  /** 這一輪有幾個選項 */
+  n: number;
+  /** 還有幾個人；第一輪收完之前不知道 */
+  left: number | null;
+  readyUntil?: number;
+  at?: number;
+  end?: number;
+  back?: 'lobby' | 'reveal';
+  /** 上一次公布的結果 */
+  last?: PartyRound;
+}
+/** 一輪的結果：sys 系統出的、dist 各選項幾個人、kept 留下幾個、void 全部淘汰所以不算 */
+export interface PartyRound { sys: number; dist: number[]; kept: number; void: boolean }
+
+export const newPartyFlow = (round: number, n: number): PartyFlow => ({ phase: 'lobby', step: 1, round, no: 0, n, left: null });
+
+const bump = (f: PartyFlow, patch: Partial<PartyFlow>): PartyFlow => {
+  const next: PartyFlow = { ...f, ...patch, step: f.step + 1 };
+  if (next.phase !== 'ready') { delete next.readyUntil; delete next.back; }
+  if (!['open', 'closing', 'closed'].includes(next.phase)) { delete next.at; delete next.end; }
+  return next;
+};
+
+/** 剩下的人已經不超過設定的人數：這一場有結果了 */
+export const partyDone = (f: PartyFlow, opts: PartyOptions): boolean => f.left !== null && f.left > 0 && f.left <= opts.keep;
+
+/**
+ * 控台按下的指令。settled：按「系統出拳」時伺服器剛產生的結果（只有截止之後用得到，由房間物件算好帶進來）。
+ * 回傳新的流程，或不做的原因。
+ */
+export function applyParty(f: PartyFlow, cmd: PartyCommand, step: number, now: number, opts: PartyOptions, settled?: PartyRound): PartyFlow | 'stale' | 'bad_state' {
+  if (step !== f.step) return 'stale';
+  switch (cmd) {
+    case 'next':
+      if (f.phase === 'lobby') return bump(f, { phase: 'ready', readyUntil: now + PARTY_READY_MS, back: 'lobby' });
+      if (f.phase === 'closed') {
+        if (!settled) return 'bad_state';
+        // 全部淘汰：這一輪不算，同一批人重來，人數維持原本的
+        return bump(f, { phase: 'reveal', last: settled, ...(settled.void ? {} : { left: settled.kept }) });
+      }
+      if (f.phase === 'reveal') return partyDone(f, opts) ? bump(f, { phase: 'final' }) : bump(f, { phase: 'ready', readyUntil: now + PARTY_READY_MS, back: 'reveal' });
+      if (f.phase === 'final') return bump(f, { phase: 'ended' });
+      return 'bad_state';
+    case 'cancel':
+      return f.phase === 'ready' && f.back ? bump(f, { phase: f.back }) : 'bad_state';
+    case 'close':
+      return f.phase === 'open' ? bump(f, { phase: 'closing', end: Math.min(f.end ?? now, now) }) : 'bad_state';
+    case 'end':
+      return ['lobby', 'ready', 'closed', 'reveal', 'final'].includes(f.phase) ? bump(f, { phase: 'ended' }) : 'bad_state';
+  }
+}
+
+/** 計時到了自己走的下一步；還沒到是 null。people：這一輪開始時有幾個人（算號碼範圍）。 */
+export function tickParty(f: PartyFlow, now: number, kind: PartyKind, opts: PartyOptions, people: number, delay: number): PartyFlow | null {
+  if (f.phase === 'ready' && now >= f.readyUntil!) {
+    const at = Math.max(now, f.readyUntil!) + delay;
+    // 上一輪不算（全部淘汰）時輪數不加
+    return bump(f, { phase: 'open', round: f.round + 1, no: f.last?.void ? f.no : f.no + 1, n: choicesOf(kind, opts, f.left ?? people), at, end: at + opts.limit * 1000 });
+  }
+  if (f.phase === 'open' && now >= f.end!) return bump(f, { phase: 'closing' });
+  return null;
+}
+/** 答案收完了 */
+export const closeParty = (f: PartyFlow): PartyFlow => bump(f, { phase: 'closed' });
+
+/** 一個人這一輪的選擇 */
+export type PartyPick = readonly [attendee: string, choice: number];
+/** 這個選擇留不留得下來 */
+export const survives = (kind: PartyKind, choice: number, sys: number, opts: PartyOptions): boolean => {
+  if (kind === 'number') return choice === sys;
+  const r = rpsResult(choice, sys);
+  return r === 1 || (r === 0 && opts.tie);
+};
+/** 系統出了 sys：這一輪的結果與留下來的人。沒有作答的人不在 picks 裡，等於淘汰。 */
+export function settleRound(kind: PartyKind, opts: PartyOptions, n: number, picks: readonly PartyPick[], sys: number): { round: PartyRound; kept: string[] } {
+  const dist = Array.from({ length: n }, () => 0);
+  for (const [, c] of picks) dist[c] = (dist[c] ?? 0) + 1;
+  const kept = picks.filter(([, c]) => survives(kind, c, sys, opts)).map(([a]) => a);
+  return { round: { sys, dist, kept: kept.length, void: kept.length === 0 }, kept };
+}
+/** 選項在畫面上的字 */
+export const choiceText = (kind: PartyKind, c: number): string => (kind === 'rps' ? HANDS[c] ?? '' : String(c + 1));
+
+/** 控台那一顆大按鈕現在是什麼；null 是等計時，按不了。 */
+export function partyMain(f: MainState, opts: PartyOptions, kind: PartyKind): { cmd: PartyCommand; label: string } | null {
+  switch (f.phase) {
+    case 'lobby': return { cmd: 'next', label: '開始第 1 輪' };
+    case 'ready': return { cmd: 'cancel', label: '取消倒數' };
+    case 'open': return { cmd: 'close', label: '提前截止' };
+    case 'closed': return { cmd: 'next', label: kind === 'rps' ? '系統出拳' : '公布號碼' };
+    case 'reveal': return f.left !== null && f.left > 0 && f.left <= opts.keep ? { cmd: 'next', label: '公布贏家' } : { cmd: 'next', label: f.void ? '同一批人再來一次' : `開始第 ${f.no + 1} 輪` };
+    case 'final': return { cmd: 'next', label: '結束這一場' };
+    default: return null;
+  }
+}
+type MainState = { phase: PartyPhase; no: number; left: number | null; void?: boolean | undefined };

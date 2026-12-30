@@ -15,7 +15,7 @@ import {
   type RateWindow,
 } from './room-rules.js';
 import { ShardCore, withTimeout, type AnswerRow } from './shard-core.js';
-import type { QuizResult, QuizView } from '@fafa/protocol';
+import type { PartyView, QuizResult, QuizView } from '@fafa/protocol';
 
 /** 答案先在記憶體累積，每隔這段時間成批寫進儲存空間，寫完才回覆手機（design.md 5.2、5.6）。 */
 export const ANSWER_FLUSH_MS = 250;
@@ -159,10 +159,14 @@ export class RoomShard extends DurableObject<Env> {
       this.rememberQuiz();
       if (first) this.connectionsChanged(eventId, shard);
       const view = (snap.view as QuizView | null | undefined) ?? null;
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.offline ? { offline: {} } : {}), ...(snap.open ? { open: true } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.party ? { party: this.partyFor(snap.party, token.a) } : {}), ...(snap.offline ? { offline: {} } : {}), ...(snap.open ? { open: true } : {}) });
       // 重新連上（重新整理、鎖屏回來、換手機）：補上自己在這一題選了什麼，與最後一題的結果和分數
       if (first && view) await this.catchUp(ws, eventId, shard, token.a, view)
         .catch((e: unknown) => console.error(JSON.stringify({ at: 'quiz_catch_up_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })));
+      if (first && snap.party && ['open', 'closing', 'closed', 'reveal'].includes(snap.party.phase)) {
+        const c = await this.coreFor(eventId, shard).choiceOf(token.a, snap.party.round).catch(() => null);
+        if (c !== null) this.send(ws, { t: 'you.pick', game: snap.party.game, round: snap.party.round, c });
+      }
       await this.ensureAlarm(Date.now() + SWEEP_INTERVAL_MS);
       return;
     }
@@ -201,6 +205,11 @@ export class RoomShard extends DurableObject<Env> {
     }
     // 參加者不能下控台指令
     this.fail(ws, 'forbidden');
+  }
+
+  /** 給這個人看的遊戲：加上他淘汰了沒 */
+  private partyFor(v: PartyView, attendeeId: string): PartyView {
+    return { ...v, in: this.core?.isIn(attendeeId) ?? true };
   }
 
   private async catchUp(ws: WebSocket, eventId: string, shard: number, attendeeId: string, view: QuizView): Promise<void> {
@@ -347,7 +356,7 @@ export class RoomShard extends DurableObject<Env> {
         continue;
       }
       try {
-        ws.send(data);
+        ws.send(message.t === 'party' && message.v && att.attendeeId ? JSON.stringify({ ...message, v: this.partyFor(message.v, att.attendeeId) }) : data);
       } catch {
         // 斷掉的連線由平台清理
       }

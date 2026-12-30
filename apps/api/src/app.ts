@@ -16,7 +16,7 @@ import {
 } from '@fafa/core';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageBoard } from '@fafa/protocol';
 import type { GameQuestion } from './quiz-room.js';
-import type { QuizCommandResult, QuizEditResult, QuizQuestions, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
+import type { PartyCommandResult, QuizCommandResult, QuizEditResult, QuizQuestions, QuizShowResult, QuizStartResult, TeamCommandResult } from './room.js';
 import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
@@ -37,6 +37,7 @@ import { indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from 
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { toFlow } from '@fafa/core/flow';
+import { isPartyKind, PARTY_COMMANDS, toPartyOptions, type PartyCommand, type PartyKind } from '@fafa/core/party';
 import { guestSeats, seatGaps, toSeatMap, type SeatLabel } from '@fafa/core/seats';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
@@ -603,9 +604,9 @@ app.post('/api/live/:eventId/stage/images', async (c) => {
   const eventId = c.req.param('eventId');
   const who = await stageReader(c);
   if (who instanceof Response) return who;
-  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null; music: unknown; seats: unknown }>(c.env, 'select app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros, app.live_music($1, $2, $3) as music, app.seats_shown($1) as seats', [eventId, who.user, who.pairing]);
+  const [row] = await queryOnce<{ v: StageImageRow[] | null; intros: IntroRow[] | null; music: unknown; seats: unknown; party: boolean }>(c.env, 'select app.party_is_on($1) as party, app.live_stage_images($1, $2, $3) as v, app.live_intros($1, $2, $3) as intros, app.live_music($1, $2, $3) as music, app.seats_shown($1) as seats', [eventId, who.user, who.pairing]);
   if (!row?.v || !row.intros) return err('請重新登入。', 401);
-  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros), music: toMusicSettings(row.music), seats: toSeatMap(row.seats) }));
+  return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros), music: toMusicSettings(row.music), seats: toSeatMap(row.seats), ...(row.party ? { party: true } : {}) }));
 });
 
 /** 公司字型（AC-CUS-04）：控台與舞台用連線憑證讀，不在公開網址。 */
@@ -1180,6 +1181,51 @@ async function roomCall<T>(c: Context<{ Bindings: Env; Variables: Vars }>, event
   return Promise.race([fn(stub), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('房間沒有回應')), ms))]);
 }
 const roomDown = () => Response.json({ error: '現場的連線暫時沒有回應，請再按一次。', code: 'room_unavailable' }, { status: 503 });
+
+/** 控台的遊戲面板：主控權編號、報到人數（AC-GAM-02） */
+app.post('/api/live/:eventId/party/board', async (c) => {
+  const user = await consoleUser(c);
+  if (user instanceof Response) return user;
+  const v = await liveCall<{ epoch: number; status: string; on: boolean; here: number; total: number }>(c, 'select app.live_party($1, $2) as v', [c.req.param('eventId'), user]);
+  return v instanceof Response ? v : noStore(c.json(v));
+});
+/** 開始一場遊戲。只收「哪一個遊戲、怎麼玩」，沒有任何欄位能指定結果或指定誰（AC-GAM-03、04） */
+app.post('/api/live/:eventId/party/start', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const body = await jsonBody(c, 1024);
+  const opts = toPartyOptions(body.options);
+  if (!isPartyKind(body.kind) || !opts || typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  if (body.epoch !== held.epoch) return controlLost();
+  const eventId = c.req.param('eventId');
+  let r: QuizStartResult;
+  try {
+    r = (await roomCall(c, eventId, (room) => room.partyStart(eventId, { user: held.user, kind: body.kind as PartyKind, opts, epoch: held.epoch, request: body.request as string }) as Promise<QuizStartResult>, 9000)) as QuizStartResult;
+  } catch { return roomDown(); }
+  if (r.ok) return noStore(c.json({ game: r.game }));
+  const e = RULE_ERRORS[r.code];
+  if (!e || e[1] === 403) return e ? err('請重新登入。', 401) : err(RULE_ERRORS.party_state![0], 409, 'party_state');
+  return err(e[0], e[1], r.code);
+});
+/** 遊戲的指令：下一步、取消倒數、提前截止、結束。step 是控台看到的編號（連點兩下只算一次） */
+app.post('/api/live/:eventId/party/command', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const eventId = c.req.param('eventId');
+  const body = await jsonBody(c, 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game)) return err(RULE_ERRORS.party_not_found![0], 404, 'party_not_found');
+  if (!(PARTY_COMMANDS as readonly unknown[]).includes(body.cmd) || !INT4(body.step) || !INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  if (body.epoch !== held.epoch) return controlLost();
+  let r: PartyCommandResult;
+  try {
+    r = (await roomCall(c, eventId, (room) => room.partyCommand(eventId, body.game as string, body.cmd as PartyCommand, body.step as number, held.epoch) as Promise<PartyCommandResult>, 9000)) as PartyCommandResult;
+  } catch { return roomDown(); }
+  if (r.ok) return noStore(c.json({ view: r.view }));
+  if (r.error === 'no_game') return err(RULE_ERRORS.party_not_found![0], 404, 'party_not_found');
+  if (r.error === 'control_lost' || r.error === 'event_offline') return err(RULE_ERRORS[r.error]![0], 409, r.error);
+  const code = r.error === 'stale' ? 'party_stale' : 'party_state';
+  return noStore(c.json({ error: RULE_ERRORS[code]![0], code, view: r.view }, 409));
+});
 
 /** 控台的問答面板：這場活動的題庫（只有名稱與題數，不含答案）。 */
 app.post('/api/live/:eventId/quiz/board', async (c) => {
@@ -2670,6 +2716,27 @@ orgScoped.put('/events/:id/seats', async (c) => {
   // 舞台與控台換成新的圖；剛報到的人也照新的設定重給
   if (out) { imagesChanged(c, id); checkinChanged(c, id); }
   return out ? noStore(c.json(out)) : err(RULE_ERRORS.seats_missing![0], 409, 'seats_missing');
+});
+
+/** 團康遊戲的開關（AC-GAM-01） */
+orgScoped.get('/events/:id/party', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { on: boolean; locked: boolean } }>('select app.party_get($1) as v', [id]));
+  return noStore(c.json(row!.v));
+});
+orgScoped.put('/events/:id/party', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c, 1024);
+  if (typeof body.on !== 'boolean') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.party_set($1, $2)', [id, body.on]);
+    return q<{ v: { on: boolean; locked: boolean } }>('select app.party_get($1) as v', [id]);
+  });
+  // 開著的控台重讀一次，分頁跟著出現或收起
+  imagesChanged(c, id);
+  return noStore(c.json(row!.v));
 });
 
 /** 節目流程表（AC-CON-19）：流程與可以排進去的節目 */

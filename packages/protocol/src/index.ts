@@ -8,7 +8,7 @@ import { isSfx, isTrackId, toMusicState, toOwnSongs, type MusicState, type OwnSo
 export const PROTOCOL_VERSION = 1;
 
 /** image：自訂圖片（主辦在後台上傳的全螢幕圖片）、intro：出場頁（AC-ENT-01），是哪一張、哪一頁另外帶在 i。hold：救場畫面（AC-RES-01）。 */
-export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'intro', 'blackout', 'hold'] as const;
+export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'intro', 'party', 'blackout', 'hold'] as const;
 export type Scene = (typeof SCENES)[number];
 
 export function isScene(v: unknown): v is Scene {
@@ -185,6 +185,38 @@ export interface TeamView {
   gained?: number[];
   correct?: number[];
 }
+/** 團康遊戲的階段（流程見 packages/core 的 party.ts）。 */
+export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'reveal' | 'final' | 'ended';
+/**
+ * 一場團康遊戲現在的樣子。系統出的（sys）、各選項幾個人（dist）公布之後才有，控台也一樣。
+ * n 是有幾個選項；left 是還剩幾個人（第一輪有結果之前是 null）；no 是第幾輪；void 是全部淘汰、這一輪不算。
+ */
+export interface PartyView {
+  game: string;
+  kind: 'rps' | 'number';
+  step: number;
+  phase: PartyPhase;
+  round: number;
+  no: number;
+  n: number;
+  keep: number;
+  tie: boolean;
+  left: number | null;
+  readyUntil?: number;
+  at?: number;
+  end?: number;
+  sys?: number;
+  void?: boolean;
+  /** 只給控台與舞台 */
+  dist?: number[];
+  count?: number;
+  phones?: number;
+  winners?: { n: string; t: string | null }[];
+  /** 只給控台：這一輪有幾片沒收到答案 */
+  missing?: number;
+  /** 只給手機：這個人還沒淘汰（最後就是贏家） */
+  in?: boolean;
+}
 /** 這一題這個人的結果：ok 是 null 表示沒作答。r 是目前名次（還沒有分數是 null）。 */
 export interface QuizResult { game: string; idx: number; ok: boolean | null; p: number; s: number; r: number | null; voided: boolean }
 
@@ -202,7 +234,7 @@ export type ServerMessage =
   | { t: 'sfx'; k: SfxId }
   /** 每一台連著的舞台現在在放什麼（只給控台）；null 是連著但還沒回報 */
   | { t: 'stages'; v: (StageShown | null)[] }
-  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 還沒有人開場：舞台顯示準備用的設定（只給舞台） */ idle?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null }
+  | { t: 'welcome'; now: number; seq: number; scene: Scene; /** 這個房間收舞台的 shown（只給舞台） */ report?: true; /** 還沒有人開場：舞台顯示準備用的設定（只給舞台） */ idle?: true; /** 同 stages 訊息（只給控台） */ stages?: (StageShown | null)[]; /** 控台：同 songs 訊息。舞台：空的，表示這個房間收 songs */ songs?: OwnSong[]; /** 已經開放報到（只給手機；沒有就是不知道，照手機自己問到的） */ open?: true; /** 場景是自訂圖片時是哪一張（只給控台與舞台） */ i?: string; /** 現場現在是離線進行（沒有就是線上） */ offline?: OfflineInfo; /** 最後放過的是哪一頁出場、什麼時候（只給控台：換一台電腦接手也接得下去） */ intro?: IntroLast; /** 背景音樂現在的狀態（只給控台與舞台；沒有就是舊版的房間，不收音樂的訊息） */ music?: MusicState; you?: { name: string; table: string | null }; checkin?: CheckinFeed; draw?: DrawView | null; drawLast?: number; quiz?: QuizView | null; team?: TeamView | null; party?: PartyView | null }
   /** 問答有變（每個角色收到自己能看的那一份）；null 是沒有在進行的問答 */
   | { t: 'quiz'; seq?: number; v: QuizView | null }
   /** 這一題自己的結果（只給本人的手機，公布答案時送；重新連上時也補送最後一題的結果） */
@@ -211,6 +243,10 @@ export type ServerMessage =
   | { t: 'you.answer'; game: string; round: number; c: number }
   /** 舞台模式問答有變（只給控台與舞台）；null 是沒有 */
   | { t: 'team'; v: TeamView | null }
+  /** 團康遊戲有變；null 是沒有 */
+  | { t: 'party'; seq?: number; v: PartyView | null }
+  /** 重新連上時：這個人在這一輪已經選了什麼 */
+  | { t: 'you.pick'; game: string; round: number; c: number }
   /** 校時的回應：c 是手機送來的時間，s 是伺服器收到時的時間 */
   | { t: 'time'; c: number; s: number }
   /** 這個答案不收：late 是超過截止加寬限，closed 是這一題已經不在作答中 */
@@ -292,7 +328,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   if (
     o.t === 'answer' &&
     Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 &&
-    Number.isInteger(o.c) && (o.c as number) >= 0 && (o.c as number) < 8 &&
+    Number.isInteger(o.c) && (o.c as number) >= 0 && (o.c as number) < 16 &&
     typeof o.id === 'string' && o.id.length > 0 && o.id.length <= 40 &&
     (o.ms === undefined || (typeof o.ms === 'number' && Number.isFinite(o.ms) && o.ms >= 0 && o.ms <= 600_000))
   ) {

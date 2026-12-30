@@ -16,12 +16,18 @@ export interface QuizWindow {
   at: number;
   end: number;
   n: number;
+  /** 團康遊戲：倒數內可以改，以最後一次為準 */
+  edit?: true;
+  /** 團康遊戲第二輪起：只收這些人的 */
+  only?: string[];
 }
 
 export interface Snapshot {
   seq: number;
   scene: string;
   quiz?: QuizWindow | null;
+  /** 團康遊戲還沒淘汰的人；null 或沒有是大家都在 */
+  alive?: string[] | null;
   offline?: boolean;
 }
 
@@ -37,6 +43,8 @@ export interface AnswerRow {
   at: number;
   /** 手機量到的作答時間 */
   ms?: number;
+  /** 可以改的那一種：同一人好幾筆，以最後一筆為準 */
+  e?: 1;
 }
 
 export interface ShardDeps {
@@ -56,6 +64,8 @@ export const JOIN_TIMEOUT_MS = 5_000;
 export const FLUSH_ATTEMPTS = 3;
 
 type Reply = (ok: boolean) => void;
+/** 等著寫的一筆；replies 只有可以改的那一種有（其他的等在 answered 裡） */
+interface Item { row: AnswerRow; key: string; replies?: Reply[] }
 export type SubmitResult = 'queued' | 'duplicate' | 'late' | 'closed';
 
 const batchKey = (round: number, now: number) => `ans:${round}:${now}:${Math.random().toString(36).slice(2, 10)}`;
@@ -71,7 +81,13 @@ export class ShardCore {
   private readonly stored = new Map<number, number>();
   /** `${參加者}:${第幾次出題}` → 選了哪個選項（手機重新連上時告訴它自己選了什麼） */
   private readonly choices = new Map<string, number>();
-  private pending: { row: AnswerRow; key: string }[] = [];
+  private pending: Item[] = [];
+  /** 哪幾次出題是可以改的（截止之後才送到的更改不能回「已收到」） */
+  private readonly edits = new Set<number>();
+  /** 可以改的那一種：這個人最後送來、還沒確定寫好的選擇。改來改去時，要等最後那一次寫好才能回「已收到」 */
+  private readonly latest = new Map<string, number>();
+  /** 還沒淘汰的人（同一份名單只轉一次） */
+  private members: { list: string[]; set: Set<string> } | null = null;
   private flushing: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: ShardDeps) {}
@@ -103,7 +119,10 @@ export class ShardCore {
     // 先拿到作答時段，再去重：去重檢查到登記之間不能有 await，不然同一人同時送兩次會兩筆都進來
     const snap = await this.current();
     const key = `${attendeeId}:${q}`;
-    const seen = this.answered.get(key);
+    const w = snap.quiz;
+    const seen = (w?.edit || this.edits.has(q)) && (this.latest.get(key) ?? this.choices.get(key)) !== c ? undefined : this.answered.get(key);
+    // 同一個選擇還在等著寫：一起等（latest 有值就是還沒寫好）
+    if (w?.edit && this.latest.has(key)) return this.change(w, attendeeId, key, { a: attendeeId, q, c, id, at: this.deps.now(), e: 1 }, reply);
     // 已經收過的：照樣回「已收到」（手機重連後重送，不能因為已經截止就讓它以為沒送到）
     if (seen === 'stored') {
       reply(true);
@@ -113,13 +132,32 @@ export class ShardCore {
       seen.push(reply);
       return 'duplicate';
     }
-    const w = snap.quiz;
+    if (w?.edit) return this.change(w, attendeeId, key, { a: attendeeId, q, c, id, at: this.deps.now(), e: 1 }, reply);
     if (!w || w.round !== q || c >= w.n) return 'closed';
     const now = this.deps.now();
     if (!acceptsAnswer(now, w.end)) return 'late';
     this.answered.set(key, [reply]);
     this.choices.set(key, c);
     this.pending.push({ key, row: { a: attendeeId, q, c, id, at: now, ...(ms === undefined ? {} : { ms }) } });
+    return 'queued';
+  }
+
+  /** 這個人還沒淘汰 */
+  isIn(attendeeId: string): boolean {
+    const list = this.snapshot?.alive;
+    if (!list) return true;
+    if (this.members?.list !== list) this.members = { list, set: new Set(list) };
+    return this.members.set.has(attendeeId);
+  }
+
+  /** 可以改的答案：等著寫的那一筆直接換掉；已經寫進去的再寫一筆，收的時候以最後一筆為準。 */
+  private change(w: QuizWindow, attendeeId: string, key: string, row: AnswerRow, reply: Reply): SubmitResult {
+    if (w.round !== row.q || row.c >= w.n || !this.isIn(attendeeId)) return 'closed';
+    this.edits.add(row.q);
+    if (!acceptsAnswer(row.at, w.end)) return 'late';
+    this.latest.set(key, row.c);
+    const old = this.pending.find((p) => p.key === key && p.replies);
+    if (old) { old.row = row; old.replies!.push(reply); } else this.pending.push({ key, row, replies: [reply] });
     return 'queued';
   }
 
@@ -133,7 +171,7 @@ export class ShardCore {
   /** 這些連著的人裡有幾個這一題還沒作答（同一人連了兩條只算一次）。答案還沒寫進去的也算還沒，和回報的已作答人數才對得起來。 */
   waitingOf(round: number, connected: Iterable<string>): number {
     let n = 0;
-    for (const a of new Set(connected)) if (this.answered.get(`${a}:${round}`) !== 'stored') n += 1;
+    for (const a of new Set(connected)) if (this.isIn(a) && this.answered.get(`${a}:${round}`) !== 'stored') n += 1;
     return n;
   }
 
@@ -158,7 +196,7 @@ export class ShardCore {
     this.pending = [];
     if (batch.length === 0) return;
     // 同一批可能跨兩題（截止前一刻與下一題開始）：每題各寫一列
-    const byRound = new Map<number, { row: AnswerRow; key: string }[]>();
+    const byRound = new Map<number, Item[]>();
     for (const b of batch) byRound.set(b.row.q, [...(byRound.get(b.row.q) ?? []), b]);
     for (const [round, items] of byRound) {
       const key = batchKey(round, this.deps.now());
@@ -171,14 +209,23 @@ export class ShardCore {
           if (i < FLUSH_ATTEMPTS - 1) await this.deps.sleep(50 * 2 ** i);
         }
       }
+      let fresh = 0;
       for (const b of items) {
+        if (b.replies) {
+          // 可以改的：寫不進去時原本已經寫好的那一筆還算數
+          if (ok) { if (this.answered.get(b.key) !== 'stored') fresh += 1; this.answered.set(b.key, 'stored'); this.choices.set(b.key, b.row.c); }
+          if (this.latest.get(b.key) === b.row.c && !this.pending.some((p) => p.key === b.key)) this.latest.delete(b.key);
+          for (const r of b.replies) r(ok);
+          continue;
+        }
+        fresh += 1;
         const waiting = this.answered.get(b.key);
         if (ok) this.answered.set(b.key, 'stored');
         else { this.answered.delete(b.key); this.choices.delete(b.key); }
         if (Array.isArray(waiting)) for (const r of waiting) r(ok);
       }
       if (ok) {
-        const n = (this.stored.get(round) ?? 0) + items.length;
+        const n = (this.stored.get(round) ?? 0) + fresh;
         this.stored.set(round, n);
         this.deps.report?.(round, n);
       }
@@ -200,14 +247,13 @@ export class ShardCore {
       for (const k of [...this.choices.keys()]) if (Number(k.slice(k.lastIndexOf(':') + 1)) < round) this.choices.delete(k);
       for (const r of [...this.stored.keys()]) if (r < round) this.stored.delete(r);
     }
-    const seen = new Set<string>();
+    const seen = new Map<string, number>();
     const rows: AnswerRow[] = [];
     for (const [k, batch] of all) {
       if (roundOfKey(k) !== round) continue;
       for (const r of batch) {
-        if (seen.has(r.a)) continue;
-        seen.add(r.a);
-        rows.push(r);
+        const had = seen.get(r.a);
+        if (had === undefined) { seen.set(r.a, rows.length); rows.push(r); } else if (r.e && r.at >= rows[had]!.at) rows[had] = r;
       }
     }
     return rows;
@@ -230,7 +276,7 @@ export class ShardCore {
   async choiceOf(attendeeId: string, round: number): Promise<number | null> {
     await this.ensureLoaded();
     const key = `${attendeeId}:${round}`;
-    if (Array.isArray(this.answered.get(key))) await this.flush().catch(() => undefined);
+    if (Array.isArray(this.answered.get(key)) || this.snapshot?.quiz?.edit) await this.flush().catch(() => undefined);
     return this.answered.get(key) === 'stored' ? this.choices.get(key) ?? null : null;
   }
 
@@ -240,13 +286,18 @@ export class ShardCore {
       const answered = new Map<string, 'stored'>();
       const stored = new Map<number, number>();
       const choices = new Map<string, number>();
+      const when = new Map<string, number>();
       for (const [k, rows] of batches) {
+        let fresh = 0;
         const round = roundOfKey(k);
         for (const r of rows) {
-          answered.set(`${r.a}:${r.q}`, 'stored');
-          if (!choices.has(`${r.a}:${r.q}`)) choices.set(`${r.a}:${r.q}`, r.c);
+          if (r.e) this.edits.add(r.q);
+          const key = `${r.a}:${r.q}`;
+          if (!answered.has(key)) fresh += 1;
+          answered.set(key, 'stored');
+          if (!choices.has(key) || (r.e && r.at >= when.get(key)!)) { choices.set(key, r.c); when.set(key, r.at); }
         }
-        stored.set(round, (stored.get(round) ?? 0) + rows.length);
+        stored.set(round, (stored.get(round) ?? 0) + fresh);
       }
       for (const [k, v] of answered) if (!this.answered.has(k)) this.answered.set(k, v);
       for (const [k, c] of choices) if (!this.choices.has(k)) this.choices.set(k, c);

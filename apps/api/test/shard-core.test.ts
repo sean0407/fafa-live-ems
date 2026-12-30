@@ -262,3 +262,88 @@ describe('連著、還沒作答的人數（舞台的作答進度）', () => {
     expect(core.openQuiz()).toBeNull();
   });
 });
+
+describe('團康遊戲：倒數內可以改，以最後一次為準（AC-GAM-03）', () => {
+  const game = (over: object = {}, alive: string[] | null = null) => deps({ join: async () => ({ seq: 0, scene: 'party', quiz: { ...OPEN, n: 3, edit: true as const, ...over }, alive }) });
+  const send = (core: ShardCore, a: string, c: number, got: [number, boolean][] = []) => core.submit(a, 1, c, `${a}${c}`, undefined, (ok) => got.push([c, ok]));
+
+  it('還沒寫就改：只存最後一次，兩次都等寫好才回', async () => {
+    const d = game(); const core = new ShardCore(d); const got: [number, boolean][] = [];
+    await send(core, 'p1', 0, got); await send(core, 'p1', 2, got);
+    expect(got).toEqual([]);
+    await core.flush();
+    expect(got).toEqual([[0, true], [2, true]]);
+    expect((await core.collect(1)).map((r) => [r.a, r.c])).toEqual([['p1', 2]]);
+    expect(d.reports).toEqual([[1, 1]]);
+  });
+
+  it('寫好之後再改、又改回原本的：以最後一次為準，人數不重複算', async () => {
+    const d = game(); const core = new ShardCore(d);
+    for (const c of [0, 1, 0]) { d.clock.now += 100; await send(core, 'p1', c); await core.flush(); }
+    expect((await core.collect(1)).map((r) => r.c)).toEqual([0]);
+    expect(d.reports.at(-1)).toEqual([1, 1]);
+    // 重新啟動後讀回來也是最後一次
+    const again = new ShardCore(d);
+    expect(await again.choiceOf('p1', 1)).toBe(0);
+    expect((await again.collect(1)).map((r) => r.c)).toEqual([0]);
+  });
+
+  it('改成別的還沒寫好、又改回已經存的那一個：不能先回已收到，最後存的也要是它', async () => {
+    const d = game(); const core = new ShardCore(d); const got: [number, boolean][] = [];
+    await send(core, 'p1', 0); await core.flush();
+    d.clock.now += 100; await send(core, 'p1', 1, got);
+    d.clock.now += 100; await send(core, 'p1', 0, got);
+    expect(got).toEqual([]);
+    await core.flush();
+    expect((await core.collect(1)).map((r) => r.c)).toEqual([0]);
+  });
+
+  it('正在寫的時候又改：後面那一次另外存，收的時候算後面的', async () => {
+    let release = () => {}; let first = true;
+    const d = game(); const put = d.putBatch;
+    d.putBatch = async (k, rows) => { const copy = structuredClone(rows); if (first) { first = false; await new Promise<void>((r) => { release = r; }); } await put(k, copy); };
+    const core = new ShardCore(d);
+    await send(core, 'p1', 0);
+    const p = core.flush(); await vi.waitFor(() => expect(first).toBe(false));
+    d.clock.now += 100; await send(core, 'p1', 1);
+    d.clock.now += 100; await send(core, 'p1', 0);
+    release(); await p; await core.flush();
+    expect((await core.collect(1)).map((r) => r.c)).toEqual([0]);
+  });
+
+  it('改的那一次寫不進去：回沒收到，原本存好的還算數', async () => {
+    const d = game(); const core = new ShardCore(d); const got: [number, boolean][] = [];
+    await send(core, 'p1', 0); await core.flush();
+    d.putBatch = async () => { throw new Error('壞了'); };
+    await send(core, 'p1', 1, got); await core.flush().catch(() => undefined);
+    expect(got).toEqual([[1, false]]);
+    expect(await core.choiceOf('p1', 1)).toBe(0);
+    await send(core, 'p1', 0, got);
+    expect(got.at(-1)).toEqual([0, true]);
+  });
+
+  it('截止之後：再送同一個回已收到，換一個就是太晚', async () => {
+    const d = game(); const core = new ShardCore(d); const got: [number, boolean][] = [];
+    await send(core, 'p1', 0); await core.flush();
+    d.clock.now = 60_000;
+    expect(await send(core, 'p1', 0, got)).toBe('duplicate');
+    expect(got).toEqual([[0, true]]);
+    expect(await send(core, 'p1', 1)).toBe('late');
+    core.apply({ seq: 1, scene: 'party', quiz: null });
+    expect(await send(core, 'p1', 1)).toBe('closed');
+    expect((await core.collect(1)).map((r) => r.c)).toEqual([0]);
+  });
+
+  it('第二輪起：淘汰的人送來的不收，等待人數也不算他', async () => {
+    const core = new ShardCore(game({}, ['p1', 'p2']));
+    expect(await send(core, 'p3', 0)).toBe('closed');
+    expect(await send(core, 'p1', 0)).toBe('queued');
+    await core.flush();
+    expect(core.waitingOf(1, ['p1', 'p2', 'p3'])).toBe(1);
+    expect([core.isIn('p1'), core.isIn('p3')]).toEqual([true, false]);
+  });
+
+  it('超出這一輪選項數的不收', async () => {
+    expect(await send(new ShardCore(game()), 'p1', 3)).toBe('closed');
+  });
+});
