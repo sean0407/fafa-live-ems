@@ -150,7 +150,7 @@ test('舞台按救場時回報是哪一輪；還沒開始轉的不算', async ({
   await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
   const press = async () => { await page.keyboard.press('KeyS'); await page.getByTestId('stage-rescue-toggle').click(); };
   // 有沒有聲音看那台電腦，這裡只看畫面
-  const last = () => ({ ...(fake.shown.at(-1) as object), snd: undefined, bgm: undefined, vol: undefined, solid: undefined });
+  const last = () => ({ ...(fake.shown.at(-1) as object), snd: undefined, bgm: undefined, vol: undefined, solid: undefined, p: undefined });
   const prize = { id: 'p0', name: '頭獎', animation: 'slot', image: null, quantity: 1, left: 1, kind: 'normal', provider: null };
   fake.say({ t: 'scene', s: 'draw' });
   fake.say({ t: 'draw', d: { phase: 'ready', prize, count: 1, eligible: 9 } });
