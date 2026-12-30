@@ -212,7 +212,7 @@ export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'intro' 
   await expect(button).toHaveAttribute(on, 'true');
 }
 
-/** 在清單上點一個獎項（只換預覽），再按「播出這一項」換到大螢幕。 */
+/** 在清單上點一個獎項（只換預覽），再按「投放大螢幕」換到大螢幕。 */
 export async function openPrize(from: Page | Locator, name: string | RegExp): Promise<void> {
   const page = 'page' in from ? from.page() : from;
   await openTab(page, 'draw');

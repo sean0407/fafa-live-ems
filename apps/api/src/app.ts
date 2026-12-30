@@ -1986,6 +1986,9 @@ async function demoEvent(env: Env, ctx: { userId: string; orgId: string }): Prom
     await q('select app.quiz_set_questions($1, $2, $3::jsonb, 1)', [id, quiz!.id, JSON.stringify(DEMO_QUIZ.questions)]);
     await q("select app.set_live_options($1, 'static', 'full')", [id]);
     await q("update events set settings = settings || jsonb_build_object('demo', jsonb_build_object('id', id, 'roster', roster_version)) where id = $1", [id]);
+    // 直接開正式控台的人也馬上能抽獎：前兩桌一樣先報到
+    const [here] = await q<{ n: number }>('select app.demo_here($1) as n', [id]);
+    if (here?.n !== DEMO_HERE) throw new Error('示範活動的報到沒有放好');
     const code = randomEventCode();
     await q('select app.rehearsal_start($1, $2, false)', [id, code]);
     await demoArrivals(q, code);

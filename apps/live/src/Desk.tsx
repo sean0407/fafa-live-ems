@@ -14,13 +14,13 @@ export interface CueView { scene: Scene; intro?: StageIntro; image?: string; dra
 export type AirNeed = 'must' | 'act' | null;
 
 /**
- * 控台的兩個畫面：左上是預覽（觀眾看不到），右邊是播出（大螢幕上的）。
+ * 控台的兩個畫面：中間上面是預覽（觀眾看不到），右邊是播出（大螢幕上的）。
  * 各環節的面板自己管狀態；準備中的那一塊畫到預覽，進行中的那一塊畫到播出區。
  */
 export interface DeskState {
   cue: HTMLElement | null; air: HTMLElement | null; root: { current: HTMLElement | null };
   cueTab: CueTab; owner: AirOwner | null;
-  /** 播出中的這一項還有動作：畫面上唯一一顆實心大按鈕在右邊，左邊的「播出這一項」退成外框 */
+  /** 播出中的這一項還有動作：畫面上唯一一顆實心大按鈕在右邊，左邊的「投放大螢幕」退成外框 */
   acting: boolean;
   scene: Scene | null;
   /** 現在能不能換大螢幕的畫面 */
@@ -82,7 +82,7 @@ const AGAIN_MS = 1200;
 let pressed = false;
 let until = 0;
 
-/** 左上的預覽：這個環節選到的那一項，與「播出這一項」。why 有值就是還不能播出的原因。id 認得出是哪一項：名稱可能一樣。 */
+/** 預覽：這個環節選到的那一項，與「投放大螢幕」。why 有值就是還不能播出的原因。id 認得出是哪一項：名稱可能一樣。 */
 export function CueSlot({ id, tab, testid, button, name, note, view, why, disabled = false, onPut, onKeys, children }: {
   id: string | null; tab: CueTab; testid: string; button: string; name: string | null; note?: ReactNode; view: CueView | null; why?: string | null; disabled?: boolean; onPut: () => void; onKeys?: (e: MouseEvent) => void; children?: ReactNode;
 }) {
@@ -118,7 +118,7 @@ export function CueSlot({ id, tab, testid, button, name, note, view, why, disabl
         {note && <p className="cue-note">{note}</p>}
         {stop
           ? <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled>{stop}</button>
-          : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} disabled={disabled || just} onClick={go}>{desk.want !== null && desk.want.ref === id ? '下一步 →' : '播出這一項 →'}</button>}
+          : <button className={`${desk.acting ? '' : 'primary '}next-btn`} data-testid={button} data-flow={desk.want !== null && desk.want.ref === id ? '' : undefined} disabled={disabled || just} onClick={go}>投放大螢幕</button>}
         {desk.hold && <p className="muted cue-note" role="status" data-testid="cue-hold">{desk.hold}</p>}
         {children}
       </div>

@@ -128,7 +128,7 @@ const TAB: Partial<Record<FlowRow['k'], CueTab>> = { prize: 'draw', quiz: 'quiz'
 export const flowTab = (r: FlowRow): CueTab => TAB[r.k] ?? 'flow';
 export const flowWant = (r: FlowRow, n: number): CueWant => ({ n, tab: flowTab(r), ref: r.ref && flowTab(r) !== 'flow' ? r.ref : r.id });
 
-/** 控台左下的「今晚流程」：播過的、播出中的、下一個。點一列就換成準備那一項 */
+/** 控台最左邊的「今晚流程」：播過的、播出中的、下一個。點一列就換成準備那一項 */
 export function FlowPanel({ flow, images, disabled, mine }: { flow: Flow; images: StageImage[]; disabled: boolean; mine: boolean }) {
   const desk = useDesk();
   const [adding, setAdding] = useState(false);

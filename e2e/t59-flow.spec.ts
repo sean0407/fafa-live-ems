@@ -5,7 +5,7 @@ import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab } from './helpers';
 
-// 節目流程（AC-CON-19）：後台排順序；控台一路按「下一步」走完一場，可插入、跳過、改順序。伺服器是假的。設 SHOTS=資料夾 會存截圖。
+// 節目流程（AC-CON-19）：後台排順序；控台一路按「投放大螢幕」走完一場，可插入、跳過、改順序。伺服器是假的。設 SHOTS=資料夾 會存截圖。
 
 const SHOTS = process.env.SHOTS;
 let live: { server: ViteDevServer; base: string };
@@ -36,12 +36,13 @@ async function planned(page: Page, extra: FakeOptions = {}) {
   return open(page, { prizes: ['三獎', '頭獎'], intros: 2, quantity: 1, perDraw: 1, flow, ...extra });
 }
 
-test('一路按「下一步」走完一場：預覽自動準備下一項，大螢幕照順序換', async ({ page }) => {
+test('一路按「投放大螢幕」走完一場：預覽自動準備下一項，大螢幕照順序換', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fake = await planned(page);
   await expect(page.getByTestId('flow-row')).toHaveCount(6);
   await expect(cue(page)).toHaveText('歡迎牆');
-  await expect(next(page)).toHaveText('下一步 →');
+  await expect(next(page)).toHaveText('投放大螢幕');
+  await expect(next(page)).toHaveAttribute('data-flow', '');
   await shot(page, 'con-1440-start');
   await next(page).click();
   await expect(page.getByTestId('console-scene')).toHaveText('歡迎牆');
@@ -65,7 +66,7 @@ test('一路按「下一步」走完一場：預覽自動準備下一項，大�
   await expect(big(page)).toContainText('揭曉');
   await expect(big(page)).toBeEnabled();
   await big(page).click();
-  await expect(next(page)).toHaveText('下一步 →');
+  await expect(next(page)).toHaveAttribute('data-flow', '');
   await expect(next(page)).toBeEnabled();
   await next(page).click();
   await expect(page.getByTestId('console-scene')).toHaveText('問答');
@@ -119,11 +120,11 @@ test('可插入、跳過、改順序、拿掉；中場按待機不會亂跳；�
   // 點一列：直接準備那一項
   await row(page, '公司小學堂').getByRole('button').click();
   await expect(cue(page)).toHaveText('公司小學堂');
-  await expect(next(page)).toHaveText('下一步 →');
-  // 自己在分頁裡選別的：按鈕是平常的「播出這一項」
+  await expect(next(page)).toHaveAttribute('data-flow', '');
+  // 自己在分頁裡選別的：按鈕是平常的「投放大螢幕」
   await openTab(page, 'draw');
   await page.getByTestId('draw-prizes').locator('button').filter({ hasText: '頭獎' }).first().click();
-  await expect(next(page)).toHaveText('播出這一項 →');
+  await expect(next(page)).not.toHaveAttribute('data-flow');
   await page.reload();
   await expect(row(page, '歡迎牆')).toHaveAttribute('data-state', 'done');
   await expect(row(page, '王小明')).toHaveAttribute('data-state', 'skip');
@@ -154,7 +155,7 @@ test('沒排過流程：照常見順序列出來，但不會自己換預覽；�
   await open(page, { prizes: ['三獎', '頭獎'], intros: 2 });
   await expect(page.getByTestId('flow-row')).toHaveCount(7);
   await expect(cue(page)).toHaveText('三獎');
-  await expect(next(page)).toHaveText('播出這一項 →');
+  await expect(next(page)).not.toHaveAttribute('data-flow');
   await row(page, '歡迎牆').getByRole('button').click();
   await expect(cue(page)).toHaveText('歡迎牆');
   await next(page).click();
@@ -184,7 +185,7 @@ test('審查回歸：下一項是歡迎牆時，自己點獎項預覽就換；�
   const prize = (name: string) => page.getByTestId('draw-prizes').locator('button').filter({ hasText: name }).first();
   await prize('頭獎').click();
   await expect(cue(page)).toHaveText('頭獎');
-  await expect(next(page)).toHaveText('播出這一項 →');
+  await expect(next(page)).not.toHaveAttribute('data-flow');
   fake.drop();
   await expect(page.getByTestId('console-status')).not.toHaveText('已連線');
   await expect(page.locator('.cue')).not.toContainText('流程走完了');
@@ -195,10 +196,10 @@ test('審查回歸：下一項是歡迎牆時，自己點獎項預覽就換；�
   await next(page).click();
   await expect(page.getByTestId('console-scene')).toHaveText('抽獎');
   await expect(cue(page)).toHaveText('歡迎牆');
-  await expect(next(page)).toHaveText('下一步 →');
+  await expect(next(page)).toHaveAttribute('data-flow', '');
 });
 
-test('審查回歸：連點兩下「下一步」只播一項；點了舊的一列又改播別的，不會停在舊的', async ({ page }) => {
+test('審查回歸：連點兩下「投放大螢幕」只播一項；點了舊的一列又改播別的，不會停在舊的', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await planned(page);
   await next(page).click();
@@ -263,9 +264,22 @@ for (const [width, height] of [[320, 700], [375, 700], [1024, 768], [1280, 720],
     await expectMobileLayoutOk(page);
     if (width < 1000) await page.getByTestId('flow-panel').evaluate((x) => x.scrollIntoView());
     await shot(page, `con-long-${width}`);
+    if (width >= 1200) {
+      // 三欄：左邊整欄流程；中間上面預覽、下面環節；右邊播出中
+      const [flow, cue, setup, air] = await page.evaluate(() => ['.work > .flow', '.work > .cue', '.work > .setup', '.work > .air'].map((x) => document.querySelector(x)!.getBoundingClientRect()));
+      expect(flow!.right).toBeLessThan(cue!.left); expect(cue!.left).toBeCloseTo(setup!.left, 0); expect(cue!.right).toBeLessThan(air!.left);
+      expect(cue!.bottom).toBeLessThan(setup!.top); expect(flow!.top).toBeCloseTo(cue!.top, 0); expect(flow!.bottom).toBeCloseTo(setup!.bottom, 0);
+    }
     await page.getByTestId('flow-sort').click();
     await expectMobileLayoutOk(page);
     if (width < 1000) await page.getByTestId('flow-panel').evaluate((x) => x.scrollIntoView());
+    // 六個點、上下移、拿掉都在那一列的右邊；名稱沒有被擠扁
+    const rows = await page.getByTestId('flow-row').evaluateAll((els) => els.slice(0, 6).map((li) => {
+      const box = (sel: string) => li.querySelector(sel)!.getBoundingClientRect(), mid = (r: DOMRect) => r.top + r.height / 2;
+      const [name, grip, arrows, drop] = [box('strong'), box('.grip'), box('.sort-arrows'), box('.flow-drop')];
+      return { right: grip.right <= arrows.left + 1 && arrows.right <= drop.left + 1 && li.getBoundingClientRect().right - drop.right < 12, level: Math.abs(mid(grip) - mid(arrows)) < 2, beside: grip.left >= name.right - 1, name: li.querySelector('button')!.getBoundingClientRect().width };
+    }));
+    for (const r of rows) { expect(r).toMatchObject({ right: true, level: true, ...(width > 340 ? { beside: true } : {}) }); expect(r.name).toBeGreaterThan(110); }
     await shot(page, `con-long-sort-${width}`);
     if (width >= 1000) expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
   });

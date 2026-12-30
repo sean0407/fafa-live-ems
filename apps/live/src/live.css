@@ -83,7 +83,7 @@
 .board-missing li { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 @media (max-width: 480px) { .board-depts li { grid-template-columns: minmax(0, 1fr) auto; } .board-bar { grid-column: 1 / -1; order: 3; } }
 
-/* ===== 控台：左上是預覽（藍，觀眾看不到）、左下是各環節的設定、右邊是播出區（紅，大螢幕上的） ===== */
+/* ===== 控台：最左邊今晚流程、中間上面預覽（藍，觀眾看不到）、中間下面各環節的設定、右邊是播出區（紅，大螢幕上的） ===== */
 .con { max-width: 1680px; margin: 0 auto; padding: 12px var(--space) var(--space); display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .con > * { margin: 0; }
 .con [hidden] { display: none; }
@@ -166,12 +166,16 @@
 .clip-more > summary::before { content: "▸"; }
 .clip-more[open] > summary::before { content: "▾"; }
 .con-intros li { min-width: 0; display: flex; gap: 8px; }
-/* 調整順序：把手在前面、上下移在後面；手機上名稱自己一行，才不會被擠扁 */
-.side .grip { margin: 2px 0 0; }
-.sort-arrows { flex: none; display: flex; gap: 6px; }
+/* 調整順序：把手、上下移、拿掉都在那一列的右邊，不加框；手機上名稱自己一行，才不會被擠扁 */
+.side .grip { margin: 0; }
+li[data-sorting] { align-items: center; }
+li[data-sorting] > .grip { order: 1; margin: 0; }
+li[data-sorting] > .sort-arrows { order: 2; }
+.sort-arrows { flex: none; display: flex; }
 .sort-arrows button { min-width: 44px; padding-inline: 0; }
+[data-mode] li[data-sorting] :is(.sort-arrows button, .flow-drop) { border: 0; background: none; box-shadow: none; }
 .sort-arrows button[aria-disabled="true"] { opacity: .4; cursor: default; }
-.draw-prizes li[data-sorting] { display: flex; gap: 8px; }
+.draw-prizes li[data-sorting] { display: flex; }
 .draw-prizes li[data-sorting] > button { flex: 1 1 0; min-width: 0; }
 .draw-prizes li[data-sorting] .sort-arrows button { width: 44px; min-height: 44px; justify-content: center; text-align: center; padding: 0; }
 .con-questions { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
@@ -183,7 +187,7 @@
 @media (max-width: 480px) {
   :is(.con-intros, .draw-prizes, .con-questions) li[data-sorting] { flex-wrap: wrap; }
   :is(.con-intros, .draw-prizes) li[data-sorting] > button, .con-questions li[data-sorting] > .con-question-text { flex: 1 0 100%; order: -1; }
-  li[data-sorting] > .sort-arrows { margin-left: auto; }
+  li[data-sorting] > .grip { margin-left: auto; }
 }
 .intro-edit { flex: none; padding-inline: 12px; }
 .side .intro-kinds { display: flex; gap: 8px; }
@@ -290,6 +294,8 @@
 .work[data-tab="flow"] > .flow { order: 2; margin-top: -8px; }
 .flow-head { justify-content: space-between; flex-wrap: nowrap; }
 .flow-head h2 { margin: 0; font-size: 18px; white-space: nowrap; }
+.flow-head .row { flex-wrap: nowrap; gap: 6px; }
+.flow-head button { padding-inline: 12px; white-space: nowrap; }
 .flow-list { min-width: 0; }
 .flow-list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
 .flow-list li { display: flex; gap: 6px; align-items: center; min-width: 0; }
@@ -300,10 +306,22 @@
 .flow-list li[data-state="skip"] strong { text-decoration: line-through; }
 [data-mode] .flow-list li[data-state="air"] > button:not(.flow-drop) { border: 2px solid #c8102e; }
 [data-mode] .flow-list li[data-state="next"] > button:not(.flow-drop) { border: 2px solid #1f5fa8; }
-.flow-list li[data-sorting] { flex-wrap: wrap; padding: 6px; border: 1px solid var(--border); border-radius: 12px; }
-.flow-list li[data-sorting] > button:not(.flow-drop) { flex: 1 0 100%; order: -1; border: 0; min-height: 32px; opacity: 1; }
-.flow-list li[data-sorting] strong { display: block; }
-.flow-list li[data-sorting] .sort-arrows { margin-left: auto; }
+.flow-list li[data-sorting] { gap: 0; padding-right: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+[data-mode] .flow-list li[data-sorting] > button:not(.flow-drop) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 6px 4px 6px 12px; border: 0; background: none; box-shadow: none; opacity: 1; }
+.flow-list li[data-sorting][data-state="wait"] > button > span { display: none; }
+.flow-list li[data-sorting][data-state="air"] { border: 2px solid #c8102e; }
+.flow-list li[data-sorting][data-state="next"] { border: 2px solid #1f5fa8; }
+.flow-list .flow-drop { order: 3; flex: none; min-width: 44px; padding-inline: 6px; }
+/* 用滑鼠時排緊一點，名稱才放得下；用手指按的維持 44px */
+@media (pointer: fine) and (min-width: 1000px) {
+  .flow-list li[data-sorting] > .grip { width: 34px; padding-inline: 8px; }
+  .flow-list li[data-sorting] .sort-arrows button { min-width: 28px; }
+  .flow-list .flow-drop { min-width: 38px; padding-inline: 3px; }
+}
+@media (max-width: 340px) {
+  .flow-list li[data-sorting] { flex-wrap: wrap; }
+  [data-mode] .flow-list li[data-sorting] > button:not(.flow-drop) { flex: 1 0 100%; min-height: 36px; padding-bottom: 0; }
+}
 .flow-rest { gap: 6px; max-height: 240px; overflow-y: auto; }
 .flow-rest button { text-align: left; justify-content: flex-start; overflow-wrap: anywhere; }
 
@@ -312,7 +330,7 @@
   .con { padding: 6px 24px 8px; gap: 8px; }
   .con-place { min-height: 28px; }
   .con-place a { margin-block: -8px; }
-  /* 右邊播出區佔滿兩列；左上預覽、左下設定。設定的清單自己捲，舞台、大按鈕與救場都留在畫面上 */
+  /* 右邊播出區佔滿兩列；左邊上面預覽、下面設定。設定的清單自己捲，舞台、大按鈕與救場都留在畫面上 */
   .work { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: calc(100vh - 118px); }
   /* 名稱很長、說明很多時，只有按鈕下面那一段自己捲：監看畫面、大按鈕、救場都留在畫面上 */
   .air { grid-column: 2; grid-row: 1 / span 2; max-height: calc(100vh - 118px); box-sizing: border-box; }
@@ -348,11 +366,13 @@
   .work[data-tab="flow"] > .flow { grid-column: 1; grid-row: 3; }
 }
 @media (min-width: 1200px) {
-  .work { grid-template-columns: minmax(0, .62fr) minmax(0, .93fr) minmax(0, 1fr); }
+  /* 三欄：左邊整欄是今晚流程；中間上面預覽、下面環節內容；右邊播出中 */
+  .work { grid-template-columns: minmax(0, .6fr) minmax(0, 1.1fr) minmax(0, .92fr); }
   .air { grid-column: 3; }
-  .cue { grid-column: 1 / span 2; }
+  .cue { grid-column: 2; }
+  .cue-slot { min-height: 160px; }
   .setup { grid-column: 2; }
-  .work > .flow, .work:not([data-tab="flow"]) > .flow { display: flex; grid-column: 1; grid-row: 2; min-height: 330px; order: 0; margin-top: 0; }
+  .work > .flow, .work:not([data-tab="flow"]) > .flow { display: flex; grid-column: 1; grid-row: 1 / span 2; height: 0; min-height: 100%; box-sizing: border-box; order: 0; margin-top: 0; }
   .work[data-tab="flow"] > .setup { order: 0; }
 }
 /* 自訂圖片：說明列的小圖＋名稱（最多一行）；場景按鈕前面有小縮圖，看得出是圖片 */

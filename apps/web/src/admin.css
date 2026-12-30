@@ -42,19 +42,19 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 @media (min-width: 1000px) { .flow-page { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
 .flow-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .flow-rows > li { display: flex; align-items: center; gap: 6px 12px; min-width: 0; padding: 4px 6px 4px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
-.flow-rows .grip { margin: 0 0 0 -10px; }
+.flow-rows .grip { margin: 0; order: 1; }
 .flow-kind { flex: none; width: 3.2em; font-weight: 700; font-size: 14px; }
 .flow-name { flex: 1 1 0; min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
 .flow-name strong { min-width: 0; overflow-wrap: anywhere; }
 .flow-name .muted { flex: none; font-size: 14px; }
-.flow-tools { flex: none; display: flex; gap: 4px; }
-[data-mode] .adm .flow-tools button { min-width: 44px; padding-inline: 10px; white-space: nowrap; }
+.flow-tools { flex: none; order: 2; display: flex; }
+[data-mode] .adm .flow-tools button { min-width: 44px; padding-inline: 6px; border: 0; background: none; box-shadow: none; white-space: nowrap; }
 .flow-chips { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
 [data-mode] .adm .flow-chips button { justify-content: flex-start; text-align: left; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 600px) {
   .flow-rows > li { flex-wrap: wrap; padding-block: 8px; }
-  .flow-name { flex-direction: column; }
-  .flow-tools { flex: 1 0 100%; justify-content: flex-end; }
+  .flow-name { flex: 1 0 calc(100% - 3.2em - 12px); flex-direction: column; }
+  .flow-rows .grip { margin-left: auto; }
 }
 @media (max-width: 480px) { [data-mode] .adm .seg button { flex: 1 1 auto; min-width: 0; padding-inline: 8px; } }
 [data-mode] .adm .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }

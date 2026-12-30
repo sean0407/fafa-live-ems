@@ -379,7 +379,7 @@ test('出場：沒有出場頁時就在這裡新增；別人放上大螢幕時�
   await shot(next, 'intro-few');
 });
 
-test('先預覽再播出：點清單只換左上的預覽，按「播出這一項」才上大螢幕，預覽自動換成下一項；連點兩下不會多播一項（AC-CON-13、16）', async ({ page }) => {
+test('先預覽再播出：點清單只換左上的預覽，按「投放大螢幕」才上大螢幕，預覽自動換成下一項；連點兩下不會多播一項（AC-CON-13、16）', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fake = await open(page, { intros: 3, images: 1 });
   const cue = page.getByTestId('stage-cue');
@@ -421,7 +421,7 @@ test('先預覽再播出：點清單只換左上的預覽，按「播出這一�
   await expect(solid).toHaveCount(1);
 });
 
-test('網路慢時連點「播出這一項」：預覽換成下一個獎之後要再等一下才能按，不會把下一個獎也播出去（回歸）', async ({ page }) => {
+test('網路慢時連點「投放大螢幕」：預覽換成下一個獎之後要再等一下才能按，不會把下一個獎也播出去（回歸）', async ({ page }) => {
   await open(page);
   let sent = 0;
   // 比防連點的時間還久才回來

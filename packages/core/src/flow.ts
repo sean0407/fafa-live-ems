@@ -1,5 +1,5 @@
 /**
- * 節目流程表（AC-CON-19）：整場的順序。後台排、控台照著一路按「下一步」，兩邊共用這一份規則。
+ * 節目流程表（AC-CON-19）：整場的順序。後台排、控台照著一路按「投放大螢幕」，兩邊共用這一份規則。
  * 存的只有編號；名稱從獎項、題庫、出場頁、圖片現在的清單查，改了名字流程自己跟著變。
  */
 export const FLOW_KINDS = ['welcome', 'standby', 'rules', 'winners', 'intro', 'prize', 'quiz', 'image'] as const;

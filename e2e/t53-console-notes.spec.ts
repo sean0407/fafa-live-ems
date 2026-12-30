@@ -211,7 +211,7 @@ test('審查回歸：從圖片、報到、抽獎預覽換大螢幕也先問；�
   await expect(scene).toContainText('贊助商感謝頁 1');
 });
 
-test('審查回歸：問答作答中按抽獎的「播出這一項」先問，答應後只換一次', async ({ page }) => {
+test('審查回歸：問答作答中按抽獎的「投放大螢幕」先問，答應後只換一次', async ({ page }) => {
   const fake = await open(page);
   fake.say({ t: 'scene', seq: 5, s: 'quiz' });
   fake.say({ t: 'quiz', seq: 1, v: { game: 'g1', phase: 'open', q: 0, total: 3, round: 1, text: '題目', options: ['甲', '乙'], opensAt: Date.now() - 1000, closesAt: Date.now() + 60_000, answered: 0, players: 5, seconds: 60, points: 100 } });

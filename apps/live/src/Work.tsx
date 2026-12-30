@@ -21,7 +21,7 @@ export function useWide(): boolean {
 }
 
 /**
- * 控台的三塊：右邊是播出區（air）、左上是預覽（cue）、左下是各環節的設定。
+ * 控台的三塊：右邊是播出區（air）；左邊上面是預覽（cue）、下面是各環節的設定。夠寬時最左邊多一整欄今晚流程（flow）。
  * 沒選到的面板只是藏起來，不會拿掉：自動揭曉的倒數、填到一半的表單都留著。
  */
 export function WorkFrame({ wide, tab, claims, onTab, air, cue, flow, root, children }: { wide: boolean; tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; onTab: (tab: WorkTab) => void; air: ReactNode; cue: ReactNode; /** 今晚流程：桌機寬度一直放在設定旁邊，窄的時候是一個分頁 */ flow: ReactNode; root: Ref<HTMLDivElement>; children: ReactNode }) {

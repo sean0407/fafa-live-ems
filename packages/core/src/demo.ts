@@ -18,7 +18,7 @@ export const DEMO_ROSTER = PEOPLE.map(([name, department], i) => ({
   employeeNo: `D${String(i + 1).padStart(3, '0')}`, name, department, table: `第 ${Math.floor(i / 6) + 1} 桌`,
 }));
 
-/** 彩排一開始就算已報到的人數：前兩桌到了（馬上能抽獎），第三桌留給測試的人用手機報到 */
+/** 正式控台和彩排一開始就算已報到的人數（正式的那一份寫在資料庫的 app.demo_fill）：前兩桌到了（馬上能抽獎），第三桌留給測試的人用手機報到 */
 export const DEMO_HERE = 12;
 
 /** 三個獎項、三種動畫，照抽的順序（小獎先抽） */

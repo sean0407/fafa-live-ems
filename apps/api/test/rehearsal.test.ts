@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { secretFromString, signRoomToken } from '@fafa/core';
 import { call, room, TEST_DEVICE, wiped } from './api-client';
@@ -321,7 +322,7 @@ describe('示範活動（尾牙test）', () => {
     expect([ev?.name, more.length]).toEqual(['尾牙test', 0]);
     const id = ev!.id;
     const get = async (path: string) => (await call('GET', path, { user, org })).json;
-    expect(await get(`/api/events/${id}/ready`)).toMatchObject({ status: 'draft', roster: 18, prizes: 3, questions: 3, selfCheckin: 'static', rehearsing: true, checkin: { checkedIn: 0, total: 18 } });
+    expect(await get(`/api/events/${id}/ready`)).toMatchObject({ status: 'draft', roster: 18, prizes: 3, questions: 3, selfCheckin: 'static', rehearsing: true, checkin: { checkedIn: 12, total: 18 } });
     const detail = await get(`/api/events/${id}`);
     expect(detail.event).toMatchObject({ trial: true });
     expect(new Date(detail.event.trial_delete_at as string).getTime()).toBeLessThan(Date.parse(detail.event.event_date as string));
@@ -368,8 +369,61 @@ describe('示範活動（尾牙test）', () => {
     expect(second.code).not.toBe(first.code);
     expect(second).toMatchObject({ checkedIn: 12, total: 18 });
     expect((await call('GET', `/api/events/${second.id}/checkin`, { user, org })).json).toMatchObject({ selfCheckin: 'static' });
-    // 正式活動一筆報到都沒有
+    // 正式活動的報到不受彩排影響
+    expect((await call('GET', `/api/events/${id}/ready`, { user, org })).json).toMatchObject({ checkin: { checkedIn: 12, total: 18 } });
+  });
+
+  it('正式控台也是前 12 位已報到；示範的人還能從名單移除、真的報到過的不行；開通時清掉預設的，真的留著', async () => {
+    const { user, org } = await fresh('直接開正式控台的公司');
+    const id = (await events(org))[0]!.id;
+    const count = async () => (await call('GET', `/api/events/${id}/ready`, { user, org })).json.checkin as { checkedIn: number; total: number };
+    const here = await admin<{ id: string; n: string }>('select a.id, a.employee_no as n from checkin_events c join attendees a on a.id = c.attendee_id where c.event_id = $1 order by a.short_id', [id]);
+    expect(here.map((r) => r.n)).toEqual(Array.from({ length: 12 }, (_, i) => `D${String(i + 1).padStart(3, '0')}`));
+    // 有報到紀錄的不會再放一次
+    await admin('select app.demo_fill($1)', [id]);
+    expect(await count()).toEqual({ checkedIn: 12, total: 18 });
+    const [late] = await admin<{ id: string }>("select id from attendees where event_id = $1 and employee_no = 'D013'", [id]);
+    await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'self', now())", [org, id, late!.id]);
+    await admin('delete from attendees where id = $1', [here[0]!.id]);
+    await expect(admin('delete from attendees where id = $1', [late!.id])).rejects.toThrow();
+    expect(await count()).toEqual({ checkedIn: 12, total: 17 });
+    // 審查回歸：編號一樣、換成自己人的（匯入時會更新同一筆），不能算已報到；只改部門的照舊
+    await admin("update attendees set name = '真的同仁' where id = $1", [here[1]!.id]);
+    await admin("update attendees set department = '會計部' where id = $1", [here[2]!.id]);
+    expect(await count()).toEqual({ checkedIn: 11, total: 17 });
+    await admin('update events set activated_at = now() where id = $1', [id]);
+    expect(await count()).toEqual({ checkedIn: 1, total: 17 });
+  });
+
+  it('預設的報到：別家公司放不進來；開通後不佔掉免費改期', async () => {
+    const [a, b] = [await fresh('甲公司'), await fresh('乙公司')];
+    const id = (await events(a.org))[0]!.id;
+    await expect(asApp({ userId: b.user.id, orgId: b.org }, (c) => c.query('select app.demo_here($1)', [id]))).rejects.toThrow(/event_not_found/);
+    await admin("update events set activated_at = now(), usable_until = ((event_date + 8)::timestamp at time zone 'Asia/Taipei') where id = $1", [id]);
+    expect((await call('GET', `/api/events/${id}`, { user: a.user, org: a.org })).json.event).toMatchObject({ can_reschedule: true });
+  });
+
+  it('審查回歸：匯入自己的名單後，假的人不再算已報到；編號剛好是 D001 的真人也不算', async () => {
+    const { user, org } = await fresh('匯入自己名單的公司');
+    const id = (await events(org))[0]!.id;
+    const go = (method: string, path: string, body?: unknown) => call(method, `/api/events/${id}/imports${path}`, { user, org, body });
+    const batch = (await go('POST', '', { fileName: '名單.csv', rows: 1 })).json.batch as string;
+    expect((await go('PUT', `/${batch}/rows`, { rows: [{ row_no: 1, employee_no: 'D001', name: '真的同仁', category: 'employee', lottery_eligible: true, tags: [] }] })).status).toBe(200);
+    const pre = await go('POST', `/${batch}/preview`, {});
+    const done = await go('POST', `/${batch}/apply`, { remove: false, rosterVersion: (pre.json.preview as { rosterVersion: number }).rosterVersion });
+    expect(done.status, done.text).toBe(200);
     expect((await call('GET', `/api/events/${id}/ready`, { user, org })).json).toMatchObject({ checkin: { checkedIn: 0, total: 18 } });
+  });
+
+  it('升級時替已經建好的示範活動補上；自己的活動、已開通的不動', async () => {
+    const [old, mine, paid] = [await fresh('以前建的'), await fresh('換成自己的'), await fresh('開通了')];
+    const ids = await Promise.all([old, mine, paid].map(async (x) => (await events(x.org))[0]!.id));
+    await admin('delete from checkin_events where event_id = any($1)', [ids]);
+    await admin('update events set roster_version = roster_version + 1 where id = $1', [ids[1]]);
+    await admin('update events set activated_at = now() where id = $1', [ids[2]]);
+    const sql = readFileSync(new URL('../../../supabase/migrations/20270129000058_demo_here.sql', import.meta.url), 'utf8');
+    await admin(/^select app\.demo_fill[\s\S]*?;$/m.exec(sql)![0]);
+    expect(await Promise.all(ids.map(async (id) => (await admin<{ n: number }>('select count(*)::int as n from checkin_events where event_id = $1', [id]))[0]!.n))).toEqual([12, 0, 0]);
   });
 
   it('審查回歸：自己取名「尾牙test」的、複製出去的、名單改過的、開通的，都不是示範活動', async () => {
