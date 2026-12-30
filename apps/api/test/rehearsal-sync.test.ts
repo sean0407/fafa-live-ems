@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { call, imaged, room } from './api-client';
+import { call, imaged, masks, room } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { solidPng } from './png';
 
@@ -14,7 +14,7 @@ beforeAll(async () => {
   owner = await createUser('rehearsal-sync');
   orgId = (await asApp({ userId: owner.id }, async (c) => (await c.query('select app.create_org($1) as id', ['彩排同步公司'])).rows[0] as { id: string })).id;
 }, 60_000);
-beforeEach(() => { imaged.length = 0; room.down = false; });
+beforeEach(() => { imaged.length = 0; masks.length = 0; room.down = false; });
 
 const RED = solidPng([200, 0, 0]);
 const BLUE = solidPng([0, 0, 200]);
@@ -112,6 +112,45 @@ describe('彩排開著時自動帶過去（AC-CUS-13）', () => {
     await admin("update events set settings = settings || '{\"unrelated\": 1}'::jsonb where id = $1", [ev.id]);
     expect(await records(ev.clone)).toEqual(before);
     expect(await admin("select 1 from events where id = $1 and settings ? 'unrelated'", [ev.clone])).toEqual([]);
+  });
+
+  it('審查回歸：只帶真的有改的那一項；彩排自己的遮名、試排的位置、改過的圖名都不被別的修改蓋掉', async () => {
+    const ev = await setup();
+    const winner = (id: string, mask: boolean) => api('PUT', `/api/events/${id}/look`, { body: { winner: { show: 'name_dept', mask } } });
+    expect((await winner(ev.id, true)).status).toBe(200);
+    await winner(ev.clone, false);
+    await api('PUT', `/api/events/${ev.clone}/look`, { body: { texts: { title: '彩排試的字' } } });
+    await admin("update stage_images set name = '彩排改名' where event_id = $1", [ev.clone]);
+    masks.length = 0;
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { font: 'round' } });
+    await api('PUT', `/api/events/${ev.id}/stage-images/order`, { body: { ids: [ev.image] } });
+    expect(await lookOf(ev.clone)).toMatchObject({ font: 'round', winner: { mask: false }, texts: { title: '彩排試的字' }, images: [['彩排改名', expect.any(String)]] });
+    expect(masks).toEqual([]);
+    // 正式活動存了一樣的遮名（沒有改變）：通知分身的是它自己現在的設定
+    await winner(ev.id, true);
+    await expect.poll(() => masks).toEqual(expect.arrayContaining([{ eventId: ev.id, mask: true }, { eventId: ev.clone, mask: false }]));
+    await winner(ev.id, false);
+    await winner(ev.id, true);
+    expect(await lookOf(ev.clone)).toMatchObject({ winner: { mask: true } });
+  });
+
+  it('審查回歸：結束了的彩排不再改、也不再收到通知；座位圖不帶；彩排自己換的背景不會被正式活動的移除刪掉', async () => {
+    const ev = await setup();
+    expect((await api('PUT', `/api/events/${ev.id}/assets/seatmap`, { raw: BLUE })).status).toBe(200);
+    expect(Object.keys((await lookOf(ev.clone)).assets as object)).toEqual(['logo']);
+    expect((await api('PUT', `/api/events/${ev.clone}/assets/logo`, { raw: BLUE })).status).toBe(200);
+    const own = (await lookOf(ev.clone)).assets;
+    await api('DELETE', `/api/events/${ev.id}/assets/logo`);
+    expect((await lookOf(ev.clone)).assets).toEqual(own);
+
+    await admin("update events set status = 'ended' where id = $1", [ev.clone]);
+    const before = await lookOf(ev.clone);
+    imaged.length = 0; masks.length = 0;
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { winner: { show: 'name_dept', mask: false }, theme: 'newspaper' } });
+    await api('DELETE', `/api/events/${ev.id}/stage-images/${ev.image}`);
+    await expect.poll(() => imaged.length).toBeGreaterThan(0);
+    expect(await lookOf(ev.clone)).toEqual(before);
+    expect([...imaged, ...masks].filter((x) => x.eventId === ev.clone)).toEqual([]);
   });
 
   it('沒有彩排、彩排結束後照常能改；重新開始彩排又對得上；整場刪掉不會卡住', async () => {

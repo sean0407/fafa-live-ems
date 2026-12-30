@@ -296,6 +296,14 @@ describe('抽完之後才改遮名（AC-DRW-12，補審回歸）', () => {
     expect(r.holder.sent.filter((m) => m.t === 'draw')).toEqual([]);
     await r.room.maskChanged(EVENT, true); // 沒變就不重送
     expect(r.stage.sent.filter((m) => m.t === 'draw')).toHaveLength(1);
+    const stored = (mask: boolean | null) => vi.mocked(queryOnce).mockImplementation((async () => { if (mask === null) throw new Error('連不上'); return [{ v: mask }]; }) as never);
+    // 審查回歸：晚到的「不遮」通知，資料庫現在是要遮、或問不到：都不露出全名
+    for (const now of [true, null]) {
+      stored(now);
+      await r.room.maskChanged(EVENT, false);
+      expect(r.stage.sent.filter((m) => m.t === 'draw')).toHaveLength(1);
+    }
+    stored(false);
     await r.room.maskChanged(EVENT, false);
     expect(text(r.stage.sent.at(-1))).toContain('王小明');
   });

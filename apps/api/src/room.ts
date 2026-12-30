@@ -287,7 +287,7 @@ export class EventRoom extends DurableObject<Env> {
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
       // 通知沒送到而房間記的是舊設定：改過來，其他已經連著的舞台也一起重送
-      if (fresh && typeof asked === 'boolean' && this.maskTurn === maskTurn) await this.maskChanged(state.eventId, asked);
+      if (fresh && typeof asked === 'boolean' && this.maskTurn === maskTurn) await this.applyMask(state.eventId, asked);
       // 上面只先給人數：記憶體裡的姓名可能是主辦改成「不顯示」之前的。每次有控台或舞台連上就重新問一次，問到了再廣播（含姓名）。
       await this.checkinChanged(att.eventId!).catch(() => undefined);
       return;
@@ -749,7 +749,12 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 主辦改了遮名（API 在資料庫寫好之後呼叫）：正在顯示的抽獎馬上照新的設定重送給舞台。 */
   async maskChanged(eventId: string, mask: boolean): Promise<void> {
-    this.maskTurn += 1;
+    const turn = ++this.maskTurn;
+    // 要遮：馬上遮。要露出全名：先向資料庫確認現在真的不遮；連改兩次、通知晚到時，舊的那一則不會把姓名露出來。問不到就維持原樣
+    if (!mask && ((await this.wantsMask(eventId)) !== false || turn !== this.maskTurn)) return;
+    await this.applyMask(eventId, mask);
+  }
+  private async applyMask(eventId: string, mask: boolean): Promise<void> {
     const state = await this.load();
     if (!state || state.eventId !== eventId || !state.draw || state.draw.phase === 'ready' || state.draw.mask === mask) return;
     state.draw = { ...state.draw, mask };

@@ -375,7 +375,7 @@ function imagesChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: 
   })());
 }
 /** 這場活動現在的彩排分身，與分身裡對應的那一張（刪除前要先問，刪掉就查不到了） */
-type Twin = { event: string; item: string | null } | null;
+type Twin = { event: string; item: string | null; mask: boolean } | null;
 async function twinOf(q: Query, eventId: string, item: string | null = null): Promise<Twin> {
   const [row] = await q<{ v: Twin }>('select app.rehearsal_twin($1, $2) as v', [eventId, item]);
   return row?.v ?? null;
@@ -2319,9 +2319,9 @@ orgScoped.put('/events/:id/look', async (c) => {
   });
   // 舞台可能正顯示著得獎者：照新的設定重送（送不到的話，舞台下次連上時房間會重新問）
   if (setWinner) {
-    const tell = (to: string) => c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(to), { locationHint: 'apac' }).maskChanged(to, w.mask as boolean);
-    later(c, tell(id));
-    later(c, (async () => { const t = await withTx(c.env, dbCtx(c), (q) => twinOf(q, id)); if (t) await tell(t.event); })());
+    const tell = (to: string, mask: boolean) => c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(to), { locationHint: 'apac' }).maskChanged(to, mask);
+    later(c, tell(id, w.mask as boolean));
+    later(c, (async () => { const t = await withTx(c.env, dbCtx(c), (q) => twinOf(q, id)); if (t) await tell(t.event, t.mask); })()); // 分身照它自己存的，不照這次送來的
   }
   return c.json({ look });
 });
@@ -2497,6 +2497,7 @@ orgScoped.delete('/events/:id/stage-images/:imageId', async (c) => {
     return { list: await stageImageList(q, id), twin };
   });
   assetCache.purge(`${id}/stage-${imageId}-`);
+  if (out.twin?.item) assetCache.purge(`${out.twin.event}/stage-${out.twin.item}-`);
   imagesChanged(c, id, imageId, out.twin);
   return c.json(out.list);
 });
