@@ -4,12 +4,13 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import preact from '@preact/preset-vite';
 import { fakeAdmin, serveAdmin } from './fake-admin';
-import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
+import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions, RACE } from './fake-console';
 import { expectMobileLayoutOk, openAdmin } from './helpers';
 
 // 團康遊戲（AC-GAM-01～04、10）：後台開關、控台一顆大按鈕走完一場、大螢幕、手機。伺服器是假的。設 SHOTS=資料夾 會存截圖。
 
 const SHOTS = process.env.SHOTS;
+const shake = (over: object = {}) => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'open', at: Date.now() - 10, end: Date.now() + 60_000, in: true, ...over });
 const THEMES = ['roundtable', 'ticket', 'newspaper', 'broadcast', 'blank'] as const;
 let admin: { server: ViteDevServer; base: string }, live: { server: ViteDevServer; base: string }, phone: ViteDevServer, phoneBase = '';
 test.beforeAll(async ({}, info) => {
@@ -103,6 +104,12 @@ const VIEWS: [string, () => Record<string, unknown>][] = [
   ['number10', () => ({ ...base, kind: 'number', n: 10, phase: 'open', at: now() - 10, end: now() + 60_000, count: 30, phones: 48 })],
   ['number8', () => ({ ...base, kind: 'number', n: 8, phase: 'reveal', sys: 6, dist: [9, 1, 2, 3, 4, 5, 12, 12], left: 12, void: false })],
   ['number2', () => ({ ...base, kind: 'number', n: 2, phase: 'reveal', sys: 0, dist: [3, 4], left: 3, void: false })],
+  ['shake-ready', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'ready', readyUntil: now() + 60_000 })],
+  ['shake-open', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'open', at: now() - 10, end: now() + 20_000, count: 86, phones: 110, rows: RACE, avg: false })],
+  ['shake-few', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'closed', count: 9, rows: [['貴賓暨長官親友桌（靠舞台）', 12.5, 1], ['第 2 桌', 0, 2]], avg: true })],
+  ['shake-final', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'final', rows: RACE, avg: false })],
+  ['shake-tie', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'final', rows: Array.from({ length: 30 }, (_, i) => [`第 ${i + 1} 桌`, i < 9 ? 160 : 3, i < 9 ? 1 : 10]), avg: false })],
+  ['shake-lobby', () => ({ ...base, kind: 'shake', n: 0, no: 0, left: null, phase: 'lobby' })],
   ['final1', () => ({ ...base, kind: 'rps', n: 3, phase: 'final', winners: [{ n: '歐陽○明', t: '12' }] })],
   ['final3', () => ({ ...base, kind: 'rps', n: 3, phase: 'final', keep: 3, winners: [{ n: '亞歷山卓拉小熊維尼', t: '第 12 桌靠舞台' }, { n: '李○哲', t: null }, { n: 'Alexandra', t: '3' }] })],
 ];
@@ -127,6 +134,9 @@ for (const theme of THEMES) {
       });
       expect(out, `${theme} ${name} 超出畫面`).toEqual([]);
       const inside = await panel.evaluate((el) => [...el.querySelectorAll('.party-opt')].flatMap((x) => { const b = x.getBoundingClientRect(); return [...x.children].filter((c) => { const r = c.getBoundingClientRect(); return r.top < b.top - 1 || r.bottom > b.bottom + 1 || r.left < b.left - 1 || r.right > b.right + 1; }).map((c) => c.textContent); }));
+      // 抖抖樂的每一桌各佔一列，不能疊在一起，也不能壓到下面的字
+      const race = await panel.evaluate((el) => { const f = el.querySelector('.stage-foot')?.getBoundingClientRect().top ?? 0; const y = [...el.querySelectorAll('.race li')].map((x) => x.getBoundingClientRect()).sort((a, b) => a.top - b.top); return y.filter((r, i) => r.height < 24 || r.bottom > f + 1 || (i > 0 && r.top < y[i - 1]!.bottom - 1)).length; });
+      expect(race, `${theme} ${name} 各桌疊在一起`).toBe(0);
       expect(inside, `${theme} ${name} 選項裡的字被擠出去`).toEqual([]);
       await expect(page.locator('body')).not.toContainText('測試');
     }
@@ -135,12 +145,12 @@ for (const theme of THEMES) {
 
 // ---- 手機 ----
 const token = () => `${Buffer.from(JSON.stringify({ a: 'attendee-1', x: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.sig`;
-async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; first?: object }, width: number) {
+async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; first?: object; table?: string | null }, width: number) {
   const sent: { t: string; q?: number; c?: number; id?: string }[] = [];
   const room: { ws: WebSocketRoute | null; ack: boolean } = { ws: null, ack: true };
   await page.setViewportSize({ width, height: 568 });
   await page.route('**/api/a/abcd2345/session', (route) => route.fulfill({ json: {
-    token: token(), eventId: '00000000-0000-4000-8000-000000000001', shard: 0, eventName: '2027 春酒晚會', you: { name: '林志強', table: '第 3 桌' }, seats: null,
+    token: token(), eventId: '00000000-0000-4000-8000-000000000001', shard: 0, eventName: '2027 春酒晚會', you: { name: '林志強', table: o.table === undefined ? '第 3 桌' : o.table }, seats: null,
     look: { theme: o.theme ?? 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: false, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null },
     checkedIn: o.checkedIn ?? true, selfCheckin: 'static', checkin: 'open', prizes: [] } }));
   await page.route('**/api/a/prizes', (route) => route.fulfill({ json: { prizes: [] } }));
@@ -149,6 +159,7 @@ async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; firs
     if (m.t === 'hello') ws.send(JSON.stringify({ t: 'welcome', now: Date.now(), seq: 1, scene: 'party', quiz: null, party: o.first ?? null }));
     if (m.t === 'time') ws.send(JSON.stringify({ t: 'time', c: m.c, s: Date.now() }));
     if (m.t === 'ping') ws.send(JSON.stringify({ t: 'pong' }));
+    if (m.t === 'shake') sent.push(m);
     if (m.t === 'answer') { sent.push(m); if (room.ack) ws.send(JSON.stringify({ t: 'answer.ok', id: m.id })); }
   }); });
   await page.goto(`${phoneBase}/a/abcd2345#t=personal-code-1`);
@@ -263,4 +274,85 @@ test('控台連點兩下：第二下不會變成取消倒數', async ({ page }) 
   await expect(main).toHaveText('取消倒數');
   await expect(main).toBeDisabled();
   await expect(main).toHaveText('提前截止', { timeout: 6000 });
+});
+
+// ---- 手機抖抖樂（AC-GAM-05） ----
+for (const width of [320, 1366]) {
+  test(`AC-GAM-05 控台 ${width}：抖抖樂選秒數與算法，看得到各桌，公布名次`, async ({ page }) => {
+    await desk(page, { party: true }, width);
+    await page.getByTestId('work-party').click();
+    await page.getByTestId('party-kind-shake').click();
+    await expect(page.getByTestId('cue').getByTestId('stage-party')).toContainText('手機抖抖樂');
+    await expect(page.getByTestId('party-limit')).toHaveValue('20');
+    await page.getByTestId('party-avg').selectOption('1');
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-shake-${width}-0`);
+    await page.getByTestId('party-start').click();
+    const main = page.getByTestId('party-main');
+    await main.click();
+    await expect(main).toHaveText('提前截止', { timeout: 6000 });
+    await expect(page.getByTestId('party-rows')).toContainText('第 12 桌');
+    await shot(page, `con-shake-${width}-1`);
+    await main.click();
+    await expect(main).toHaveText('公布名次');
+    await main.click();
+    await expect(main).toHaveText('結束這一場');
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-shake-${width}-2`);
+  });
+}
+
+/** 假裝手機被搖：一下重、一下輕 */
+const wave = (page: Page, times: number) => page.evaluate(async (k) => {
+  await new Promise((r) => setTimeout(r, 300)); // 等畫面開始聽動作感應
+  for (let i = 0; i < k; i++) for (const x of [15, 0]) {
+    window.dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration: { x, y: 0, z: 0 } }));
+    await new Promise((r) => setTimeout(r, 60));
+  }
+}, times);
+for (const width of [320, 375]) {
+  test(`AC-GAM-05 手機 ${width}：搖一下算一下，每秒送總數；點畫面也算；時間到就停，照伺服器算數的顯示`, async ({ page }) => {
+    await page.addInitScript(() => { (DeviceMotionEvent as unknown as { requestPermission: () => Promise<string> }).requestPermission = async () => 'granted'; });
+    const p = await attend(page, { first: shake() }, width);
+    await expect(page.getByTestId('shake-allow')).toHaveCount(0);
+    await expect(page.getByTestId('shake-pad')).toBeVisible();
+    await wave(page, 5);
+    await expect(page.getByTestId('shake-count')).toHaveText('5');
+    await page.getByTestId('shake-pad').click();
+    await expect(page.getByTestId('shake-count')).toHaveText('6');
+    await expect.poll(() => (p.sent.at(-1) as { n?: number } | undefined)?.n, { timeout: 3000 }).toBe(6);
+    await shot(page, `phone-shake-${width}-open`);
+    await expectMobileLayoutOk(page);
+    p.say({ t: 'party', v: shake({ phase: 'closed', step: 5 }) });
+    p.say({ t: 'you.pick', game: 'p1', round: 1, c: 4 });
+    await expect(page.getByTestId('attendee-party')).toContainText('你搖了 4 下');
+    await wave(page, 2);
+    await expect(page.getByTestId('attendee-party')).toContainText('你搖了 4 下');
+    p.say({ t: 'party', v: shake({ phase: 'final', step: 6, rows: [['第 1 桌', 90, 1], ['第 3 桌', 80, 2]] }) });
+    await expect(page.getByTestId('party-result')).toContainText('第 3 桌第 2 名');
+    await shot(page, `phone-shake-${width}-final`);
+  });
+}
+
+test('AC-GAM-05 iPhone 要先按「開始」才能感應；不允許也能點畫面玩', async ({ page }) => {
+  await page.addInitScript(() => { (DeviceMotionEvent as unknown as { requestPermission: () => Promise<string> }).requestPermission = async () => (window as unknown as { answer?: string }).answer ?? 'denied'; });
+  const p = await attend(page, { first: shake({ phase: 'lobby', at: undefined, end: undefined }) }, 320);
+  await shot(page, 'phone-shake-ask');
+  await page.getByTestId('shake-allow').click();
+  await expect(page.getByTestId('attendee-party')).toContainText('開始後一直點畫面就好');
+  p.say({ t: 'party', v: shake({ step: 4 }) });
+  await expect(page.getByTestId('shake-pad')).toBeVisible();
+  await wave(page, 3);
+  await expect(page.getByTestId('shake-count')).toHaveText('0');
+  await page.getByTestId('shake-pad').click();
+  await expect(page.getByTestId('shake-count')).toHaveText('1');
+});
+
+test('AC-GAM-05 重新整理接著算；沒有桌次的人說清楚', async ({ page }) => {
+  const p = await attend(page, { first: shake() }, 320);
+  p.say({ t: 'you.pick', game: 'p1', round: 1, c: 30 });
+  await expect(page.getByTestId('shake-count')).toHaveText('30');
+  await page.unrouteAll(); await page.goto('about:blank');
+  await attend(page, { first: shake(), table: null }, 320);
+  await expect(page.getByTestId('shake-no-table')).toBeVisible();
 });

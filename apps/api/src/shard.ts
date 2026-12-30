@@ -14,6 +14,7 @@ import {
   type Attachment,
   type RateWindow,
 } from './room-rules.js';
+import { SHAKE_EVERY_MS } from '@fafa/core/shake';
 import { ShardCore, withTimeout, type AnswerRow } from './shard-core.js';
 import type { PartyView, QuizResult, QuizView } from '@fafa/protocol';
 
@@ -36,6 +37,7 @@ export class RoomShard extends DurableObject<Env> {
   private readonly rates = new Map<WebSocket, RateWindow>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private changeTimer: ReturnType<typeof setTimeout> | null = null;
+  private shakeTimer: ReturnType<typeof setTimeout> | null = null;
   private core: ShardCore | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -181,6 +183,18 @@ export class RoomShard extends DurableObject<Env> {
       this.send(ws, { t: 'time', c: msg.c, s: Date.now() });
       return;
     }
+    if (msg.t === 'shake') {
+      const round = msg.q;
+      if (await this.coreFor(eventId, shard).shake(att.attendeeId!, round, msg.n).catch(() => false)) {
+        // 每秒彙整一次送給房間，不是每支手機各送一次
+        this.shakeTimer ??= setTimeout(() => {
+          this.shakeTimer = null;
+          const room = this.env.EVENT_ROOM.get(this.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
+          void room.partyShakes(eventId, shard, round, this.core?.shakes(round) ?? [], this.waiting(round), Date.now()).catch(() => undefined);
+        }, SHAKE_EVERY_MS);
+      }
+      return;
+    }
     if (msg.t === 'answer') {
       const id = msg.id;
       const reply = (ok: boolean) => {
@@ -256,6 +270,7 @@ export class RoomShard extends DurableObject<Env> {
     }
     if (this.flushTimer) { clearTimeout(this.flushTimer); this.flushTimer = null; }
     if (this.changeTimer) { clearTimeout(this.changeTimer); this.changeTimer = null; }
+    if (this.shakeTimer) { clearTimeout(this.shakeTimer); this.shakeTimer = null; }
     this.savedQuiz = '';
     this.core = null;
     this.rates.clear();

@@ -13,6 +13,11 @@ export function Hand({ i }: { i: number }) {
   return <svg viewBox="0 0 100 100" className="hand" aria-hidden="true"><path d={art.bars} className="hand-bar" /><path d={art.palm} /><path d={art.cuts} className="hand-cut" /></svg>;
 }
 
+/** 抖抖樂的圖：左右晃的手機 */
+export function ShakeArt() {
+  return <svg viewBox="0 0 100 100" className="hand" aria-hidden="true"><rect x="34" y="16" width="32" height="68" rx="7" transform="rotate(12 50 50)" /><path className="hand-bar" d="M20 34Q12 50 20 66M80 34Q88 50 80 66" style={{ strokeWidth: 6 }} /></svg>;
+}
+
 function useNow(active: boolean): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -24,9 +29,43 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const howOf = (v: PartyView) => (v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
+const howOf = (v: PartyView) => (v.kind === 'shake' ? '搖手機，各桌比次數' : v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
+const shakeScore = (s: number, avg?: boolean) => (avg ? s.toFixed(1) : String(s));
+/** 進行中最多放幾桌：再多字就太小，後排看不到 */
+const RACE_ROWS = 8;
+/** 抖抖樂進行中：各桌的長條，每秒更新，名次換了會自己換位置 */
+function ShakeRace({ view, left }: { view: PartyView; left: number }) {
+  const rows = (view.rows ?? []).slice(0, RACE_ROWS);
+  const more = (view.rows?.length ?? 0) - rows.length;
+  const top = Math.max(1, rows[0]?.[1] ?? 0);
+  // 照桌名固定排進頁面，位置用名次算：換名次時是移動，不是換字
+  const drawn = rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r[0] < b.r[0] ? -1 : 1));
+  return (
+    <div className="stage-panel quiz question party" data-testid="stage-party" data-kind="shake" data-phase={view.phase}>
+      <div className="quiz-qrow">
+        <div className="stage-card quiz-q">
+          <div className="card-stub" data-backdrop="--stub-bg"><span className="quiz-step">各桌<br />比賽</span></div>
+          <div className="card-body"><p className="quiz-text" data-testid="stage-party-text" data-size="s">{view.phase === 'open' ? '用力搖手機！' : '時間到！'}</p></div>
+        </div>
+        <div className="quiz-clock">{view.phase === 'open' ? <span className="quiz-timer" data-testid="stage-party-left">{left}</span> : <span className="quiz-timer" data-done="">時間到</span>}</div>
+      </div>
+      <ol className="race" data-testid="stage-race" style={{ '--rows': Math.max(4, rows.length) } as React.CSSProperties}>
+        {drawn.map(({ r: [t, s], i }) => (
+          <li key={t} style={{ '--i': i, '--w': s / top } as React.CSSProperties}>
+            <span className="race-name" data-long={[...t].length > 7 ? '' : undefined}>{t}</span><span className="race-track"><span className="race-bar" /></span><span className="race-score">{shakeScore(s, view.avg)}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="stage-foot" data-tab="遊戲">
+        <p className="stage-sub">{view.phase === 'open' ? '搖不動就一直點手機畫面' : '等主持人公布名次'}{view.avg && '・平均每人'}{more > 0 && `・另外 ${more} 桌也在比`}</p>
+        {view.count !== undefined && <p className="stage-sub quiz-count" data-testid="stage-party-count"><strong>{view.count}</strong> 人在搖</p>}
+      </div>
+    </div>
+  );
+}
+
 /** 大標換行時從這裡斷，不會剩一個字在下一行 */
-const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].replace('大會', '|大會').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
+const Name = ({ kind }: { kind: PartyView['kind'] }) => <>{PARTY_NAMES[kind].replace(/(大會|抖抖樂)/, '|$1').split('|').map((t) => <span key={t} className="party-name">{t}</span>)}</>;
 
 /**
  * 大螢幕的團康遊戲：全員猜拳大會、終極密碼（AC-GAM-02～04、10）。
@@ -65,9 +104,22 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
   if (view.phase === 'ready' || (view.phase === 'open' && view.at !== undefined && now < view.at)) {
     return (
       <div className="stage-panel quiz" {...panel} data-phase="ready">
-        <p className="stage-sub">第 {view.no} 輪{view.left !== null && `・還有 ${view.left} 人`}</p>
+        <p className="stage-sub">{view.kind === 'shake' ? name : `第 ${view.no} 輪`}{view.left !== null && `・還有 ${view.left} 人`}</p>
         <p className="quiz-countdown" data-testid="stage-party-ready">{left(view.at ?? view.readyUntil)}</p>
         <p className="stage-sub">準備好手機</p>
+      </div>
+    );
+  }
+  if (view.phase === 'final' && view.kind === 'shake') {
+    const top = (view.rows ?? []).filter((r) => r[2] <= 3 && r[1] > 0).slice(0, 12);
+    const cols = top.length > 6 ? 2 : 1;
+    return (
+      <div className="stage-panel quiz list" {...panel}>
+        <p className="quiz-heading">{name}・名次{view.avg && '（平均每人）'}</p>
+        {top.length === 0 && <p className="stage-sub">這一場沒有人搖</p>}
+        <ol className="quiz-podium" data-testid="stage-party-winners" data-cols={cols} style={{ '--rows': Math.ceil(top.length / cols) } as React.CSSProperties}>
+          {top.map(([t, s, r]) => <li key={t} data-rank={r}><span className="quiz-rank">第 {r} 名</span><QuizName name={t} /><span className="quiz-score">{shakeScore(s, view.avg)} 下</span></li>)}
+        </ol>
       </div>
     );
   }
@@ -83,6 +135,7 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
     );
   }
   // 作答中、時間到、公布
+  if (view.kind === 'shake') return <ShakeRace view={view} left={left(view.end)} />;
   const sys = view.phase === 'reveal' ? view.sys : undefined;
   const share = answeredShare(view.count, view.phones);
   const opts = { ...PARTY_DEFAULTS, tie: view.tie };

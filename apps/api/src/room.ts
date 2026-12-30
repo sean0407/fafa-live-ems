@@ -14,8 +14,9 @@ import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
 import { boardOf, clearRank, currentGame, editRest, fixedCount, questionsRev, resizeTeam, type GameQuestion, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
 
-import { applyParty, choicesOf, closeParty, newPartyFlow, partyDone, settleRound, tickParty, type PartyCommand } from '@fafa/core/party';
-import { partyDueAt, partyLive, partyView, partyWindow, takePicks, type PartyStart, type RoomParty } from './party-room.js';
+import { applyParty, byTable, choicesOf, closeParty, newPartyFlow, partyDone, settleRound, tickParty, type PartyCommand } from '@fafa/core/party';
+import { partyDueAt, partyLive, partyView, partyWindow, shakeRows, takePicks, type PartySeat, type PartyStart, type RoomParty } from './party-room.js';
+import { rankTables, type ShakeRow } from '@fafa/core/shake';
 
 const FANOUT_TIMEOUT_MS = 3_000;
 /** 報到人數有變時等這麼久再向資料庫問一次：尖峰時每秒幾十筆報到，合起來只問幾次（歡迎牆 2 秒內更新，AC-CHK-06）。 */
@@ -1321,7 +1322,37 @@ export class EventRoom extends DurableObject<Env> {
 
   private partyViewOf(state: RoomState, rp: RoomParty, role: RoomRole): PartyView {
     const n = this.countOf(rp.flow.round);
-    return partyView(rp, role === 'console' ? 'console' : 'stage', n, phonesTotal(state.quizWaiting, rp.flow.round, n));
+    return partyView(rp, role === 'console' ? 'console' : 'stage', n, phonesTotal(state.quizWaiting, rp.flow.round, n), this.shakeLive(rp));
+  }
+
+  /** 抖抖樂進行中：每個人搖了幾下、坐哪一桌。只放記憶體，房間重啟後下一秒分片會再送來。 */
+  private shaking: { game: string; round: number; n: Map<string, number>; people: PartySeat[] | null; loading?: true } | null = null;
+  private shakeLive(rp: RoomParty): ShakeRow[] | undefined {
+    const s = this.shaking;
+    if (!byTable(rp.kind) || rp.flow.phase === 'lobby' || rp.flow.phase === 'ready' || !s?.people || s.game !== rp.game || s.round !== rp.flow.round) return undefined;
+    return rankTables(s.n, s.people, rp.opts.avg);
+  }
+  private shakingOf(state: RoomState, rp: RoomParty): NonNullable<EventRoom['shaking']> {
+    let s = this.shaking;
+    if (!s || s.game !== rp.game || s.round !== rp.flow.round) s = this.shaking = { game: rp.game, round: rp.flow.round, n: new Map(), people: null };
+    if (!s.people && !s.loading) {
+      const mine = s;
+      mine.loading = true;
+      this.db<PartySeat[]>('select app.party_tables($1) as v', [state.eventId])
+        .then((v) => { mine.people = v; this.sendCountsSoon(); }, (e: unknown) => this.logQuiz('party_tables_failed', e)).finally(() => { delete mine.loading; });
+    }
+    return s;
+  }
+  /** 分片每秒送來：這一片每個人到現在搖了幾下。 */
+  async partyShakes(eventId: string, shard: number, round: number, list: [string, number][], waiting?: number, at = 0): Promise<void> {
+    const state = await this.load();
+    const rp = state?.eventId === eventId ? state.party : null;
+    if (!state || !rp || !byTable(rp.kind) || rp.flow.round !== round || !['open', 'closing'].includes(rp.flow.phase)) return;
+    const s = this.shakingOf(state, rp);
+    for (const [a, n] of list) s.n.set(a, Math.max(s.n.get(a) ?? 0, n));
+    (state.quizCounts ??= {})[shard] = [round, Math.max(list.length, state.quizCounts[shard]?.[0] === round ? state.quizCounts[shard]![1] : 0)];
+    noteWaiting(state.quizWaiting, round, shard, waiting, at);
+    this.sendCountsSoon();
   }
 
   /** 開始一場遊戲（API 已經確認過控台的身分）。問答或別的遊戲還在進行就不開。同一個請求重送回同一場。 */
@@ -1334,6 +1365,8 @@ export class EventRoom extends DurableObject<Env> {
       const other = currentGame(state.quiz, state.team);
       if (other && !other.ended) return { ok: false, code: 'quiz_running' };
       let g: { game: string; status: string; here: number };
+      // 分桌比賽：已經報到的人一個桌次都沒有就比不了，先說清楚
+      if (byTable(req.kind) && (await this.db<PartySeat[]>('select app.party_tables($1) as v', [eventId])).length === 0) return { ok: false, code: 'party_no_tables' };
       try {
         g = await this.db('with g as materialized (select app.room_gate($1, $4) as e) select app.party_start($1, $2, $3, $4, $5, $6::jsonb) as v from g',
           [eventId, req.user, req.kind, req.epoch, req.request, JSON.stringify(req.opts)]);
@@ -1365,7 +1398,13 @@ export class EventRoom extends DurableObject<Env> {
       const f = rp.flow;
       if (step !== f.step) return { ok: false, error: 'stale', view: view() } as const;
       let next: ReturnType<typeof applyParty>;
-      if (cmd === 'next' && f.phase === 'closed') {
+      if (cmd === 'next' && f.phase === 'closed' && byTable(rp.kind)) {
+        next = applyParty(f, cmd, step, Date.now(), rp.opts, 'final');
+        if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
+        const refused = await this.roomGate(eventId, epoch, 'with g as materialized (select app.room_gate($1, $2) as e) select app.party_round($1, $3, $4, $5::jsonb, $6::uuid[]) as v from g',
+          [game, f.round, JSON.stringify({ rows: rp.rows ?? [] }), []]);
+        if (refused) return { ok: false, error: refused, view: view() } as const;
+      } else if (cmd === 'next' && f.phase === 'closed') {
         // 答案都收完了，這時才產生系統的拳（號碼）。先記下來：等一下資料庫沒回應、再按一次時還是同一個
         if (rp.drawn?.round !== f.round) {
           const refused = await this.roomGate(eventId, epoch);
@@ -1427,6 +1466,7 @@ export class EventRoom extends DurableObject<Env> {
         state.quizRound = Math.max(state.quizRound ?? 0, ticked.round);
         state.seq += 1;
         await this.ctx.storage.put('state', state);
+        if (ticked.phase === 'open' && byTable(rp.kind)) this.shakingOf(state, rp);
         await this.broadcastParty(state);
         return;
       }
@@ -1434,13 +1474,17 @@ export class EventRoom extends DurableObject<Env> {
       if (rp.flow.phase !== 'closing' || due === null || now < due) return;
       const got = await this.gather(state, rp.flow.round, rp.flow.end);
       if (!got) return;
-      const picks = takePicks([...got.c.rows.values()].flat(), rp, rp.flow.n, rp.flow.at!, rp.flow.end!);
+      const sent = [...got.c.rows.values()].flat();
+      const picks = byTable(rp.kind) ? [] : takePicks(sent, rp, rp.flow.n, rp.flow.at!, rp.flow.end!);
       try {
+        if (byTable(rp.kind)) rp.rows = shakeRows(sent, await this.db<PartySeat[]>('select app.party_tables($1) as v', [state.eventId]), rp.flow, rp.opts.avg);
+        else {
         // 還沒報到的人（用連結進來、或中途被取消報到）不算
         const list = rp.alive && picks.length === 0 ? [] : await this.db<string[]>('select app.party_here($1, $2::uuid[]) as v', [state.eventId, rp.alive ? picks.map(([a]) => a) : null]);
         const here = new Set(list);
         if (!rp.alive) rp.pool = list;
         rp.picks = picks.filter(([a]) => here.has(a));
+        }
       } catch (e) {
         this.logQuiz('party_here_failed', e);
         await this.ctx.storage.setAlarm(Date.now() + QUIZ_RETRY_MS);

@@ -27,11 +27,13 @@ function setup(over: object = {}) {
   const consoleSent: { t: string; v?: PartyView }[] = [];
   let here = new Set(people);
   const db = { fail: '' as string, gate: '' };
+  const seats = { list: people.map((a, i) => ({ a, t: String(1 + (i % 2)) })) };
   vi.mocked(queryOnce).mockImplementation((async (_e: unknown, q: string, args: unknown[]) => {
     sql.push({ q, args });
     if (db.fail && q.includes(db.fail)) throw new Error('連不上');
     if (db.gate && q.includes('room_gate')) throw new Error(`fafa:${db.gate}`);
     if (q.includes('party_start')) return [{ v: { game: 'g1', status: 'running', here: people.length } }];
+    if (q.includes('party_tables')) return [{ v: seats.list }];
     if (q.includes('party_here')) return [{ v: ((args[1] as string[] | null) ?? [...here]).filter((a) => here.has(a)) }];
     if (q.includes('party_names')) return [{ v: { mode: 'nick', rows: (args[1] as string[]).map((a) => ({ n: `王小${a}`, k: null, t: '3' })) } }];
     return [{ v: null }];
@@ -49,7 +51,7 @@ function setup(over: object = {}) {
   const state = () => store.get('state') as { party: RoomParty | null; scene: string; quizRound: number };
   const step = async (cmd: 'next' | 'cancel' | 'close' | 'end', epoch = 1) => room.r.partyCommand(EVENT, 'g1', cmd, state().party!.flow.step, epoch);
   const at = async (ms: number) => { vi.setSystemTime(ms); await room.r.alarm(); };
-  return { room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
+  return { seats, room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
 }
 /** 從大廳走到截止；picks 是每個人選什麼 */
 async function playTo(h: ReturnType<typeof setup>, picks: Record<string, number>) {
@@ -176,6 +178,47 @@ describe('團康遊戲：房間', () => {
     await h.step('end');
     await h.at(Date.now() + 13 * 3600_000);
     expect(h.state().party).toBeNull();
+  });
+});
+
+describe('手機抖抖樂：房間（AC-GAM-05）', () => {
+  const SHAKE = { ...REQ, kind: 'shake' as PartyKind, opts: { ...PARTY_DEFAULTS, limit: 20 } };
+  it('進行中每秒更新各桌；時間到收齊後的名次和每個人加起來一致；手機到公布才看得到', async () => {
+    const h = setup();
+    expect(await h.room.r.partyStart(EVENT, SHAKE)).toEqual({ ok: true, game: 'g1' });
+    await h.step('next'); await h.at(h.state().party!.flow.readyUntil!);
+    const f = h.state().party!.flow;
+    expect(h.shard.at(-1)!.snap!.quiz).toMatchObject({ round: f.round, shake: true });
+    await vi.waitFor(() => expect(h.sql.some((x) => x.q.includes('party_tables'))).toBe(true));
+    await h.room.r.partyShakes(EVENT, 0, f.round, [['p0', 10], ['p1', 30]], 4, Date.now());
+    await vi.waitFor(() => expect(h.stage.at(-1)!.v!.rows).toEqual([['第 2 桌', 30, 1], ['第 1 桌', 10, 2]]), { timeout: 3000 });
+    expect(h.stage.at(-1)!.v!.count).toBe(2);
+    // 別場的、晚到的舊數字都不影響
+    await h.room.r.partyShakes(EVENT, 0, f.round - 1, [['p0', 99]], 0, 0);
+    h.answers.rows = [['p0', 50], ['p1', 30], ['p2', 5], ['zz', 90], ['p3', 9999]].map(([a, c]) => ({ a: String(a), q: f.round, c: Number(c), id: '', at: 0 }));
+    await h.at(f.end!); await h.at(f.end! + GRACE_MS + COLLECT_MARGIN_MS);
+    expect(h.state().party!.flow.phase).toBe('closed');
+    // 沒報到或沒桌次的（zz）不算；p3 最多只算搖得出來的次數
+    expect(h.state().party!.rows).toEqual([['第 2 桌', 190, 1], ['第 1 桌', 55, 2]]);
+    expect(h.shard.at(-1)!.v).not.toHaveProperty('rows');
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'final', rows: [['第 2 桌', 190, 1], ['第 1 桌', 55, 2]] } });
+    expect(h.shard.at(-1)!.v!.rows).toHaveLength(2);
+    expect(JSON.parse(h.sql.find((x) => x.q.includes('party_round'))!.args[4] as string)).toEqual({ rows: [['第 2 桌', 190, 1], ['第 1 桌', 55, 2]] });
+    expect(await h.step('next')).toMatchObject({ ok: true });
+  });
+  it('讀不到桌次就等一下再收，不會公布一份空的名次；沒有人有桌次時不開', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, SHAKE);
+    await h.step('next'); await h.at(h.state().party!.flow.readyUntil!);
+    const f = h.state().party!.flow;
+    h.db.fail = 'party_tables';
+    await h.at(f.end!); await h.at(f.end! + 60_000);
+    expect(h.state().party!.flow.phase).toBe('closing');
+    h.db.fail = ''; await h.at(f.end! + 61_000);
+    expect(h.state().party!.flow.phase).toBe('closed');
+    const none = setup(); none.seats.list = [];
+    expect(await none.room.r.partyStart(EVENT, SHAKE)).toEqual({ ok: false, code: 'party_no_tables' });
+    expect(none.sql.some((x) => x.q.includes('party_start'))).toBe(false);
   });
 });
 

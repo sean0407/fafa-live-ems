@@ -273,7 +273,7 @@
   flex: 0 1 auto; max-width: 100%; white-space: normal; word-break: normal; overflow-wrap: anywhere; text-wrap: balance; line-height: 1.14; padding-bottom: .08em;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;
 }
-.draw-grid:not([data-few]) .reel:not(.spinning) > span[data-lines="2"] { -webkit-line-clamp: 2; }
+.draw-grid:not([data-few]) .reel:not(.spinning) > span[data-lines="2"] { -webkit-line-clamp: 2; text-wrap: balance; }
 /* 只有名字的格子：上下置中（有部門、末三碼的照字的底線對齊） */
 .draw-grid:not([data-few]) .reel:is(:not(:has(small)), [data-voided="true"]) { align-items: center; }
 .draw-grid:not([data-few]) .reel[data-voided="true"] small { padding: 0 .25em; border-width: .06em; }
@@ -441,7 +441,7 @@
 :where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-stub::before, :where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-stub::after, :where(.stage-frame)[data-theme="newspaper"] .quiz-q::after { display: none; }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-q .quiz-step em, :where(.stage-frame)[data-theme="newspaper"] .quiz-q .quiz-step em { color: var(--on-ground); }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-q .card-body, :where(.stage-frame)[data-theme="newspaper"] .quiz-q .card-body { align-items: flex-start; text-align: left; justify-content: flex-start; padding: 0; }
-:where(.stage-frame)[data-theme="broadcast"] .quiz-text, :where(.stage-frame)[data-theme="newspaper"] .quiz-text { font-size: 5.6cqw; -webkit-line-clamp: 2; }
+:where(.stage-frame)[data-theme="broadcast"] .quiz-text, :where(.stage-frame)[data-theme="newspaper"] .quiz-text { font-size: 5.6cqw; -webkit-line-clamp: 2; text-wrap: balance; }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-text[data-size="m"], :where(.stage-frame)[data-theme="newspaper"] .quiz-text[data-size="m"] { font-size: 4.2cqw; }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-text[data-size="l"], :where(.stage-frame)[data-theme="newspaper"] .quiz-text[data-size="l"] { font-size: 3.2cqw; -webkit-line-clamp: 3; }
 :where(.stage-frame)[data-theme="broadcast"] .quiz-text[data-size="xl"], :where(.stage-frame)[data-theme="newspaper"] .quiz-text[data-size="xl"] { font-size: 2.6cqw; -webkit-line-clamp: 4; }
@@ -452,7 +452,7 @@
 .quiz-key .qopt-letter { font-family: var(--f-num); font-size: 1.6em; line-height: 1; min-width: 0; }
 .quiz-key .qshape { width: 1em; height: 1em; }
 .quiz-opt .qopt-text { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 1.8cqw .15em; font-family: var(--f-head); font-weight: 900; font-size: 3.6cqw; line-height: 1.15; letter-spacing: .03em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-.quiz-opt[data-long] .qopt-text { font-size: 2.5cqw; -webkit-line-clamp: 2; }
+.quiz-opt[data-long] .qopt-text { font-size: 2.5cqw; -webkit-line-clamp: 2; text-wrap: balance; }
 /* 收掉的那一行，上緣會從底下的留白露出來：裁掉 */
 .quiz-opt[data-long] .qopt-text { clip-path: inset(0 0 .12em); }
 .quiz-opt[data-long="2"] .qopt-text, .quiz-opt[data-long][data-state] .qopt-text { font-size: 2.2cqw; -webkit-line-clamp: 3; }
@@ -469,7 +469,7 @@
 :where(.stage-frame)[data-theme="newspaper"] .quiz-opt[data-long][data-state] .quiz-key { width: auto; height: auto; padding: .4cqw .9cqw; }
 .stage-panel.quiz[data-image] .quiz-opt { height: 6.4cqw; }
 .stage-panel.quiz[data-image] .quiz-opt .qopt-text { font-size: 2.8cqw; }
-.stage-panel.quiz[data-image] .quiz-opt[data-long] .qopt-text { font-size: 2.2cqw; -webkit-line-clamp: 2; }
+.stage-panel.quiz[data-image] .quiz-opt[data-long] .qopt-text { font-size: 2.2cqw; -webkit-line-clamp: 2; text-wrap: balance; }
 .stage-panel.quiz[data-image] .quiz-key { font-size: 2.2cqw; }
 :where(.stage-frame)[data-theme="ticket"] .quiz-opt { background: var(--tex), var(--card); color: var(--on-card); border-radius: .3cqw; box-shadow: 0 .4cqw .7cqw #0005, 0 0 0 .2cqw var(--card-edge); }
 :where(.stage-frame)[data-theme="ticket"] .quiz-key { border-right: .22cqw dashed var(--card-line); border-radius: .3cqw 0 0 .3cqw; }
@@ -526,7 +526,7 @@
 /* 名字放不下時和名單格子同一套：縮字、排兩行，或開頭大字＋後段小字（字級寫在元素上） */
 .quiz-name > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: normal; overflow-wrap: anywhere; text-wrap: balance; line-height: 1.16; padding-bottom: .08em; }
 .quiz-podium[data-cols="2"] .quiz-name { --name-room: 1.7; }
-.quiz-name > span[data-lines="2"] { -webkit-line-clamp: 2; }
+.quiz-name > span[data-lines="2"] { -webkit-line-clamp: 2; text-wrap: balance; }
 .quiz-name > span[data-split] { display: block; -webkit-line-clamp: none; overflow: visible; white-space: nowrap; line-height: 1; padding-bottom: 0; }
 .quiz-rank, .quiz-score { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
 .team-gain { margin-left: .8cqw; font-size: .7em; }
@@ -682,7 +682,7 @@
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) { display: flex; justify-content: center; gap: 3.4cqw; padding: .6cqw 0; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt { flex: none; width: 18.4cqw; height: 18.4cqw; flex-direction: column; align-items: center; justify-content: center; gap: .7cqw; border-radius: 50%; text-align: center; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-key { width: 8.4cqw; height: 4.2cqw; margin: 0; font-size: 1.9cqw; }
-:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .qopt-text { flex: none; max-width: 15.4cqw; padding: 0 0 .15em; font-size: 3.4cqw; letter-spacing: 0; -webkit-line-clamp: 2; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .qopt-text { flex: none; max-width: 15.4cqw; padding: 0 0 .15em; font-size: 3.4cqw; letter-spacing: 0; -webkit-line-clamp: 2; text-wrap: balance; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-dist { display: flex; align-items: baseline; gap: .6cqw; padding: 0; font-size: 1.8cqw; }
 /* 正解的標籤壓在圓的下緣：圓裡面往上讓一點、字母小一點，選項兩行時標籤才不會蓋到人數 */
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel.quiz:not([data-image]) .quiz-grid:not(:has([data-long])) .quiz-opt[data-state="right"] { padding-bottom: 1.7cqw; gap: .35cqw; }
@@ -766,8 +766,8 @@
 .stage-panel.party .quiz-qrow { min-height: 14.5cqw; }
 .party-opt:has(.party-dist) .hand { font-size: 10cqw; }
 /* 贏家不分名次：一樣大 */
-.stage-panel[data-testid="stage-party"] .quiz-podium li[data-rank="1"] { font-size: 4.6cqw; padding: 1cqw 2.4cqw; }
-:where(.stage-frame)[data-theme="roundtable"] .stage-panel[data-testid="stage-party"] .quiz-podium:not(:has(> :nth-child(4))) li[data-rank="1"] { width: 27cqw; height: 27cqw; padding: 1.6cqw; font-size: 2.5cqw; }
+.stage-panel[data-testid="stage-party"]:not([data-kind="shake"]) .quiz-podium li[data-rank="1"] { font-size: 4.6cqw; padding: 1cqw 2.4cqw; }
+:where(.stage-frame)[data-theme="roundtable"] .stage-panel[data-testid="stage-party"]:not([data-kind="shake"]) .quiz-podium:not(:has(> :nth-child(4))) li[data-rank="1"] { width: 27cqw; height: 27cqw; padding: 1.6cqw; font-size: 2.5cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel[data-testid="stage-party"].quiz-join .stage-sub { font-size: 2.2cqw; }
 .stage-panel.party .quiz-clock { width: 13cqw; height: 13cqw; }
 .stage-panel.party .quiz-timer { font-size: 8cqw; }
@@ -792,6 +792,24 @@
 @media (prefers-reduced-motion: no-preference) {
   .party-sys { animation: party-pop .55s cubic-bezier(.2, 1.4, .4, 1); }
   .party-opt[data-state="right"] { animation: party-keep .5s .15s cubic-bezier(.2, 1.2, .4, 1) backwards; }
+}
+/* 抖抖樂：標題只留一行的高度，長條拿剩下的全部 */
+.stage-panel.quiz.question.party[data-kind="shake"] { grid-template-rows: auto minmax(0, 1fr) auto; }
+.stage-panel.party[data-kind="shake"] .quiz-qrow { min-height: 10cqw; }
+.stage-panel.party[data-kind="shake"] .quiz-clock { width: 10cqw; height: 10cqw; }
+.stage-panel.party[data-kind="shake"] .quiz-timer { font-size: 6.4cqw; }
+.stage-panel.party[data-kind="shake"] .quiz-timer[data-done] { font-size: 2.2cqw; }
+.race { position: relative; margin: 0; padding: 0; list-style: none; min-height: 0; --row: calc(100% / var(--rows)); }
+.race li { position: absolute; left: 0; right: 0; top: calc(var(--row) * var(--i)); height: var(--row); display: grid; grid-template-columns: 21cqw minmax(0, 1fr) 9cqw; align-items: center; gap: 1.6cqw; }
+.race-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-family: var(--f-head); font-weight: 900; font-size: 2.7cqw; line-height: 1.25; }
+.race-name[data-long] { font-size: 1.9cqw; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance; }
+.race-track { height: 62%; min-width: 0; box-shadow: inset 0 0 0 .15cqw currentColor; border-radius: var(--radius-s, .4cqw); overflow: hidden; }
+.race-bar { display: block; height: 100%; width: calc(var(--w) * 100%); background: var(--card); }
+:is(.stage-frame[data-theme="newspaper"], .stage-frame[data-theme="broadcast"], .stage-frame[data-theme="blank"]) .race-bar { background: var(--brand); }
+.race-score { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 3.2cqw; line-height: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .race li { transition: top .6s cubic-bezier(.3, .8, .3, 1); }
+  .race-bar { transition: width .9s linear; }
 }
 @keyframes party-pop { from { transform: scale(.2) rotate(-18deg); } }
 @keyframes party-keep { from { transform: scale(.92); } }

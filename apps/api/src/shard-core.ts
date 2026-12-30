@@ -9,6 +9,7 @@
  * - 截止時 EventRoom 來收這一題的答案（collect），順便清掉更早的題目。
  */
 import { acceptsAnswer, acceptsPick } from '@fafa/core';
+import { shakeCap } from '@fafa/core/shake';
 
 /** 正在作答的那一題：第幾次出題、開始與截止（伺服器時間）、有幾個選項。 */
 export interface QuizWindow {
@@ -18,6 +19,8 @@ export interface QuizWindow {
   n: number;
   /** 團康遊戲：倒數內可以改，以最後一次為準 */
   edit?: true;
+  /** 抖抖樂：收的是搖了幾下，不是選項 */
+  shake?: true;
   /** 團康遊戲第二輪起：只收這些人的 */
   only?: string[];
 }
@@ -81,6 +84,8 @@ export class ShardCore {
   private readonly stored = new Map<number, number>();
   /** `${參加者}:${第幾次出題}` → 選了哪個選項（手機重新連上時告訴它自己選了什麼） */
   private readonly choices = new Map<string, number>();
+  /** 抖抖樂這一場每個人到現在搖了幾下。只放記憶體：手機每秒送總數，物件重啟後下一秒就補回來 */
+  private shook: { round: number; n: Map<string, number> } | null = null;
   private pending: Item[] = [];
   /** 哪幾次出題是可以改的（截止之後才送到的更改不能回「已收到」） */
   private readonly edits = new Set<number>();
@@ -142,6 +147,18 @@ export class ShardCore {
     return 'queued';
   }
 
+  /** 收一次「總共搖了幾下」：不會變少，也不會超過這段時間搖得出來的次數。回傳收不收。 */
+  async shake(attendeeId: string, q: number, n: number): Promise<boolean> {
+    const w = (await this.current()).quiz;
+    const now = this.deps.now();
+    if (!w?.shake || w.round !== q || !acceptsPick(now, w.at, w.end)) return false;
+    if (this.shook?.round !== q) this.shook = { round: q, n: new Map() };
+    this.shook.n.set(attendeeId, Math.max(this.shook.n.get(attendeeId) ?? 0, Math.min(n, shakeCap(now, w.at, w.end))));
+    return true;
+  }
+  /** 這一場目前每個人搖了幾下 */
+  shakes(round: number): [string, number][] { return this.shook?.round === round ? [...this.shook.n] : []; }
+
   /** 這個人還沒淘汰 */
   isIn(attendeeId: string): boolean {
     const list = this.snapshot?.alive;
@@ -171,7 +188,8 @@ export class ShardCore {
   /** 這些連著的人裡有幾個這一題還沒作答（同一人連了兩條只算一次）。答案還沒寫進去的也算還沒，和回報的已作答人數才對得起來。 */
   waitingOf(round: number, connected: Iterable<string>): number {
     let n = 0;
-    for (const a of new Set(connected)) if (this.isIn(a) && this.answered.get(`${a}:${round}`) !== 'stored') n += 1;
+    const shook = this.shook?.round === round ? this.shook.n : null;
+    for (const a of new Set(connected)) if (!shook?.has(a) && this.isIn(a) && this.answered.get(`${a}:${round}`) !== 'stored') n += 1;
     return n;
   }
 
@@ -248,6 +266,7 @@ export class ShardCore {
       for (const k of [...this.choices.keys()]) if (Number(k.slice(k.lastIndexOf(':') + 1)) < round) this.choices.delete(k);
       for (const r of [...this.stored.keys()]) if (r < round) this.stored.delete(r);
     }
+    if (this.shook?.round === round) return this.shakes(round).map(([a, n]) => ({ a, q: round, c: n, id: '', at: end ?? 0 }));
     const seen = new Map<string, number>();
     const rows: AnswerRow[] = [];
     for (const [k, batch] of all) {
@@ -272,6 +291,7 @@ export class ShardCore {
     await this.ensureLoaded();
     await this.flush();
     const all = await this.deps.listBatches('ans:');
+    if (this.shook && this.shook.round <= upTo) this.shook = null;
     const old = all.map(([k]) => k).filter((k) => roundOfKey(k) <= upTo);
     if (old.length > 0) await this.deps.deleteBatches(old);
     for (const [k, v] of [...this.answered]) if (v === 'stored' && Number(k.slice(k.lastIndexOf(':') + 1)) <= upTo) { this.answered.delete(k); this.choices.delete(k); }
@@ -283,6 +303,7 @@ export class ShardCore {
    * 還在等寫入的先等這一批寫完：寫不進去的不能告訴手機「已收到」，手機要自己重送。
    */
   async choiceOf(attendeeId: string, round: number): Promise<number | null> {
+    if (this.shook?.round === round) return this.shook.n.get(attendeeId) ?? null;
     await this.ensureLoaded();
     const key = `${attendeeId}:${round}`;
     if (Array.isArray(this.answered.get(key)) || this.snapshot?.quiz?.edit) await this.flush().catch(() => undefined);

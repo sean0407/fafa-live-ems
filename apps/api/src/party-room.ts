@@ -3,6 +3,8 @@
  * 每個角色看得到什麼、哪些答案算數。規則在 packages/core 的 party.ts。
  */
 import { acceptsPick, COLLECT_MARGIN_MS, GRACE_MS, welcomeName } from '@fafa/core';
+import { byTable } from '@fafa/core/party';
+import { rankTables, shakeCap, type ShakeRow } from '@fafa/core/shake';
 import type { PartyFlow, PartyKind, PartyOptions, PartyPick } from '@fafa/core/party';
 import type { PartyView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
@@ -26,6 +28,8 @@ export interface RoomParty {
   /** 贏家（有結果的那一輪公布時就讀好） */
   winners?: { n: string; k: string | null; t: string | null }[];
   mode?: string;
+  /** 分桌比分數：截止時算好的各桌成績 */
+  rows?: ShakeRow[];
   /** 這一輪有幾片沒收到答案 */
   missing?: number | undefined;
   endSynced?: true;
@@ -37,7 +41,7 @@ export interface PartyStart { user: string; kind: PartyKind; opts: PartyOptions;
  * 每個角色看到的遊戲。各選項幾個人、系統出了什麼：公布之後才有，控台也一樣（事先看不到）。
  * 贏家的名字只給控台（全名）與舞台（照主辦選的顯示方式），而且到「公布贏家」才給。
  */
-export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', count = 0, phones?: number): PartyView {
+export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', count = 0, phones?: number, live?: ShakeRow[]): PartyView {
   const f = rp.flow;
   const v: PartyView = { game: rp.game, kind: rp.kind, step: f.step, phase: f.phase, round: f.round, no: f.phase === 'ready' && !f.last?.void ? f.no + 1 : f.no, n: f.n, keep: rp.opts.keep, tie: rp.opts.tie, left: f.left };
   if (f.readyUntil !== undefined) v.readyUntil = f.readyUntil;
@@ -47,6 +51,12 @@ export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', 
     v.sys = f.last.sys;
     v.void = f.last.void;
     if (who !== 'attendee') v.dist = f.last.dist;
+  }
+  if (byTable(rp.kind)) {
+    v.avg = rp.opts.avg;
+    const rows = rp.rows ?? live;
+    // 手機到公布名次才有：進行中看大螢幕就好
+    if (rows && (who !== 'attendee' || f.phase === 'final' || f.phase === 'ended')) v.rows = rows;
   }
   if (who === 'attendee') return v;
   if (f.phase === 'open' || f.phase === 'closing' || f.phase === 'closed') {
@@ -66,7 +76,7 @@ export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', 
 export function partyWindow(rp: RoomParty | null | undefined): QuizWindow | null {
   const f = rp?.flow;
   if (!rp || !f || (f.phase !== 'open' && f.phase !== 'closing') || f.at === undefined || f.end === undefined) return null;
-  return { round: f.round, at: f.at, end: f.end, n: f.n, edit: true, ...(rp.alive ? { only: rp.alive } : {}) };
+  return { round: f.round, at: f.at, end: f.end, n: f.n, ...(byTable(rp.kind) ? { shake: true as const } : { edit: true as const }), ...(rp.alive ? { only: rp.alive } : {}) };
 }
 
 /** 收到的答案裡算數的：每人最後一次、時間內、選項對、還沒淘汰。 */
@@ -79,6 +89,16 @@ export function takePicks(rows: readonly AnswerRow[], rp: Pick<RoomParty, 'alive
     if (!old || r.at >= old.at) last.set(r.a, r);
   }
   return [...last.values()].map((r) => [r.a, r.c] as const);
+}
+
+/** 坐在哪一桌（已經報到的人） */
+export interface PartySeat { a: string; t: string | null }
+/** 截止時算出各桌的成績：每個人的次數不會超過這段時間搖得出來的。 */
+export function shakeRows(rows: readonly AnswerRow[], people: readonly PartySeat[], f: PartyFlow, avg: boolean): ShakeRow[] {
+  const cap = shakeCap(f.end!, f.at!, f.end!);
+  const n = new Map<string, number>();
+  for (const r of rows) n.set(r.a, Math.max(n.get(r.a) ?? 0, Math.min(r.c, cap)));
+  return rankTables(n, people, avg);
 }
 
 /** 下一次要自己往前走的時間；要等人按的是 null。 */

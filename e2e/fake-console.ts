@@ -7,6 +7,9 @@ import { buildLook, publicLook } from '@fafa/core/color';
 // 假的伺服器：讓控台不用後端就能操作（量版面、數點擊、拍截圖用）。
 // 抽獎與連線的真正行為由 t08、t09、t12～t16 對著真的伺服器測，這裡只求每個畫面都走得到。
 
+/** 抖抖樂各桌的成績（照名次） */
+export const RACE: [string, number, number][] = [['第 12 桌', 1284, 1], ['主桌', 1190, 2], ['第 3 桌', 1190, 2], ['業務一部資深同仁桌', 980, 4], ['第 7 桌', 871, 5], ['第 20 桌', 640, 6], ['第 1 桌', 512, 7], ['第 2 桌', 333, 8], ['第 9 桌', 120, 9], ['第 10 桌', 0, 10]];
+
 export const FAKE_EVENT = '11111111-2222-4333-8444-555555555555';
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
@@ -51,7 +54,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let party: Record<string, unknown> | null = null, partyKind = 'rps', partyOpts = { keep: 1, tie: false, range: 0 };
   const showParty = (patch: Record<string, unknown>) => {
     const keepAt = ['open', 'closed'].includes(patch.phase as string);
-    party = { game: 'p1', kind: partyKind, n: partyKind === 'rps' ? 3 : partyOpts.range || 8, keep: partyOpts.keep, tie: partyOpts.tie, round: 0, no: 0, left: party?.left ?? null, ...(party ? { no: party.no, round: party.round } : {}), ...(keepAt ? { at: party?.at, end: party?.end } : {}), ...patch };
+    party = { game: 'p1', kind: partyKind, n: partyKind === 'shake' ? 0 : partyKind === 'rps' ? 3 : partyOpts.range || 8, keep: partyOpts.keep, tie: partyOpts.tie, round: 0, no: 0, left: party?.left ?? null, ...(party ? { no: party.no, round: party.round } : {}), ...(keepAt ? { at: party?.at, end: party?.end } : {}), ...patch };
     send({ t: 'party', v: party });
   };
   let step = 0;
@@ -185,12 +188,13 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         if (body.step !== v.step) return { __status: 409, error: '畫面上的狀態不是最新的。', code: 'party_stale' };
         if (body.cmd === 'end') showParty({ step, phase: 'ended' });
         else if (body.cmd === 'cancel') showParty({ step, phase: v.no === 1 ? 'lobby' : 'reveal' });
-        else if (body.cmd === 'close') showParty({ step, phase: 'closed', count: 104 });
+        else if (body.cmd === 'close') showParty({ step, phase: 'closed', count: 104, ...(partyKind === 'shake' ? { rows: RACE } : {}) });
         else if (v.phase === 'lobby' || (v.phase === 'reveal' && (v.left as number) > partyOpts.keep)) {
           const no = (v.no as number) + 1;
           showParty({ step, phase: 'ready', no, readyUntil: now + 1000 });
-          setTimeout(() => showParty({ step: step + 1, phase: 'open', no, round: no, at: Date.now(), end: Date.now() + 60_000, count: 86, phones: 110 }), 1000);
-        } else if (v.phase === 'closed') showParty(v.no === 1 ? { step, phase: 'reveal', sys: 0, dist: partyKind === 'rps' ? [40, 41, 23] : [30, 20, 14, 10, 10, 8, 7, 5], left: partyKind === 'rps' ? 41 : 30, void: false } : { step, phase: 'reveal', sys: 1, dist: [2, 5, 1], left: 1, void: false });
+          setTimeout(() => showParty({ step: step + 1, phase: 'open', no, round: no, at: Date.now(), end: Date.now() + 60_000, count: 86, phones: 110, ...(partyKind === 'shake' ? { rows: RACE } : {}) }), 1000);
+        } else if (v.phase === 'closed' && partyKind === 'shake') showParty({ step, phase: 'final', rows: RACE });
+        else if (v.phase === 'closed') showParty(v.no === 1 ? { step, phase: 'reveal', sys: 0, dist: partyKind === 'rps' ? [40, 41, 23] : [30, 20, 14, 10, 10, 8, 7, 5], left: partyKind === 'rps' ? 41 : 30, void: false } : { step, phase: 'reveal', sys: 1, dist: [2, 5, 1], left: 1, void: false });
         else if (v.phase === 'reveal') showParty({ step, phase: 'final', winners: [{ n: '歐陽小明', t: '12' }] });
         else showParty({ step, phase: 'ended' });
         return {};

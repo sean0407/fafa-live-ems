@@ -26,7 +26,8 @@
     "./seat-plan": "./src/seat-plan.ts",
     "./stage-custom": "./src/stage-custom.ts",
     "./stage-layout": "./src/stage-layout.ts",
-    "./party": "./src/party.ts"
+    "./party": "./src/party.ts",
+    "./shake": "./src/shake.ts"
   },
   "dependencies": {
     "fflate": "^0.8.4"

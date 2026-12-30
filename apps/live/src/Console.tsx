@@ -39,7 +39,7 @@ import { ConsoleTheme, QUIZ_PHASE_LABELS, QuizConsole } from './QuizConsole';
 import { TEAM_PHASE_LABELS } from './TeamConsole';
 import { PARTY_NAMES } from '@fafa/core/party';
 import { PartyConsole } from './PartyConsole';
-import { PARTY_PHASE_LABELS } from './party-labels';
+import { partyPhase } from './party-labels';
 import { adminHash } from '@fafa/core/admin-place';
 import { ConsolePlace } from './ConsolePlace';
 
@@ -822,7 +822,7 @@ export function Console({ eventId }: { eventId: string }) {
           ? <span data-testid="stage-mini-draw" className="stage-mini-draw"><span className="stage-mini-name">{stageDrawNow.prize.name}</span><span>{PHASE_LABELS[stageDrawNow.phase]}</span></span>
           : <span data-testid="stage-mini-draw">還沒選獎項</span>)}
         {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・舞台模式・${TEAM_PHASE_LABELS[shownTeam.phase]}` : stageQuiz && stageQuiz.phase !== 'ended' ? `${stageQuiz.name}・${QUIZ_PHASE_LABELS[stageQuiz.phase]}` : '沒有進行中的問答'}</span>}
-        {scene === 'party' && <span data-testid="stage-mini-party">{party && party.phase !== 'ended' ? `${PARTY_NAMES[party.kind]}・${PARTY_PHASE_LABELS[party.phase]}` : '沒有進行中的遊戲'}</span>}
+        {scene === 'party' && <span data-testid="stage-mini-party">{party && party.phase !== 'ended' ? `${PARTY_NAMES[party.kind]}・${partyPhase(party.kind, party.phase)}` : '沒有進行中的遊戲'}</span>}
         {scene === 'intro' && real?.s === 'intro' && real.video && <span data-testid="stage-mini-clip">影片播放中</span>}
         {scene === 'welcome' && feed && <span>已報到 {feed.n}／{feed.total}</span>}
         {stageNote && <span className="stage-mini-odd" role="status" data-testid="stage-mini-odd">{stageNote}</span>}

@@ -63,6 +63,8 @@ export type ClientMessage =
   | { t: 'gear'; v: StageGear }
   /** 作答：第幾次出題（QuizView.round）、選項、手機量到的作答時間（毫秒）、去重用編號 */
   | { t: 'answer'; q: number; c: number; id: string; ms?: number }
+  /** 抖抖樂：這一場到現在總共搖了幾下（每次送總數，漏掉一次也沒關係） */
+  | { t: 'shake'; q: number; n: number }
   /** 校時：手機送出的時間（手機的時鐘，毫秒） */
   | { t: 'time'; c: number };
 
@@ -193,7 +195,7 @@ export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 're
  */
 export interface PartyView {
   game: string;
-  kind: 'rps' | 'number';
+  kind: 'rps' | 'number' | 'shake';
   step: number;
   phase: PartyPhase;
   round: number;
@@ -214,6 +216,10 @@ export interface PartyView {
   winners?: { n: string; t: string | null }[];
   /** 只給控台：這一輪有幾片沒收到答案 */
   missing?: number;
+  /** 分桌比分數：各桌的成績，照名次排。進行中只給控台與舞台，公布後手機也有 */
+  rows?: [table: string, score: number, rank: number][];
+  /** 成績是平均每人 */
+  avg?: boolean;
   /** 只給手機：這個人還沒淘汰（最後就是贏家） */
   in?: boolean;
 }
@@ -334,6 +340,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   ) {
     return { t: 'answer', q: o.q as number, c: o.c as number, id: o.id, ...(o.ms === undefined ? {} : { ms: Math.round(o.ms as number) }) };
   }
+  if (o.t === 'shake' && Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 && Number.isInteger(o.n) && (o.n as number) >= 0 && (o.n as number) <= 100_000) return { t: 'shake', q: o.q as number, n: o.n as number };
   if (o.t === 'time' && typeof o.c === 'number' && Number.isFinite(o.c)) return { t: 'time', c: o.c };
   return null;
 }

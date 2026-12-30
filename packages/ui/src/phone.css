@@ -184,3 +184,6 @@ main.att > .sr { color: var(--on-ground); }
 .att .party-button b { font-family: var(--f-num); font-size: 44px; line-height: 1; }
 .att .party-button[aria-pressed="true"] { background: var(--on-card); color: var(--card); --hand-cut: var(--on-card); box-shadow: 0 0 0 4px var(--card), 0 0 0 7px var(--on-card); }
 .att .party-button:active { transform: scale(.98); }
+.att .shake-pad.party-button { flex: 1 1 auto; flex-direction: column; gap: 6px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.att .shake-pad b { font-size: 104px; font-variant-numeric: tabular-nums; }
+.att .shake-pad small { font-size: 16px; font-weight: 400; }

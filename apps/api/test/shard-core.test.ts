@@ -372,3 +372,27 @@ describe('團康遊戲：倒數內可以改，以最後一次為準（AC-GAM-03�
     expect(await send(new ShardCore(game()), 'p1', 3)).toBe('closed');
   });
 });
+
+describe('手機抖抖樂：收次數（AC-GAM-05）', () => {
+  const game = (over: object = {}) => deps({ join: async () => ({ seq: 0, scene: 'party', quiz: { round: 4, at: 0, end: 10_000, n: 0, shake: true as const, ...over }, alive: null }) });
+  it('送的是總數：不會變少、不會超過這段時間搖得出來的；截止收得到，重新連上問得到', async () => {
+    const d = game(); const core = new ShardCore(d);
+    d.clock.now = 2_000;
+    expect(await core.shake('p1', 4, 9)).toBe(true);
+    expect(await core.shake('p1', 4, 5)).toBe(true);
+    expect(await core.shake('p2', 4, 99_999)).toBe(true);
+    expect(core.shakes(4)).toEqual([['p1', 9], ['p2', 24]]);
+    expect(core.waitingOf(4, ['p1', 'p2', 'p3'])).toBe(1);
+    expect(await core.choiceOf('p1', 4)).toBe(9);
+    expect((await core.collect(4, 10_000)).map((r) => [r.a, r.c])).toEqual([['p1', 9], ['p2', 24]]);
+    await core.purge(3); expect(core.shakes(4)).toHaveLength(2);
+    await core.purge(4); expect(core.shakes(4)).toEqual([]);
+  });
+  it('還沒開始、別場、時間到很久了都不收；一般的答案也不收', async () => {
+    const d = game({ at: 5_000 }); const core = new ShardCore(d);
+    d.clock.now = 1_000; expect(await core.shake('p1', 4, 1)).toBe(false);
+    d.clock.now = 6_000; expect(await core.shake('p1', 3, 1)).toBe(false);
+    expect(await core.submit('p1', 4, 0, 'x', undefined, () => {})).toBe('closed');
+    d.clock.now = 60_000; expect(await core.shake('p1', 4, 1)).toBe(false);
+  });
+});

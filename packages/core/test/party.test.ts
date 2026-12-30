@@ -41,6 +41,18 @@ describe('終極密碼', () => {
   });
 });
 
+describe('抖抖樂', () => {
+  it('只有一輪：截止後直接公布名次；進行中的按鈕說的是名次，不是贏家', () => {
+    const lobby = newPartyFlow(3, choicesOf('shake', O, 100));
+    const closed = toClosed(lobby);
+    expect(partyMain(closed, O, 'shake')!.label).toBe('公布名次');
+    const final = ok(applyParty(closed, 'next', closed.step, 0, O, 'final'));
+    expect([lobby.n, final.phase, final.left]).toEqual([0, 'final', null]);
+    expect(toPartyOptions({ limit: 30, avg: true })).toMatchObject({ limit: 30, avg: true });
+    expect(toPartyOptions({ avg: 'yes' })).toBeNull();
+  });
+});
+
 describe('流程', () => {
   it('大廳 → 預備 → 作答 → 截止 → 出拳 → 下一輪；剩下的人夠少就公布贏家', () => {
     const lobby = newPartyFlow(7, 3);
@@ -83,7 +95,7 @@ describe('流程', () => {
   });
   it('設定只收認得的值', () => {
     expect(toPartyOptions({})).toEqual(O);
-    expect(toPartyOptions({ limit: 20, keep: 3, tie: true, range: 5 })).toEqual({ limit: 20, keep: 3, tie: true, range: 5 });
+    expect(toPartyOptions({ limit: 20, keep: 3, tie: true, range: 5 })).toEqual({ ...O, limit: 20, keep: 3, tie: true, range: 5 });
     for (const bad of [null, [], { limit: 7 }, { keep: 0 }, { tie: 1 }, { range: 4 }]) expect(toPartyOptions(bad)).toBeNull();
   });
 });
