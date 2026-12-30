@@ -9,7 +9,7 @@ import { useLocalMedia } from './local-media';
 import { SongControls } from './Songs';
 import { useRescue } from './rescue-store';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, pickedOf, stageImageUrl, type StageIntro as Intro, type CheckinFeed, type DrawView, type PartyView, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { connectRoom, OldVersionError, roomUrl, type RoomClient } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
@@ -31,6 +31,7 @@ import { StageSeats } from '@fafa/ui/stage-seats';
 import { WELCOME_IDLE } from '@fafa/core/seat-welcome';
 import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
+import { StageParty } from '@fafa/ui/stage-party';
 import { StageTeam } from './StageTeam';
 import { StageSound } from './StageSound';
 import { MUSIC_START, ownName, type MusicSettings, type MusicState } from '@fafa/core/music';
@@ -86,6 +87,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const [feed, setFeed] = useState<CheckinFeed | null>(null);
   const [draw, setDraw] = useState<DrawView | null>(null);
   const [quiz, setQuiz] = useState<QuizView | null>(null);
+  const [party, setParty] = useState<PartyView | null>(null);
   const [team, setTeam] = useState<TeamView | null>(null);
   /** 控台調的背景音樂 */
   const [music, setMusic] = useState<MusicState>(MUSIC_START);
@@ -186,7 +188,7 @@ export function Stage({ eventId }: { eventId: string }) {
       // 配對被解除、或這台沒有登入也沒有配對：停止顯示，回到配對畫面
       onFatal: (e) => {
         if (e instanceof OldVersionError) { setOutdated(true); return; }
-        setScene('standby'); setDraw(null); setQuiz(null); setTeam(null); setFeed(null);
+        setScene('standby'); setDraw(null); setQuiz(null); setParty(null); setTeam(null); setFeed(null);
         setPairing(e instanceof NeedPairingError ? e.reason : 'none');
       },
       onMessage: (m) => {
@@ -198,7 +200,7 @@ export function Stage({ eventId }: { eventId: string }) {
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
         if (m.t === 'sfx') void playSfx(m.k);
-        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(pickedOf(m.scene, m.i)); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setParty(m.party ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(pickedOf(m.scene, m.i)); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
           lastDraw.current = drawKey(m.draw ?? null);
           // 斷線的時候控台換過畫面了：在這台按的救場收起來；沒換過就留著
           const now = sceneKey(m.scene, pickedOf(m.scene, m.i));
@@ -212,6 +214,7 @@ export function Stage({ eventId }: { eventId: string }) {
         if (m.t === 'images') setListChanges((n) => n + 1);
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
+        if (m.t === 'party') setParty(m.v);
         if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent, ...(m.guests ? { guests: m.guests } : {}) });
       },
     });
@@ -287,7 +290,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const shown = now.scene;
 
   const welcome = shown === 'welcome';
-  const qr = useSelfQr(eventId, welcome || (!offline && shown === 'quiz' && quiz?.phase === 'lobby'), askAsRoom(eventId, token.current)) ?? null;
+  const qr = useSelfQr(eventId, welcome || (!offline && ((shown === 'quiz' && quiz?.phase === 'lobby') || (shown === 'party' && party?.phase === 'lobby'))), askAsRoom(eventId, token.current)) ?? null;
   const dark = shown === 'blackout';
   const holding = shown === 'hold';
   if (now.intro) cue.current = now.intro.id;
@@ -324,7 +327,8 @@ export function Stage({ eventId }: { eventId: string }) {
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
   // 舊的離線資料包沒有 texts
   const texts = look.texts ?? {}, layout = look.layout ?? {};
-  const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
+  const gaming = !cut && !offline && shown === 'party' && party !== null && (!following || online);
+  const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : gaming ? 'party' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 有座位圖的歡迎牆：整張圖要看得清楚，立體場景休息
   const seats = view === 'welcome' ? images?.seats ?? null : null;
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
@@ -341,6 +345,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} cheer={texts.cheer} plain={look.theme === 'blank'} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} qr={qr} />}
+        {gaming && party && <StageParty view={party} skew={skew} qr={qr} />}
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} texts={texts} place={layout.standby} />}
         {view === 'welcome' && seats && <StageSeats map={seats} image={look.seatmap ?? null} feed={feed} online={online} skew={skew} qr={qr} title={texts.welcome} logo={look.logo} run={welcomed} />}
         {view === 'welcome' && !seats && <StageWelcome qr={qr} feed={feed} online={online} title={texts.welcome} place={layout.welcome} logo={look.logo} />}
@@ -351,7 +356,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} title={texts.winners} />}
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
-      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null} prep={idle && !following}>
+      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} party={gaming ? party : null} skew={skew} solid={look.scene ? solid : null} prep={idle && !following}>
         <RescueControls rescue={rescue} on={holding} onToggle={() => press(!holding)} />
         <ClipControls intros={line} shelf={clips} />
         <SongControls shelf={songs} />
@@ -361,7 +366,7 @@ export function Stage({ eventId }: { eventId: string }) {
   );
 }
 
-export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'rules' | 'winners' | 'image' | 'intro' | 'blackout';
+export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'party' | 'rules' | 'winners' | 'image' | 'intro' | 'blackout';
 
 /**
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
@@ -381,7 +386,7 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
   /** 主辦自己排的畫面沒有刊頭：放什麼都由主辦決定（救場與斷線的待機照主題） */
   const placed = scene !== 'hold' && !seats && !!look.layout?.[view as 'standby'];
   const live = kind && painted && show && show.view !== 'rest' ? kind : null;
-  const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : view === 'intro' ? '出場' : null;
+  const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'party' ? '遊戲' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : view === 'intro' ? '出場' : null;
   return (
     <div className="stage-frame" {...themeAttrs(look, settled)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined} data-seats={seats ? '' : undefined} data-scene={scene} data-view={view} data-bg={onPhoto(look) && !dark ? '' : undefined} data-testid="stage-scene"
       data-offline={offline} {...attrs} style={lookStyle(look, !dark, scene === 'hold' ? 'standby' : view)}>

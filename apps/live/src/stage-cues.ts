@@ -1,4 +1,4 @@
-import type { DrawView, QuizView, TeamView } from '@fafa/protocol';
+import type { DrawView, PartyView, QuizView, TeamView } from '@fafa/protocol';
 import type { SoundKind } from './sound';
 
 /**
@@ -37,6 +37,15 @@ export function teamCue(v: TeamView | null): Cue | null {
   return { id: `${v.game}:${v.idx}`, token: v.phase === 'answer' && v.answer !== undefined ? 'answer' : v.phase };
 }
 
+/** 團康遊戲：倒數、時間到、公布、贏家。 */
+export function partyCue(v: PartyView | null, now: number): Cue | null {
+  if (!v) return null;
+  const id = v.game;
+  if (v.phase === 'ready' || (v.phase === 'open' && v.at !== undefined && now < v.at)) return { id, token: `ready:${left(v.at ?? v.readyUntil, now)}` };
+  if (v.phase === 'open') { const t = left(v.end, now); return { id, token: t === 0 ? 'end' : t <= COUNT_FROM ? `open:${t}` : 'open' }; }
+  return { id, token: v.phase === 'closing' || v.phase === 'closed' ? 'end' : v.phase === 'reveal' ? 'answer' : v.phase };
+}
+
 /** 從上一刻到這一刻要響什麼（不響是 null）。 */
 export function cueSound(prev: Cue | null, next: Cue | null): SoundKind | null {
   if (!prev || !next || (prev.id === next.id && prev.token === next.token)) return null;
@@ -54,5 +63,6 @@ export function cueSound(prev: Cue | null, next: Cue | null): SoundKind | null {
   if (t === 'open' || t.startsWith('open:')) return wasReady ? 'go' : t.startsWith('open:') ? 'count' : null;
   if (t === 'end') return prev.token === 'open' || prev.token.startsWith('open:') || wasReady ? 'end' : null;
   if (t === 'answer') return 'answer';
+  if (t === 'final') return 'reveal';
   return null;
 }

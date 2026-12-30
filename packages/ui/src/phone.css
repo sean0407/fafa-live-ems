@@ -174,3 +174,13 @@ main.att > .sr { color: var(--on-ground); }
 @keyframes seat-in { from { transform: rotate(-24deg) scale(1.08); } to { transform: none; } }
 /* 後台「主視覺」的手機預覽：同一份樣式畫在一個小框裡 */
 .look-phone.att { background-color: var(--ground); padding: 10px; }
+
+/* 團康遊戲：猜拳三顆排成一直排（單手按得到），號碼排成格子；選到的那一顆反白，時間到之前都能改 */
+.att .party-buttons { flex: 1 1 auto; display: grid; grid-auto-rows: minmax(72px, 1fr); gap: 10px; }
+.att .party-buttons[data-kind="number"]:not([data-n="2"], [data-n="3"]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.att .party-buttons[data-n="5"] > :last-child { grid-column: 1 / -1; }
+.att .party-button.party-button { display: flex; align-items: center; justify-content: center; gap: 18px; min-width: 0; padding: 8px 12px; border: 0; border-radius: var(--radius); background: var(--card); color: var(--on-card); box-shadow: 0 0 0 2px var(--card-edge); font-size: 28px; font-weight: 800; }
+.att .party-button .hand { font-size: 84px; }
+.att .party-button b { font-family: var(--f-num); font-size: 44px; line-height: 1; }
+.att .party-button[aria-pressed="true"] { background: var(--on-card); color: var(--card); --hand-cut: var(--on-card); box-shadow: 0 0 0 4px var(--card), 0 0 0 7px var(--on-card); }
+.att .party-button:active { transform: scale(.98); }

@@ -89,6 +89,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     event_date: new Date(Date.now() + 8 * 3600_000 + (i % 2 ? -7 * i : 5 + 9 * i) * 86_400_000).toISOString().slice(0, 10), trial_delete_at: i === 0 ? new Date(Date.now() + 3 * 86_400_000).toISOString() : null,
   }));
   const issue = (i: number) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: new Date().toISOString(), decidedAt: null, device: 'abcd1234', seq: i, affected: 0, claimed: 0, detail: {}, cancels: null, winner: null, draw: null, people: [] });
+  let partyOn = false;
   let music = { mode: 'auto', spots: {} as Record<string, string> };
   let flow: unknown[] | null = null;
   let seats = (o.seats ?? null) as object | null;
@@ -111,6 +112,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       id: `44444444-2222-4333-8444-${String(i).padStart(12, '0')}`, kind: (['host', 'show', 'guest'] as const)[i % 3], name: o.long ? `Alexandria Montgomery-Wellington 歐陽菲 ${i}` : ['王小明', '勁舞社', '林美華'][i % 3],
       title: o.long ? '亞太區企業客戶暨策略夥伴發展事業群總經理暨全球永續發展推動委員會主委' : ['', '開場熱舞', '總經理'][i % 3], line: '', photo: null,
     })) }),
+    '/party': () => ({ on: partyOn, locked: false }),
     '/music': () => ({ ...(answers['/intros']!() as object), music }),
     '/flow': () => { const list = (answers['/intros']!() as { intros: { id: string; name: string }[] }).intros; return { items: flow, intros: list, prizes: prizes.map((p) => ({ id: p.id, name: p.name, quantity: p.quantity })), quizzes: quizzes.map((z) => ({ id: z.id, name: z.name, count: z.questions.length })), images: [] }; },
     '/winners': () => ({ rows: Array.from({ length: o.winners ?? 0 }, (_, i) => {
@@ -216,6 +218,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (at === '/font') { Object.assign(look, { font: look.font === 'own' ? null : look.font, fontHash: null, fontName: null }); return json({ look }); }
     if (at?.startsWith('/font/')) return at === `/font/${look.fontHash}` ? route.fulfill({ contentType: 'font/woff2', body: fontFile! }) : json({ error: '找不到' }, 404);
     if (at === '/look' && route.request().method() === 'PUT') { Object.assign(look, route.request().postDataJSON()); return json({ look }); }
+    if (at === '/party' && route.request().method() === 'PUT') { partyOn = (route.request().postDataJSON() as { on: boolean }).on; return route.fulfill({ json: { on: partyOn, locked: false } }); }
     if (at === '/music' && route.request().method() === 'PUT') { const b = route.request().postDataJSON() as { mode?: string; spot?: string; track?: string }; music = b.mode ? { ...music, mode: b.mode } : b.spot ? { ...music, spots: { ...music.spots, [b.spot]: b.track! } } : music; return json(answers['/music']!()); }
     const answer = at !== null && route.request().method() === 'GET' ? answers[at] : undefined;
     return answer ? json(answer()) : json({ error: '樣張沒有這個功能。' }, 503);

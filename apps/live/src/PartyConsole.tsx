@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { autoRange, choicesOf, choiceText, HANDS, NUMBER_RANGES, PARTY_DEFAULTS, PARTY_KEEPS, PARTY_KINDS, PARTY_LIMITS, PARTY_NAMES, partyMain, type PartyCommand, type PartyKind, type PartyOptions } from '@fafa/core/party';
+import { PARTY_PHASE_LABELS } from './party-labels';
+import { tableText } from '@fafa/core/seats';
+import type { PartyView } from '@fafa/protocol';
+import { Hand } from '@fafa/ui/stage-party';
+import { livePost } from './token';
+import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
+import { WorkPanel } from './Work';
+
+interface Board { epoch: number; status: string; on: boolean; here: number; total: number }
+type Failure = Error & { status?: number; code?: string };
+const LABEL = '遊戲（測試）';
+const WHAT: Record<PartyKind, string> = { rps: '全場跟系統猜拳，贏的留下', number: '猜系統的號碼，猜中的留下' };
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+/**
+ * 控台的團康遊戲（AC-GAM-02～04、08）：選一個遊戲、看預覽、投放大螢幕；之後每一步都是右邊那一顆大按鈕。
+ * 系統的拳（號碼）在按下公布的那一刻才由伺服器產生，這裡也看不到，更沒有地方可以指定。
+ */
+export function PartyConsole({ show: shown, eventId, online, view, skew, drawing, quizOn, getToken }: {
+  show: boolean; eventId: string; online: boolean; view: PartyView | null; skew: number;
+  /** drawing：有抽獎還沒揭曉；quizOn：問答還在進行 */ drawing: boolean; quizOn: boolean; getToken: () => Promise<string>;
+}) {
+  const desk = useDesk();
+  const [board, setBoard] = useState<Board | null>(null);
+  const [kind, setKind] = useState<PartyKind>('rps');
+  const [opts, setOpts] = useState<PartyOptions>(PARTY_DEFAULTS);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  /** 這一次「開始」的編號：沒收到回應再按，用同一個編號，不會開第二場 */
+  const request = useRef<{ id: string; key: string } | null>(null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const running = !!view && view.phase !== 'ended';
+  useAirNeed('party', running ? 'act' : null);
+
+  const load = useCallback(async () => {
+    try {
+      const b = await livePost<Board>(eventId, 'party/board', {}, getToken());
+      if (alive.current) setBoard(b);
+    } catch (e) { if (alive.current) setError((e as Error).message); }
+  }, [eventId, getToken]);
+  useEffect(() => {
+    if (!online) return;
+    void load();
+    const t = setInterval(() => void load(), 15_000);
+    return () => clearInterval(t);
+  }, [online, load]);
+  useEffect(() => setConfirm(false), [view?.step]);
+
+  async function send(path: string, body: Record<string, unknown>) {
+    if (!board) return;
+    setBusy(true);
+    setError('');
+    try {
+      await livePost(eventId, `party/${path}`, { ...body, epoch: board.epoch }, getToken());
+      request.current = null;
+    } catch (e) {
+      const f = e as Failure;
+      if (f.status && f.status >= 400 && f.status < 500 && f.status !== 429) request.current = null;
+      if (f.code === 'control_lost') void load();
+      if (alive.current) setError(f.message);
+    } finally { if (alive.current) setBusy(false); }
+  }
+  const start = () => {
+    const key = JSON.stringify([kind, opts]);
+    if (request.current?.key !== key) request.current = { id: crypto.randomUUID(), key };
+    void send('start', { kind, options: opts, request: request.current.id });
+  };
+  const command = (cmd: PartyCommand) => { if (view) void send('command', { game: view.game, cmd, step: view.step }); };
+
+  const now = useNow(view?.phase === 'ready' || view?.phase === 'open') + skew;
+  const secs = (until?: number) => (until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0);
+  const ready = online && !busy && !!board;
+  const problem = error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>;
+  const set = (patch: Partial<PartyOptions>) => { desk.open('party'); setOpts((o) => ({ ...o, ...patch })); };
+
+  if (view && running) {
+    const main = partyMain(view, { ...PARTY_DEFAULTS, keep: view.keep }, view.kind);
+    const label = main?.label ?? PARTY_PHASE_LABELS[view.phase];
+    const canEnd = ['lobby', 'ready', 'closed', 'reveal'].includes(view.phase);
+    return (
+      <WorkPanel show={shown} label={LABEL} testid="party-console">
+        <CueSlot tab="party" testid="party-console" button="party-start" name={PARTY_NAMES[view.kind]} id={view.game} view={{ scene: 'party', party: view }} why="正在進行" onPut={() => undefined} />
+        <AirSlot tab="party" testid="party-console" inner="party-now" phase={view.phase}>
+          <div className="row next-head">
+            <strong>{PARTY_NAMES[view.kind]}{view.no > 0 && `・第 ${view.no} 輪`}</strong>
+            <span className="tag" data-testid="party-phase">{PARTY_PHASE_LABELS[view.phase]}</span>
+            {view.phase === 'ready' && <strong>{secs(view.at ?? view.readyUntil)} 秒後開始</strong>}
+            {view.phase === 'open' && <strong data-testid="party-left">剩 {secs(view.end)} 秒</strong>}
+            {view.count !== undefined && <span data-testid="party-count">已選 <strong>{view.count}</strong> 人</span>}
+            {view.left !== null && <span data-testid="party-alive">還有 <strong>{view.left}</strong> 人</span>}
+          </div>
+          <button className="primary next-btn" disabled={!ready || !main} onClick={() => main && command(main.cmd)} data-testid="party-main">{label}</button>
+          {canEnd && !confirm && <div className="row"><button disabled={!ready} onClick={() => setConfirm(true)}>提早結束</button></div>}
+          {confirm && (
+            <div className="warn stack">
+              <span>現在結束「{PARTY_NAMES[view.kind]}」？這一場不會有贏家。</span>
+              <div className="row"><button className="danger" disabled={busy} onClick={() => command('end')}>確定結束</button><button disabled={busy} onClick={() => setConfirm(false)}>先不要</button></div>
+            </div>
+          )}
+          {!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}
+          {problem}
+        </AirSlot>
+        <div className="side stack party-side">
+          {!!view.missing && <p className="warn" style={{ margin: 0 }} data-testid="party-missing">有 {view.missing} 群手機的選擇沒收到（連線出了問題），公布後這些人會被淘汰。可以先「提早結束」，再開一場。</p>}
+          {view.phase === 'closed' && view.count === 0 && <p className="muted" style={{ margin: 0 }}>這一輪沒有人選。公布後這一輪不算，同一批人再來一次。</p>}
+          {view.sys !== undefined && view.dist && (
+            <div className="stack" style={{ gap: 6 }} data-testid="party-result">
+              <strong>{view.kind === 'rps' ? `系統出${HANDS[view.sys]}` : `號碼是 ${view.sys + 1}`}・{view.void ? '沒有人留下，這一輪不算' : `留下 ${view.left} 人`}</strong>
+              <span>{view.dist.map((n, i) => `${choiceText(view.kind, i)} ${n} 人`).join('、')}</span>
+            </div>
+          )}
+          {view.winners && <ol className="quiz-board" data-testid="party-winners">{view.winners.map((w, i) => <li key={i}><span>{w.t ? tableText(w.t) : '贏家'}</span> <strong>{w.n}</strong></li>)}</ol>}
+          {view.sys === undefined && !view.winners && <p className="muted" style={{ margin: 0 }}>公布之後，這裡會顯示各選項有幾個人。</p>}
+        </div>
+      </WorkPanel>
+    );
+  }
+  const people = board?.here ?? 0;
+  const n = choicesOf(kind, opts, people);
+  const why = !board ? '讀取中⋯' : board.status === 'draft' ? '開放報到後才能開始' : quizOn ? '問答還在進行，結束後才能開始' : drawing ? '等抽獎揭曉再播出' : null;
+  return (
+    <WorkPanel show={shown} label={LABEL} testid="party-console">
+      <CueSlot id={kind} tab="party" testid="party-console" button="party-start" name={PARTY_NAMES[kind]} why={why} disabled={!online || busy} onPut={start}
+        note={<>{board ? `已報到 ${people} 人・` : ''}剩 {opts.keep} 人就公布贏家</>}
+        view={{ scene: 'party', party: { game: '', kind, step: 0, phase: 'lobby', round: 0, no: 0, n, keep: opts.keep, tie: opts.tie, left: null } }}>
+        {problem}
+      </CueSlot>
+      <div className="side stack party-side">
+        {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES[view.kind]}」已經結束。</p>}
+        <div className="party-kinds" role="group" aria-label="遊戲">
+          {PARTY_KINDS.map((k) => (
+            <button key={k} type="button" aria-pressed={kind === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setKind(k); }}>
+              <span className="party-kind-art" aria-hidden="true">{k === 'rps' ? <Hand i={1} /> : '?'}</span><strong>{PARTY_NAMES[k]}</strong><small>{WHAT[k]}</small>
+            </button>
+          ))}
+        </div>
+        <div className="party-opts">
+          <label>每輪幾秒<select value={opts.limit} onChange={(e) => set({ limit: Number(e.target.value) })} data-testid="party-limit">{PARTY_LIMITS.map((v) => <option key={v} value={v}>{v} 秒</option>)}</select></label>
+          <label>剩幾人結束<select value={opts.keep} onChange={(e) => set({ keep: Number(e.target.value) })} data-testid="party-keep">{PARTY_KEEPS.map((v) => <option key={v} value={v}>{v} 人</option>)}</select></label>
+          {kind === 'rps'
+            ? <label>平手<select value={opts.tie ? '1' : '0'} onChange={(e) => set({ tie: e.target.value === '1' })} data-testid="party-tie"><option value="0">也坐下</option><option value="1">留下來</option></select></label>
+            : <label>號碼範圍<select value={opts.range} onChange={(e) => set({ range: Number(e.target.value) })} data-testid="party-range">{NUMBER_RANGES.map((v) => <option key={v} value={v}>{v === 0 ? `自動（現在 1 到 ${autoRange(people)}）` : `1 到 ${v}`}</option>)}</select></label>}
+        </div>
+      </div>
+    </WorkPanel>
+  );
+}

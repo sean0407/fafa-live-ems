@@ -4,7 +4,7 @@ import '@fafa/ui/seat-map.css';
 import './attendee.css';
 import { h, render, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { ClientMessage, QuizResult, QuizView, Scene } from '@fafa/protocol';
+import type { ClientMessage, PartyView, QuizResult, QuizView, Scene } from '@fafa/protocol';
 import { connectRoom, ElsewhereError, FatalConnectError, shardUrl, tokenAttendee, type ConnectionStatus } from '@fafa/protocol/client';
 import { normalizeTheme, type PublicLook } from '@fafa/core/color';
 import { showVars, themeMark } from '@fafa/core/theme';
@@ -14,6 +14,7 @@ import { PRIVACY_NOTICE } from '@fafa/core/keep';
 import { prizeSource } from '@fafa/core/winner';
 import { retryDelayMs } from './retry';
 import { tableUnits } from './fit';
+import { PartyCard } from './party';
 import { QuizCard, useClockSync, type AnswerAck, type Restored } from './quiz';
 
 type Phase = 'before' | 'open' | 'closed';
@@ -256,6 +257,7 @@ const SCENE_TEXT: Record<Scene, string> = {
   welcome: '歡迎！請看大螢幕。',
   draw: '抽獎進行中，請看大螢幕。',
   quiz: '問答準備中，請看大螢幕。',
+  party: '遊戲進行中，請看大螢幕。',
   rules: '請看大螢幕上的抽獎規則。',
   winners: '請看大螢幕上的得獎名單。',
   image: '請看大螢幕。',
@@ -447,6 +449,8 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const [offline, setOffline] = useState(false);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [quiz, setQuiz] = useState<QuizView | null>(null);
+  const [party, setParty] = useState<PartyView | null>(null);
+  const [picked, setPicked] = useState<Restored | null>(null);
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
   const [ack, setAck] = useState<AnswerAck | null>(null);
   // 重新連上時伺服器告訴我這一題已經選了什麼（換了手機也看得到）
@@ -571,12 +575,14 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
           else setError(e.message);
         },
         onMessage: (m) => {
-          if (m.t === 'welcome') { setScene(m.scene); setQuiz(m.quiz ?? null); setOffline(!!m.offline); }
+          if (m.t === 'welcome') { setScene(m.scene); setQuiz(m.quiz ?? null); setParty(m.party ?? null); setOffline(!!m.offline); }
           // 開放報到了：原本顯示「還沒開放」的，直接換成「我到了」（不必每支手機都再問一次伺服器）
           if (m.t === 'checkin.open' || (m.t === 'welcome' && m.open)) setSession((s) => (s?.checkin === 'before' ? { ...s, checkin: 'open' } : s));
           if (m.t === 'offline') setOffline(m.on);
           if (m.t === 'scene') setScene(m.s);
           if (m.t === 'quiz') setQuiz(m.v);
+          if (m.t === 'party') setParty(m.v);
+          if (m.t === 'you.pick') setPicked({ game: m.game, round: m.round, c: m.c });
           if (m.t === 'you.result') { const { t: _, ...r } = m; setQuizResult(r); }
           if (m.t === 'you.answer') setRestored({ game: m.game, round: m.round, c: m.c });
           if (m.t === 'time') onTime.current(m.c, m.s);
@@ -673,13 +679,16 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const table = session.you.table ?? (seats ? '請洽報到台' : '現場安排');
   return (
     <main class="page att" {...themeMark(theme)} data-view={pad ? 'answer' : 'home'} data-testid="attendee-page" style={lookVars(session.look)}>
-      {pad ? <h1 class="sr">問答作答</h1> : <Band look={session.look} eventName={session.eventName} />}
+      {pad ? <h1 class="sr">作答</h1> : <Band look={session.look} eventName={session.eventName} />}
       {offline && <p class="warn" role="status" data-testid="attendee-offline"><strong>現場改為離線進行，請看大螢幕。</strong>手機上的問答與中獎通知會在恢復連線後更新。</p>}
       {/* 作答的時候中獎卡收成最上面一條（點了才展開），下面整頁都是答案鈕 */}
       {pad && <Prizes list={prizes} claim={claim} compact open={openPrize} onToggle={setOpenPrize} />}
       {/* 問答進行中放在最上面：一打開就是作答按鈕 */}
       {quiz && (scene === 'quiz' || ['ready', 'open', 'closing', 'closed', 'reveal'].includes(quiz.phase)) && (
         <QuizCard theme={theme} ground={session.look?.bgSmall ? null : ground} onPad={setPad} key={who} who={who} view={quiz} result={quizResult} ack={ack} restored={restored} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} />
+      )}
+      {party && !offline && (scene === 'party' || ['ready', 'open', 'closing', 'closed', 'reveal'].includes(party.phase)) && (
+        <PartyCard key={`party-${who}`} view={party} checked={checkedIn} ack={ack} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} onPad={setPad} />
       )}
       {!pad && <Prizes list={prizes} claim={claim} compact={false} />}
       {prizeNote && !pad && (

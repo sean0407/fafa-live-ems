@@ -37,7 +37,7 @@ export interface PartyStart { user: string; kind: PartyKind; opts: PartyOptions;
  */
 export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', count = 0, phones?: number): PartyView {
   const f = rp.flow;
-  const v: PartyView = { game: rp.game, kind: rp.kind, step: f.step, phase: f.phase, round: f.round, no: f.no, n: f.n, keep: rp.opts.keep, tie: rp.opts.tie, left: f.left };
+  const v: PartyView = { game: rp.game, kind: rp.kind, step: f.step, phase: f.phase, round: f.round, no: f.phase === 'ready' && !f.last?.void ? f.no + 1 : f.no, n: f.n, keep: rp.opts.keep, tie: rp.opts.tie, left: f.left };
   if (f.readyUntil !== undefined) v.readyUntil = f.readyUntil;
   if (f.at !== undefined) v.at = f.at;
   if (f.end !== undefined) v.end = f.end;

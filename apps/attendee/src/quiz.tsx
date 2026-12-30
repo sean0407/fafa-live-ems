@@ -41,7 +41,7 @@ export function useClockSync(send: (m: ClientMessage) => void, online: boolean) 
   return { offset, onTime };
 }
 
-function useNow(active: boolean): number {
+export function useNow(active: boolean): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!active) return;

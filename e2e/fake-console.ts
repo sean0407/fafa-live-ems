@@ -31,7 +31,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
-  /** 排好、開給賓客看的座位圖 */ seats?: unknown;
+  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean;
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
@@ -48,6 +48,12 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let seq = 0;
   let draw: Record<string, unknown> | null = null;
   let quiz: Record<string, unknown> | null = null;
+  let party: Record<string, unknown> | null = null, partyKind = 'rps', partyOpts = { keep: 1, tie: false, range: 0 };
+  const showParty = (patch: Record<string, unknown>) => {
+    const keepAt = ['open', 'closed'].includes(patch.phase as string);
+    party = { game: 'p1', kind: partyKind, n: partyKind === 'rps' ? 3 : partyOpts.range || 8, keep: partyOpts.keep, tie: partyOpts.tie, round: 0, no: 0, left: party?.left ?? null, ...(party ? { no: party.no, round: party.round } : {}), ...(keepAt ? { at: party?.at, end: party?.end } : {}), ...patch };
+    send({ t: 'party', v: party });
+  };
   let step = 0;
   let epoch = o.holder === 'none' ? 0 : 1;
   let holder = o.holder ?? 'me';
@@ -79,7 +85,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
-  const welcome = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, team: null });
+  const welcome = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
   // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
   await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let cut = false;
@@ -147,7 +153,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { seq: room.synced.at(-1)?.seq ?? 0, hash: room.synced.at(-1)?.hash ?? null, open: 0, added: room.synced.length };
       }
       case 'connections': return { attendees: 231, partial: false };
-      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} }, seats: o.seats ?? null };
+      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} }, seats: o.seats ?? null, ...(o.party ? { party: true } : {}) };
       case 'stage/list': return { stages: [] };
       case 'stage/board': return { rules: ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
       case 'self-qr': return { mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30_000, checkin: 'open' };
@@ -172,6 +178,23 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { view: draw, stage: true, revealed: true };
       }
       case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
+      case 'party/board': return { epoch, status: 'checkin', on: true, here: 120, total: 200 };
+      case 'party/start': partyOpts = body.options as { keep: number; tie: boolean; range: number }; partyKind = body.kind as string; toScene('party'); showParty({ step: 1, phase: 'lobby', round: 0, no: 0, left: null }); return { game: 'p1' };
+      case 'party/command': {
+        const v = party!, step = (v.step as number) + 1, now = Date.now();
+        if (body.step !== v.step) return { __status: 409, error: '畫面上的狀態不是最新的。', code: 'party_stale' };
+        if (body.cmd === 'end') showParty({ step, phase: 'ended' });
+        else if (body.cmd === 'cancel') showParty({ step, phase: v.no === 1 ? 'lobby' : 'reveal' });
+        else if (body.cmd === 'close') showParty({ step, phase: 'closed', count: 104 });
+        else if (v.phase === 'lobby' || (v.phase === 'reveal' && (v.left as number) > partyOpts.keep)) {
+          const no = (v.no as number) + 1;
+          showParty({ step, phase: 'ready', no, readyUntil: now + 1000 });
+          setTimeout(() => showParty({ step: step + 1, phase: 'open', no, round: no, at: Date.now(), end: Date.now() + 60_000, count: 86, phones: 110 }), 1000);
+        } else if (v.phase === 'closed') showParty(v.no === 1 ? { step, phase: 'reveal', sys: 0, dist: partyKind === 'rps' ? [40, 41, 23] : [30, 20, 14, 10, 10, 8, 7, 5], left: partyKind === 'rps' ? 41 : 30, void: false } : { step, phase: 'reveal', sys: 1, dist: [2, 5, 1], left: 1, void: false });
+        else if (v.phase === 'reveal') showParty({ step, phase: 'final', winners: [{ n: '歐陽小明', t: '12' }] });
+        else showParty({ step, phase: 'ended' });
+        return {};
+      }
       case 'quiz/board': return { epoch, status: 'checkin', tables: 24, depts: 3, games: [], quizzes: [{ id: QUIZ, name: '公司小學堂', count: bank.length }] };
       case 'quiz/questions': return { fixed: fixedNow(), rev: String(rev), questions: asked };
       case 'quiz/edit': {

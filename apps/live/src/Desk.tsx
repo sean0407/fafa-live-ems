@@ -1,15 +1,15 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNextFocus } from './next-focus';
-import type { DrawView, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
+import type { DrawView, PartyView, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
 
 /** 能放進預覽的環節（音樂、設備沒有畫面） */
-export type CueTab = 'draw' | 'quiz' | 'intro' | 'checkin' | 'flow';
+export type CueTab = 'draw' | 'quiz' | 'party' | 'intro' | 'checkin' | 'flow';
 /** 流程要各環節準備的那一項。n 每次加一：同一項再按一次也要重新準備 */
 export interface CueWant { n: number; tab: CueTab; ref: string }
-export type AirOwner = 'draw' | 'quiz';
+export type AirOwner = 'draw' | 'quiz' | 'party';
 /** 預覽要畫的東西：用和大螢幕同一套元件畫 */
-export interface CueView { scene: Scene; intro?: StageIntro; image?: string; draw?: DrawView; quiz?: QuizView; team?: TeamView }
+export interface CueView { scene: Scene; intro?: StageIntro; image?: string; draw?: DrawView; quiz?: QuizView; team?: TeamView; party?: PartyView }
 /** must：這一輪非處理完不可（轉動中）；act：正在播的這一項還有動作要做 */
 export type AirNeed = 'must' | 'act' | null;
 
@@ -44,7 +44,7 @@ export interface DeskState {
   lost: (tab: AirOwner, lost: boolean) => void;
 }
 const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, leave: (_scene, go) => go(), forget: () => undefined, open: () => undefined, want: null, render: () => null, need: () => undefined, lost: () => undefined };
-export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null };
+export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null, party: null };
 export const Desk = createContext<DeskState>(DESK);
 /** 整塊鎖起來（只能看、離線中、還沒補傳）：畫到別處的部分脫離了原本的 fieldset，要自己帶著鎖 */
 export const DeskLock = createContext(false);

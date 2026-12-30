@@ -1,7 +1,7 @@
 import type { Solid } from './solid';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { DrawView, QuizView, TeamView } from '@fafa/protocol';
-import { cueSound, drawCue, quizCue, teamCue, type Cue } from './stage-cues';
+import type { DrawView, PartyView, QuizView, TeamView } from '@fafa/protocol';
+import { cueSound, drawCue, partyCue, quizCue, teamCue, type Cue } from './stage-cues';
 import { useMusicPlaying } from './bgm';
 import { playSound, setSoundPrefs, useLoop, useSound } from './sound';
 
@@ -39,15 +39,16 @@ function useServerNow(active: boolean, skew: number): number {
  * 設定列只在還沒開場時出現（AC-CON-09）：開場後由控台遙控，滑鼠怎麼動都不會出現在大螢幕上。
  * 控台不能用時的備案：在這台按鍵盤 S，或按住畫面兩秒，叫得出來。
  */
-export function StageSound({ draw, quiz, team, skew, solid, prep, children }: { /** 還沒開場：設定列一直在 */ prep: boolean; /** 同一列的其他控制（救場） */ children?: ReactNode; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
+export function StageSound({ draw, quiz, team, party, skew, solid, prep, children }: { party: PartyView | null; /** 還沒開場：設定列一直在 */ prep: boolean; /** 同一列的其他控制（救場） */ children?: ReactNode; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
   const s = useSound();
   const music = useMusicPlaying();
-  const live = quiz !== null && (quiz.phase === 'ready' || quiz.phase === 'open');
+  const live = [quiz?.phase, party?.phase].some((p) => p === 'ready' || p === 'open');
   const now = useServerNow(live, skew);
   useLoop(draw?.phase === 'spinning');
   useCueSound(drawCue(draw));
   useCueSound(quizCue(quiz, now));
   useCueSound(teamCue(team));
+  useCueSound(partyCue(party, now));
 
   const [shown, setShown] = useState(false);
   useEffect(() => {

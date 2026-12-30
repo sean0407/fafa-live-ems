@@ -57,6 +57,7 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   .flow-rows .grip { margin-left: auto; }
 }
 @media (max-width: 480px) { .seg { flex-wrap: wrap; } [data-mode] .adm .seg button { flex: 1 1 auto; min-width: 0; padding-inline: 8px; white-space: nowrap; } }
+@media (max-width: 400px) { .seg-six { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 [data-mode] .adm .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
 
 /* ===== 總覽的圓桌 ===== */

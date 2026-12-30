@@ -1,6 +1,6 @@
 import { createElement, useEffect, useReducer, useRef, type MutableRefObject, type ReactElement } from 'react';
 import type { CheckinFeed } from '@fafa/protocol';
-import { SEAT_W, seatOf, type SeatMap } from '@fafa/core/seats';
+import { tableText, SEAT_W, seatOf, type SeatMap } from '@fafa/core/seats';
 import { stepWelcome, WELCOME_IDLE, type Guest, type WelcomeRun } from '@fafa/core/seat-welcome';
 import { STAGE_TEXTS } from '@fafa/core/stage-custom';
 import { Qr } from './QrCode';
@@ -35,7 +35,6 @@ export function useWelcomeRun(map: SeatMap | null, feed: CheckinFeed | null, on:
 
 /** 名字越長字越小：一行放得下就不換行 */
 const size = (name: string) => { const n = [...name].reduce((w, c) => w + (c.charCodeAt(0) < 256 ? 0.55 : 1), 0); return n > 10 ? 'xl' : n > 6 ? 'l' : n > 4 ? 'm' : 's'; };
-const tableText = (t: string) => (/桌$/.test(t.trim()) || !/^\d+$/.test(t.trim()) ? t.trim() : `第 ${t.trim()} 桌`);
 
 /** 有座位圖的歡迎牆：整張圖一直在，剛報到的人名字放大、那一桌亮起來（AC-SEA-06～10）。 */
 export function StageSeats({ map, image, feed, online, skew, qr, title = STAGE_TEXTS.welcome.was, logo, run }: {

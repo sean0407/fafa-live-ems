@@ -10,6 +10,12 @@ export const PARTY_NAMES: Record<PartyKind, string> = { rps: '全員猜拳大會
 
 /** 猜拳：0 剪刀、1 石頭、2 布。後一個贏前一個（石頭贏剪刀、布贏石頭、剪刀贏布）。 */
 export const HANDS = ['剪刀', '石頭', '布'] as const;
+/** 三個手勢的圖（100×100）：bars 伸出去的手指、palm 手掌、cuts 指縫。舞台、控台、手機共用。 */
+export const HAND_ART = [
+  { bars: 'M42 56L30 15M55 54L74 17', palm: 'M27 58Q27 48 37 48H66Q79 48 79 60V68Q79 91 54 91Q27 91 27 70Z', cuts: 'M27 63H50Q59 63 59 71Q59 78 50 78H42M63 53V66' },
+  { bars: '', palm: 'M20 42Q20 26 34 26H68Q82 26 82 42V62Q82 86 52 86Q20 86 20 62Z', cuts: 'M36 27V48M51 27V48M66 27V48M21 56H50Q58 56 58 64' },
+  { bars: 'M31 52V25M45 48V15M59 48V17M73 54V28M27 70L13 53', palm: 'M24.5 50H79.5V66Q79.5 91 53 91Q35 91 27 76Z', cuts: '' },
+] as const;
 /** 我出 mine、系統出 sys：1 贏、0 平手、-1 輸 */
 export const rpsResult = (mine: number, sys: number): 1 | 0 | -1 => (mine === sys ? 0 : (sys + 1) % 3 === mine ? 1 : -1);
 

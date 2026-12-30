@@ -126,3 +126,6 @@ export function toSeatMap(v: unknown): SeatMap | null {
   if (show !== undefined && (!show || typeof show !== 'object' || !int(show.s, 3, 20) || !int(show.h, 3, 60))) return null;
   return { h: m.h, r: m.r, tables, marks, ...(show ? { show: { s: show.s, h: show.h, ...(show.off === true ? { off: true as const } : {}) } } : {}), ...(plan ? { plan } : {}), ...(m.bg === true ? { bg: true } : {}), ...(m.on === true ? { on: true } : {}) };
 }
+
+/** 大螢幕寫的桌次：只有數字的補上「第 N 桌」，自己取名的（主桌、第 12 桌靠舞台）照名單 */
+export const tableText = (t: string): string => (/^\d+$/.test(t.trim()) ? `第 ${t.trim()} 桌` : t.trim());

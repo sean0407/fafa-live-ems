@@ -2,15 +2,15 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode, type Ref } fro
 import type { Scene } from '@fafa/protocol';
 
 /** 控台的操作面板。換面板只換操作區，大螢幕不會跟著變。 */
-export type WorkTab = 'flow' | 'draw' | 'quiz' | 'intro' | 'music' | 'checkin' | 'claim' | 'gear';
+export type WorkTab = 'flow' | 'draw' | 'quiz' | 'party' | 'intro' | 'music' | 'checkin' | 'claim' | 'gear';
 /** 大螢幕放這個場景時，操作區用得到的面板 */
-export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', intro: 'intro', welcome: 'checkin' };
+export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', party: 'party', intro: 'intro', welcome: 'checkin' };
 /**
  * 剛打開控台時操作區先開哪個面板。還沒聽過房間說話（heard 是 false）時只能照這台上次記的場景，
  * 別台可能已經換過了，所以先不算定下來（settled），聽到房間的再對一次。
  */
 export const firstTab = (scene: Scene, heard: boolean): { tab: WorkTab | null; settled: boolean } => ({ tab: TAB_OF[scene] ?? null, settled: heard });
-const TABS: [WorkTab, string][] = [['flow', '流程'], ['checkin', '報到'], ['intro', '出場'], ['draw', '抽獎'], ['quiz', '問答'], ['music', '音樂'], ['claim', '領獎']];
+const TABS: [WorkTab, string][] = [['flow', '流程'], ['checkin', '報到'], ['intro', '出場'], ['draw', '抽獎'], ['quiz', '問答'], ['party', '遊戲（測試）'], ['music', '音樂'], ['claim', '領獎']];
 
 const WIDE = '(min-width: 1200px)';
 /** 夠寬時今晚流程固定在設定旁邊（live.css 的同一個寬度） */
@@ -24,8 +24,8 @@ export function useWide(): boolean {
  * 控台的三塊：右邊是播出區（air）；左邊上面是預覽（cue）、下面是各環節的設定。夠寬時最左邊多一整欄今晚流程（flow）。
  * 沒選到的面板只是藏起來，不會拿掉：自動揭曉的倒數、填到一半的表單都留著。
  */
-export function WorkFrame({ wide, tab, claims, onTab, air, cue, flow, root, children }: { wide: boolean; tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; onTab: (tab: WorkTab) => void; air: ReactNode; cue: ReactNode; /** 今晚流程：桌機寬度一直放在設定旁邊，窄的時候是一個分頁 */ flow: ReactNode; root: Ref<HTMLDivElement>; children: ReactNode }) {
-  const tabs = TABS.filter(([k]) => (k !== 'claim' || claims) && (k !== 'flow' || !wide));
+export function WorkFrame({ wide, tab, claims, party, onTab, air, cue, flow, root, children }: { wide: boolean; tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; /** 主辦打開了團康遊戲，而且不是離線進行 */ party: boolean; onTab: (tab: WorkTab) => void; air: ReactNode; cue: ReactNode; /** 今晚流程：桌機寬度一直放在設定旁邊，窄的時候是一個分頁 */ flow: ReactNode; root: Ref<HTMLDivElement>; children: ReactNode }) {
+  const tabs = TABS.filter(([k]) => (k !== 'claim' || claims) && (k !== 'party' || party) && (k !== 'flow' || !wide));
   // 設備開著時五個環節都沒選到：鍵盤從第一個開始
   const at = Math.max(0, tabs.findIndex(([k]) => k === tab));
   const move = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
