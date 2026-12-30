@@ -529,6 +529,13 @@
 .quiz-name > span[data-lines="2"] { -webkit-line-clamp: 2; text-wrap: balance; }
 .quiz-name > span[data-split] { display: block; -webkit-line-clamp: none; overflow: visible; white-space: nowrap; line-height: 1; padding-bottom: 0; }
 .quiz-rank, .quiz-score { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+/* 支援前線：整張只有一句話，要讓最後一排看得到 */
+.stage-panel.quiz.team-task .quiz-text { font-size: 8cqw; -webkit-line-clamp: 4; text-wrap: balance; word-break: auto-phrase; }
+.stage-panel.quiz.team-task[data-len="m"] .quiz-text { font-size: 6.4cqw; }
+.stage-panel.quiz.team-task[data-len="l"] .quiz-text { font-size: 5.2cqw; }
+.stage-frame:is([data-theme="newspaper"], [data-theme="broadcast"], [data-theme="blank"]) .stage-panel.quiz.team-task .quiz-text { font-size: 10cqw; margin-block: auto; }
+.stage-frame:is([data-theme="newspaper"], [data-theme="broadcast"], [data-theme="blank"]) .stage-panel.quiz.team-task[data-len="m"] .quiz-text { font-size: 8cqw; }
+.stage-frame:is([data-theme="newspaper"], [data-theme="broadcast"], [data-theme="blank"]) .stage-panel.quiz.team-task[data-len="l"] .quiz-text { font-size: 6.4cqw; }
 .team-gain { margin-left: .8cqw; font-size: .7em; }
 :where(.stage-frame)[data-theme="ticket"] .quiz-rows li, :where(.stage-frame)[data-theme="ticket"] .quiz-podium li { background: var(--tex), var(--card); color: var(--on-card); border-radius: .3cqw; box-shadow: 0 .3cqw .6cqw #0004, 0 0 0 .15cqw var(--card-edge); }
 :where(.stage-frame)[data-theme="ticket"] .quiz-rank, :where(.stage-frame)[data-theme="ticket"] .quiz-score { color: var(--num); }

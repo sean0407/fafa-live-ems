@@ -85,13 +85,13 @@ function RankPicker({ view, board, ready, drawing, show }: { view: QuizView; boa
  * 每個指令都帶著這台看到的步驟編號：連點兩下、或兩台控台同時按，只有第一下會做。
  * 正解只有控台看得到（舞台與手機要到公布答案）。
  */
-export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, getToken, onDenied, changed = 0, onBank }: {
+export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, gaming, getToken, onDenied, changed = 0, onBank }: {
   /** 題庫在別的地方變了（補傳了離線時改的順序）：變了就重讀 */ changed?: number;
   /** 在這裡改了題庫 */ onBank?: (quiz: string, sorted: boolean) => void;
   /** 操作區現在是不是問答；不是的話只是藏起來 */
   show: boolean;
   /** drawing：有抽獎還沒揭曉 */
-  eventId: string; online: boolean; drawing: boolean; view: QuizView | null; team: TeamView | null; skew: number; getToken: () => Promise<string>;
+  eventId: string; online: boolean; drawing: boolean; /** 不用手機的團康遊戲還在進行 */ gaming: boolean; view: QuizView | null; team: TeamView | null; skew: number; getToken: () => Promise<string>;
   /** 伺服器說沒有權限了：外面的舞台縮圖也要收起來 */
   onDenied?: (no: boolean) => void;
 }) {
@@ -242,7 +242,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
   const bankOf = (v: { game: string; idx: number; total: number; phase: string }) => board && online && <QuizBank eventId={eventId} game={{ id: v.game, mark: `${v.idx}:${v.total}:${v.phase === 'podium' || v.phase === 'final'}` }} epoch={board.epoch} post={post} />;
   /** 還不能開始的原因，直接寫在大按鈕上 */
   const picked = board?.quizzes.find((z) => z.id === pick);
-  const startWhy = !board ? '讀取題庫中⋯' : board.status === 'draft' ? '開放報到後才能開始問答' : board.quizzes.length === 0 ? '還沒有題庫' : !pick ? '題庫裡還沒有題目' : !picked ? '選的題庫不見了，請重新選' : null;
+  const startWhy = gaming ? '遊戲還在進行，結束後才能開始' : !board ? '讀取題庫中⋯' : board.status === 'draft' ? '開放報到後才能開始問答' : board.quizzes.length === 0 ? '還沒有題庫' : !pick ? '題庫裡還沒有題目' : !picked ? '選的題庫不見了，請重新選' : null;
   const problem = error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>;
   if (team && teamRunning) {
     return (

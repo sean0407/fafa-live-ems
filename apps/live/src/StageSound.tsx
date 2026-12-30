@@ -23,7 +23,7 @@ function useCueSound(cue: Cue | null): void {
 }
 
 /** 問答倒數要逐秒判斷：作答前與作答中每 100 毫秒看一次時間。 */
-function useServerNow(active: boolean, skew: number): number {
+export function useServerNow(active: boolean, skew: number): number {
   const [now, setNow] = useState(() => Date.now() + skew);
   useEffect(() => {
     if (!active) return;
@@ -42,12 +42,12 @@ function useServerNow(active: boolean, skew: number): number {
 export function StageSound({ draw, quiz, team, party, skew, solid, prep, children }: { party: PartyView | null; /** 還沒開場：設定列一直在 */ prep: boolean; /** 同一列的其他控制（救場） */ children?: ReactNode; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; skew: number; /** 這台要不要演立體場景；這場用平面版時是 null */ solid: Solid | null }) {
   const s = useSound();
   const music = useMusicPlaying();
-  const live = [quiz?.phase, party?.phase].some((p) => p === 'ready' || p === 'open');
+  const live = [quiz?.phase, party?.phase].some((p) => p === 'ready' || p === 'open') || (!!team?.kind && team.phase === 'question');
   const now = useServerNow(live, skew);
   useLoop(draw?.phase === 'spinning');
   useCueSound(drawCue(draw));
   useCueSound(quizCue(quiz, now));
-  useCueSound(teamCue(team));
+  useCueSound(teamCue(team, now));
   useCueSound(partyCue(party, now));
 
   const [shown, setShown] = useState(false);

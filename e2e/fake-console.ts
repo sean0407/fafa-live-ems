@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { buildLook, publicLook } from '@fafa/core/color';
+import { applyTeamCommand, newTeamFlow, teamTotals, type TeamCommand, type TeamFlow } from '@fafa/core/team-quiz';
 
 // 假的伺服器：讓控台不用後端就能操作（量版面、數點擊、拍截圖用）。
 // 抽獎與連線的真正行為由 t08、t09、t12～t16 對著真的伺服器測，這裡只求每個畫面都走得到。
@@ -34,7 +35,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
-  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean;
+  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 名單上的桌次 */ tables?: string[];
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
 
@@ -52,6 +53,19 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let draw: Record<string, unknown> | null = null;
   let quiz: Record<string, unknown> | null = null;
   let party: Record<string, unknown> | null = null, partyKind = 'rps', partyOpts = { keep: 1, tie: false, range: 0 };
+  /** 不用手機的遊戲（支援前線）：真的用同一套計分流程 */
+  const TASKS = o.long ? ['三樣有公司 Logo 的東西（不能是識別證）', 'Alexandria 名片五張不同的', '兩副眼鏡'] : ['一支口紅', '三樣有公司 Logo 的東西', '兩副眼鏡'];
+  const TABLES = o.tables ?? Array.from({ length: 24 }, (_, i) => `${i + 1}`);
+  const TASK_BANK = '55555555-6666-4555-8555-000000000000';
+  let flow: TeamFlow | null = null;
+  const showTeam = (f: TeamFlow) => {
+    flow = f;
+    const text = TASKS[f.idx], gained = f.points[f.idx];
+    const v = { game: 'g1', kind: 'supply', name: '支援前線', total: f.total, step: f.step, phase: f.phase, idx: f.idx, teams: f.teams, totals: teamTotals(f), ...(f.at ? { at: f.at } : {}),
+      ...(text && (f.phase === 'question' || f.phase === 'scores') ? { q: { kind: 'task', text, options: [], image: null, limit: 60, points: 'standard' } } : {}), ...(f.phase === 'scores' && gained ? { gained, correct: f.correct[f.idx] ?? [] } : {}) };
+    send({ t: 'team', v });
+    return v;
+  };
   const showParty = (patch: Record<string, unknown>) => {
     const keepAt = ['open', 'closed'].includes(patch.phase as string);
     party = { game: 'p1', kind: partyKind, n: partyKind === 'shake' ? 0 : partyKind === 'rps' ? 3 : partyOpts.range || 8, keep: partyOpts.keep, tie: partyOpts.tie, round: 0, no: 0, left: party?.left ?? null, ...(party ? { no: party.no, round: party.round } : {}), ...(keepAt ? { at: party?.at, end: party?.end } : {}), ...patch };
@@ -141,7 +155,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         v: 1, at: new Date().toISOString(),
         event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
         look: { ...look, rules: null, claim: null },
-        roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })),
+        roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })).map((x, i) => (o.party ? { ...x, t: TABLES[i % TABLES.length]! } : x)),
+        ...(o.party ? { party: true, banks: [{ id: TASK_BANK, game: 'supply', name: '支援前線', version: 1, questions: TASKS.map((text, i) => ({ id: `55555555-7777-4555-8555-00000000000${i}`, kind: 'task', text, options: [], answer: 0, limit: 60, points: 'standard', image: null })) }] } : {}),
         here: [], won: [], pending: false, draws: [], lastSeq: seq, synced: 0, pendingDraw: null, quizzes: o.quizzes ?? [{ id: QUIZ, name: '公司小學堂', version, questions: bank }], images: [], intros, flow: room.flow, syncKey: 'c3luYw', controlKey: 'Y29udHJvbA',
         prizes: prizes.map((x) => ({ id: x.id, name: x.name, quantity: x.quantity, perDraw: x.perDraw, kind: x.kind, animation: x.animation, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, version: 1, image: null, provider: null, autoReveal: o.autoReveal ?? null, round: 1 })),
       };
@@ -181,7 +196,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { view: draw, stage: true, revealed: true };
       }
       case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
-      case 'party/board': return { epoch, status: 'checkin', on: true, here: 120, total: 200 };
+      case 'party/board': return { epoch, status: 'checkin', on: true, here: 120, total: 200, tables: TABLES.length, banks: [{ id: TASK_BANK, game: 'supply', name: '支援前線', count: TASKS.length }] };
       case 'party/start': partyOpts = body.options as { keep: number; tie: boolean; range: number }; partyKind = body.kind as string; toScene('party'); showParty({ step: 1, phase: 'lobby', round: 0, no: 0, left: null }); return { game: 'p1' };
       case 'party/command': {
         const v = party!, step = (v.step as number) + 1, now = Date.now();
@@ -217,7 +232,12 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         if (body.stage === false) return { view: null, stage: true, stale: true };
         return api('draw/select', { prize: made.id });
       }
-      case 'quiz/start': asked = structuredClone(bank); toScene('quiz'); showQuiz('lobby'); return {};
+      case 'quiz/team/command': case 'team/command': {
+        const f = applyTeamCommand(flow!, body as unknown as TeamCommand, body.step as number, () => 10, Date.now());
+        if (typeof f === 'string') return { __status: 409, error: '畫面上的狀態不是最新的。', code: 'quiz_stale' };
+        return { view: showTeam(f) };
+      }
+      case 'quiz/start': if (body.mode === 'stage') { toScene('quiz'); return { view: showTeam(newTeamFlow(TASKS.length, (body.teams as string[]) ?? TABLES, true)) }; } asked = structuredClone(bank); toScene('quiz'); showQuiz('lobby'); return {};
       case 'quiz/command': showQuiz(({ lobby: 'open', open: 'closed', closed: 'reveal', reveal: 'board', board: 'podium', podium: 'ended' } as Record<string, string>)[quiz!.phase as string]!); return {};
       default: return null;
     }

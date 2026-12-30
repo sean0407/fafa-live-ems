@@ -363,3 +363,8 @@ button.google svg { flex: none; }
 @media (max-width: 480px) { .seat-choice > span { flex-basis: 100%; } }
 [data-mode] .adm .seat-choice button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
 .seat-picked { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+/* 支援前線的清單 */
+.task-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.task-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.task-rows :is(input, select) { width: 100%; min-width: 0; }
+@media (max-width: 520px) { .task-rows li { grid-template-columns: auto minmax(0, 1fr) auto; } .task-rows input { grid-column: 2 / -1; } .task-rows select { grid-column: 2; } }

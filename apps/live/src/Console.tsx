@@ -192,7 +192,9 @@ export function Console({ eventId }: { eventId: string }) {
   const [roomPlays, setRoomPlays] = useState(true);
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
-  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
+  /** 操作區是自己對到「問答」的，還沒有人點過分頁 */
+  const autoQuiz = useRef(false);
+  const showTab = useRef((t: WorkTab) => { opened.current = true; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
@@ -481,7 +483,11 @@ export function Console({ eventId }: { eventId: string }) {
     const at = firstTab(scene, heard);
     opened.current = at.settled;
     if (at.tab) setTab(at.tab);
+    autoQuiz.current = at.tab === 'quiz';
   }, [scene, heard]);
+  // 大螢幕是問答，但其實在玩不用手機的團康遊戲（比場景晚一點才知道）：對到「遊戲」。自己點過分頁就不動
+  const nowTeam = team ?? stageLocal.team, gameKind = nowTeam && nowTeam.phase !== 'ended' ? nowTeam.kind : undefined;
+  useEffect(() => { if (!autoQuiz.current || !gameKind) return; autoQuiz.current = false; setTab('party'); }, [gameKind, tab]);
 
   // 斷線 10 秒：建議切換離線。只建議，不自己切
   useEffect(() => {
@@ -793,7 +799,7 @@ export function Console({ eventId }: { eventId: string }) {
   // 認輪次：上一輪留下來的回報不會讓這一輪停掉，按一下就收起來的也算
   const stageHeld = draw?.phase === 'spinning' && !!seen?.some((s) => s?.held === draw.id);
   const mirror = real ? { scene: real.s, image: real.i ?? null } : stageNowShown;
-  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? intros.find((x) => x.id === i)?.name ?? '出場' : SCENE_LABELS[s]);
+  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'quiz' && teamGame ? '遊戲' : s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? intros.find((x) => x.id === i)?.name ?? '出場' : SCENE_LABELS[s]);
   const odd = seen?.find((s) => s && (s.s !== scene || (s.i ?? null) !== image));
   const [cannot, setCannot] = useState(false);
   const flatStage = real ? real.flat === true : !solid.on;
@@ -821,7 +827,7 @@ export function Console({ eventId }: { eventId: string }) {
         {scene === 'draw' && (stageDrawNow
           ? <span data-testid="stage-mini-draw" className="stage-mini-draw"><span className="stage-mini-name">{stageDrawNow.prize.name}</span><span>{PHASE_LABELS[stageDrawNow.phase]}</span></span>
           : <span data-testid="stage-mini-draw">還沒選獎項</span>)}
-        {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・舞台模式・${TEAM_PHASE_LABELS[shownTeam.phase]}` : stageQuiz && stageQuiz.phase !== 'ended' ? `${stageQuiz.name}・${QUIZ_PHASE_LABELS[stageQuiz.phase]}` : '沒有進行中的問答'}</span>}
+        {scene === 'quiz' && <span data-testid="stage-mini-quiz">{shownTeam && shownTeam.phase !== 'ended' ? `${shownTeam.name}・${shownTeam.kind ? '' : '舞台模式・'}${shownTeam.kind && shownTeam.phase === 'question' ? '進行中' : TEAM_PHASE_LABELS[shownTeam.phase]}` : stageQuiz && stageQuiz.phase !== 'ended' ? `${stageQuiz.name}・${QUIZ_PHASE_LABELS[stageQuiz.phase]}` : '沒有進行中的問答'}</span>}
         {scene === 'party' && <span data-testid="stage-mini-party">{party && party.phase !== 'ended' ? `${PARTY_NAMES[party.kind]}・${partyPhase(party.kind, party.phase)}` : '沒有進行中的遊戲'}</span>}
         {scene === 'intro' && real?.s === 'intro' && real.video && <span data-testid="stage-mini-clip">影片播放中</span>}
         {scene === 'welcome' && feed && <span>已報到 {feed.n}／{feed.total}</span>}
@@ -834,8 +840,11 @@ export function Console({ eventId }: { eventId: string }) {
   const quizRunning = shownTeam ? shownTeam.phase !== 'ended' : !offlineHere && !!quiz && quiz.phase !== 'ended';
   const partyRunning = !offlineHere && !!party && party.phase !== 'ended';
   /** 進行到一半的互動（問答和遊戲同時只有一個） */
-  const playing: AirOwner | null = quizRunning ? 'quiz' : partyRunning ? 'party' : null;
-  const owner: AirOwner | null = fatal ? null : draw?.phase === 'spinning' || needs.draw === 'must' ? 'draw' : playing && scene === playing ? playing : scene === 'draw' && draw ? 'draw' : playing ? playing : draw ? 'draw' : null;
+  /** 不用手機的團康遊戲：大螢幕是問答那一個場景，操作在「遊戲」分頁 */
+  const teamGame = quizRunning && !!shownTeam?.kind;
+  const sceneOf = (o: AirOwner): Scene => (o === 'party' && teamGame ? 'quiz' : o);
+  const playing: AirOwner | null = quizRunning ? (teamGame ? 'party' : 'quiz') : partyRunning ? 'party' : null;
+  const owner: AirOwner | null = fatal ? null : draw?.phase === 'spinning' || needs.draw === 'must' ? 'draw' : playing && scene === sceneOf(playing) ? playing : scene === 'draw' && draw ? 'draw' : playing ? playing : draw ? 'draw' : null;
   const refusedNow = denied.draw || denied.quiz;
   /** 斷線夠久了，主控要決定怎麼辦 */
   const cutOff = suggest && status !== 'online' && !offline && mine && !fatal && !refusedNow;
@@ -851,7 +860,7 @@ export function Console({ eventId }: { eventId: string }) {
   /** 有一題還在作答（不管大螢幕現在放什麼） */
   const answering = shownTeam ? shownTeam.phase === 'question' : !offlineHere && (quiz?.phase === 'open' || quiz?.phase === 'closing');
   const midway = draw?.phase === 'spinning' && scene === 'draw' ? '抽獎還在轉動'
-    : scene === 'quiz' && answering ? '問答還在作答' : scene === 'party' && partyRunning && (party.phase === 'open' || party.phase === 'closing') ? '遊戲還在作答' : null;
+    : scene === 'quiz' && answering ? (teamGame ? '遊戲還在進行' : '問答還在作答') : scene === 'party' && partyRunning && (party.phase === 'open' || party.phase === 'closing') ? '遊戲還在作答' : null;
   useEffect(() => { if (!midway) setAsking(null); }, [midway]);
   /** 已經答應要換了：接下來那個動作裡不再問第二次 */
   const agreed = useRef(false);
@@ -871,7 +880,7 @@ export function Console({ eventId }: { eventId: string }) {
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
   const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline;
   // 節目流程（AC-CON-19）：大螢幕放到哪一項，預覽就準備下一項
-  const quizName = shownTeam?.name ?? quiz?.name;
+  const quizName = shownTeam?.kind ? undefined : shownTeam?.name ?? quiz?.name;
   const flowShown: FlowShown | null = scene === 'draw' ? (draw ? { k: 'prize', ref: draw.prize.id } : null) : scene === 'quiz' ? (quizName ? { k: 'quiz', name: quizName } : null)
     : scene === 'intro' ? (shownIntro ? { k: 'intro', ref: shownIntro.id } : null) : scene === 'image' ? (shownImage ? { k: 'image', ref: shownImage.id } : null)
       : scene === 'welcome' || scene === 'standby' || scene === 'rules' || scene === 'winners' ? { k: scene } : null;
@@ -889,7 +898,7 @@ export function Console({ eventId }: { eventId: string }) {
     opened.current = true;
     setFlowCue(to === 'flow');
     // 抽獎、問答還在大螢幕上時，設定留在那一項：剛揭曉就要作廢、重抽，或看各選項人數
-    const stay = owner !== null && scene === owner ? owner : null;
+    const stay = owner !== null && scene === sceneOf(owner) ? owner : null;
     const own = to !== 'flow' && isCueTab(to) ? to : null;
     if (own) lastCue.current = own;
     // 問答頒獎在「問答」分頁操作，大螢幕放出得獎者時不換分頁：後面可能還要頒
@@ -910,7 +919,7 @@ export function Console({ eventId }: { eventId: string }) {
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={v.image ? images.find((x) => x.ref === v.image)?.image ?? null : null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
       feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} party={v.party ?? null} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat clip={null} onGone={noop} getToken={getToken.current} />),
   };
-  const partyOn = !!listed?.party && !offlineHere;
+  const partyOn = offlineHere ? !!data.local?.pack.party && !!data.local.pack.banks?.length : !!listed?.party;
   // 後台關掉了：原本停在這個分頁的換到流程
   useEffect(() => { if (partyOn || (!listed && !offlineHere)) return; if (lastCue.current === 'party') lastCue.current = 'draw'; if (tab === 'party') setTab('draw'); }, [partyOn, !listed, offlineHere, tab]);
   const back = trail.prev;
@@ -929,11 +938,11 @@ export function Console({ eventId }: { eventId: string }) {
         </div>
       )}
       <div className="air-act">
-        {owner && scene !== owner && scene !== 'hold' && (
-          <div className="air-back row" data-testid="air-back-note"><span>大螢幕現在放的是「{scene ? nameOf(scene, image) : '—'}」</span><button data-testid="air-back" disabled={!canPut} onClick={() => askScene(owner)}>換回{SCENE_LABELS[owner]}</button></div>
+        {owner && scene !== sceneOf(owner) && scene !== 'hold' && (
+          <div className="air-back row" data-testid="air-back-note"><span>大螢幕現在放的是「{scene ? nameOf(scene, image) : '—'}」</span><button data-testid="air-back" disabled={!canPut} onClick={() => askScene(sceneOf(owner))}>換回{SCENE_LABELS[owner]}</button></div>
         )}
         {owner === 'draw' && playing && draw?.phase !== 'spinning' && needs.draw !== 'must' && (
-          <div className="air-back row" data-testid="air-quiz-note"><span>{SCENE_LABELS[playing]}還在進行</span><button data-testid="air-quiz-back" disabled={!canPut} onClick={() => askScene(playing)}>{playing === 'party' ? '換回遊戲' : '換回問答'}</button></div>
+          <div className="air-back row" data-testid="air-quiz-note"><span>{SCENE_LABELS[playing]}還在進行</span><button data-testid="air-quiz-back" disabled={!canPut} onClick={() => askScene(sceneOf(playing))}>{playing === 'party' ? '換回遊戲' : '換回問答'}</button></div>
         )}
         <div className="air-slot" ref={setAirBox} />
         {!owner && <p className="muted air-idle">先在「預覽」準備好，再按預覽旁邊的大按鈕播出。</p>}
@@ -1096,8 +1105,8 @@ export function Console({ eventId }: { eventId: string }) {
             <fieldset className="plain" disabled={!mine || !!offline || offBusy} data-testid="control-area" key={control?.epoch ?? -1}>
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
-                {!offline && <QuizConsole changed={ordersRound} onBank={(quiz, sorted) => { if (sorted) orderSaved({ quiz }); void data.refresh(); }} show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team} skew={skew} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
-                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} view={party} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning} getToken={getToken.current} />}
+                {!offline && <QuizConsole changed={ordersRound} onBank={(quiz, sorted) => { if (sorted) orderSaved({ quiz }); void data.refresh(); }} show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team?.kind ? null : team} skew={skew} gaming={teamGame} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
+                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} view={party} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
                 {!offline && <DrawPanel changed={String(ordersRound)} saveOrder={async (ids) => { await hostPost(`/events/${eventId}/prizes/order`, { ids }, 'PUT'); orderSaved('prizes'); void data.refresh(); }} show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
                   epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} stageHeld={stageHeld} onDenied={onDrawDenied.current} />}
               </fieldset>

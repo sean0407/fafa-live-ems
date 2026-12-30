@@ -2,14 +2,14 @@
  * 房間物件裡問答的計算（不依賴 Cloudflare，方便測試；room.ts 是外殼）：
  * 每個角色看得到什麼、截止時怎麼把收到的答案算成分數、排行榜與每個人的結果。
  */
-import { acceptsAnswer, answerTime, MAX_QUESTIONS, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type Question, type QuizCommand, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
+import { teamGameOf, type AnyKind, acceptsAnswer, answerTime, MAX_QUESTIONS, maskName, OPEN_DELAY_MS, rankStandings, scorePoints, teamTotals, type PointMode, type Question, type QuizCommand, type QuizFlow, type RankView, type TeamFlow } from '@fafa/core';
 import type { QuizBoardRow, QuizGroupRow, QuizResult, QuizTook, QuizView, TeamView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
 
 /** 開始時抄下來的一題（含正解）。 */
 export interface GameQuestion {
   id?: string;
-  kind: 'single' | 'truefalse';
+  kind: AnyKind;
   text: string;
   options: string[];
   answer: number;
@@ -306,11 +306,14 @@ export function isTeamFlow(v: unknown, teams: number, total: number): v is TeamF
 export function teamView(rt: RoomTeam, eventId: string, who: 'console' | 'stage'): TeamView {
   const f = rt.flow;
   const v: TeamView = { game: rt.game, name: rt.name, total: f.total, step: f.step, phase: f.phase, idx: f.idx, teams: f.teams, totals: teamTotals(f) };
+  const kind = teamGameOf(rt.questions[0]?.kind);
+  if (kind) v.kind = kind;
+  if (f.at !== undefined) v.at = f.at;
   const q = f.idx >= 0 ? rt.questions[f.idx] : undefined;
   if (q && (f.phase === 'question' || f.phase === 'answer' || f.phase === 'scores')) {
     v.q = { kind: q.kind, text: q.text, options: q.options, limit: q.limit, points: q.points,
       image: q.image && q.id ? `/api/look/${eventId}/question-${q.id}-${q.image}` : null };
-    if (who === 'console' || f.phase !== 'question') v.answer = q.answer;
+    if (!kind && (who === 'console' || f.phase !== 'question')) v.answer = q.answer;
     const gained = f.points[f.idx];
     if (gained) { v.gained = gained; v.correct = f.correct[f.idx] ?? []; }
   }

@@ -2,13 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { autoRange, byTable, choicesOf, choiceText, HANDS, NUMBER_RANGES, PARTY_DEFAULTS, PARTY_KEEPS, PARTY_KINDS, PARTY_LIMITS, PARTY_NAMES, partyCanEnd, partyMain, SHAKE_LIMITS, type PartyCommand, type PartyKind, type PartyOptions } from '@fafa/core/party';
 import { partyPhase } from './party-labels';
 import { tableText } from '@fafa/core/seats';
-import type { PartyView } from '@fafa/protocol';
+import type { PartyView, TeamView } from '@fafa/protocol';
+import { TEAM_GAMES, TEAM_GAME_NAMES, type TeamGame } from '@fafa/core';
+import { TEAM_WHAT, TeamArt, TeamGameConsole, type GameBank } from './TeamGame';
 import { Hand, ShakeArt } from '@fafa/ui/stage-party';
 import { livePost } from './token';
 import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
 import { WorkPanel } from './Work';
 
-interface Board { epoch: number; status: string; on: boolean; here: number; total: number }
+interface Board { epoch: number; status: string; on: boolean; here: number; total: number; /** 名單上有幾桌、不用手機的遊戲各有哪些清單（舊版的伺服器沒有） */ tables?: number; banks?: GameBank[] }
 type Failure = Error & { status?: number; code?: string };
 const LABEL = '遊戲（測試）';
 const AGAIN_MS = 1200;
@@ -30,13 +32,14 @@ function useNow(active: boolean): number {
  * 控台的團康遊戲（AC-GAM-02～04、08）：選一個遊戲、看預覽、投放大螢幕；之後每一步都是右邊那一顆大按鈕。
  * 系統的拳（號碼）在按下公布的那一刻才由伺服器產生，這裡也看不到，更沒有地方可以指定。
  */
-export function PartyConsole({ show: shown, eventId, online, view, skew, drawing, quizOn, getToken }: {
-  show: boolean; eventId: string; online: boolean; view: PartyView | null; skew: number;
+export function PartyConsole({ show: shown, eventId, online, view, team, skew, drawing, quizOn, getToken }: {
+  show: boolean; eventId: string; online: boolean; view: PartyView | null; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
   /** drawing：有抽獎還沒揭曉；quizOn：問答還在進行 */ drawing: boolean; quizOn: boolean; getToken: () => Promise<string>;
 }) {
   const desk = useDesk();
   const [board, setBoard] = useState<Board | null>(null);
   const [kind, setKind] = useState<PartyKind>('rps');
+  const [game, setGame] = useState<TeamGame | null>(null);
   const [opts, setOpts] = useState<PartyOptions>(PARTY_DEFAULTS);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,7 +49,8 @@ export function PartyConsole({ show: shown, eventId, online, view, skew, drawing
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const running = !!view && view.phase !== 'ended';
-  useAirNeed('party', running ? 'act' : null);
+  const teamOn = !!team && team.phase !== 'ended';
+  useAirNeed('party', running || teamOn ? 'act' : null);
 
   const load = useCallback(async () => {
     try {
@@ -146,24 +150,40 @@ export function PartyConsole({ show: shown, eventId, online, view, skew, drawing
     );
   }
   const people = board?.here ?? 0;
+  const wait = !board ? '讀取中⋯' : board.status === 'draft' ? '開放報到後才能開始' : quizOn ? '問答還在進行，結束後才能開始' : drawing ? '等抽獎揭曉再播出' : null;
+  const picker = (
+    <div className="party-kinds" role="group" aria-label="遊戲">
+      {PARTY_KINDS.map((k) => (
+        <button key={k} type="button" aria-pressed={!game && kind === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setGame(null); setKind(k); if (byTable(k) !== byTable(kind)) setOpts((o) => ({ ...o, limit: byTable(k) ? 20 : PARTY_DEFAULTS.limit })); }}>
+          <span className="party-kind-art" aria-hidden="true">{ART[k]}</span><strong>{PARTY_NAMES[k]}</strong><small>{WHAT[k]}</small>
+        </button>
+      ))}
+      {TEAM_GAMES.filter((k) => board?.banks?.some((b) => b.game === k)).map((k) => (
+        <button key={k} type="button" aria-pressed={game === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setGame(k); }}>
+          <span className="party-kind-art" aria-hidden="true"><TeamArt game={k} /></span><strong>{TEAM_GAME_NAMES[k]}</strong><small>{TEAM_WHAT[k]}</small>
+        </button>
+      ))}
+    </div>
+  );
+  const playing = teamOn ? team.kind! : game;
+  if (playing) {
+    return (
+      <WorkPanel show={shown} label={LABEL} testid="party-console">
+        <TeamGameConsole eventId={eventId} game={playing} bank={board?.banks?.find((b) => b.game === playing)} tables={board?.tables ?? 0} epoch={board?.epoch ?? null} team={team} ready={online} why={wait} picker={picker} getToken={getToken} onLost={() => void load()} />
+      </WorkPanel>
+    );
+  }
   const n = choicesOf(kind, opts, people);
-  const why = !board ? '讀取中⋯' : board.status === 'draft' ? '開放報到後才能開始' : quizOn ? '問答還在進行，結束後才能開始' : drawing ? '等抽獎揭曉再播出' : null;
   return (
     <WorkPanel show={shown} label={LABEL} testid="party-console">
-      <CueSlot id={kind} tab="party" testid="party-console" button="party-start" name={PARTY_NAMES[kind]} why={why} disabled={!online || busy} onPut={start}
+      <CueSlot id={kind} tab="party" testid="party-console" button="party-start" name={PARTY_NAMES[kind]} why={wait} disabled={!online || busy} onPut={start}
         note={<>{board ? `已報到 ${people} 人・` : ''}{byTable(kind) ? '沒有桌次的人不列入' : `剩 ${opts.keep} 人就公布贏家`}</>}
         view={{ scene: 'party', party: { game: '', kind, step: 0, phase: 'lobby', round: 0, no: 0, n, keep: opts.keep, tie: opts.tie, left: null, avg: opts.avg } }}>
         {problem}
       </CueSlot>
       <div className="side stack party-side">
         {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES[view.kind]}」已經結束。</p>}
-        <div className="party-kinds" role="group" aria-label="遊戲">
-          {PARTY_KINDS.map((k) => (
-            <button key={k} type="button" aria-pressed={kind === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setKind(k); if (byTable(k) !== byTable(kind)) setOpts((o) => ({ ...o, limit: byTable(k) ? 20 : PARTY_DEFAULTS.limit })); }}>
-              <span className="party-kind-art" aria-hidden="true">{ART[k]}</span><strong>{PARTY_NAMES[k]}</strong><small>{WHAT[k]}</small>
-            </button>
-          ))}
-        </div>
+        {picker}
         <div className="party-opts">
           <label>{byTable(kind) ? '搖幾秒' : '每輪幾秒'}<select value={opts.limit} onChange={(e) => set({ limit: Number(e.target.value) })} data-testid="party-limit">{(byTable(kind) ? SHAKE_LIMITS : PARTY_LIMITS).map((v) => <option key={v} value={v}>{v} 秒</option>)}</select></label>
           {byTable(kind) ? <label>怎麼比<select value={opts.avg ? '1' : '0'} onChange={(e) => set({ avg: e.target.value === '1' })} data-testid="party-avg"><option value="0">整桌加總</option><option value="1">平均每人</option></select></label> : <label>剩幾人結束<select value={opts.keep} onChange={(e) => set({ keep: Number(e.target.value) })} data-testid="party-keep">{PARTY_KEEPS.map((v) => <option key={v} value={v}>{v} 人</option>)}</select></label>}

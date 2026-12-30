@@ -293,7 +293,7 @@ function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, o
         const { questions, problems: found } = parseQuizTable(table);
         if (found.length > 0) { setProblems(found); return; }
         if (list.length + questions.length > MAX_QUESTIONS) throw new Error(`一份題庫最多 ${MAX_QUESTIONS} 題，現在已經有 ${list.length} 題。`);
-        setList((l) => [...l, ...questions.map((q) => ({ key: newKey(), kind: q.kind, text: q.text, options: q.options, answer: q.answer, limit: String(q.limit), points: q.points, image: null }))]);
+        setList((l) => [...l, ...questions.map((q) => ({ key: newKey(), kind: q.kind as QuestionKind, text: q.text, options: q.options, answer: q.answer, limit: String(q.limit), points: q.points, image: null }))]);
         setDirty(true);
         setNotice(`已從檔案加入 ${questions.length} 題，按「儲存題目」才會存。`);
       } finally {

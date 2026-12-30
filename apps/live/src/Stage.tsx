@@ -336,14 +336,14 @@ export function Stage({ eventId }: { eventId: string }) {
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={topName(view, name, texts, shownBoard?.rules ?? null, showsQr(qr))} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} seats={!!seats} aside={(view === 'welcome' || (view === 'quiz' && !teaming && quiz?.phase === 'lobby')) && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
+      <StageView gameTab={teaming && !!shownTeam?.kind} look={look} name={topName(view, name, texts, shownBoard?.rules ?? null, showsQr(qr))} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} seats={!!seats} aside={(view === 'welcome' || (view === 'quiz' && !teaming && quiz?.phase === 'lobby')) && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
         <RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />
         {readyClips.map((c) => <ClipPlayer key={`${c.id}:${c.at}`} clip={c} on={now.intro?.id === c.id} cue={cue.current === c.id}
           onState={(state) => setClipAt((was) => (state ? { id: c.id, state } : was?.id === c.id ? null : was))} />)}
       </>}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
         {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} cheer={texts.cheer} plain={look.theme === 'blank'} />}
-        {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
+        {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} skew={local?.offline ? 0 : skew} />}
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} qr={qr} />}
         {gaming && party && <StageParty view={party} skew={skew} qr={qr} />}
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} texts={texts} place={layout.standby} />}
@@ -356,7 +356,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} title={texts.winners} />}
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
-      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} party={gaming ? party : null} skew={skew} solid={look.scene ? solid : null} prep={idle && !following}>
+      <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} party={gaming ? party : null} skew={teaming && local?.offline ? 0 : skew} solid={look.scene ? solid : null} prep={idle && !following}>
         <RescueControls rescue={rescue} on={holding} onToggle={() => press(!holding)} />
         <ClipControls intros={line} shelf={clips} />
         <SongControls shelf={songs} />
@@ -372,8 +372,8 @@ export type StageViewName = 'standby' | 'welcome' | 'draw' | 'quiz' | 'party' | 
  * 舞台的畫框：背景圖、標示（試用、彩排、離線）、一張不透明的紙（刊頭加內容）。
  * 全黑時沒有紙，只剩標示。還沒讀到這場活動的資料前，紙上先不放東西。
  */
-export function StageView({ look: chosen, name, settled, loaded, scene, view, offline, show = null, flat = false, light = false, onGone, seats = false, seated = 0, aside = false, attrs, cover = null, children }: {
-  look: PublicLook; /** 有座位圖的歡迎牆：主辦自己排的位置用不上，刊頭照常 */ seats?: boolean; /** 刊頭的字；會看現在演哪一種立體場景 */ name: string | ((live: PublicLook['scene']) => string); settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 立體場景要演的內容；沒給就是平面版 */ show?: Show | null; /** 控台的小縮圖：畫得省一點 */ light?: boolean; /** 這台演不動，退回平面版了 */ onGone?: (gone: boolean) => void; /** 這台電腦把立體場景關掉了：用平面版自己的配色 */ flat?: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
+export function StageView({ look: chosen, name, settled, loaded, scene, view, offline, show = null, flat = false, light = false, gameTab = false, onGone, seats = false, seated = 0, aside = false, attrs, cover = null, children }: {
+  look: PublicLook; /** 不用手機的團康遊戲借問答的畫面：刊頭寫「遊戲」 */ gameTab?: boolean; /** 有座位圖的歡迎牆：主辦自己排的位置用不上，刊頭照常 */ seats?: boolean; /** 刊頭的字；會看現在演哪一種立體場景 */ name: string | ((live: PublicLook['scene']) => string); settled: boolean; loaded: boolean; scene: Scene; view: StageViewName; offline: boolean; /** 立體場景要演的內容；沒給就是平面版 */ show?: Show | null; /** 控台的小縮圖：畫得省一點 */ light?: boolean; /** 這台演不動，退回平面版了 */ onGone?: (gone: boolean) => void; /** 這台電腦把立體場景關掉了：用平面版自己的配色 */ flat?: boolean; /** 已報到的比例（圓桌主題的椅子） */ seated?: number; /** 歡迎牆左邊放了活動 QR（圓桌主題的桌子往右讓） */ aside?: boolean;
   attrs?: Record<`data-${string}`, string | boolean>; /** 蓋在整個畫框上、標示下面的東西（救場影片） */ cover?: ReactNode; children?: ReactNode;
 }) {
   const dark = view === 'blackout';
@@ -386,7 +386,7 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
   /** 主辦自己排的畫面沒有刊頭：放什麼都由主辦決定（救場與斷線的待機照主題） */
   const placed = scene !== 'hold' && !seats && !!look.layout?.[view as 'standby'];
   const live = kind && painted && show && show.view !== 'rest' ? kind : null;
-  const tab = view === 'draw' ? '抽獎' : view === 'quiz' ? '問答' : view === 'party' ? '遊戲' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : view === 'intro' ? '出場' : null;
+  const tab = view === 'draw' ? '抽獎' : view === 'quiz' && !gameTab ? '問答' : view === 'quiz' || view === 'party' ? '遊戲' : view === 'welcome' ? '報到' : view === 'rules' ? '規則' : view === 'winners' ? '得獎' : view === 'intro' ? '出場' : null;
   return (
     <div className="stage-frame" {...themeAttrs(look, settled)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined} data-seats={seats ? '' : undefined} data-scene={scene} data-view={view} data-bg={onPhoto(look) && !dark ? '' : undefined} data-testid="stage-scene"
       data-offline={offline} {...attrs} style={lookStyle(look, !dark, scene === 'hold' ? 'standby' : view)}>

@@ -446,6 +446,25 @@ describe('離線的舞台模式問答', () => {
     expect(log.state.team).toMatchObject({ ended: false });
   });
 
+  it('AC-GAM-07、12 支援前線離線玩：出題直接計分，倒數從那一筆的時間算；補傳重算的分數一樣', () => {
+    const tasks: BaseQuiz = { id: uid(790), name: '支援前線', version: 1, questions: ['一支口紅', '兩副眼鏡'].map((text, i) => ({ id: uid(791 + i), kind: 'task' as const, text, options: [], answer: 0, limit: 60, points: 'standard' as const, image: null })) };
+    const log = new Log(base(), [tasks]);
+    const game = fresh();
+    log.run(planTeamStart(log.state, [tasks], { game, quiz: tasks.id, teams: ['1', '2'], status: 'live' }));
+    const step = () => log.state.team!.flow.step;
+    log.run(planTeamCommand(log.state, game, { cmd: 'next' }, step()));
+    expect(offlineTeamView(log.state.team!, 'stage')).toMatchObject({ kind: 'supply', phase: 'question', at: Date.parse('2026-12-20T10:00:00.000Z'), q: { kind: 'task', text: '一支口紅', limit: 60 } });
+    expect(offlineTeamView(log.state.team!, 'console').answer).toBeUndefined();
+    log.run(planTeamCommand(log.state, game, { cmd: 'score', correct: [1] }, step()));
+    log.run(planTeamCommand(log.state, game, { cmd: 'next' }, step()));
+    log.run(planTeamCommand(log.state, game, { cmd: 'score', correct: [1] }, step()));
+    log.run(planTeamCommand(log.state, game, { cmd: 'end' }, step()));
+    log.run(planTeamCommand(log.state, game, { cmd: 'next' }, step()));
+    expect(log.state).toMatchObject({ skipped: 0, team: { ended: true } });
+    const rows = log.records.map((r) => ({ kind: r.kind, epoch: r.epoch, data: { questions: tasks.questions, ...(JSON.parse(r.data) as object) } }));
+    expect(replayTeamRows(rows)).toMatchObject({ skipped: 0, flow: { points: [[0, 10], [0, 10]] } });
+  });
+
   it('依桌次分隊：名單上的桌次照數字排', () => {
     expect(tableTeams([{ t: '10' }, { t: '2' }, { t: ' 2 ' }, { t: null }, { t: '主桌' }])).toEqual(['2', '10', '主桌']);
   });

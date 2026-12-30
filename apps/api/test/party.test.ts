@@ -34,14 +34,14 @@ const start = (id: string, o: { kind?: string; request?: string; epoch?: number;
 describe('團康遊戲', () => {
   it('AC-GAM-01 預設關；打開留紀錄、再按一次不重複留；關著的時候開不了；複製活動不帶過去', async () => {
     const ev = await makeEvent();
-    expect((await api('GET', path(ev.id))).json).toEqual({ on: false, locked: false });
+    expect((await api('GET', path(ev.id))).json).toEqual({ on: false, locked: false, banks: [] });
     await expect(start(ev.id)).rejects.toThrow('fafa:party_off');
-    for (let i = 0; i < 2; i++) expect((await api('PUT', path(ev.id), { on: true })).json).toEqual({ on: true, locked: false });
+    for (let i = 0; i < 2; i++) expect((await api('PUT', path(ev.id), { on: true })).json).toMatchObject({ on: true, locked: false, banks: [{ game: 'supply', version: 1 }] });
     expect(await admin("select detail from audit_log where event_id = $1 and action = 'event.party'", [ev.id])).toEqual([{ detail: { on: true } }]);
     expect((await api('PUT', path(ev.id), { on: 'yes' })).status).toBe(400);
     const copy = await api('POST', `/api/events/${ev.id}/copy`, { name: '遊戲測試複本', date: '2028-01-22' });
     expect(copy.status, copy.text).toBeLessThan(300);
-    expect((await api('GET', path((copy.json.event as { id: string }).id))).json).toEqual({ on: false, locked: false });
+    expect((await api('GET', path((copy.json.event as { id: string }).id))).json).toEqual({ on: false, locked: false, banks: [] });
   });
 
   it('AC-GAM-01 玩到一半不能關；彩排看正式活動的開關、彩排裡不能改，彩排正在玩也不能關', async () => {
@@ -49,14 +49,14 @@ describe('團康遊戲', () => {
     await api('PUT', path(ev.id), { on: true });
     expect((await api('POST', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
     const clone = (await admin<{ id: string }>('select id from events where rehearsal_of = $1', [ev.id]))[0]!.id;
-    expect((await api('GET', path(clone))).json).toEqual({ on: true, locked: true });
+    expect((await api('GET', path(clone))).json).toMatchObject({ on: true, locked: true, banks: [{ game: 'supply' }] });
     expect(await api('PUT', path(clone), { on: false })).toMatchObject({ status: 409, json: { code: 'party_in_rehearsal' } });
     await admin("update events set status = 'checkin_open' where id = $1", [clone]);
     const g = await start(clone);
     expect(await api('PUT', path(ev.id), { on: false })).toMatchObject({ status: 409, json: { code: 'party_running' } });
     await room('app.party_end($1, $2)', [clone, g.game]);
     expect((await api('PUT', path(ev.id), { on: false })).status).toBe(200);
-    expect((await api('GET', path(clone))).json).toEqual({ on: false, locked: true });
+    expect((await api('GET', path(clone))).json).toEqual({ on: false, locked: true, banks: [] });
   });
 
   it('開一場：還沒開放報到、主控權過期、活動結束都擋下；同一個編號再送是同一場，內容不同擋下；新的一場收掉舊的', async () => {
@@ -141,5 +141,69 @@ describe('團康遊戲', () => {
     expect(await room('app.party_tables($1)', [ev.id])).toEqual([]);
     for (const [e, id] of [[ev.id, ev.ids[0]], [far.id, far.ids[0]]]) await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, source, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'walk_in', 'station', now())", [orgId, e, id]);
     expect(await room('app.party_tables($1)', [ev.id])).toEqual([{ a: ev.ids[0], t: '3' }]);
+  });
+
+  type Bank = { id: string; game: string; version: number; questions: { id: string; kind: string; text: string; options: string[]; limit: number }[] };
+  const bankOf = async (id: string) => ((await api('GET', path(id))).json as { banks: Bank[] }).banks[0]!;
+  const quizStart = (id: string, quiz: string, mode = 'stage', teams: string[] | null = ['紅', '藍']) =>
+    room<{ id: string }>('app.quiz_game_start($1, $2, $3, 0, $4, $5, $6::jsonb, 5)', [id, owner.id, quiz, crypto.randomUUID(), mode, teams && JSON.stringify(teams)]);
+
+  it('AC-GAM-07 支援前線：打開就有一份可以改的清單；關掉再開不會蓋掉改過的；一般題庫看不到它', async () => {
+    const ev = await makeEvent();
+    await api('PUT', path(ev.id), { on: true });
+    const bank = await bankOf(ev.id);
+    expect(bank.questions).toHaveLength(10);
+    expect(bank.questions[0]).toMatchObject({ kind: 'task', text: '一支口紅', options: [], limit: 60 });
+    const mine = [{ ...bank.questions[2]!, text: '一把扇子' }, { kind: 'task', text: '兩顆糖', limit: 30, points: 'double' }];
+    expect((await api('PUT', `/api/events/${ev.id}/quizzes/${bank.id}/questions`, { version: bank.version, questions: mine })).status).toBe(200);
+    for (const on of [false, true]) await api('PUT', path(ev.id), { on });
+    expect((await bankOf(ev.id)).questions.map((q) => [q.text, q.limit])).toEqual([['一把扇子', 60], ['兩顆糖', 30]]);
+    // 題庫、控台的問答、節目流程、準備進度都不會出現
+    expect((await api('GET', `/api/events/${ev.id}/quizzes`)).json).toEqual({ quizzes: [] });
+    expect(await room('app.live_quiz_board($1, $2)', [ev.id, owner.id])).toMatchObject({ quizzes: [] });
+    expect((await api('GET', `/api/events/${ev.id}/flow`)).json).toMatchObject({ quizzes: [] });
+    expect((await api('PUT', `/api/events/${ev.id}/flow`, { items: [{ k: 'quiz', ref: bank.id }], was: null })).status).toBeGreaterThanOrEqual(400);
+    expect((await api('GET', `/api/events/${ev.id}/ready`)).json).toMatchObject({ questions: 0 });
+    expect(await room('app.live_party($1, $2)', [ev.id, owner.id])).toMatchObject({ banks: [{ id: bank.id, game: 'supply', name: '支援前線', count: 2 }] });
+  });
+
+  it('AC-GAM-07 清單只收任務、一般題庫不收任務', async () => {
+    const ev = await makeEvent();
+    await api('PUT', path(ev.id), { on: true });
+    const bank = await bankOf(ev.id);
+    const put = async (quiz: string, version: number, q: object) => (await api('PUT', `/api/events/${ev.id}/quizzes/${quiz}/questions`, { version, questions: [q] })).status;
+    expect(await put(bank.id, bank.version, { kind: 'truefalse', text: '對嗎', options: ['O', 'X'], answer: 0, limit: 20, points: 'standard' })).toBe(400);
+    await api('POST', `/api/events/${ev.id}/quizzes`, { name: '小學堂' });
+    const [quiz] = ((await api('GET', `/api/events/${ev.id}/quizzes`)).json as { quizzes: { id: string; version: number }[] }).quizzes;
+    expect(await put(quiz!.id, quiz!.version, { kind: 'task', text: '一支口紅', limit: 60, points: 'standard' })).toBe(400);
+  });
+
+  it('AC-GAM-07、01 開關關著開不了；只有分桌計分一種玩法；玩到一半不能關；彩排帶著同一份清單', async () => {
+    const ev = await makeEvent(['林志強']);
+    await api('PUT', path(ev.id), { on: true });
+    const bank = await bankOf(ev.id);
+    await expect(quizStart(ev.id, bank.id, 'solo', null)).rejects.toThrow('fafa:bad_option');
+    const g = await quizStart(ev.id, bank.id);
+    expect(await api('PUT', path(ev.id), { on: false })).toMatchObject({ status: 409, json: { code: 'party_running' } });
+    await admin("update quiz_games set status = 'ended' where id = $1", [g.id]);
+    expect((await api('PUT', path(ev.id), { on: false })).status).toBe(200);
+    await expect(quizStart(ev.id, bank.id)).rejects.toThrow('fafa:party_off');
+    await api('PUT', path(ev.id), { on: true });
+    expect((await api('POST', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
+    const clone = (await admin<{ id: string }>('select id from events where rehearsal_of = $1', [ev.id]))[0]!.id;
+    const twin = await bankOf(clone);
+    expect(twin.questions.map((q) => q.text)).toEqual((await bankOf(ev.id)).questions.map((q) => q.text));
+    expect(twin.id).not.toBe(bank.id);
+  });
+
+  it('AC-GAM-12 離線資料帶著清單；關著的時候不帶，一般題庫裡也不會混進來', async () => {
+    const ev = await makeEvent(['林志強']);
+    const device = 'party-offline-device-01';
+    await room('app.live_control_take($1, $2, $3, 0)', [ev.id, owner.id, device]);
+    const pack = () => room<{ party: boolean; banks: Bank[]; quizzes: unknown[] }>('app.offline_pack($1, $2, $3)', [ev.id, owner.id, device]);
+    await api('PUT', path(ev.id), { on: true });
+    expect(await pack()).toMatchObject({ party: true, quizzes: [], banks: [{ game: 'supply', name: '支援前線' }] });
+    await api('PUT', path(ev.id), { on: false });
+    expect(await pack()).toMatchObject({ party: false, quizzes: [], banks: [] });
   });
 });

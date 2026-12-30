@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { quizTakesStage } from '@fafa/core/quiz-look';
-import { MUSIC_START, OPEN_DELAY_MS, secureRandom, uniformInt, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, welcomeName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
+import { teamGameOf, MUSIC_START, OPEN_DELAY_MS, secureRandom, uniformInt, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, welcomeName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
 import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type PartyView, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
@@ -836,7 +836,7 @@ export class EventRoom extends DurableObject<Env> {
       const g = out.begin;
       // 上一場（不管哪種模式）已經結束：收起來，舞台只顯示新的這一場
       if (g.mode === 'stage') {
-        state.team = { game: g.game, request: req.request, name: g.name, questions: g.questions, flow: newTeamFlow(g.questions.length, g.teams ?? []) };
+        state.team = { game: g.game, request: req.request, name: g.name, questions: g.questions, flow: newTeamFlow(g.questions.length, g.teams ?? [], teamGameOf(g.questions[0]?.kind) !== undefined) };
         state.quiz = null;
         delete state.teamEndedAt;
       } else {
@@ -1055,7 +1055,7 @@ export class EventRoom extends DurableObject<Env> {
       if (!state || !rt || rt.game !== game) return { ok: false, error: 'no_game' } as const;
       await this.settleEdit(state, rt);
       if (total !== undefined && total !== rt.flow.total) return { ok: false, error: 'stale', view: teamView(rt, eventId, 'console') } as const;
-      const next = applyTeamCommand(rt.flow, command, step, (i) => TEAM_POINTS[rt.questions[i]!.points]);
+      const next = applyTeamCommand(rt.flow, command, step, (i) => TEAM_POINTS[rt.questions[i]!.points], Date.now());
       if (typeof next === 'string') return { ok: false, error: next, view: teamView(rt, eventId, 'console') } as const;
       const ended = next.phase === 'ended';
       // 不寫資料庫的「下一步」：執行前向資料庫確認沒有被接手、沒有切到離線（要寫的在下面和寫入同一筆交易確認）

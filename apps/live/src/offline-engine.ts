@@ -3,6 +3,7 @@ import {
   planClaim, planReveal, planSelect, planStart, planTeamCommand, planTeamStart, planUnclaim, planVoid, prizeNumbers, replayControl, resumeView, revealedView,
   searchWinners, secureRandom, spinningView, syncKeyBytes, tableTeams, teamQuestions,
   type BaseQuiz, type ClaimRow, type ControlKind, type ControlRecord, type OffDraw, type OfflineBase, type OfflineRefusal, type OfflineState, type TeamCommand,
+  type TeamGame,
 } from '@fafa/core';
 import type { DrawView, OfflineSource, TeamView } from '@fafa/protocol';
 import { appendControl, controlStart, loadControl, markBackedUp, ControlStaleError, type ControlMeta } from './control-store';
@@ -109,6 +110,7 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
   };
   // 題目照這台離線時改過的順序（進行中的那一場用開始時記下來的，不受影響）
   const quizzesOf = (local: LocalEvent) => (local.pack.quizzes as unknown as BaseQuiz[]).map((z) => { const ids = local.orders?.quizzes?.[z.id]?.ids; return ids ? { ...z, questions: byOrder(z.questions as { id: string }[], ids) as typeof z.questions } : z; });
+  const banksOf = (local: LocalEvent) => (local.pack.party ? local.pack.banks ?? [] : []) as unknown as (BaseQuiz & { game: TeamGame })[];
   /** 寫進紀錄與備份檔的裝置代號：不是裝置編號本身（那是認主控用的通行碼） */
   const tag = controlDeviceTag(o.eventId, o.device);
   /** 舞台動畫用的名字：每一輪取一次，不寫進紀錄 */
@@ -256,12 +258,13 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
       }
       case 'team/board': {
         const quizzes = quizzesOf(snap.local).map((z) => ({ id: z.id, name: z.name, questions: teamQuestions(z).length })).filter((z) => z.questions > 0);
-        return { quizzes, tables: tableTeams(snap.local.pack.roster), ...teamReply(s) };
+        const games = banksOf(snap.local).map((z) => ({ id: z.id, name: z.name, game: z.game, questions: teamQuestions(z).length })).filter((z) => z.questions > 0);
+        return { quizzes, games, tables: tableTeams(snap.local.pack.roster), ...teamReply(s) };
       }
       case 'team/start': {
         sameEpoch(b);
         const teams = b.teams === undefined ? tableTeams(snap.local.pack.roster) : b.teams;
-        const plan = planTeamStart(s, quizzesOf(snap.local), { game: uuid(), quiz: String(b.quiz), teams, status: snap.local.pack.event?.status ?? '' }, o.epoch());
+        const plan = planTeamStart(s, [...quizzesOf(snap.local), ...banksOf(snap.local)], { game: uuid(), quiz: String(b.quiz), teams, status: snap.local.pack.event?.status ?? '' }, o.epoch());
         if (!plan.ok) throw fail(plan.error, plan.message);
         snap = await commit(snap, plan.kind, plan.data);
         return teamReply(snap.state);

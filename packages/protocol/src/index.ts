@@ -106,7 +106,7 @@ export type DrawView =
 /** 問答的階段（流程見 packages/core 的 quiz.ts）。 */
 export type QuizPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'reveal' | 'board' | 'podium' | 'ended';
 /** 一題的內容。手機版沒有題目文字（題目看大螢幕，手機只有選項按鈕，AC-QUZ-02）。image 是圖片網址。 */
-export interface QuizQuestionView { kind: 'single' | 'truefalse'; text?: string; options: string[]; limit: number; points: 'standard' | 'double' | 'none'; image?: string | null }
+export interface QuizQuestionView { kind: 'single' | 'truefalse' | 'task'; text?: string; options: string[]; limit: number; points: 'standard' | 'double' | 'none'; image?: string | null }
 /** 排行榜的一列：名次、顯示名稱、總分。 */
 export interface QuizBoardRow { r: number; n: string; s: number }
 /** 平均分排行的一列：名次、桌名或部門、平均分、作答人數。 */
@@ -182,6 +182,10 @@ export interface TeamView {
   idx: number;
   teams: string[];
   totals: number[];
+  /** 哪個不用手機的團康遊戲；沒有就是舞台模式問答 */
+  kind?: 'supply';
+  /** 這一題什麼時候出的（伺服器時間；離線時是控台的時間），倒數用 */
+  at?: number;
   q?: QuizQuestionView;
   answer?: number;
   gained?: number[];

@@ -32,8 +32,13 @@ export function quizCue(v: QuizView | null, now: number): Cue | null {
 }
 
 /** 舞台模式問答：公布答案。 */
-export function teamCue(v: TeamView | null): Cue | null {
+export function teamCue(v: TeamView | null, now = 0): Cue | null {
   if (!v) return null;
+  // 有倒數的遊戲：最後幾秒逐秒、時間到
+  if (v.kind && v.phase === 'question' && v.at !== undefined && v.q) {
+    const t = left(v.at + v.q.limit * 1000, now);
+    return { id: `${v.game}:${v.idx}`, token: t === 0 ? 'end' : t <= COUNT_FROM ? `open:${t}` : 'open' };
+  }
   return { id: `${v.game}:${v.idx}`, token: v.phase === 'answer' && v.answer !== undefined ? 'answer' : v.phase };
 }
 

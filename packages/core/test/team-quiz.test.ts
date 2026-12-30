@@ -33,6 +33,27 @@ describe('舞台模式的流程（AC-QUZ-08）', () => {
     expect(labels).toEqual(['出第 1 題', '公布答案', '計分', '出第 2 題', '看總成績', '結束問答']);
   });
 
+  it('AC-GAM-07 支援前線：出題後直接計分，沒有公布答案；記下出題時間給倒數用，計分後拿掉', () => {
+    let f = newTeamFlow(2, ['第 1 桌', '第 2 桌'], true);
+    const go = (c: TeamCommand, now: number) => { const n = applyTeamCommand(f, c, f.step, pts, now); if (typeof n === 'string') return n; f = n; return null; };
+    expect(go({ cmd: 'next' }, 1000)).toBeNull();
+    expect(f).toMatchObject({ phase: 'question', idx: 0, at: 1000 });
+    expect(teamPrimaryAction(f, true, '項')).toEqual({ cmd: 'score', label: '計分' });
+    expect(go({ cmd: 'next' }, 1500)).toBe('bad_state');
+    // 還在倒數時加減分，時間不能重算
+    expect(go({ cmd: 'adjust', team: 0, delta: 5 }, 1800)).toBeNull();
+    expect(f.at).toBe(1000);
+    expect(go({ cmd: 'score', correct: [1] }, 2000)).toBeNull();
+    expect(f.at).toBeUndefined();
+    expect(teamPrimaryAction(f, true, '項')!.label).toBe('出第 2 項');
+    expect(go({ cmd: 'next' }, 3000)).toBeNull();
+    expect(f).toMatchObject({ phase: 'question', idx: 1, at: 3000 });
+    go({ cmd: 'score', correct: [0] }, 3500); go({ cmd: 'next' }, 3600);
+    expect(f.phase).toBe('final');
+    expect(teamPrimaryAction(f, true)!.label).toBe('結束這一場');
+    expect(teamTotals(f)).toEqual([25, 10]);
+  });
+
   it('公布答案之後要先計分才能下一題；沒有隊伍答對也要計分一次', () => {
     let f = run(run(newTeamFlow(2, ['A', 'B']), { cmd: 'next' }), { cmd: 'next' });
     expect(applyTeamCommand(f, { cmd: 'next' }, f.step, pts)).toBe('bad_state');

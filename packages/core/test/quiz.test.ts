@@ -135,6 +135,11 @@ describe('排名（AC-QUZ-03）', () => {
 });
 
 describe('題目檢查（AC-QUZ-01）', () => {
+  it('支援前線的一項：只有一句話，沒有選項與正解；太長、空白、秒數不對都擋', () => {
+    expect(checkQuestion({ kind: 'task', text: ' 一支口紅 ', limit: 60, points: 'standard', options: ['多的'], answer: 3 })).toEqual({ ok: true, q: { kind: 'task', text: '一支口紅', options: [], answer: 0, limit: 60, points: 'standard' } });
+    for (const bad of [{ text: '' }, { text: '字'.repeat(25) }, { limit: 1 }, { limit: 999 }]) expect(checkQuestion({ kind: 'task', text: '一支口紅', limit: 60, points: 'standard', ...bad }).ok).toBe(false);
+  });
+
   it('單選 2 到 4 個選項、是非題固定對錯、時限 5 到 120 秒、分數三種', () => {
     expect(checkQuestion({ kind: 'single', text: ' 今年 幾歲？ ', options: ['1', ' 2 '], answer: 1, limit: 5, points: 'standard' }))
       .toEqual({ ok: true, q: { kind: 'single', text: '今年 幾歲？', options: ['1', '2'], answer: 1, limit: 5, points: 'standard' } });

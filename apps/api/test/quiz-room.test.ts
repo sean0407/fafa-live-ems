@@ -245,6 +245,14 @@ describe('舞台模式的畫面資料（AC-QUZ-08）', () => {
     expect(teamView(q, 'e', 'stage').q?.text).toBe(questions[0]!.text);
     expect(teamView(team({ cmd: 'next' }, { cmd: 'next' }), 'e', 'stage').answer).toBe(questions[0]!.answer);
   });
+  it('AC-GAM-07 支援前線：帶著是哪個遊戲與出題時間，沒有正解', () => {
+    const first = newTeamFlow(1, ['甲', '乙'], true);
+    const f = applyTeamCommand(first, { cmd: 'next' }, first.step, () => 10, 5000) as TeamFlow;
+    const v = teamView({ game: 't1', request: 'r9', name: '支援前線', questions: [{ ...questions[0]!, kind: 'task', text: '一支口紅', options: [], answer: 0 }], flow: f }, 'e', 'console');
+    expect(v).toMatchObject({ kind: 'supply', at: 5000, phase: 'question', q: { kind: 'task', text: '一支口紅', options: [] } });
+    expect(v.answer).toBeUndefined();
+    expect(teamView(team({ cmd: 'next' }), 'e', 'stage').kind).toBeUndefined();
+  });
   it('計分後：這題各隊得分、答對的隊伍與總分', () => {
     const v = teamView(team({ cmd: 'next' }, { cmd: 'next' }, { cmd: 'score', correct: [1] }), 'e', 'stage');
     expect(v).toMatchObject({ phase: 'scores', gained: [0, 10], correct: [1], totals: [0, 10] });

@@ -356,3 +356,113 @@ test('AC-GAM-05 重新整理接著算；沒有桌次的人說清楚', async ({ p
   await attend(page, { first: shake(), table: null }, 320);
   await expect(page.getByTestId('shake-no-table')).toBeVisible();
 });
+
+// ---- 支援前線（AC-GAM-07、12）：不用手機，斷線也能玩 ----
+const TEAM = (over: object = {}) => ({ game: 'g1', kind: 'supply', name: '支援前線', total: 10, step: 2, phase: 'question', idx: 1, at: now() - 5000, teams: Array.from({ length: 24 }, (_, i) => `${i + 1}`), totals: Array.from({ length: 24 }, (_, i) => 90 - i * 3), q: { kind: 'task', text: '三樣有公司 Logo 的東西', options: [], image: null, limit: 60, points: 'standard' }, ...over });
+for (const theme of THEMES) {
+  test(`AC-GAM-07 大螢幕 ${theme}：開場、出題倒數、時間到、比分都放得下`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const fake = await fakeConsole(page, { people: 120, party: true, theme, ...(theme === 'blank' ? { solid: true } : {}) } as FakeOptions);
+    await page.goto(`${live.base}/live/stage/${FAKE_EVENT}`);
+    await page.waitForTimeout(800);
+    fake.say({ t: 'scene', s: 'quiz' });
+    const long = '三樣有公司 Logo 的東西（不能是識別證）喔';
+    const VIEWS: [string, object][] = [
+      ['lobby', { phase: 'lobby', idx: -1, q: undefined, at: undefined }], ['ask', {}],
+      ['long', { q: { kind: 'task', text: long, options: [], image: null, limit: 60, points: 'double' }, teams: Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 桌`) }],
+      ['over', { at: now() - 70_000 }], ['scores', { phase: 'scores', gained: Array.from({ length: 24 }, (_, i) => (i === 2 ? 10 : 0)) }], ['final', { phase: 'final' }],
+    ];
+    for (const [name, over] of VIEWS) {
+      fake.say({ t: 'team', v: TEAM({ step: VIEWS.findIndex((x) => x[0] === name) + 1, ...over }) });
+      const panel = page.getByTestId('stage-team');
+      await expect(panel).toBeVisible();
+      await page.waitForTimeout(900);
+      if (name === 'ask') await expect(page.getByTestId('stage-team-left')).toHaveText(/^\d\d$/);
+      if (name === 'over') await expect(panel).toContainText('時間到');
+      await expect(page.locator('body')).not.toContainText('測試');
+      // 每一塊都在畫面裡、字沒有被切掉
+      expect(await panel.evaluate((el) => [...el.querySelectorAll('*')].filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && !x.closest('[hidden]') && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < -1 || r.top < -1); }).map((x) => x.className || x.tagName))).toEqual([]);
+      if (['ask', 'long', 'over'].includes(name)) expect(await panel.evaluate((el) => { const a = el.querySelector('.quiz-text')!.getBoundingClientRect(), b = el.querySelector('.quiz-clock')!.getBoundingClientRect(), f = el.querySelector('.stage-foot')!.getBoundingClientRect(); return a.right <= b.left + 1 && a.bottom <= f.top + 1; })).toBe(true);
+      await shot(page, `sup-${theme}-${name}`);
+    }
+  });
+}
+for (const width of [320, 375, 1366]) {
+  test(`AC-GAM-07 控台 ${width}：投放、出題、點最快的桌、下一項、結束`, async ({ page }) => {
+    await desk(page, { party: true, long: width < 700 }, width);
+    await page.getByTestId('work-party').click();
+    await page.getByTestId('party-kind-supply').click();
+    await expect(page.getByTestId('cue').getByTestId('stage-team')).toBeVisible();
+    await shot(page, `sup-con-${width}-0`);
+    await page.getByTestId('party-start').click();
+    const main = page.getByTestId('team-main');
+    await expect(main).toHaveText('出第 1 項');
+    await main.click();
+    await expect(main).toHaveText('計分');
+    await expect(page.getByTestId('work-party')).toHaveAttribute('aria-selected', 'true');
+    await shot(page, `sup-con-${width}-1`);
+    await page.getByRole('checkbox', { name: '第 3 桌 完成', exact: true }).check();
+    await main.click();
+    await expect(main).toHaveText('出第 2 項');
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `sup-con-${width}-2`);
+    // 遊戲還在進行：問答分頁不能開始另一場，也說得出原因
+    await page.getByTestId('work-quiz').click();
+    await expect(page.getByTestId('quiz-start')).toBeDisabled();
+    await page.getByTestId('work-party').click();
+    await page.getByRole('button', { name: '結束這一場' }).click();
+    await page.getByRole('button', { name: /確定結束/ }).click();
+    await expect(main).toHaveText('結束這一場');
+    await main.click();
+    await expect(page.getByTestId('party-start')).toBeVisible();
+  });
+}
+test('AC-GAM-12 離線：遊戲分頁只剩支援前線，計分存在這台', async ({ page }) => {
+  const fake = await desk(page, { party: true }, 1366);
+  await page.getByTestId('work-gear').click();
+  await page.getByTestId('offline-enter').click();
+  await page.getByText(/全部名單都算已到/).click();
+  await page.getByTestId('offline-confirm').click();
+  await expect(page.getByTestId('offline-area')).toBeAttached();
+  await page.getByTestId('work-party').click();
+  await expect(page.getByTestId('party-kind-supply')).toBeVisible();
+  await expect(page.getByTestId('party-kind-rps')).toHaveCount(0);
+  await shot(page, 'sup-off-0');
+  await page.getByTestId('offline-game-start').click();
+  const main = page.getByTestId('team-main');
+  await main.click();
+  await expect(main).toHaveText('計分');
+  await page.getByRole('checkbox', { name: '第 3 桌 完成', exact: true }).check();
+  await main.click();
+  await expect(main).toHaveText('出第 2 項');
+  await shot(page, 'sup-off-1');
+  // 沒有網路時重新整理也接得上
+  fake.room.down = true;
+  await page.reload();
+  await expect(page.getByTestId('team-main')).toHaveText('出第 2 項');
+  await expect(page.getByTestId('work-party')).toHaveAttribute('aria-selected', 'true');
+});
+for (const width of [320, 375, 1366]) {
+  test(`AC-GAM-07 後台 ${width}：清單可以改、加、刪，存了還在`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await fakeAdmin(page, { people: 20, long: width < 700 });
+    await page.goto(`${admin.base}/app/`);
+    await page.getByRole('button', { name: '管理' }).click();
+    await expect(page.getByTestId('overview')).toHaveAttribute('data-ready', 'yes');
+    await openAdmin(page, 'party');
+    await expect(page.getByTestId('task-list')).toHaveCount(0);
+    await page.getByTestId('party-on').click();
+    await expect(page.getByTestId('task-row')).toHaveCount(3);
+    await page.getByRole('button', { name: '加一項' }).click();
+    await page.getByRole('button', { name: '儲存清單' }).click();
+    await expect(page.getByTestId('task-list')).toContainText('第 4 項：還沒填');
+    await page.getByLabel('第 4 項', { exact: true }).fill('一把雨傘');
+    await page.getByLabel('第 4 項的秒數').selectOption('90');
+    await page.getByRole('button', { name: '刪除第 1 項' }).click();
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `sup-admin-${width}`);
+    await page.getByRole('button', { name: '儲存清單' }).click();
+    await expect(page.getByTestId('task-list')).toContainText('已儲存。');
+    await expect(page.getByLabel('第 3 項', { exact: true })).toHaveValue('一把雨傘');
+  });
+}

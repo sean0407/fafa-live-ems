@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import { PARTY_KINDS, PARTY_NAMES } from '@fafa/core/party';
+import { TEAM_GAMES, TEAM_GAME_NAMES, type TeamGame } from '@fafa/core/quiz';
+import { later } from './later';
+import type { TaskBank } from './TaskList';
 import { api } from './supabase';
 import { useAsync } from './hooks';
 import { Help } from './Help';
 
-interface Setup { on: boolean; locked: boolean }
+const TaskList = later(() => import('./TaskList').then((m) => m.TaskList));
+
+interface Setup { on: boolean; locked: boolean; /** 不用手機的遊戲的清單 */ banks?: (TaskBank & { game: TeamGame })[] }
 
 /** 團康遊戲的開關（AC-GAM-01）：預設關，打開後控台才有「遊戲」分頁。大螢幕與手機不會出現「測試」。 */
 export function PartyPanel({ eventId, active, closed }: { eventId: string; active: boolean; closed: boolean }) {
@@ -24,7 +29,8 @@ export function PartyPanel({ eventId, active, closed }: { eventId: string; activ
             ))}
           </div>
           {setup.locked && <p className="muted" style={{ margin: 0 }}>彩排用的是正式活動的設定，請回到正式活動修改。</p>}
-          <p style={{ margin: 0 }}>可以玩：{PARTY_KINDS.map((k) => PARTY_NAMES[k]).join('、')}</p>
+          <p style={{ margin: 0 }}>可以玩：{[...PARTY_KINDS.map((k) => PARTY_NAMES[k]), ...TEAM_GAMES.map((k) => TEAM_GAME_NAMES[k])].join('、')}</p>
+          {setup.on && setup.banks?.map((b) => <TaskList key={b.game} eventId={eventId} bank={b} closed={closed} saved={async () => setSetup(await api<Setup>(base))} />)}
         </>
       )}
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}

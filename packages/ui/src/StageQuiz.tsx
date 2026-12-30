@@ -72,12 +72,12 @@ function QuizJoin({ name, total, qr }: { name: string; total: number; qr: Welcom
 }
 
 /** 題庫名稱那一張（開始前、結束後）：和待機畫面同一個樣子。 */
-export function QuizTitle({ testid, phase, name, total, note }: { testid: string; phase: 'lobby' | 'ended'; name: string; total: number; note: string }) {
+export function QuizTitle({ testid, phase, name, total, note, band = '問答', unit = '題' }: { testid: string; phase: 'lobby' | 'ended'; name: string; total: number; note: string; band?: string; unit?: string }) {
   return (
     <div className="stage-panel quiz standby" data-testid={testid} data-phase={phase}>
-      <div className="stage-card" data-band="問答">
+      <div className="stage-card" data-band={band}>
         <div className="card-stub" data-backdrop="--stub-bg">
-          {phase === 'lobby' ? <p className="stub-num">共 <strong>{total}</strong> 題</p> : <p className="stub-word">問答結束</p>}
+          {phase === 'lobby' ? <p className="stub-num">共 <strong>{total}</strong> {unit}</p> : <p className="stub-word">{band}結束</p>}
         </div>
         <div className="card-body">
           <p className="stage-title" data-size={titleSize(name)}>{name}</p>
@@ -89,14 +89,14 @@ export function QuizTitle({ testid, phase, name, total, note }: { testid: string
 }
 
 /** 題目那一排：左邊題號與題目，右邊倒數（或「時間到」「答案」「舉牌」）。 */
-export function QuizQuestion({ idx, total, note, text, image, textTestid, clock }: {
+export function QuizQuestion({ idx, total, note, text, image, textTestid, clock, unit = '題' }: { unit?: string;
   idx: number; total: number; note: string; text?: string; image?: string | null; textTestid: string; clock: React.ReactNode;
 }) {
   return (
     <div className="quiz-qrow">
       <div className="stage-card quiz-q">
         <div className="card-stub" data-backdrop="--stub-bg">
-          <span className="quiz-step">第 <em>{idx + 1}</em>／{total} 題{note && <small>{note}</small>}</span>
+          <span className="quiz-step">第 <em>{idx + 1}</em>／{total} {unit}{note && <small>{note}</small>}</span>
         </div>
         <div className="card-body">
           {image && <img className="quiz-image" src={image} alt="" />}

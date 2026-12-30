@@ -3,6 +3,17 @@
 
 export const QUESTION_KINDS = ['single', 'truefalse'] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
+/** 不用手機的團康遊戲：清單和題庫放在一起，用舞台模式問答計分 */
+export const TEAM_GAMES = ['supply'] as const;
+export type TeamGame = (typeof TEAM_GAMES)[number];
+export const TEAM_GAME_NAMES: Record<TeamGame, string> = { supply: '支援前線' };
+/** 題目的種類：task 是支援前線的一句話任務，沒有選項也沒有正解 */
+export type AnyKind = QuestionKind | 'task';
+/** 這一題是哪個遊戲的；一般題目是 undefined */
+export const teamGameOf = (kind: AnyKind | undefined): TeamGame | undefined => (kind === 'task' ? 'supply' : undefined);
+/** 一份清單裡的一件怎麼數 */
+export const TEAM_GAME_UNIT: Record<TeamGame, string> = { supply: '項' };
+export const TASK_TEXT_MAX = 24;
 export const POINT_MODES = ['standard', 'double', 'none'] as const;
 export type PointMode = (typeof POINT_MODES)[number];
 export const POINT_BASE: Record<PointMode, number> = { standard: 1000, double: 2000, none: 0 };
@@ -33,7 +44,7 @@ export const COLLECT_MARGIN_MS = 400;
 
 export interface Question {
   id?: string;
-  kind: QuestionKind;
+  kind: AnyKind;
   text: string;
   options: string[];
   /** 正解是第幾個選項（從 0 起算） */
@@ -55,12 +66,15 @@ export function checkQuestion(raw: unknown): { ok: true; q: Question } | { ok: f
   if (!raw || typeof raw !== 'object') return { ok: false, error: '題目格式不對。' };
   const r = raw as Record<string, unknown>;
   const kind = r.kind;
-  if (kind !== 'single' && kind !== 'truefalse') return { ok: false, error: '題型只能是單選或是非。' };
+  if (kind !== 'single' && kind !== 'truefalse' && kind !== 'task') return { ok: false, error: '題型只能是單選或是非。' };
   const text = clean(r.text);
   if (text.length < 1) return { ok: false, error: '題目不能空白。' };
   if (text.length > QUESTION_TEXT_MAX) return { ok: false, error: `題目最多 ${QUESTION_TEXT_MAX} 個字。` };
   let options: string[];
-  if (kind === 'truefalse') {
+  if (kind === 'task') {
+    if ([...text].length > TASK_TEXT_MAX) return { ok: false, error: `每一項最多 ${TASK_TEXT_MAX} 個字。` };
+    options = [];
+  } else if (kind === 'truefalse') {
     options = [...TRUE_FALSE];
   } else {
     if (!Array.isArray(r.options)) return { ok: false, error: '請填選項。' };
@@ -70,8 +84,8 @@ export function checkQuestion(raw: unknown): { ok: true; q: Question } | { ok: f
     if (options.some((o) => o.length > OPTION_TEXT_MAX)) return { ok: false, error: `每個選項最多 ${OPTION_TEXT_MAX} 個字。` };
     if (new Set(options).size !== options.length) return { ok: false, error: '選項不能重複。' };
   }
-  const answer = r.answer;
-  if (!Number.isInteger(answer) || (answer as number) < 0 || (answer as number) >= options.length) return { ok: false, error: '請選正確答案。' };
+  const answer = kind === 'task' ? 0 : r.answer;
+  if (kind !== 'task' && (!Number.isInteger(answer) || (answer as number) < 0 || (answer as number) >= options.length)) return { ok: false, error: '請選正確答案。' };
   const limit = r.limit;
   if (!Number.isInteger(limit) || (limit as number) < LIMIT_MIN || (limit as number) > LIMIT_MAX) return { ok: false, error: `作答時間要在 ${LIMIT_MIN} 到 ${LIMIT_MAX} 秒之間。` };
   const points = r.points;

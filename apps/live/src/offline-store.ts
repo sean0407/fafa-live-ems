@@ -4,7 +4,7 @@ import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { StageFont } from '@fafa/core/stage-custom';
 import { dropOwnFont } from '@fafa/ui/company-font';
 import { SOUND_SET, type MusicSettings, type MusicState } from '@fafa/core/music';
-import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
+import type { TeamGame, BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
 import type { DrawView, OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
 import type { FlowItem } from '@fafa/core/flow';
 import type { LocalOrders } from './orders';
@@ -35,6 +35,9 @@ export interface OfflinePack {
   /** 還沒揭曉的那一輪（得獎者不在裡面：揭曉前只有伺服器知道） */
   pendingDraw?: BasePending | null;
   quizzes: { id: string; name: string; version: number; questions: { id: string; image: string | null }[] }[];
+  /** 主辦打開了團康遊戲；離線時只能玩不用手機的，清單在 banks。舊版的資料包沒有 */
+  party?: boolean;
+  banks?: { id: string; name: string; version: number; game: TeamGame; questions: unknown[] }[];
   /** 全螢幕圖片的清單（AC-LIV-01）。舊版的資料包沒有 */
   images?: StageImage[];
   /** 出場頁，照順序 */

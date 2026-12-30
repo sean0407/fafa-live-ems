@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { offlineStageBoard, reconcileHref } from '@fafa/core';
+import { offlineStageBoard, reconcileHref, TEAM_GAME_NAMES, type TeamGame } from '@fafa/core';
 import type { DrawView, OfflineSource, StageBoard, TeamView } from '@fafa/protocol';
 import { DrawPanel } from './Draw';
 import { CueSlot, useAirNeed, useDesk, useWant } from './Desk';
@@ -9,6 +9,7 @@ import type { BankQuestion, OrderOf } from './orders';
 import { QuestionList } from './QuestionList';
 import { WorkPanel, type WorkTab } from './Work';
 import { TeamPanel, type TeamSend } from './TeamConsole';
+import { TEAM_WHAT, TeamArt, TeamPick, teamCueView, teamNames } from './TeamGame';
 import { syncControl, type SyncResult } from './control-sync';
 import { livePost } from './token';
 import { loadControl } from './control-store';
@@ -16,7 +17,7 @@ import { deviceId } from './device';
 import { backupDue, blocked, consoleResume, PACK_BEHIND, createEngine, rawBackup, stageTeam, type ClaimRow, type EngineSnapshot, type Failure } from './offline-engine';
 import type { LocalEvent } from './offline-store';
 
-interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]; tables: string[]; view: TeamView | null; last: TeamView | null }
+interface TeamBoard { quizzes: { id: string; name: string; questions: number }[]; games: { id: string; name: string; game: TeamGame; questions: number }[]; tables: string[]; view: TeamView | null; last: TeamView | null }
 
 /**
  * 離線進行時控台的操作區（AC-OFF-05、08、10）：抽獎（同一個面板，請求改由這台處理）、領獎核銷、舞台模式問答、備份。
@@ -117,6 +118,7 @@ export function OfflinePanels({ saveOrders, eventId, local, source, epoch, draw,
       <OfflineTeam onStart={onQuiz} onNext={onQuizNext} show={tab === 'quiz'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}:${orderKey}`}
         questions={(id) => byOrder((local.pack.quizzes.find((z) => z.id === id)?.questions ?? []) as unknown as (BankQuestion & { id: string })[], local.orders?.quizzes?.[id]?.ids)}
         saveOrder={(id, ids, was) => saveOrders({ quiz: id }, ids, was)} />
+      {local.pack.party && <OfflineGame onStart={onQuiz} onNext={onQuizNext} show={tab === 'party'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />}
       <DrawPanel changed={orderKey} saveOrder={(ids, was) => saveOrders('prizes', ids, was)} show={tab === 'draw'} eventId={eventId} online draw={draw} onDraw={onDraw} getToken={noToken} local={local$} epoch={epoch} clock="local" held={held} />
       <OfflineClaims show={tab === 'claim'} call={local$} epoch={epoch} changed={`${snap.records.length}:${packAt}`} />
       </>}
@@ -210,7 +212,10 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
       else if (body.cmd !== 'adjust' && r.view && r.view.phase !== 'ended') onNext();
     } catch (e) { setError((e as Failure).message); void load(); } finally { setBusy(false); }
   };
-  const view = board?.view ?? null;
+  // 不用手機的團康遊戲在「遊戲」分頁操作
+  const view = board?.view && !board.view.kind ? board.view : null;
+  const last = board?.last && !board.last.kind ? board.last : null;
+  const playing = !!board?.view?.kind;
   const send: TeamSend = async (body) => { if (view) await run('team/command', { game: view.game, step: view.step, epoch, ...body }); };
   useAirNeed('quiz', view && view.phase !== 'ended' ? 'act' : null);
   const quiz = board?.quizzes.find((z) => z.id === pick) ?? board?.quizzes[0];
@@ -225,7 +230,7 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
     <WorkPanel show={show} label="問答" testid="offline-team">
       {view ? <><CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={view.name} id={view.game} view={{ scene: 'quiz', team: view }} why="正在進行" onPut={() => undefined} /><TeamPanel testid="offline-team" view={view} ready={!busy} busy={busy} send={send} note={problem} head={heading} /></> : (
         <>
-          <CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={quiz?.name ?? null} id={quiz?.id ?? null} disabled={busy} onPut={start} why={quiz ? null : board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}
+          <CueSlot tab="quiz" testid="offline-team" button="offline-team-start" name={quiz?.name ?? null} id={quiz?.id ?? null} disabled={busy} onPut={start} why={playing ? '遊戲還在進行，結束後才能開始' : quiz ? null : board ? '這台電腦上沒有可以用的題庫' : '讀取題庫中⋯'}
             note={quiz && <>{quiz.questions} 題，各桌舉牌作答</>}
             view={quiz ? { scene: 'quiz', team: { game: '', name: quiz.name, total: quiz.questions, step: 0, phase: 'lobby', idx: -1, teams: from === 'custom' ? text.split('\n').filter((t) => t.trim()) : board?.tables ?? [], totals: [] } } : null}>
             {problem}
@@ -233,7 +238,7 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
           <div className="side stack">
             {heading}
             <p className="muted" style={{ margin: 0 }}>離線時只能用舞台模式：題目出在大螢幕，各桌舉牌作答，在這裡勾選答對的隊伍。用手機作答的個人模式需要網路。</p>
-            {board?.last?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-team-ended">「{board.last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
+            {last?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }} data-testid="offline-team-ended">「{last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
             {board && board.quizzes.length > 0 && (
               <div className="stack">
                 <label>題庫
@@ -261,6 +266,69 @@ function OfflineTeam({ questions, saveOrder, show, call, epoch, changed, onStart
           </div>
         </>
       )}
+    </WorkPanel>
+  );
+}
+
+/** 離線的團康遊戲（AC-GAM-07、12）：只列不用手機的；用手機玩的要等回到線上。 */
+function OfflineGame({ show, call, epoch, changed, onStart, onNext }: { show: boolean; call: <T>(path: string, body?: unknown) => Promise<T>; epoch: number; changed: string; onStart: () => void; onNext: () => void }) {
+  const desk = useDesk();
+  const [board, setBoard] = useState<TeamBoard | null>(null);
+  const [pick, setPick] = useState('');
+  const [teams, setTeams] = useState({ custom: false, text: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { setBoard(await call<TeamBoard>('team/board')); } catch (e) { setError((e as Error).message); }
+  }, [call]);
+  useEffect(() => { void load(); }, [load, changed]);
+  const run = async (path: string, body: Record<string, unknown>) => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await call<Pick<TeamBoard, 'view' | 'last'>>(path, { ...body, epoch });
+      setBoard((b) => (b ? { ...b, view: r.view, last: r.last } : b));
+      if (path === 'team/start') onStart(); else if (body.cmd !== 'adjust' && r.view) onNext();
+    } catch (e) { setError((e as Failure).message); void load(); } finally { setBusy(false); }
+  };
+  const view = board?.view?.kind ? board.view : null;
+  useAirNeed('party', view ? 'act' : null);
+  const problem = error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>;
+  const heading = <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>遊戲（測試）</h2><span className="tag offline-tag">離線產生</span></div>;
+  if (view) {
+    return (
+      <WorkPanel show={show} label="遊戲（測試）" testid="offline-game">
+        <CueSlot tab="party" testid="offline-game" button="offline-game-start" name={view.name} id={view.game} view={{ scene: 'quiz', team: view }} why="正在進行" onPut={() => undefined} />
+        <TeamPanel testid="offline-game" view={view} ready={!busy} busy={busy} send={(body) => run('team/command', { game: view.game, step: view.step, ...body })} note={problem} head={heading} />
+      </WorkPanel>
+    );
+  }
+  const game = board?.games.find((g) => g.id === pick) ?? board?.games[0];
+  const tables = board?.tables ?? [];
+  const own = teams.custom || tables.length < 2;
+  const names = teamNames(teams.text);
+  const why = !board ? '讀取中⋯' : board.view ? '問答還在進行，結束後才能開始' : !game ? '這台電腦上沒有可以玩的清單' : own && names.length < 2 ? '先填隊名，至少 2 隊' : null;
+  return (
+    <WorkPanel show={show} label="遊戲（測試）" testid="offline-game">
+      <CueSlot tab="party" testid="offline-game" button="offline-game-start" name={game?.name ?? null} id={game?.id ?? null} disabled={busy} why={why}
+        onPut={() => { if (game) void run('team/start', { quiz: game.id, ...(own ? { teams: names } : {}) }); }}
+        note={game && <>{game.questions} 項，{own ? names.length : tables.length} 隊・不用手機</>}
+        view={game ? { scene: 'quiz', team: teamCueView({ game: game.game, name: game.name, count: game.questions }, own ? names : tables) } : null}>
+        {problem}
+      </CueSlot>
+      <div className="side stack party-side">
+        {heading}
+        <p className="muted" style={{ margin: 0 }}>離線時只能玩不用手機的遊戲。用手機玩的要等回到線上。</p>
+        {board?.last?.kind && board.last.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{board.last.name}」已經結束。分數已經記在這台，回到線上後補傳。</p>}
+        <div className="party-kinds" role="group" aria-label="遊戲">
+          {board?.games.map((g) => (
+            <button key={g.id} type="button" aria-pressed={g.id === game?.id} data-testid={`party-kind-${g.game}`} onClick={() => { desk.open('party'); setPick(g.id); }}>
+              <span className="party-kind-art" aria-hidden="true"><TeamArt game={g.game} /></span><strong>{TEAM_GAME_NAMES[g.game]}</strong><small>{TEAM_WHAT[g.game]}</small>
+            </button>
+          ))}
+        </div>
+        <TeamPick tables={tables.length} {...teams} busy={busy} set={(custom, text) => { desk.open('party'); setTeams({ custom, text }); }} />
+      </div>
     </WorkPanel>
   );
 }

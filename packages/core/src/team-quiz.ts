@@ -32,6 +32,10 @@ export interface TeamFlow {
   correct: (number[] | null)[];
   /** 手動加減分（每隊累計） */
   adjust: number[];
+  /** 不用公布答案的遊戲（支援前線）：題目出來之後直接計分 */
+  direct?: true;
+  /** 這一題什麼時候出的（倒數用，不影響分數） */
+  at?: number;
 }
 
 export type TeamCommand =
@@ -42,8 +46,8 @@ export type TeamCommand =
 
 export type TeamRefusal = 'stale' | 'bad_state' | 'bad_option';
 
-export function newTeamFlow(total: number, teams: string[]): TeamFlow {
-  return { phase: 'lobby', idx: -1, total, step: 1, teams: [...teams], points: Array(total).fill(null), correct: Array(total).fill(null), adjust: teams.map(() => 0) };
+export function newTeamFlow(total: number, teams: string[], direct = false): TeamFlow {
+  return { ...(direct ? { direct: true as const } : {}), phase: 'lobby', idx: -1, total, step: 1, teams: [...teams], points: Array(total).fill(null), correct: Array(total).fill(null), adjust: teams.map(() => 0) };
 }
 
 /** 隊名清單：去掉前後空白與空行，檢查數量、長度、有沒有重複。 */
@@ -62,7 +66,11 @@ export function checkTeams(raw: unknown): { ok: true; teams: string[] } | { ok: 
   return { ok: true, teams };
 }
 
-const bump = (f: TeamFlow, patch: Partial<TeamFlow>): TeamFlow => ({ ...f, ...patch, step: f.step + 1 });
+const bump = (f: TeamFlow, patch: Partial<TeamFlow>): TeamFlow => {
+  const next = { ...f, ...patch, step: f.step + 1 };
+  if (next.phase !== 'question') delete next.at;
+  return next;
+};
 
 const scored = (f: TeamFlow) => f.points.some((p) => p !== null) || f.adjust.some((a) => a !== 0);
 
@@ -70,19 +78,20 @@ const scored = (f: TeamFlow) => f.points.some((p) => p !== null) || f.adjust.som
  * 控台的指令。pointsOf 是某一題答對得幾分（看那一題的分數設定）。
  * 回傳新的流程，或不做的原因。
  */
-export function applyTeamCommand(f: TeamFlow, c: TeamCommand, step: number, pointsOf: (idx: number) => number): TeamFlow | TeamRefusal {
+export function applyTeamCommand(f: TeamFlow, c: TeamCommand, step: number, pointsOf: (idx: number) => number, now?: number): TeamFlow | TeamRefusal {
+  const ask = (idx: number) => bump(f, { phase: 'question', idx, ...(f.direct && now !== undefined ? { at: now } : {}) });
   if (step !== f.step) return 'stale';
   switch (c.cmd) {
     case 'next':
-      if (f.phase === 'lobby') return f.total > 0 ? bump(f, { phase: 'question', idx: 0 }) : 'bad_state';
-      if (f.phase === 'question') return bump(f, { phase: 'answer' });
-      if (f.phase === 'scores') return f.idx + 1 < f.total ? bump(f, { phase: 'question', idx: f.idx + 1 }) : bump(f, { phase: 'final' });
+      if (f.phase === 'lobby') return f.total > 0 ? ask(0) : 'bad_state';
+      if (f.phase === 'question') return f.direct ? 'bad_state' : bump(f, { phase: 'answer' });
+      if (f.phase === 'scores') return f.idx + 1 < f.total ? ask(f.idx + 1) : bump(f, { phase: 'final' });
       if (f.phase === 'final') return bump(f, { phase: 'ended' });
       // 公布答案之後要先計分（沒有隊伍答對也要按一次「計分」）
       return 'bad_state';
     case 'score': {
       // 公布答案後計分；分數板上還可以改這一題的勾選（重新計分）
-      if (f.phase !== 'answer' && f.phase !== 'scores') return 'bad_state';
+      if (f.phase !== 'answer' && f.phase !== 'scores' && !(f.direct && f.phase === 'question')) return 'bad_state';
       if (!Array.isArray(c.correct) || c.correct.some((i) => !Number.isInteger(i) || i < 0 || i >= f.teams.length)) return 'bad_option';
       const ok = [...new Set(c.correct)].sort((a, b) => a - b);
       const pts = pointsOf(f.idx);
@@ -130,13 +139,13 @@ export function rankTotals(teams: readonly string[], totals: readonly number[]):
 }
 
 /** 控台下一步的主要按鈕。公布答案之後是「計分」（帶勾選的隊伍），由畫面處理。 */
-export function teamPrimaryAction(f: Pick<TeamFlow, 'phase' | 'idx' | 'total'>): { cmd: 'next' | 'score'; label: string } | null {
+export function teamPrimaryAction(f: Pick<TeamFlow, 'phase' | 'idx' | 'total'>, direct = false, unit = '題'): { cmd: 'next' | 'score'; label: string } | null {
   switch (f.phase) {
-    case 'lobby': return { cmd: 'next', label: '出第 1 題' };
-    case 'question': return { cmd: 'next', label: '公布答案' };
+    case 'lobby': return { cmd: 'next', label: `出第 1 ${unit}` };
+    case 'question': return direct ? { cmd: 'score', label: '計分' } : { cmd: 'next', label: '公布答案' };
     case 'answer': return { cmd: 'score', label: '計分' };
-    case 'scores': return { cmd: 'next', label: f.idx + 1 < f.total ? `出第 ${f.idx + 2} 題` : '看總成績' };
-    case 'final': return { cmd: 'next', label: '結束問答' };
+    case 'scores': return { cmd: 'next', label: f.idx + 1 < f.total ? `出第 ${f.idx + 2} ${unit}` : '看總成績' };
+    case 'final': return { cmd: 'next', label: direct ? '結束這一場' : '結束問答' };
     default: return null;
   }
 }

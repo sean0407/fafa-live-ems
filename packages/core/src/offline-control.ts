@@ -18,7 +18,7 @@ import { drawRulesLines } from './rules.js';
 import { autoRevealOf, autoRevealSeconds, type AutoReveal } from './auto-reveal.js';
 import { normalizeForMatch } from './text.js';
 import { applyTeamCommand, checkTeams, newTeamFlow, teamTotals, TEAM_POINTS, type TeamCommand, type TeamFlow, type TeamPhase } from './team-quiz.js';
-import type { PointMode } from './quiz.js';
+import { teamGameOf, type AnyKind, type PointMode, type TeamGame } from './quiz.js';
 
 // ------------------------------------------------------------------ 紀錄鏈
 
@@ -293,14 +293,14 @@ function applyChecked(s: OfflineState, r: ControlRecord, quizzes: readonly BaseQ
       // 題目用開始當下記下來的那一份：之後題庫改了（配分、順序、刪題），已經算好的分數不會跟著變
       const questions = Array.isArray(d.questions) ? teamQuestions({ id: d.quiz, name: '', version: 0, questions: d.questions }) : quiz ? teamQuestions(quiz) : [];
       if (questions.length < 1) return false;
-      s.team = { game: d.game, quiz: d.quiz, name: str(d.name, 200) ? d.name : quiz?.name ?? '', flow: newTeamFlow(questions.length, teams.teams), questions, ended: false, epoch: r.epoch };
+      s.team = { game: d.game, quiz: d.quiz, name: str(d.name, 200) ? d.name : quiz?.name ?? '', flow: newTeamFlow(questions.length, teams.teams, isDirect(questions)), questions, ended: false, epoch: r.epoch };
       return true;
     }
     case 'team': {
       const t = s.team;
       if (!t || t.game !== d.game || !isInt(d.step, 1, 1_000_000)) return false;
       if (t.epoch !== r.epoch || !d.cmd || typeof d.cmd !== 'object') return false;
-      const next = applyTeamCommand(t.flow, d.cmd as TeamCommand, d.step, (i) => TEAM_POINTS[t.questions[i]!.points]);
+      const next = applyTeamCommand(t.flow, d.cmd as TeamCommand, d.step, (i) => TEAM_POINTS[t.questions[i]!.points], Date.parse(r.at) || undefined);
       if (!next || typeof next === 'string') return false;
       t.flow = next;
       t.ended = next.phase === 'ended';
@@ -665,7 +665,9 @@ export function planUnclaim(s: OfflineState, winnerId: string, claim: string, id
 
 // ------------------------------------------------------------------ 舞台模式問答
 
-export interface TeamQuestion { id: string; kind: 'single' | 'truefalse'; text: string; options: string[]; answer: number; limit: number; points: PointMode; image: string | null }
+export interface TeamQuestion { id: string; kind: AnyKind; text: string; options: string[]; answer: number; limit: number; points: PointMode; image: string | null }
+/** 這一份是不用公布答案的遊戲 */
+const isDirect = (questions: readonly { kind: AnyKind }[]): boolean => teamGameOf(questions[0]?.kind) !== undefined;
 export interface BaseQuiz { id: string; name: string; version: number; questions: readonly unknown[] }
 
 /** 題庫裡能用的題目（格式不對的略過）。 */
@@ -673,7 +675,7 @@ export function teamQuestions(quiz: BaseQuiz): TeamQuestion[] {
   const out: TeamQuestion[] = [];
   for (const raw of quiz.questions) {
     const q = raw as Record<string, unknown>;
-    if (!q || typeof q.id !== 'string' || (q.kind !== 'single' && q.kind !== 'truefalse') || !Array.isArray(q.options) || !isInt(q.answer, 0, 9)) continue;
+    if (!q || typeof q.id !== 'string' || (q.kind !== 'single' && q.kind !== 'truefalse' && q.kind !== 'task') || !Array.isArray(q.options) || !isInt(q.answer, 0, 9)) continue;
     const points: PointMode = q.points === 'double' || q.points === 'none' ? q.points : 'standard';
     out.push({
       id: q.id, kind: q.kind, text: typeof q.text === 'string' ? q.text : '', options: q.options.map((o) => String(o)), answer: q.answer,
@@ -718,7 +720,9 @@ export function planTeamCommand(s: OfflineState, game: string, cmd: TeamCommand,
 
 export interface OfflineTeamView {
   game: string; name: string; total: number; step: number; phase: TeamPhase; idx: number; teams: string[]; totals: number[];
-  q?: { kind: 'single' | 'truefalse'; text?: string; options: string[]; limit: number; points: PointMode; image?: string | null };
+  /** 哪個團康遊戲；沒有就是問答 */
+  kind?: TeamGame; /** 這一題什麼時候出的 */ at?: number;
+  q?: { kind: AnyKind; text?: string; options: string[]; limit: number; points: PointMode; image?: string | null };
   answer?: number; gained?: number[]; correct?: number[];
 }
 
@@ -726,10 +730,13 @@ export interface OfflineTeamView {
 export function offlineTeamView(t: OffTeam, who: 'console' | 'stage'): OfflineTeamView {
   const f = t.flow;
   const v: OfflineTeamView = { game: t.game, name: t.name, total: f.total, step: f.step, phase: f.phase, idx: f.idx, teams: f.teams, totals: teamTotals(f) };
+  const kind = teamGameOf(t.questions[0]?.kind);
+  if (kind) v.kind = kind;
+  if (f.at !== undefined) v.at = f.at;
   const q = f.idx >= 0 ? t.questions[f.idx] : undefined;
   if (q && (f.phase === 'question' || f.phase === 'answer' || f.phase === 'scores')) {
     v.q = { kind: q.kind, text: q.text, options: q.options, limit: q.limit, points: q.points, image: q.image };
-    if (who === 'console' || f.phase !== 'question') v.answer = q.answer;
+    if (!kind && (who === 'console' || f.phase !== 'question')) v.answer = q.answer;
     const gained = f.points[f.idx];
     if (gained) { v.gained = gained; v.correct = f.correct[f.idx] ?? []; }
   }
@@ -797,7 +804,7 @@ export function replayTeamRows(rows: readonly { kind: string; epoch: number; dat
       const teams = checkTeams(d.teams);
       questions = Array.isArray(d.questions) ? teamQuestions({ id: '', name: '', version: 0, questions: d.questions }) : [];
       if (!teams.ok || questions.length < 1) return null;
-      flow = newTeamFlow(questions.length, teams.teams);
+      flow = newTeamFlow(questions.length, teams.teams, isDirect(questions));
       epoch = r.epoch;
       applied++;
     } else if (r.kind === 'team') {
