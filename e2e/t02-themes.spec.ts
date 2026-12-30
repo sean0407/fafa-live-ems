@@ -103,7 +103,8 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
     await expect(scene).toHaveCSS('background-color', GROUND[theme]);
     await expect(scene).toHaveAttribute('data-fonts', 'web');
     await expect(stage.getByTestId('stage-panel')).toContainText('主題測試春酒');
-    await expect.poll(() => paintsColor(scene, FLAT[theme]), `${theme} 的主色`).toBe(true);
+    // 空白主題的待機畫面只有底色與字，主色用來調出底色（上面驗過）
+    if (theme !== 'blank') await expect.poll(() => paintsColor(scene, FLAT[theme]), `${theme} 的主色`).toBe(true);
     const worst = await worstTextContrast(scene);
     expect(worst.ratio, `${theme}：${JSON.stringify(worst)}`).toBeGreaterThanOrEqual(4.5);
     // 待機畫面的大標用這個主題的中文字型；另一個主題的大檔沒有用到（上一輪的主題還記在這台電腦上，也不會為了它去抓）
@@ -136,7 +137,8 @@ test('切換主題：預覽立刻換；存檔後舞台與參加者手機跟著�
     await expect(page.getByLabel('色碼')).toHaveValue('#123e9c');
     await stage.reload();
     await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-theme', mark(theme));
-    expect(await paintsColor(stage.getByTestId('stage-scene'), '#123e9c'), `${theme} 套主辦主色`).toBe(true);
+    if (theme === 'blank') await expect(stage.getByTestId('stage-scene'), '空白的底色跟著主辦主色').not.toHaveCSS('background-color', GROUND.blank);
+    else expect(await paintsColor(stage.getByTestId('stage-scene'), '#123e9c'), `${theme} 套主辦主色`).toBe(true);
     expect((await worstTextContrast(stage.getByTestId('stage-scene'))).ratio).toBeGreaterThanOrEqual(4.5);
   }
 
