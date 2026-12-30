@@ -170,6 +170,8 @@ export function photoVars(theme: unknown, primary: string | null | undefined, sh
   return {
     '--veil': rgba(veil), '--veil-brand': rgba(veilFor(v['--brand']!, v['--on-brand']!, shade)), '--veil-dark': rgba(veilFor('#14040a', '#fff4ea', shade)), '--veil-wall': rgba(veilFor('#0a0206', '#fff4ea', shade, WALL_VEIL)),
     '--mute-ground': ink, '--line': ink,
+    // 空白主題沒有色塊，次要的字也直接放在圖上：和主要的字同色，太亮提醒算的就是這個顏色
+    ...(normalizeTheme(theme) === 'blank' ? { '--mute': ink } : {}),
     '--accent': worstOver(veil.color, veil.alpha, v['--accent']!) >= MIN_TEXT_CONTRAST ? v['--accent']! : v['--on-card']!,
     ...(scene ? { '--pop': worstOver(veil.color, veil.alpha, pop) >= 3 ? pop : ink } : {}),
   };

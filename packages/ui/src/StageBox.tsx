@@ -2,12 +2,12 @@ import type { CSSProperties, ReactNode } from 'react';
 import { onPhoto, photoStyle, showVars, themeMark } from '@fafa/core/theme';
 import { claimWebFont } from '@fafa/core/theme-apply';
 import type { Look } from '@fafa/core/color';
-import { titleSize } from '@fafa/core/color';
+import { bgOf, titleSize } from '@fafa/core/color';
 import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
 import { StageHall } from './StageHall';
 
 /** 預覽要用到的那幾項外觀 */
-export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'> & { shade?: number };
+export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'> & { shade?: number; bgs?: Look['bgs'] };
 
 /** 主題算出來的顏色（寫在畫框或手機框上） */
 export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.primary), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
@@ -19,9 +19,11 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
   /** 主辦自己排的畫面：沒有刊頭 */ bare?: boolean;
   /** system：不為了預覽多抓字型檔 */ fonts?: 'web' | 'system'; className?: string; children: ReactNode;
 }) {
+  // 空白主題每個畫面可以有自己的背景
+  const own = { ...look, bg: bgOf(look, view) };
   return (
-    <div className={`stage-frame ${className}`} role="img" aria-label={label} {...themeMark(look.theme)} data-fonts={fonts ?? (claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={onPhoto(look) ? '' : undefined}
-      style={{ ...lookStyle(look), ...photoStyle(look) }}>
+    <div className={`stage-frame ${className}`} role="img" aria-label={label} {...themeMark(look.theme)} data-fonts={fonts ?? (claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={onPhoto(own) ? '' : undefined}
+      style={{ ...lookStyle(look), ...photoStyle(own) }}>
       {view === 'standby' ? children : (
         <div className="stage-sheet">
           {look.theme === 'roundtable' && <StageHall seated={seated} aside={aside} />}

@@ -91,6 +91,10 @@ describe('離線資料的圖片', () => {
   it('舞台圖片也要存到這台電腦（沒存好就不算離線就緒）；舊的資料包沒有清單也不會壞', () => {
     expect(mediaUrls(pack([image('a'), image('b')]))).toEqual(['/api/look/e/logo-1', '/api/look/e/stage-a', '/api/look/e/stage-b']);
     expect(mediaUrls(pack())).toEqual(['/api/look/e/logo-1']);
+    // 各畫面的背景只有空白主題用得到；換回別的主題就不下載
+    const withBgs = (theme: string) => { const p = pack(); return { ...p, look: { ...p.look, theme, bgs: { draw: '/api/look/e/bg_draw-1' } } } as OfflinePack; };
+    expect(mediaUrls(withBgs('blank'))).toContain('/api/look/e/bg_draw-1');
+    expect(mediaUrls(withBgs('ticket'))).not.toContain('/api/look/e/bg_draw-1');
     // 出場頁的照片也要（沒有照片的那幾頁不算）
     expect(mediaUrls(pack([], [{ photo: '/api/look/e/intro-1' }, { photo: null }]))).toEqual(['/api/look/e/logo-1', '/api/look/e/intro-1']);
   });

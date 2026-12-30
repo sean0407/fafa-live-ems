@@ -88,6 +88,15 @@ test('4K：上傳 3840 寬的圖，送出去的最長邊還是 3840 而且放得
   expect(await size(1280, 720, 0)).toMatchObject({ w: 1280, h: 720 });
 });
 
+test('報到頁的大螢幕預覽也用歡迎畫面自己的背景，不是共用那張', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('bg-welcome').click();
+  await page.getByTestId('bg-view-file').setInputFiles(await picture(page, 800, 450, '#101830', '#402060'));
+  await expect(page.getByTestId('bg-welcome')).toHaveAttribute('data-own', '');
+  await openAdmin(page, 'live');
+  await expect(page.locator('.stage-frame[data-view="welcome"]').filter({ visible: true }).first()).toHaveCSS('background-image', /bg_welcome|blob:|data:/);
+});
+
 for (const width of [320, 375]) test(`手機寬度 ${width}：各畫面的背景換得到、沒有東西超出畫面`, async ({ page }) => {
   await page.setViewportSize({ width, height: 740 });
   await open(page);
