@@ -139,7 +139,7 @@ describe('團康遊戲', () => {
   it('AC-GAM-05 抖抖樂只拿得到已經報到、有桌次的人；別場活動的不會混進來', async () => {
     const ev = await makeEvent(['林志強', '陳雅婷']); const far = await makeEvent(['別場的人']);
     expect(await room('app.party_tables($1)', [ev.id])).toEqual([]);
-    for (const [e, id] of [[ev.id, ev.ids[0]], [far.id, far.ids[0]]]) await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, source, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'walk_in', 'station', now())", [orgId, e, id]);
+    for (const [e, id] of [[ev.id, ev.ids[0]], [far.id, far.ids[0]]]) await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, source, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'walk_in', 'online', now())", [orgId, e, id]);
     expect(await room('app.party_tables($1)', [ev.id])).toEqual([{ a: ev.ids[0], t: '3' }]);
   });
 
