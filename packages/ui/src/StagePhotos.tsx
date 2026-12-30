@@ -104,14 +104,16 @@ export function StagePhotos({ wall, eventId, logo, qr, preview = false }: { wall
   const skip = over.map(([id]) => id).join();
   useEffect(() => { if (skip) setSeen((s) => new Set([...s, ...skip.split(',')])); }, [skip]);
   const waiting = new Set(line.map(([id]) => id));
-  const [fly, setFly] = useState(false);
+  /** 飛進牆裡時縮到多小；0 是還在放大 */
+  const [fly, setFly] = useState(0);
+  const shape = useRef<HTMLDivElement>(null);
   const hold = line.length > 3 ? HOLD_MS / 3 : HOLD_MS;
   const heroId = hero?.[0];
   useEffect(() => {
     if (!heroId) return;
-    setFly(false);
-    const a = setTimeout(() => setFly(true), hold);
-    const b = setTimeout(() => { setSeen((s) => new Set(s).add(heroId)); setFly(false); }, hold + FLY_MS);
+    setFly(0);
+    const a = setTimeout(() => { const img = shape.current?.querySelector<HTMLElement>('.photo-hero'); setFly(img ? (shape.current!.offsetWidth * grid.size) / Math.max(1, Math.min(img.offsetWidth, img.offsetHeight)) : 0); }, hold);
+    const b = setTimeout(() => { setSeen((s) => new Set(s).add(heroId)); setFly(0); }, hold + FLY_MS);
     return () => { clearTimeout(a); clearTimeout(b); };
   }, [heroId]);
 
@@ -125,11 +127,11 @@ export function StagePhotos({ wall, eventId, logo, qr, preview = false }: { wall
   return (
     <div className="stage-panel photo-wall" data-testid="photo-wall" data-shape={wall.shape} data-count={wall.list.length} data-side={code ? '' : undefined}>
       <div className="photo-wall-area" ref={box}>
-        <div className="photo-wall-shape" style={{ '--ratio': grid.ratio } as CSSProperties}>
+        <div className="photo-wall-shape" ref={shape} style={{ '--ratio': grid.ratio } as CSSProperties}>
           {grid.cells.map((_, i) => (taken.has(i) || copies.has(i) ? null : <i key={i} className="photo-cell" style={place(i)} />))}
           {[...copies].map(([i, id]) => <Photo key={`copy-${i}-${id}`} className="photo-copy" style={place(i)} src={wallPhotoUrl(eventId, id, hashOf.get(id)!)} />)}
           {wall.list.map(([id, hash]) => { const i = at.get(id); return i === undefined || waiting.has(id) ? null : <Photo key={id} className="photo-tile" style={place(i)} src={wallPhotoUrl(eventId, id, hash)} />; })}
-          {hero && <Photo key={`hero-${heroId}`} className="photo-hero" src={wallPhotoUrl(eventId, hero[0], hero[1])} {...(fly && target !== undefined ? { style: { ...place(target), transform: 'none', height: `${grid.size * grid.ratio * 100}%`, maxHeight: 'none', borderWidth: 0 } } : {})} />}
+          {hero && <Photo key={`hero-${heroId}`} className="photo-hero" src={wallPhotoUrl(eventId, hero[0], hero[1])} {...(fly && target !== undefined ? { style: { left: `${(grid.cells[target]!.x + grid.size / 2) * 100}%`, top: `${(grid.cells[target]!.y + grid.size / 2) * grid.ratio * 100}%`, transform: `translate(-50%, -50%) scale(${fly})` } } : {})} />}
         </div>
       </div>
       {code && (

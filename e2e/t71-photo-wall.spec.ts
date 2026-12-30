@@ -155,6 +155,12 @@ test('AC-GAM-14 新照片先放大再進牆；拿掉的馬上不見；停止收�
   await expect(page.locator('.photo-hero')).toBeVisible();
   await expect.poll(async () => (await page.locator('.photo-hero').boundingBox())?.height ?? 0).toBeGreaterThan(350);
   await shot(page, 'stage-hero');
+  // 飛進牆裡的途中比例不變，不會先變成一條細線
+  const shape = () => page.locator('.photo-hero').evaluateAll((l) => l.map((x) => { const r = x.getBoundingClientRect(); return [r.width / r.height, r.width]; })[0] ?? null);
+  const first = (await shape())!, seen: number[][] = [];
+  for (let i = 0; i < 60; i++) { const s = await shape(); if (!s) break; seen.push(s); await page.waitForTimeout(40); }
+  expect(Math.max(...seen.map(([r]) => Math.abs(r! - first[0]!)))).toBeLessThan(0.05);
+  expect(Math.min(...seen.map(([, w]) => w!))).toBeLessThan(first[1]! / 2);
   await expect(page.locator('.photo-tile')).toHaveCount(31, { timeout: 5000 });
   await expect(page.locator('.photo-hero')).toHaveCount(0);
   // 正在放大的那一張被拿掉：馬上收起來
