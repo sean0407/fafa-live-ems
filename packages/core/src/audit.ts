@@ -57,6 +57,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'prize.bonus': '現場加碼',
   'award.assign': '指定頒獎',
   'award.quiz': '問答頒獎',
+  'award.party': '遊戲贏家頒獎',
   'prize.record': '修改獎品類型或價值依據',
   'prize.auto_reveal': '修改自動揭曉',
   'winners.export': '匯出中獎清冊',

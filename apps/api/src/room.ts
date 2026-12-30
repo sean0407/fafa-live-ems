@@ -1562,6 +1562,7 @@ export class EventRoom extends DurableObject<Env> {
         const refused = await this.roomGate(eventId, epoch);
         if (refused) return { ok: false, error: refused, view: view() } as const;
       }
+      if (f.phase === 'final' && next.phase === 'ended') rp.champs = byTable(rp.kind) ? [] : rp.song ? rankSongs(rp.song.got).filter((p) => p.r === 1).map((p) => p.a) : rp.kind === 'bingo' ? rp.won ?? [] : rp.alive ?? [];
       rp.flow = next;
       state.seq += 1;
       if (next.phase === 'ended') rp.endedAt = Date.now();
@@ -1691,7 +1692,7 @@ export class EventRoom extends DurableObject<Env> {
 
   private async endParty(state: RoomState, rp: RoomParty): Promise<void> {
     try {
-      await this.db('select app.party_end($1, $2)', [state.eventId, rp.game]);
+      await this.db('select app.party_finish($1, $2, $3::uuid[])', [state.eventId, rp.game, rp.champs ?? []]);
       rp.endSynced = true;
       rp.endedAt ??= Date.now();
       await this.ctx.storage.put('state', state);

@@ -57,6 +57,7 @@ function setup(over: object = {}) {
   const at = async (ms: number) => { vi.setSystemTime(ms); await room.r.alarm(); };
   return { seen, settle: () => Promise.all(later), seats, room, make, sql, answers, shard, stage, consoleSent, state, step, at, db, stub, setHere: (s: string[]) => { here = new Set(s); } };
 }
+const champs = (h: ReturnType<typeof setup>) => h.sql.filter((x) => x.q.includes('party_finish')).map((x) => x.args[2]);
 /** 從大廳走到截止；picks 是每個人選什麼 */
 async function playTo(h: ReturnType<typeof setup>, picks: Record<string, number>) {
   expect(await h.step('next')).toMatchObject({ ok: true });
@@ -115,6 +116,8 @@ describe('團康遊戲：房間', () => {
     expect(h.shard.at(-1)!.v).not.toHaveProperty('winners');
     expect(await h.step('next')).toMatchObject({ ok: true });
     expect(h.state().party!.endSynced).toBe(true);
+    // 贏家記進資料庫給頒獎用；呼叫端沒有地方可以改
+    expect(champs(h)).toEqual([['p1']]);
     // 只清到這一場為止：清理晚到時，下一場的答案不能一起不見
     expect(h.stub.purgeAnswers).toHaveBeenCalledWith(EVENT, 0, h.state().party!.flow.round);
     // 結束之後還沒淘汰的名單不再送給分片：不然之後問答的可作答人數只算到贏家
@@ -281,6 +284,21 @@ describe('賓果連線：房間（AC-GAM-06）', () => {
     expect(h.state().party!.won).toEqual(before.filter((p) => p !== gone));
     expect(h.sql.filter((x) => x.q.includes('party_round')).at(-1)!.args[5]).not.toContain(gone);
     expect(h.state().scene).toBe('party');
+    await h.step('next');
+    expect(champs(h)).toEqual([before.filter((p) => p !== gone)]);
+  });
+  it('提早結束的那一場沒有贏家可以頒獎；資料庫沒回應時之後再記', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, { ...BINGO, opts: { ...BINGO.opts, keep: 10 } });
+    await h.step('next');
+    h.db.fail = 'party_finish';
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await h.step('end')).toMatchObject({ ok: true });
+    expect(h.state().party!.endSynced).toBeUndefined();
+    h.db.fail = '';
+    await h.at(Date.now() + 6_000);
+    expect(h.state().party!.endSynced).toBe(true);
+    expect(champs(h)).toEqual([[], []]);
   });
   it('開始之後才報到的等下一場；被取消報到的不算；沒有人報到時不開；被接手不抽', async () => {
     const h = setup();
@@ -342,6 +360,7 @@ describe('前奏搶答：房間（AC-GAM-08）', () => {
     expect(r).toMatchObject({ ok: true, view: { phase: 'final', rows: [['王小p2', 1, 1], ['王小p0', 1, 1]] } });
     expect(last(h.stage).rows).toEqual([['王○○2', 1, 1], ['王○○0', 1, 1]]);
     expect(await h.step('next')).toMatchObject({ ok: true });
+    expect([...(champs(h)[0] as string[])].sort()).toEqual(['p0', 'p2']);
   });
   it('按的人都沒報到就繼續放；時間到沒人搶就公布歌名；全部沒人答對就沒有名次', async () => {
     const h = setup(SONGS);

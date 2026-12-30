@@ -49,6 +49,8 @@ export interface RoomParty {
   rows?: ShakeRow[];
   /** 這一輪有幾片沒收到答案 */
   missing?: number | undefined;
+  /** 公布到最後才結束的那一場，贏家是誰（給頒獎用）；提早結束的沒有 */
+  champs?: string[];
   endSynced?: true;
   endedAt?: number;
 }

@@ -223,6 +223,8 @@ const PUBLIC: Record<string, string> = {
   'POST /api/live/:eventId/award/quiz': '控台的連線憑證，而且要是主控（別場活動的場次、舞台與別家公司的憑證都擋下，quiz-awards.test.ts）',
   'POST /api/live/:eventId/quiz/board': '控台的連線憑證（別家公司的憑證、沒有憑證都擋下，quiz.test.ts）',
   'POST /api/live/:eventId/quiz/start': '控台的連線憑證（quiz.test.ts）',
+  'POST /api/live/:eventId/award/party-winners': '控台的連線憑證（別家公司、舞台的憑證都擋下，party-award.test.ts）',
+  'POST /api/live/:eventId/award/party': '控台的連線憑證，而且要是主控（別場活動的遊戲、別家公司的憑證都擋下，party-award.test.ts）',
   'POST /api/a/photos': '參加者的連線憑證：只讀得到憑證上那個人傳的照片（photos.test.ts）',
   'PUT /api/a/photos': '參加者的連線憑證：只能替憑證上那個人傳照片（photos.test.ts）',
   'POST /api/a/photos/drop': '參加者的連線憑證：只刪得到自己傳的照片（photos.test.ts）',

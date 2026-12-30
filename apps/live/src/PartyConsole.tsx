@@ -11,6 +11,7 @@ import { BingoArt, Hand, ShakeArt } from '@fafa/ui/stage-party';
 import { livePost } from './token';
 import { AirSlot, CueSlot, useAirNeed, useDesk } from './Desk';
 import { WorkPanel } from './Work';
+import { PartyAward } from './PartyAward';
 import { SONG_SETUP, SONG_WHAT, SongArt, songCue, SongPick, SongRun, songWhy, type SongSetup } from './SongGame';
 import type { OwnSong } from '@fafa/core/music';
 
@@ -221,7 +222,10 @@ export function PartyConsole({ show: shown, eventId, online, songs, view, wall, 
       </WorkPanel>
     );
   }
-  const ended = view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES[view.kind]}」已經結束。</p>;
+  const ended = <>
+    {view?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{PARTY_NAMES[view.kind]}」已經結束。</p>}
+    <PartyAward eventId={eventId} epoch={board?.epoch ?? null} online={online} ended={view?.phase === 'ended' ? view.game : null} getToken={getToken} />
+  </>;
   if (kind === 'song') {
     return (
       <WorkPanel show={shown} label={LABEL} testid="party-console">

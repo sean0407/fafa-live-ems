@@ -1233,6 +1233,32 @@ app.post('/api/live/:eventId/award/quiz', async (c) => {
   return noStore(c.json({ view, stage: await stageDraw(c, eventId, view) }));
 });
 
+// 遊戲贏家頒獎（AC-GAM-10）：贏家由資料庫裡的遊戲紀錄決定，控台只送哪一場、不頒給誰、什麼獎，不能說頒給誰。
+/** 最近結束的遊戲各有哪些贏家。只給控台。 */
+app.post('/api/live/:eventId/award/party-winners', async (c) => {
+  const user = await consoleUser(c);
+  if (user instanceof Response) return user;
+  const v = await liveCall<Record<string, unknown>>(c, 'select app.live_party_winners($1, $2) as v', [c.req.param('eventId'), user]);
+  return v instanceof Response ? v : noStore(c.json(v));
+});
+app.post('/api/live/:eventId/award/party', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const eventId = c.req.param('eventId');
+  const body = await jsonBody(c, 256 * 1024);
+  if (typeof body.game !== 'string' || !UUID.test(body.game) || typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch)
+    || typeof body.confirm !== 'string' || !/^[0-9a-f]{64}$/.test(body.confirm) || !Array.isArray(body.exclude) || !body.exclude.every((x) => typeof x === 'string' && UUID.test(x))) {
+    return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  }
+  if (!TEXT(body.name, 200) || !(body.provider === undefined || body.provider === null || TEXT(body.provider, 200))) return err(RULE_ERRORS.bad_prize![0], 400, 'bad_prize');
+  const v = await liveCall<RevealedRow>(c, `select app.award_party($1, $2, ${gate(10, 3)}, $4, $5, $6::uuid[], $7, $8, $9) as v`,
+    [eventId, held.user, body.epoch, body.request, body.game, body.exclude, body.name, body.provider ?? null, body.confirm, held.device]);
+  if (v instanceof Response) return v;
+  drawChanged(c, eventId, v.draw);
+  const view = revealedView(eventId, v);
+  return noStore(c.json({ view, stage: await stageDraw(c, eventId, view) }));
+});
+
 // ---------------------------------------------------------------- 問答（控台）
 
 /** 呼叫房間物件，最多等 4 秒；沒回應丟出例外（由呼叫的地方回 503）。 */
