@@ -19,7 +19,7 @@ import { QuizCard, useClockSync, type AnswerAck, type Restored } from './quiz';
 type Phase = 'before' | 'open' | 'closed';
 type SelfMode = 'off' | 'static' | 'dynamic';
 interface Session {
-  token: string; eventId: string; shard: number; eventName: string; you: { name: string; table: string | null }; look?: PublicLook; /** 座位圖；主辦還沒給賓客看就沒有 */ seats?: SeatMap | null;
+  token: string; eventId: string; shard: number; eventName: string; you: { name: string; table: string | null; /** 同一桌的第幾個位子 */ seat?: string }; look?: PublicLook; /** 座位圖；主辦還沒給賓客看就沒有 */ seats?: SeatMap | null;
   checkedIn?: boolean; selfCheckin?: SelfMode; checkin?: Phase; prizes?: Prize[];
 }
 /** 我得的獎。won：還沒領（code 是兌獎碼）；claimed：已領取；void：主辦作廢了。kind：不是一般抽獎時才有，會標出怎麼得的。 */
@@ -669,6 +669,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const theme = normalizeTheme(session.look?.theme);
   const seats = session.seats ?? null;
   const seat = seats ? seatOf(seats, session.you.table) : -1;
+  const spot = session.you.table && session.you.seat ? session.you.seat : null;
   const table = session.you.table ?? (seats ? '請洽報到台' : '現場安排');
   return (
     <main class="page att" {...themeMark(theme)} data-view={pad ? 'answer' : 'home'} data-testid="attendee-page" style={lookVars(session.look)}>
@@ -715,9 +716,10 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
             <p class="pass-label">桌次</p>
             <p class="big pass-table" data-testid="attendee-table" data-words={/[^\x20-\x7e]/.test(table) ? '' : undefined} style={{ '--u': String(tableUnits(table)) }}>{table}</p>
           </div>
+          {spot && <p class="pass-seat" data-testid="attendee-seat">座位 <strong>{spot}</strong></p>}
           {seats ? (
             <div class="seats" data-testid="seat-map">
-              <SeatMapView map={seats} mine={seat} image={session.look?.seatmap ?? null} label={seat >= 0 ? `會場座位圖，你的位子在${table}` : '會場座位圖'} />
+              <SeatMapView map={seats} mine={seat} image={session.look?.seatmap ?? null} label={seat >= 0 ? `會場座位圖，你的位子在${table}${spot ? `，座位 ${spot}` : ''}` : '會場座位圖'} />
               {seat < 0 && session.you.table && <p class="muted" style="margin:0">圖上找不到你的桌次，請洽報到台。</p>}
             </div>
           ) : session.look?.seatmap && (

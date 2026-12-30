@@ -48,7 +48,7 @@ export function sigHash(eventId: string, shortId: number, sig: string): string {
   const bytes = sha256Hex(`${eventId}:${shortId}:${sig}`).match(/../g)!.map((b) => parseInt(b, 16));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').slice(0, 22);
 }
-const toAttendee = (r: StationRow): Attendee => ({ id: r.i, name: r.n, employeeNo: r.e, department: r.d, table: r.t, diet: r.f });
+const toAttendee = (r: StationRow): Attendee => ({ id: r.i, name: r.n, employeeNo: r.e, department: r.d, table: r.t, seat: r.q ?? null, diet: r.f });
 /** 清單上的一列：名單裡的人、這台記的現場新增 */
 const rosterRow = (r: StationRow, here: Map<string, number>): SearchRow => ({
   ...toAttendee(r), checkedInAt: here.has(String(r.s)) ? iso(here.get(String(r.s))!) : null, ...(r.a === undefined ? {} : { addedAt: iso(r.a) }),

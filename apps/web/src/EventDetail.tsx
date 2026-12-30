@@ -29,7 +29,7 @@ import { EventOverview, EventRail, type EventView } from './EventHub';
 import { DemoRun } from './DemoRun';
 import { STATUS_LABELS, type EventRow } from './event-row';
 
-interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; category: Category; source: 'import' | 'manual' | 'walk_in'; hasVerifyCode: boolean; link: string }
+interface Attendee { id: string; name: string; employeeNo: string | null; department: string | null; table: string | null; seat?: string | null; nickname?: string | null; onStage?: boolean; category: Category; source: 'import' | 'manual' | 'walk_in'; hasVerifyCode: boolean; link: string }
 interface Usage { trial: boolean; limit: number; roster: number; total: number }
 interface LastImport { batch: string; appliedAt: string; summary: { added: number; updated: number; removed: number }; canUndo: boolean }
 interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null; /** 有沒有連名單一起給（總覽不拿姓名） */ listed: boolean; attendees: Attendee[]; search: string; look: Look; /** 這場活動現在的彩排分身 */ rehearsal?: string | null }
@@ -337,8 +337,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
                   {data.attendees.map((a) => (
                     <Fragment key={a.id}>
                     <tr data-testid="attendee-row">
-                      <td>{a.name}{SOURCE_LABELS[a.source] && <span className="tag">{SOURCE_LABELS[a.source]}</span>}</td>
-                      <td data-label="員工編號">{a.employeeNo ?? '—'}</td><td data-label="部門">{a.department ?? '—'}</td><td data-label="桌次">{a.table ?? '—'}</td><td data-label="身分">{CATEGORY_LABELS[a.category] ?? a.category}</td><td data-label="驗證碼">{a.hasVerifyCode ? '有' : '—'}</td>
+                      <td>{a.name}{a.nickname && <span className="muted">（{a.nickname}）</span>}{SOURCE_LABELS[a.source] && <span className="tag">{SOURCE_LABELS[a.source]}</span>}{a.onStage === false && <span className="tag">不上大螢幕</span>}</td>
+                      <td data-label="員工編號">{a.employeeNo ?? '—'}</td><td data-label="部門">{a.department ?? '—'}</td><td data-label="桌次">{a.table ?? '—'}{a.seat && <span className="muted">・座位 {a.seat}</span>}</td><td data-label="身分">{CATEGORY_LABELS[a.category] ?? a.category}</td><td data-label="驗證碼">{a.hasVerifyCode ? '有' : '—'}</td>
                       <td className="link" data-label="個人連結"><a href={a.link} data-testid="personal-link">{a.link}</a></td>
                       {!closed && <td className="act"><button type="button" className="quiet" aria-label={`刪除 ${a.name}`} aria-expanded={removing === a.id} onClick={() => setRemoving(removing === a.id ? null : a.id)}>刪除</button></td>}
                     </tr>
@@ -565,7 +565,7 @@ function RemoveAttendee({ eventId, who, onCancel, onRemoved }: { eventId: string
 }
 
 function AddAttendee({ eventId, onAdded }: { eventId: string; onAdded: () => void }) {
-  const empty = { name: '', employeeNo: '', department: '', table: '', category: 'employee' as Category, verifyCode: '' };
+  const empty = { name: '', employeeNo: '', department: '', table: '', category: 'employee' as Category, verifyCode: '', seatNo: '', nickname: '', onStage: true };
   const [v, setV] = useState(empty);
   const { error, busy, run } = useAsync();
   useUnsaved('新增一位參加者', JSON.stringify(v) !== JSON.stringify(empty));
@@ -585,12 +585,15 @@ function AddAttendee({ eventId, onAdded }: { eventId: string; onAdded: () => voi
         <label>員工編號（選填）<input maxLength={40} value={v.employeeNo} onChange={(e) => setV({ ...v, employeeNo: e.target.value })} /></label>
         <label>部門（選填）<input maxLength={60} value={v.department} onChange={(e) => setV({ ...v, department: e.target.value })} /></label>
         <label>桌次（選填）<input maxLength={20} value={v.table} onChange={(e) => setV({ ...v, table: e.target.value })} /></label>
+        <label>座位號（選填）<input maxLength={10} value={v.seatNo} onChange={(e) => setV({ ...v, seatNo: e.target.value })} /></label>
+        <label>暱稱（選填，大螢幕歡迎用）<input maxLength={20} value={v.nickname} onChange={(e) => setV({ ...v, nickname: e.target.value })} /></label>
         <label>身分類別
           <select value={v.category} onChange={(e) => setV({ ...v, category: e.target.value as Category })}>
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
           </select>
         </label>
         <label>驗證碼（選填，自助報到用）<input maxLength={20} autoComplete="off" value={v.verifyCode} onChange={(e) => setV({ ...v, verifyCode: e.target.value })} /></label>
+        <label className="check"><input type="checkbox" checked={v.onStage} onChange={(e) => setV({ ...v, onStage: e.target.checked })} />可以上大螢幕歡迎</label>
       </div>
       <div className="row"><button className="primary" disabled={busy}>新增</button></div>
       {error && <p className="error" role="alert">{error}</p>}

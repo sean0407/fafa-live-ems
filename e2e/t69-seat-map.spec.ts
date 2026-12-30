@@ -122,10 +122,10 @@ for (const width of [320, 375]) {
 
 // ---- 手機 ----
 const token = () => `${Buffer.from(JSON.stringify({ a: 'attendee-1', x: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.sig`;
-async function attend(page: Page, o: { theme?: string; table: string | null; seats: SeatMap | null; seatmap?: string; checkedIn?: boolean }, width: number) {
+async function attend(page: Page, o: { theme?: string; table: string | null; seat?: string; seats: SeatMap | null; seatmap?: string; checkedIn?: boolean }, width: number) {
   await page.setViewportSize({ width, height: 800 });
   await page.route('**/api/a/abcd2345/session', (route) => route.fulfill({ json: {
-    token: token(), eventId: '00000000-0000-4000-8000-000000000001', shard: 0, eventName: '2027 春酒晚會', you: { name: '林志強', table: o.table }, seats: o.seats,
+    token: token(), eventId: '00000000-0000-4000-8000-000000000001', shard: 0, eventName: '2027 春酒晚會', you: { name: '林志強', table: o.table, ...(o.seat ? { seat: o.seat } : {}) }, seats: o.seats,
     look: { theme: o.theme ?? 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: false, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: o.seatmap ?? null },
     checkedIn: o.checkedIn ?? true, selfCheckin: 'static', checkin: 'open', prizes: [],
   } }));
@@ -142,11 +142,12 @@ async function attend(page: Page, o: { theme?: string; table: string | null; sea
 
 for (const width of [320, 375]) for (const theme of ['roundtable', 'ticket', 'newspaper', 'broadcast', 'blank']) {
   test(`AC-SEA-03 手機 ${width} ${theme}：50 桌亮起自己那一桌，字看得清楚、不超出畫面`, async ({ page }) => {
-    await attend(page, { theme, table: '第 37 桌', seats: autoSeats(seatNames([], 50)) }, width);
+    await attend(page, { theme, table: '第 37 桌', seat: '5', seats: autoSeats(seatNames([], 50)) }, width);
     const map = page.getByTestId('seat-map');
     await expect(map.locator('[data-mine]')).toHaveCount(1);
     await expect(map.locator('[data-mine] text')).toHaveText('37');
-    await expect(map.getByRole('img')).toHaveAttribute('aria-label', '會場座位圖，你的位子在第 37 桌');
+    await expect(map.getByRole('img')).toHaveAttribute('aria-label', '會場座位圖，你的位子在第 37 桌，座位 5');
+    await expect(page.getByTestId('attendee-seat')).toHaveText('座位 5');
     const size = (await map.locator('[data-mine] circle:not(.seat-pulse)').boundingBox())!;
     expect(size.width).toBeGreaterThanOrEqual(22);
     await expectMobileLayoutOk(page);

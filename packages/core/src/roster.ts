@@ -9,12 +9,13 @@ import { hasVisibleText, normalizeForMatch } from './text.js';
 export const ROSTER_MAX_ROWS = 5000;
 export const ROSTER_BATCH = 500;
 
-export const ROSTER_FIELDS = ['employeeNo', 'name', 'department', 'table', 'category', 'lotteryEligible', 'hireDate', 'diet', 'tags', 'note', 'verifyCode'] as const;
+export const ROSTER_FIELDS = ['employeeNo', 'name', 'department', 'table', 'category', 'lotteryEligible', 'hireDate', 'diet', 'tags', 'note', 'verifyCode', 'seatNo', 'nickname', 'onStage'] as const;
 export type RosterField = (typeof ROSTER_FIELDS)[number];
 
 export const ROSTER_FIELD_LABELS: Record<RosterField, string> = {
   employeeNo: '員工編號', name: '姓名', department: '部門', table: '桌次', category: '身分類別',
   lotteryEligible: '抽獎資格', hireDate: '到職日', diet: '葷素', tags: '標籤', note: '備註', verifyCode: '驗證碼',
+  seatNo: '座位號', nickname: '暱稱', onStage: '上大螢幕',
 };
 
 /** 標題列常見的寫法（比對前會去掉空白、轉小寫、全形轉半形）。 */
@@ -30,6 +31,9 @@ const HEADER_SYNONYMS: Record<RosterField, string[]> = {
   tags: ['標籤', '分組', '群組', 'tags', 'tag', 'group'],
   note: ['備註', '附註', '說明', 'note', 'notes', 'remark', 'remarks', 'memo'],
   verifyCode: ['驗證碼', '報到驗證碼', '報到碼', 'verifycode', 'verificationcode', 'checkincode'],
+  seatNo: ['座位號', '座位號碼', '座號', '席次', 'seatno', 'seatnumber'],
+  nickname: ['暱稱', '綽號', '稱呼', 'nickname'],
+  onStage: ['上大螢幕', '大螢幕', '大螢幕歡迎', 'onstage', 'onscreen'],
 };
 
 export const CATEGORY_LABELS = { employee: '員工', family: '眷屬', vendor: '廠商', guest: '來賓' } as const;
@@ -58,6 +62,8 @@ export interface RosterRow {
   note: string | null;
   /** 自助報到的驗證碼。null：檔案沒填，名單上原本的留著；VERIFY_CODE_CLEAR：清掉原本的。資料庫只存用活動金鑰算的雜湊。 */
   verify_code: string | null;
+  /** 同一桌的第幾個位子；大螢幕歡迎用的稱呼；要不要上大螢幕歡迎 */
+  seat_no: string | null; nickname: string | null; stage_ok: boolean;
 }
 
 /** 重新匯入時，驗證碼欄填這兩個字就把原本的清掉（留空是保留）。驗證碼只能是英數字，不會和它撞在一起。 */
@@ -299,7 +305,7 @@ export interface RosterOptions {
 /** 造字（私用區）或亂碼（U+FFFD）：別台電腦與大螢幕顯示不出來 */
 const UNSHOWABLE = /[\p{Co}\uFFFD]/u;
 
-const LIMITS = { employee_no: 40, name: 100, department: 60, table_label: 20, diet: 20, note: 200 } as const;
+const LIMITS = { employee_no: 40, name: 100, department: 60, table_label: 20, diet: 20, note: 200, seat_no: 10, nickname: 20 } as const;
 
 /**
  * 把表格照欄位對應轉成名單，並逐列檢查。欄名列與它上面的不算人。
@@ -376,8 +382,15 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
     if (tableLabel.length > LIMITS.table_label) bad('桌次超過 20 個字。', 'table');
     if (diet.length > LIMITS.diet) bad('葷素超過 20 個字。', 'diet');
     if (note.length > LIMITS.note) bad('備註超過 200 個字。', 'note');
+    const seatNo = cell(raw, 'seatNo');
+    const nickname = cell(raw, 'nickname');
+    if (seatNo.length > LIMITS.seat_no) bad('座位號超過 10 個字。', 'seatNo');
+    if (nickname.length > LIMITS.nickname) bad('暱稱超過 20 個字。', 'nickname');
+    const stageText = key(cell(raw, 'onStage'));
+    const stageOk = stageText === '' ? true : YES.has(stageText) ? true : NO.has(stageText) ? false : undefined;
+    if (stageOk === undefined) bad(`上大螢幕「${cell(raw, 'onStage')}」看不懂，請填 是 或 否（留空當成 是）。`, 'onStage');
 
-    for (const [field, text] of [['name', name], ['department', department]] as const) {
+    for (const [field, text] of [['name', name], ['department', department], ['nickname', nickname]] as const) {
       if (UNSHOWABLE.test(text)) notices.push({ line, field, kind: 'unshowable', message: `${ROSTER_FIELD_LABELS[field]}有顯示不出來的字。` });
       // 看整理之前的原文：整理時 ① 會變成 1，拿整理後的比會把每個 1 都算進去
       const original = raw[mapping[field] ?? -1] ?? '';
@@ -393,7 +406,7 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
     }
     if (tags.length > 10 || tags.join(',').length > 200) bad('標籤太多（最多 10 個，合計 200 個字以內）。', 'tags');
 
-    if (containsTwId([employeeNo, name, department, tableLabel, diet, note, ...tags].filter(Boolean).join(' | '))) {
+    if (containsTwId([employeeNo, name, department, tableLabel, diet, note, seatNo, nickname, ...tags].filter(Boolean).join(' | '))) {
       bad('這一列有像身分證字號或居留證號的內容。系統不收這些號碼，請移除後再匯入。');
     }
     if (tags.some((t) => /[{}"\\]/.test(t))) bad('標籤裡不能有 { } " \\ 這幾個符號。', 'tags');
@@ -425,6 +438,9 @@ export function buildRoster(table: Table, mapping: Mapping, touched: readonly nu
       tags,
       note: note || null,
       verify_code: verifyCode,
+      seat_no: seatNo || null,
+      nickname: nickname || null,
+      stage_ok: stageOk ?? true,
     });
     lines.push(line);
     // 最後用伺服器收資料時的同一套檢查再看一次：這裡過了，上傳就不會因為格式被退回
@@ -464,9 +480,14 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
   const tableLabel = text(o.table_label, LIMITS.table_label);
   const diet = text(o.diet, LIMITS.diet);
   const note = text(o.note, LIMITS.note);
-  if (department === undefined || tableLabel === undefined || diet === undefined || note === undefined) return { error: '有欄位太長或格式不正確。' };
+  const seatNo = text(o.seat_no, LIMITS.seat_no);
+  const nickname = text(o.nickname, LIMITS.nickname);
+  if (department === undefined || tableLabel === undefined || diet === undefined || note === undefined || seatNo === undefined || nickname === undefined) return { error: '有欄位太長或格式不正確。' };
   if (typeof o.category !== 'string' || !Object.hasOwn(CATEGORY_LABELS, o.category)) return { error: '身分類別不正確。' };
   if (typeof o.lottery_eligible !== 'boolean') return { error: '抽獎資格不正確。' };
+  // 舊的頁面還開著時不會帶這一欄
+  const stageOk = o.stage_ok ?? true;
+  if (typeof stageOk !== 'boolean') return { error: '上大螢幕要填 是 或 否。' };
   let hireDate: string | null = null;
   if (o.hire_date !== null && o.hire_date !== undefined) {
     if (typeof o.hire_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.hire_date)) return { error: '到職日不正確。' };
@@ -480,13 +501,13 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
   const verifyRaw = text(o.verify_code, 80);
   const verifyCode = normalizeVerifyCode(verifyRaw);
   if (verifyRaw === undefined || (verifyCode && verifyCode !== VERIFY_CODE_CLEAR && !VERIFY_CODE.test(verifyCode))) return { error: '驗證碼要是 6～20 個英文字母或數字。' };
-  if (containsTwId([employeeNo, name, department, tableLabel, diet, note, verifyCode, ...tags].filter(Boolean).join(' | '))) {
+  if (containsTwId([employeeNo, name, department, tableLabel, diet, note, verifyCode, seatNo, nickname, ...tags].filter(Boolean).join(' | '))) {
     return { error: '有像身分證字號或居留證號的內容。系統不收這些號碼，請移除後再匯入。' };
   }
   return {
     row: {
       row_no: o.row_no as number, employee_no: employeeNo, name, department, table_label: tableLabel,
-      category: o.category as Category, lottery_eligible: o.lottery_eligible, hire_date: hireDate, diet, tags, note, verify_code: verifyCode,
+      category: o.category as Category, lottery_eligible: o.lottery_eligible, hire_date: hireDate, diet, tags, note, verify_code: verifyCode, seat_no: seatNo, nickname, stage_ok: stageOk,
     },
   };
 }
@@ -494,9 +515,9 @@ export function checkRosterRow(input: unknown): { row: RosterRow } | { error: st
 /** 範本檔的內容：第一張是要填的名單，第二張是填寫說明。 */
 export const ROSTER_TEMPLATE = {
   header: ROSTER_FIELDS.map((f) => ROSTER_FIELD_LABELS[f]),
-  widths: [14, 14, 16, 10, 12, 10, 14, 10, 18, 24, 14],
-  /** 設成文字格式的欄：員工編號、桌次、驗證碼（「01」不會變成 1）。 */
-  textColumns: [0, 3, 10],
+  widths: [14, 14, 16, 10, 12, 10, 14, 10, 18, 24, 14, 10, 12, 10],
+  /** 設成文字格式的欄：員工編號、桌次、驗證碼、座位號（「01」不會變成 1）。 */
+  textColumns: [0, 3, 10, 11],
   help: [
     ['欄位', '要不要填', '說明'],
     ['員工編號', '選填', '眷屬、來賓沒有編號可以留空。開頭的 0 會保留。同一份名單不能重複。'],
@@ -510,6 +531,9 @@ export const ROSTER_TEMPLATE = {
     ['標籤', '選填', '多個用逗號隔開，例如「主管,資深」。'],
     ['備註', '選填', '報到時會顯示給工作人員看。最多 200 個字。'],
     ['驗證碼', '選填', '自助報到時可以代替員工編號或姓名。6～20 個英文字母或數字，同名的人不能一樣。重新匯入時留空會保留原本的，填「清除」就拿掉。'],
+    ['座位號', '選填', '同一桌的第幾個位子，例如 5。手機和報到站會顯示。最多 10 個字。'],
+    ['暱稱', '選填', '大螢幕歡迎時用的稱呼。最多 20 個字。'],
+    ['上大螢幕', '選填', '是 或 否。填 否 的人，大螢幕不會單獨歡迎他。留空當成 是。'],
     ['', '', ''],
     ['請不要放身分證字號、居留證號', '', '系統不收這些號碼，偵測到會擋下整份檔案。'],
     ['第一列（標題）請保留', '', '欄位順序可以調整，也可以刪掉用不到的欄。'],

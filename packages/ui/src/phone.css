@@ -45,6 +45,9 @@ main.att { max-width: 480px; padding: 12px; }
 /* 桌次裡有中文字（「第 12 桌靠舞台」）：摸彩券的數字字體沒有中文，中文會掉成明體，整段改用內文的字 */
 .att[data-theme="ticket"] .pass-table[data-words] { font-family: var(--f-head); }
 @supports (width: 1cqw) { .att .pass-table { font-size: clamp(28px, calc((100cqw - 106px) / var(--u, 2)), 132px); } }
+.att .pass-seat { margin: 0; padding: 0 16px 16px; text-align: right; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.att .pass-seat strong { font-size: 30px; font-family: var(--f-num); }
+.att[data-theme="roundtable"] .pass-seat { text-align: center; }
 .att .seats { display: grid; gap: 8px; padding: 0 16px 16px; --seat-ink: var(--on-card); --seat-card: var(--card); --seat-on: var(--brand); --seat-on-ink: var(--on-brand); }
 .att .seatmap { display: block; padding: 0 16px 16px; }
 .att .seatmap img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--card-line); }

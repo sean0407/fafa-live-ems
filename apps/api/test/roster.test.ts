@@ -30,7 +30,7 @@ async function makeEvent(opts: { limit?: number } = {}): Promise<{ id: string; c
   return { id, code };
 }
 
-interface Row { row_no: number; employee_no?: string | null; name: string; department?: string | null; table_label?: string | null; category?: string; lottery_eligible?: boolean; hire_date?: string | null; diet?: string | null; tags?: string[]; note?: string | null; verify_code?: string | null }
+interface Row { row_no: number; seat_no?: string | null; nickname?: string | null; stage_ok?: boolean; employee_no?: string | null; name: string; department?: string | null; table_label?: string | null; category?: string; lottery_eligible?: boolean; hire_date?: string | null; diet?: string | null; tags?: string[]; note?: string | null; verify_code?: string | null }
 const people = (n: number, from = 1): Row[] => Array.from({ length: n }, (_, i) => ({ row_no: i + 1, employee_no: `E${String(from + i).padStart(4, '0')}`, name: `員工${from + i}` }));
 
 async function stage(eventId: string, list: Row[], as: Partial<Ctx> = ctx) {
@@ -684,10 +684,10 @@ describe('復原最近一次匯入（AC-CHK-01）', () => {
   it('參加者資料表的欄位和復原處理的欄位一致（加了新欄位要一起改復原）', async () => {
     const [{ cols }] = await admin<{ cols: string }>("select string_agg(column_name, ',' order by column_name) as cols from information_schema.columns where table_schema = 'public' and table_name = 'attendees'") as [{ cols: string }];
     // 新增欄位時：import_apply 的比對與更新、import_undo 的改回與放回、roster_hash、import_preview 的「有沒有變」都要一起看過，再更新這個清單
-    expect(cols).toBe('category,code_version,created_at,department,diet,employee_no,event_id,hire_date,id,import_batch_id,lottery_eligible,name,note,org_id,short_id,source,table_label,tags,updated_at');
+    expect(cols).toBe('category,code_version,created_at,department,diet,employee_no,event_id,hire_date,id,import_batch_id,lottery_eligible,name,nickname,note,org_id,seat_no,short_id,source,stage_ok,table_label,tags,updated_at');
     // 被移除又放回來的人，每一欄都和原本一樣
     const ev = await makeEvent();
-    await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '甲', department: '業務', table_label: '3', category: 'vendor', lottery_eligible: false, hire_date: '2020-01-05', diet: '素', tags: ['資深', '主管'], note: '備註' }]);
+    await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '甲', department: '業務', table_label: '3', category: 'vendor', lottery_eligible: false, hire_date: '2020-01-05', diet: '素', tags: ['資深', '主管'], note: '備註', seat_no: '05', nickname: '阿甲', stage_ok: false }]);
     const full = async () => admin("select to_jsonb(a) - 'updated_at' as j from attendees a where event_id = $1", [ev.id]);
     const original = await full();
     await importList(ev.id, [{ row_no: 1, employee_no: 'E2', name: '乙' }]);

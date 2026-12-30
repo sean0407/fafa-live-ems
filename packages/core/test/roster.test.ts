@@ -7,8 +7,8 @@ const HEADER = ['員工編號', '姓名', '部門', '桌次', '身分類別', '�
 describe('名單欄位對應', () => {
   it('範本檔的標題全部對得上', () => {
     const m = guessMapping(ROSTER_TEMPLATE.header);
-    expect(Object.values(m)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(ROSTER_TEMPLATE.header.at(-1)).toBe('驗證碼');
+    expect(Object.values(m)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(ROSTER_TEMPLATE.header[10]).toBe('驗證碼');
     // 驗證碼開頭的 0 不能被 Excel 吃掉；每一欄都有寬度與說明
     expect(ROSTER_TEMPLATE.textColumns).toContain(10);
     expect(ROSTER_TEMPLATE.widths).toHaveLength(ROSTER_TEMPLATE.header.length);
@@ -35,7 +35,7 @@ describe('名單逐列檢查（AC-CHK-01）', () => {
     expect(r.problems).toEqual([]);
     expect(r.rows[0]).toEqual({
       row_no: 1, employee_no: '00123', name: '王小明', department: '業務部', table_label: '第 1 桌', category: 'employee',
-      lottery_eligible: true, hire_date: '2020-01-05', diet: '素', tags: ['主管', '資深'], note: '坐輪椅', verify_code: null,
+      lottery_eligible: true, hire_date: '2020-01-05', diet: '素', tags: ['主管', '資深'], note: '坐輪椅', verify_code: null, seat_no: null, nickname: null, stage_ok: true,
     });
     expect(r.rows[1]).toMatchObject({ employee_no: null, category: 'family', lottery_eligible: false });
     expect(r.lines).toEqual([2, 3]);
@@ -146,7 +146,7 @@ describe('身分證欄位偵測（AC-PLT-11）', () => {
 });
 
 describe('伺服器端的單列檢查', () => {
-  const ok = { row_no: 1, employee_no: 'a 01', name: ' 甲 ', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: '2020-01-05', diet: null, tags: ['x'], note: null, verify_code: ' ab１2cd ' };
+  const ok = { row_no: 1, employee_no: 'a 01', name: ' 甲 ', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: '2020-01-05', diet: null, tags: ['x'], note: null, verify_code: ' ab１2cd ', seat_no: '5', nickname: '阿甲', stage_ok: false };
   it('整理過的資料：編號正規化、姓名去空白', () => {
     expect(checkRosterRow(ok)).toEqual({ row: { ...ok, employee_no: 'A01', name: '甲', verify_code: 'AB12CD' } });
     // 舊版頁面送來的列沒有這一欄：當成沒填
@@ -400,5 +400,24 @@ describe('標籤的寫法', () => {
   });
   it('伺服器收資料時也把標籤的空白整理好', () => {
     expect(checkRosterRow({ row_no: 1, name: '甲', category: 'guest', lottery_eligible: true, tags: [' 資深  主管 ', '資深 主管'] })).toMatchObject({ row: { tags: ['資深 主管'] } });
+  });
+});
+
+describe('座位號、暱稱、上大螢幕（AC-SEA-05、08）', () => {
+  const head = ['姓名', '桌次', '座位號', '暱稱', '上大螢幕'];
+  it('讀得到；留空是沒有座位號、可以上大螢幕；「座位」還是桌次', () => {
+    const m = guessMapping(head);
+    expect(buildRoster([head, ['甲', '3', '05', ' 阿甲 ', '否'], ['乙', '3', '', '', '']], m).rows).toMatchObject([{ table_label: '3', seat_no: '05', nickname: '阿甲', stage_ok: false }, { seat_no: null, nickname: null, stage_ok: true }]);
+    expect(guessMapping(['姓名', '座位'])).toMatchObject({ table: 1, seatNo: null });
+  });
+  it('太長、看不懂、夾著證號都說出是哪一欄；舊頁面送來的列沒有這三欄也收', () => {
+    const said = (row: string[]) => buildRoster([head, row], guessMapping(head)).problems.map((p) => [p.field, p.message]);
+    expect(said(['甲', '3', 'x'.repeat(11), '', ''])[0]).toEqual(['seatNo', '座位號超過 10 個字。']);
+    expect(said(['甲', '3', '', '暱'.repeat(21), ''])[0]).toEqual(['nickname', '暱稱超過 20 個字。']);
+    expect(said(['甲', '3', '', '', '也許'])[0]![0]).toBe('onStage');
+    expect(said(['甲', '3', '', 'A123456789', '']).length).toBeGreaterThan(0);
+    const old = { row_no: 1, employee_no: null, name: '甲', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null, verify_code: null };
+    expect(checkRosterRow(old)).toMatchObject({ row: { seat_no: null, nickname: null, stage_ok: true } });
+    expect(checkRosterRow({ ...old, stage_ok: 'no' })).toHaveProperty('error');
   });
 });

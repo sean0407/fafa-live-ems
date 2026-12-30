@@ -22,6 +22,8 @@ export interface StationRow {
   e: string | null;
   d: string | null;
   t: string | null;
+  /** 座位號；沒填就沒有 */
+  q?: string;
   /** 葷素 */
   f: string | null;
   /** 個人碼簽章的雜湊（掃到 QR 時比對） */

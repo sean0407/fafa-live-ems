@@ -193,7 +193,7 @@ describe('座位卡與連結匯出（AC-CHK-02）', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-disposition')).toContain('personal-links.csv');
     const lines = res.text.replace(/^﻿/, '').trim().split('\r\n');
-    expect(lines[0]).toBe('員工編號,姓名,部門,桌次,身分類別,個人連結');
+    expect(lines[0]).toBe('員工編號,姓名,部門,桌次,座位號,暱稱,身分類別,個人連結');
     expect(lines[1]).toBe(`0012,王小明,業務部,A1,員工,${await linkOf(ev.id, ev.ids[0]!)}`);
     // 試算表會把 = 開頭當成公式：前面加上單引號
     expect(lines[2]).toBe(`,'=cmd(),,,來賓,${await linkOf(ev.id, ev.ids[1]!)}`);

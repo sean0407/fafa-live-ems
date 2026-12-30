@@ -243,9 +243,9 @@ app.post('/api/a/:eventCode/session', async (c) => {
 
   // 簽章在資料庫內驗證（app.attendee_session），活動金鑰不會傳到 Worker。
   // 不需要組織身分，用單一查詢（少三趟來回）。
-  const [found] = await queryOnce<{ event_id: string; event_name: string; attendee_id: string; attendee_name: string; table_label: string | null; roster_size: number; shard_count: number | null; look: LookRow; prizes: unknown[]; cv: number; seats: unknown; checked_in: boolean; self_checkin: string; status: string }>(
+  const [found] = await queryOnce<{ event_id: string; event_name: string; attendee_id: string; attendee_name: string; table_label: string | null; roster_size: number; shard_count: number | null; look: LookRow; prizes: unknown[]; cv: number; seats: unknown; seat_no: string | null; checked_in: boolean; self_checkin: string; status: string }>(
     c.env,
-    `select s.*, v.cv, app.seats_shown(s.event_id) as seats, app.attendee_prizes(s.event_id, s.attendee_id, v.cv) as prizes
+    `select s.*, v.cv, app.seats_shown(s.event_id) as seats, app.attendee_seat(s.attendee_id) as seat_no, app.attendee_prizes(s.event_id, s.attendee_id, v.cv) as prizes
      from app.attendee_session($1, $2, $3) s, lateral (select app.attendee_code_version(s.attendee_id) as cv) v`,
     [eventCode, parsed.shortId, parsed.sig],
   );
@@ -266,7 +266,7 @@ app.post('/api/a/:eventCode/session', async (c) => {
     eventId: found.event_id,
     eventName: found.event_name,
     shard,
-    you: { name: found.attendee_name, table: found.table_label },
+    you: { name: found.attendee_name, table: found.table_label, ...(found.seat_no ? { seat: found.seat_no } : {}) },
     // 座位圖：只有桌名與位置，沒有其他人的資料（AC-SEA-04）
     seats: toSeatMap(found.seats),
     checkedIn: found.checked_in,
@@ -2224,8 +2224,8 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
     if (!event) return null;
     const [usage] = await q<{ trial: boolean; roster_limit: number; roster: number; total: number }>('select * from app.roster_usage($1)', [id]);
     const [lastImport] = await q<{ batch: string; applied_at: string; summary: Record<string, number>; can_undo: boolean }>('select * from app.import_last($1)', [id]);
-    const rows = !listed ? [] : await q<{ id: string; short_id: number; name: string; employee_no: string | null; department: string | null; table_label: string | null; category: string; source: string; code_version: number; has_verify: boolean }>(
-      `select id, short_id, name, employee_no, department, table_label, category, source, code_version,
+    const rows = !listed ? [] : await q<{ id: string; short_id: number; seat_no: string | null; nickname: string | null; stage_ok: boolean; name: string; employee_no: string | null; department: string | null; table_label: string | null; category: string; source: string; code_version: number; has_verify: boolean }>(
+      `select id, short_id, name, employee_no, department, table_label, seat_no, nickname, stage_ok, category, source, code_version,
               exists (select 1 from attendee_verify_codes v where v.attendee_id = attendees.id) as has_verify
        from attendees
        where event_id = $1
@@ -2246,7 +2246,7 @@ async function eventDetail(c: Context<{ Bindings: Env; Variables: Vars }>, raw: 
       name: a.name,
       employeeNo: a.employee_no,
       department: a.department,
-      table: a.table_label,
+      table: a.table_label, seat: a.seat_no, nickname: a.nickname, onStage: a.stage_ok,
       category: a.category,
       source: a.source,
       // 只說有沒有設，內容與雜湊都不出資料庫
@@ -2778,6 +2778,9 @@ orgScoped.post('/events/:id/attendees', async (c) => {
     tags: [],
     note: str(body.note),
     verify_code: str(body.verifyCode),
+    seat_no: str(body.seatNo),
+    nickname: str(body.nickname),
+    stage_ok: body.onStage !== false,
   });
   if ('error' in checked) return err(checked.error === '沒有姓名，或姓名超過 100 個字。' ? '請輸入姓名（100 字以內）。' : checked.error, 400);
   try {
@@ -3388,12 +3391,13 @@ orgScoped.get('/events/:id/links/export', async (c) => {
     if (!ev) return null;
     const rows = await q<CardRow>("select * from app.event_cards($1, 'all', null, 6000, 0)", [id]);
     await q("select app.audit_write('roster.export_links', $1, $2)", [id, JSON.stringify({ rows: rows.length })]);
-    return { ev, rows };
+    const seats = new Map((await q<{ id: string; seat_no: string | null; nickname: string | null }>('select id, seat_no, nickname from attendees where event_id = $1 and (seat_no is not null or nickname is not null)', [id])).map((r) => [r.id, r]));
+    return { ev, rows, seats };
   });
   if (!result) return err(NO_EVENT, 404);
   return csvFile(toCsv(
-    ['員工編號', '姓名', '部門', '桌次', '身分類別', '個人連結'],
-    result.rows.map((r) => [r.employee_no ?? '', r.name, r.department ?? '', r.table_label ?? '', categoryLabel(r.category), personalLink(origin, result.ev.code, r.code)]),
+    ['員工編號', '姓名', '部門', '桌次', '座位號', '暱稱', '身分類別', '個人連結'],
+    result.rows.map((r) => [r.employee_no ?? '', r.name, r.department ?? '', r.table_label ?? '', result.seats.get(r.id)?.seat_no ?? '', result.seats.get(r.id)?.nickname ?? '', categoryLabel(r.category), personalLink(origin, result.ev.code, r.code)]),
   ), 'personal-links.csv');
 });
 

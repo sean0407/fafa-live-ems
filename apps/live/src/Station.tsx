@@ -608,6 +608,7 @@ function ResultCard({ result }: { result: Result }) {
       {a && (a.table || a.diet) && (
         <span className="result-seat">
           {a.table && <>桌次 <strong>{a.table}</strong></>}
+          {a.table && a.seat && <>・座位 <strong>{a.seat}</strong></>}
           {a.table && a.diet && '・'}
           {a.diet && <>餐點 <strong>{a.diet}</strong></>}
         </span>
@@ -798,7 +799,7 @@ function ManualCode({ busy, onSubmit }: { busy: boolean; onSubmit: (text: string
 
 /** 清單上名字下面那一行。extra：同名的現場新增要多寫的時間 */
 const about = (r: SearchRow, extra?: string): string =>
-  [r.employeeNo, r.department, r.table ? `桌次 ${r.table}` : null, r.diet, r.category && r.category !== 'employee' ? CATEGORY_LABELS[r.category] : null, extra].filter(Boolean).join('・') || '—';
+  [r.employeeNo, r.department, r.table ? `桌次 ${r.table}${r.seat ? ` 座位 ${r.seat}` : ''}` : null, r.diet, r.category && r.category !== 'employee' ? CATEGORY_LABELS[r.category] : null, extra].filter(Boolean).join('・') || '—';
 
 function Search({ call, act, busy, result, off }: { call: Call; act: Act; busy: boolean; result: Result | null; off: StationOffline }) {
   const [q, setQ] = useState('');

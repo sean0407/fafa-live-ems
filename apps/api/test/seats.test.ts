@@ -93,4 +93,48 @@ describe('座位圖', () => {
     expect(gone.status, gone.text).toBeLessThan(300);
     expect(((await asAdmin((c) => c.query('select seats from events where id = $1', [ev.id]))).rows[0] as { seats: unknown }).seats).toBeNull();
   });
+
+  it('AC-SEA-05、09、11 座位號、暱稱、不上大螢幕：匯入、手機、報到站資料包、改桌、復原、彩排都帶著；清除個資後不留', async () => {
+    const ev = (await api('POST', '/api/events', { name: '座位欄位', date: '2027-01-22' })).json.event as { id: string; code: string };
+    const sql = <T>(q: string, p: unknown[] = []) => asApp({ userId: owner.id, orgId }, async (c) => (await c.query(q, p)).rows as T[]);
+    const load = async (list: object[]) => {
+      const [s] = await sql<{ batch: string; roster_version: number }>("select * from app.import_start($1, 'l.csv', $2)", [ev.id, list.length]);
+      await sql('select app.import_add_rows($1, $2::jsonb)', [s!.batch, JSON.stringify(list)]);
+      const [p] = await sql<{ p: { updated: number; unchanged: number } }>("select app.import_preview($1, '{}'::jsonb) as p", [s!.batch]);
+      await sql("select app.import_apply($1, '{}'::jsonb, true, $2)", [s!.batch, s!.roster_version]);
+      return { batch: s!.batch, ...p!.p };
+    };
+    const now = async (event = ev.id) => (await asAdmin((c) => c.query('select id, employee_no as e, table_label as t, seat_no as q, nickname as k, stage_ok as s from attendees where event_id = $1 order by short_id', [event]))).rows as { id: string; e: string; t: string; q: string | null; k: string | null; s: boolean }[];
+    const bare = (rows: Awaited<ReturnType<typeof now>>) => rows.map(({ id: _, ...r }) => r);
+    // 舊的匯入檔沒有這三欄
+    await load([{ row_no: 1, employee_no: 'A1', name: '甲', table_label: '1' }]);
+    expect(bare(await now())).toEqual([{ e: 'A1', t: '1', q: null, k: null, s: true }]);
+    const second = await load([{ row_no: 1, employee_no: 'A1', name: '甲', table_label: '2', seat_no: '05', nickname: '阿甲', stage_ok: false }]);
+    expect(second.updated).toBe(1);
+    const changed = [{ e: 'A1', t: '2', q: '05', k: '阿甲', s: false }];
+    expect(bare(await now())).toEqual(changed);
+    const me = (await now())[0]!.id;
+    // 換桌之後手機拿到新的
+    expect((await phone(ev, me)).json.you).toEqual({ name: '甲', table: '2', seat: '05' });
+    const listed = await api('GET', `/api/events/${ev.id}`);
+    expect((listed.json.attendees as object[])[0]).toMatchObject({ seat: '05', nickname: '阿甲', onStage: false });
+    expect((await api('POST', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
+    const clone = ((await asAdmin((c) => c.query('select id from events where rehearsal_of = $1', [ev.id]))).rows[0] as { id: string }).id;
+    expect(bare(await now(clone))).toEqual(changed);
+    await api('DELETE', `/api/events/${ev.id}/rehearsal`);
+    // 內容一樣再匯入一次：不算更新
+    expect((await load([{ row_no: 1, employee_no: 'A1', name: '甲', table_label: '2', seat_no: '05', nickname: '阿甲', stage_ok: false }])).unchanged).toBe(1);
+    const third = await load([{ row_no: 1, employee_no: 'A1', name: '甲', table_label: '3' }]);
+    await sql('select app.import_undo($1, $2)', [ev.id, third.batch]);
+    expect(bare(await now())).toEqual(changed);
+    await expect(sql('select app.add_attendee($1, $2::jsonb, $3)', [ev.id, JSON.stringify({ name: '乙', nickname: 'A123456789' }), 'manual'])).rejects.toThrow(/attendees_/);
+    expect((await api('POST', `/api/events/${ev.id}/delete`, { confirmName: '座位欄位', whole: false })).status).toBeLessThan(300);
+    expect((await now()).filter((x) => x.q || x.k)).toEqual([]);
+  });
+
+  it('上線前匯入的名單（指紋沒有新欄位）照樣可以復原', async () => {
+    const ev = await makeEvent(['1']);
+    const [row] = (await asAdmin((c) => c.query(`select app.roster_hash(a) as h, md5(jsonb_build_array(a.employee_no, a.name, a.department, a.table_label, a.category, a.lottery_eligible, a.hire_date, a.diet, a.tags, a.note)::text) as old from attendees a where a.event_id = $1`, [ev.id]))).rows as { h: string; old: string }[];
+    expect(row!.h).toBe(row!.old);
+  });
 });
