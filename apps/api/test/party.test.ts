@@ -95,7 +95,7 @@ describe('團康遊戲', () => {
     const ev = await makeEvent(['林志強', '陳美惠']);
     const elsewhere = await makeEvent(['別場的人']);
     await api('PUT', path(ev.id), { on: true });
-    await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, source, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'walk_in', 'station', now())", [orgId, ev.id, ev.ids[1]]);
+    await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, source, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'walk_in', 'online', now())", [orgId, ev.id, ev.ids[1]]);
     expect(await room('app.party_here($1, $2::uuid[])', [ev.id, [...ev.ids, ...elsewhere.ids]])).toEqual([ev.ids[1]]);
     expect(await room('app.live_party($1, $2)', [ev.id, owner.id])).toMatchObject({ on: true, here: 1, total: 2, status: 'checkin_open' });
     const g = await start(ev.id);
