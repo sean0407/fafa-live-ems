@@ -35,6 +35,8 @@ export function useReorder(ids: string[], onDrop: (ids: string[]) => void) {
     const { pointerId, clientY: from } = e;
     let y = from;
     let moved = false;
+    /** 什麼時候碰到邊緣的；0 是不在邊緣 */
+    let since = 0;
     const place = () => {
       const cur = now.current;
       if (!cur) return;
@@ -60,9 +62,12 @@ export function useReorder(ids: string[], onDrop: (ids: string[]) => void) {
       const top = Math.max(0, box?.top ?? 0), bottom = Math.min(innerHeight, box?.bottom ?? innerHeight);
       const edge = Math.min(90, (bottom - top) / 4);
       // 只往手指拖的方向捲：從最上面那一個開始往下拖，不能先往上捲
-      // 剛碰到邊緣時慢慢捲，越靠邊越快：想放在最下面看得到的那一列，才不會一下就滑過頭
-      const speed = (deep: number) => Math.ceil(12 * Math.min(1, deep / edge) ** 2);
-      const by = !moved ? 0 : y < top + edge && y < from ? -speed(top + edge - y) : y > bottom - edge && y > from ? speed(y - bottom + edge) : 0;
+      // 剛碰到邊緣時慢慢捲，停住一秒內加到全速，越靠邊也越快：
+      // 想放在最下面看得到的那一列，不會一下就滑過頭；要拖過很長的清單也不用等
+      const deep = !moved ? 0 : y < top + edge && y < from ? y - top - edge : y > bottom - edge && y > from ? y - bottom + edge : 0;
+      if (!deep) since = 0; else since ||= performance.now();
+      const speed = 12 * Math.min(1, (1.5 * Math.abs(deep)) / edge) * Math.min(1, (performance.now() - since) / 1000);
+      const by = deep && Math.sign(deep) * Math.max(1, Math.round(speed));
       if (by) { (pane ?? window).scrollBy(0, by); place(); }
     }, 16);
     const end = (keep: boolean) => () => {

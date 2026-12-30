@@ -63,13 +63,13 @@ describe('給畫面的主視覺', () => {
   it('圖片網址帶雜湊；沒有的是 null；沒選主色用預設', () => {
     expect(buildLook(id, { primary: '#000080', trial: false, assets: { logo: '0123456789abcdef', bg_small: 'fedcba9876543210' } })).toEqual({
       theme: 'roundtable', scene: 'hall', flat: false, primary: '#000080', onPrimary: '#ffffff', custom: true, trial: false, rehearsal: false,
-      logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, shade: 0, seatmap: null,
+      logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, shade: 60, seatmap: null,
       winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null,
     });
-    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', scene: 'hall', flat: false, primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 0, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null });
+    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', scene: 'hall', flat: false, primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 60, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null });
   });
-  it('遮罩濃度：0 到 100 的整數，其他當成 0', () => {
-    for (const [v, n] of [[0, 0], [45, 45], [100, 100], [101, 0], [-1, 0], [2.5, 0], ['30', 0], [null, 0]] as const) expect(buildLook(id, { shade: v }).shade, String(v)).toBe(n);
+  it('遮罩濃度：0 到 100 的整數，0 是最淡；沒設定或亂填當成預設 60', () => {
+    for (const [v, n] of [[0, 0], [45, 45], [100, 100], [101, 60], [-1, 60], [2.5, 60], ['30', 60], [null, 60], [undefined, 60]] as const) expect(buildLook(id, { shade: v }).shade, String(v)).toBe(n);
   });
   it('資料庫裡的值不對勁（不是雜湊）就當成沒有，不會拼進網址', () => {
     expect(buildLook(id, { assets: { logo: '../../etc/passwd', bg: 123 } })).toMatchObject({ logo: null, bg: null });

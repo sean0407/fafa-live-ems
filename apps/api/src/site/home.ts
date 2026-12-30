@@ -2,6 +2,7 @@ import { html } from 'hono/html';
 import { ADDON_SCOPE, ADDONS, AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, EARLY_BIRD_END, EARLY_BIRD_RATE, GROUP_MIN, isListed, LISTED_MAX, ntd, PRICES_TENTATIVE, TIERS, type TierKey } from '@fafa/core';
 import { DEFAULT_SITE_STYLE, SHOUTS } from '@fafa/core/site-style';
 import { STAGE_IMAGE_LIMIT } from '@fafa/core/color';
+import { OWN_LIMIT, TRACKS } from '@fafa/core/music';
 import { OFFLINE_SCOPE } from '@fafa/core/offline-scope';
 import { drawLog } from './demo-log.js';
 import { page, shot, type Html } from './layout.js';
@@ -21,6 +22,8 @@ const faq: [string, string][] = [
   ['一定要有人按「揭曉」嗎？', `不一定。每個獎項可以選自己按，或開始後 ${AUTO_REVEAL_MIN} 到 ${AUTO_REVEAL_MAX} 秒自動揭曉。主持人還沒準備好，按一下，這一輪就改成自己按。`],
   ['可以指定某個人得獎嗎？', '抽獎沒有這個功能。要指定請用「指定頒獎」，紀錄會標明不是抽出來的。活動後可以匯出整份稽核紀錄。'],
   ['問答可以比桌次、直接頒獎嗎？', `可以。排行能換成各桌或各部門的平均分，有 ${GROUP_MIN} 個人以上作答就列入，人多的桌不會比較占便宜。結束後選要頒給前幾名，大螢幕馬上公布，得獎的人手機也會收到通知；中獎清冊會標明是競賽，不是抽出來的。`],
+  ['節目順序臨時要改怎麼辦？', '後台先排好整場流程，當天在控台一路按「下一步」。要換順序就拖拉，也可以跳過、臨時加碼抽獎；下一個畫面先在預覽看過，按了才上大螢幕。'],
+  ['有背景音樂和音效嗎？', `內建 ${TRACKS.length} 首音樂，入場、抽獎、揭曉、頒獎都有，換畫面時會跟著換；倒數和揭曉也有音效。想放自己的歌，每場可以加 ${OWN_LIMIT} 首，歌曲的授權請自己確認。`],
   ['大螢幕可以放節目表嗎？', `可以，贊助商的圖也行，每場最多 ${STAGE_IMAGE_LIMIT} 張。先上傳好，當天在控台按一下就換上去，整張都看得到，不會被裁掉。`],
   ['網路斷了要做什麼？', '活動前先把資料存到控台電腦和報到站。斷線時由現場的人決定要不要切換成離線，恢復連線後再把紀錄補傳回來。'],
   ['會幫我們算中獎的稅嗎？', '不會。活動後可以匯出完整的中獎清冊，交給公司的會計處理。系統不收身分證字號。'],
@@ -76,7 +79,7 @@ ${drawLog}
 <div class="screen">${shot('stage-draw-broadcast', { alt: '同一個揭曉畫面換成「轉播」風格' })}</div>
 </div>
 </div>
-<p class="after">出場頁、音樂、背景圖都不加價。</p>
+<p class="after">出場頁、${TRACKS.length} 首內建音樂、背景圖都不加價。</p>
 </div></section>
 
 <section class="band net" data-scene="offline" aria-labelledby="offline"><div class="wrap">

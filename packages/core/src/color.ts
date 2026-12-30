@@ -87,7 +87,7 @@ export interface Look {
   logo: string | null;
   bg: string | null;
   bgSmall: string | null;
-  /** 大螢幕背景圖上的遮罩多濃（0 到 100；0 是字剛好看得清楚） */
+  /** 大螢幕背景圖上的遮罩多濃（0 到 100；0 是字剛好看得清楚；沒調過是 SHADE_DEFAULT） */
   shade: number;
   /** 座位圖（參加者頁在桌次下面顯示） */
   seatmap: string | null;
@@ -124,7 +124,9 @@ export function publicLook(look: Look): PublicLook {
 }
 
 /** 遮罩濃度：0 到 100 的整數，其他一律當成 0 */
-export const normalizeShade = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : 0);
+/** 沒調過時的遮罩濃度：字好讀，背景還看得出來 */
+export const SHADE_DEFAULT = 60;
+export const normalizeShade = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : SHADE_DEFAULT);
 
 export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;

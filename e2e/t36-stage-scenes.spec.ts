@@ -82,8 +82,9 @@ for (const [theme, kind] of KINDS) test(`立體場景 ${kind}：自訂主色、l
     await expect(page.locator('.stage-marks')).toContainText('彩排');
     await expect(page.locator('.logo-chip').first()).toBeVisible();
     await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
-    const m = await measure(page);
-    expect.soft([...m.out, ...m.clipped, ...m.outside], `${kind} ${state} ${primary}`).toEqual([]);
+    // 名牌的字會先縮到放得下才定位：剛打開那一瞬間還沒排好，等它排好再量
+    const bad = async () => { const m = await measure(page); return [...m.out, ...m.clipped, ...m.outside]; };
+    await expect.poll(bad, { message: `${kind} ${state} ${primary}`, timeout: 5000 }).toEqual([]);
     expect(errors).toEqual([]);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${kind}-${state}-${primary.slice(1)}.png` });
   }

@@ -1,4 +1,4 @@
-import { contrast, normalizeHex, readableOn, THEME_PRIMARY, normalizeTheme, type Theme } from './color.js';
+import { contrast, normalizeHex, readableOn, SHADE_DEFAULT, THEME_PRIMARY, normalizeTheme, type Theme } from './color.js';
 
 // 每種主題的顏色（T02）。這裡是唯一一份：畫面的樣式表只用這裡算出來的 CSS 變數，
 // 所以測試量到的對比就是畫面上的對比。主辦的主色不管選什麼，文字的對比都在 4.5 以上。
@@ -164,11 +164,11 @@ export function photoVars(theme: unknown, primary: string | null | undefined, sh
 }
 
 /** 宴會廳場內那面大螢幕上的背景圖、遮罩，以及遮罩上看得清楚的字色；沒有背景圖是 null */
-export const scenePhoto = (look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }): { url: string; veil: string; ink: string } | null => (look.bg ? { url: look.bg, veil: photoVars(look.theme, look.primary, look.shade ?? 0)['--veil-brand']!, ink: themeVars(look.theme, look.primary, 'tool')['--on-brand']! } : null);
+export const scenePhoto = (look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }): { url: string; veil: string; ink: string } | null => (look.bg ? { url: look.bg, veil: photoVars(look.theme, look.primary, look.shade ?? SHADE_DEFAULT)['--veil-brand']!, ink: themeVars(look.theme, look.primary, 'tool')['--on-brand']! } : null);
 
 /** 大螢幕畫框上的背景圖與遮罩（直接放進 style）；沒有背景圖就什麼都不加 */
 export function photoStyle(look: { theme: unknown; primary: string; bg: string | null; shade?: number | undefined }, scene = false): Record<string, string> {
-  return look.bg ? { ...photoVars(look.theme, look.primary, look.shade ?? 0, scene), '--photo': `url("${look.bg}")`, backgroundImage: `url("${look.bg}")` } : {};
+  return look.bg ? { ...photoVars(look.theme, look.primary, look.shade ?? SHADE_DEFAULT, scene), '--photo': `url("${look.bg}")`, backgroundImage: `url("${look.bg}")` } : {};
 }
 
 /** 只要展示用的顏色（舞台畫框、參加者頁的主視覺）：不動頁面上按鈕、表單那些工具用的顏色。 */

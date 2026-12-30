@@ -12,7 +12,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_WINNER_DISPLAY, type WinnerDisplay } from '@fafa/core/winner';
 import { toShow } from '@fafa/ui/stage-scene';
-import { buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
+import { buildLook, normalizeShade, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import type { DrawPrize, DrawView, DrawWinner, QuizView, StageIntro as IntroPage, TeamView } from '@fafa/protocol';
 import { StagePicture, StageStandby, StageView, StageWelcome, type StageViewName } from '../src/Stage';
 import { HOLD } from '../src/Rescue';
@@ -244,7 +244,7 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
   // solid=1：演立體場景（要真的顯示卡）；seated 只有歡迎牆用
   const solid = params.get('solid') === '1';
-  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: Number(params.get('shade')) || 0 };
+  const look: PublicLook = { ...base, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: normalizeShade(params.has('shade') ? Number(params.get('shade')) : null) };
   const show = solid ? toShow({ view: shot.view, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state === 'welcome-qr', draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
     <StageView show={show} flat={!solid} look={look} name={shot.name ?? EVENT} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={state === 'welcome-qr'}>

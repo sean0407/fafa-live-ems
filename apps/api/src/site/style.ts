@@ -118,6 +118,8 @@ h1{font-size:clamp(24px,2.3vw,34px);line-height:1.3}
 .prices td:nth-child(2){font-weight:700;font-family:var(--digits)}
 
 .when{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-weight:700}
+.when input,.ask input[type=date]{-webkit-appearance:none;appearance:none;box-sizing:border-box;min-width:0;height:52px}
+.when input::-webkit-date-and-time-value,.ask input::-webkit-date-and-time-value{text-align:start}
 .when input{min-height:52px;padding:0 16px;border:2px solid var(--field);border-radius:var(--r);background:var(--card);color:var(--text);font:600 18px/1 var(--hei);max-width:100%}
 .keep{list-style:none;margin:0;padding:0;display:grid;gap:0}
 .keep li{position:relative;display:grid;gap:2px;align-content:start;padding:0 0 28px 44px}

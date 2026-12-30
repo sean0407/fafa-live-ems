@@ -112,13 +112,16 @@ for (const width of [320, 375, 1366] as const) test(`後台遮罩滑桿（${widt
     await start(PHOTO);
     const slider = page.getByTestId('look-shade');
     const veil = () => page.getByTestId('preview-stage').evaluate((el) => Number(/([\d.]+)\)$/.exec(getComputedStyle(el).getPropertyValue('--veil').trim())![1]));
-    await expect(slider).toHaveValue('0');
-    const thin = await veil();
+    // 沒調過時是比較濃的預設；可以拉到比預設淡
+    await expect(slider).toHaveValue('60');
+    const usual = await veil();
     await slider.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     const box = (await slider.boundingBox())!;
     await page.mouse.move(box.x + 8, box.y + box.height / 2);
     await page.mouse.down();
+    await expect.poll(veil).toBeLessThan(usual - 0.1);
+    const thin = await veil();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
     await expect.poll(veil).toBeGreaterThan(thin + 0.05);
     expect(sent).toEqual([]);
@@ -163,12 +166,12 @@ test('審查回歸：上一筆還在存的時候又調，最後那個值也會�
     await openAdmin(page, 'look');
     const slider = page.getByTestId('look-shade');
     for (let i = 0; i < 4; i += 1) await slider.press('ArrowRight');
-    await expect.poll(() => sent).toEqual([5, 20]);
+    await expect.poll(() => sent).toEqual([65, 80]);
     await page.waitForTimeout(700);
-    await expect(slider).toHaveValue('20');
+    await expect(slider).toHaveValue('80');
     fail = true;
     await slider.press('ArrowRight');
     await expect(page.getByRole('alert')).toContainText('現在連不上');
-    await expect(slider).toHaveValue('20');
+    await expect(slider).toHaveValue('80');
   } finally { await admin.server.close(); }
 });

@@ -46,7 +46,7 @@ beforeAll(async () => {
 describe('主色', () => {
   it('沒設定時用預設色；設定後文字顏色自動選黑或白；可以改回預設', async () => {
     const ev = await makeEvent('有顏色的尾牙');
-    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 0, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
+    expect(await lookOf(ev.id)).toEqual({ name: '有顏色的尾牙', look: { theme: 'roundtable', scene: 'hall', primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, shade: 60, seatmap: null, winner: { show: 'name_dept', mask: false }, rules: null, claim: null } });
 
     const dark = await api('PUT', `/api/events/${ev.id}/look`, { body: { primary: '#000080' } });
     expect(dark.json.look).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', custom: true });
@@ -682,9 +682,9 @@ describe('自訂的領獎說明（AC-DRW-13）', () => {
 });
 
 describe('背景圖上的遮罩（AC-CON-10）', () => {
-  it('存得進去、公開的主視覺讀得到；0 就拿掉；亂填的不收；別人改不了；複製活動帶走', async () => {
+  it('存得進去、公開的主視覺讀得到；沒調過是預設，拉到最淡（0）也存得住；亂填的不收；別人改不了；複製活動帶走', async () => {
     const ev = await makeEvent('遮罩');
-    expect((await lookOf(ev.id)).look).toMatchObject({ shade: 0 });
+    expect((await lookOf(ev.id)).look).toMatchObject({ shade: 60 });
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { shade: 45 } })).json.look).toMatchObject({ shade: 45, theme: 'roundtable' });
     expect((await lookOf(ev.id)).look).toMatchObject({ shade: 45 });
     for (const shade of [-1, 101, 2.5, '30', null, true]) {
@@ -696,7 +696,8 @@ describe('背景圖上的遮罩（AC-CON-10）', () => {
     const copyId = ((await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '複製遮罩', date: '2028-01-20' } })).json.event as { id: string }).id;
     expect((await lookOf(copyId)).look).toMatchObject({ shade: 45 });
     await api('PUT', `/api/events/${ev.id}/look`, { body: { shade: 0 } });
-    expect(await admin("select settings ? 'shade' as s from events where id = $1", [ev.id])).toEqual([{ s: false }]);
+    expect((await lookOf(ev.id)).look).toMatchObject({ shade: 0 });
+    expect(await admin("select settings->'shade' as s from events where id = $1", [ev.id])).toEqual([{ s: 0 }]);
     expect(await admin("select detail from audit_log where event_id = $1 and detail->>'item' = 'shade' order by id", [ev.id])).toEqual([{ detail: { item: 'shade', value: 45 } }, { detail: { item: 'shade', value: 0 } }]);
   });
 });
