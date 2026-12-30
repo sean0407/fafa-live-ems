@@ -43,7 +43,7 @@ for (const width of [320, 375, 1280]) {
 
     await rows.nth(1).getByRole('button', { name: /^刪除/ }).click();
     await ask.getByRole('button', { name: '確定刪除' }).click();
-    await expect(ask.getByRole('alert')).toHaveText('他已經報到過了，不能從名單刪除。');
+    await expect(ask.getByRole('alert')).toHaveText('他已經報到過了，不能從名單刪除，請保留這一位。');
     await expect(rows).toHaveCount(6);
 
     await rows.nth(0).getByRole('button', { name: /^刪除/ }).click();

@@ -163,7 +163,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? (v.attendees as { id: string }[]).filter((x) => !removed.has(x.id)) : [] }); }
     if (at?.startsWith('/attendees/') && route.request().method() === 'DELETE') {
       const who = at.slice('/attendees/'.length);
-      if (who === 'a1') return json({ error: '他已經報到過了，不能從名單刪除。', code: 'checked_in' }, 409);
+      if (who === 'a1') return json({ error: '他已經報到過了，不能從名單刪除，請保留這一位。', code: 'checked_in' }, 409);
       removed.add(who);
       return json({ ok: true });
     }

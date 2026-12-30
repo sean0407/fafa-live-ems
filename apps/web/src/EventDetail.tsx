@@ -549,7 +549,7 @@ function RemoveAttendee({ eventId, who, onCancel, onRemoved }: { eventId: string
         <div className="warn stack" role="alertdialog" aria-label={`確認刪除 ${who.name}`}>
           <span>把 {who.name} 從名單刪除？刪除後不能復原，他的個人 QR 也會失效。</span>
           <div className="row">
-            <button type="button" className="danger" disabled={busy} onClick={() => void run(async () => { await api(`/events/${eventId}/attendees/${who.id}`, { method: 'DELETE' }); onRemoved(); })}>確定刪除</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void run(async () => { await api(`/events/${eventId}/attendees/${who.id}`, { method: 'DELETE', body: JSON.stringify({ name: who.name, employeeNo: who.employeeNo }) }); onRemoved(); })}>確定刪除</button>
             <button type="button" autoFocus disabled={busy} onClick={onCancel}>先不要</button>
           </div>
           {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}

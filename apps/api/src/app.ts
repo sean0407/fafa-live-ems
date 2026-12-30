@@ -2668,10 +2668,13 @@ orgScoped.delete('/events/:id/attendees/:attendee', async (c) => {
   const attendee = c.req.param('attendee');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(attendee)) return err(RULE_ERRORS.attendee_not_found![0], 404, 'attendee_not_found');
+  // 確認當下看到的是誰：名單剛被重新匯入、這一筆已經是別人時不刪
+  const { name, employeeNo } = await jsonBody(c);
+  if (typeof name !== 'string' || (employeeNo !== null && typeof employeeNo !== 'string')) return err(RULE_ERRORS.attendee_changed![0], 409, 'attendee_changed');
   try {
-    await withTx(c.env, dbCtx(c), (q) => q('select app.remove_attendee($1, $2)', [id, attendee]));
+    await withTx(c.env, dbCtx(c), (q) => q('select app.remove_attendee($1, $2, $3, $4)', [id, attendee, name, employeeNo]));
   } catch (e) {
-    const known = checkedInError(e, '他已經報到過了，不能從名單刪除。');
+    const known = checkedInError(e, RULE_ERRORS.attendee_checked_in![0]);
     if (known) return known;
     throw e;
   }
