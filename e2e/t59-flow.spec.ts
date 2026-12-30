@@ -433,3 +433,24 @@ test('後台流程：別人剛改過就換成最新的並說明；長名稱在�
   await expect(page.getByTestId('flow-editor').getByRole('button', { name: /往|拿掉/ })).toHaveCount(0);
   await page.close();
 });
+
+test('審查回歸：重新整理後先點了「出場」，流程晚一點才讀到，不搶走人剛選的預覽', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await fakeConsole(page, { intros: 2, flow: [{ id: 'standby', k: 'standby' }, { id: 'winners', k: 'winners' }] });
+  let go = () => undefined as void;
+  const gate = new Promise<void>((done) => { go = done; });
+  await page.route(/\/(flow|offline[a-z-]*|pack)$/, async (route) => { await gate; await route.fallback(); });
+  await page.goto(`${live.base}/live/console/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-status')).toHaveText('已連線');
+  await openTab(page, 'intro');
+  await expect(cue(page)).toHaveText('王小明');
+  go();
+  await expect(page.getByTestId('flow-row')).toHaveCount(2);
+  await page.waitForTimeout(500);
+  await expect(cue(page)).toHaveText('王小明');
+  await expect(page.getByTestId('work-intro')).toHaveAttribute('aria-selected', 'true');
+  // 之後照常跟著流程走：播出人選的那一位，預覽就準備流程的下一項
+  await next(page).click();
+  await expect(page.getByTestId('console-scene')).toHaveText('王小明');
+  await expect(cue(page)).toHaveText('得獎者總覽');
+});

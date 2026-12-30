@@ -195,7 +195,10 @@ export function Console({ eventId }: { eventId: string }) {
   const opened = useRef(false);
   /** 操作區是自己對到「問答」的，還沒有人點過分頁 */
   const autoQuiz = useRef(false);
-  const showTab = useRef((t: WorkTab) => { opened.current = true; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
+  /** 流程還沒讀到，人就先選了環節：先不讓流程搶走預覽。'wait' 是還沒讀到；讀到後記著當時的大螢幕，換了才放開 */
+  const kept = useRef<string | null>(null);
+  const cued = useRef(false);
+  const showTab = useRef((t: WorkTab) => { opened.current = true; if (isCueTab(t) && !cued.current) kept.current = 'wait'; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
@@ -900,6 +903,14 @@ export function Console({ eventId }: { eventId: string }) {
   // 下一項換了：預覽與設定跟著換過去；正在看音樂、設備或流程分頁時只換預覽，不搶走
   useLayoutEffect(() => {
     if (!flow.cue) return;
+    cued.current = true;
+    // 人先選了環節、流程才讀到：對上大螢幕時會連換幾次，都不搶走。大螢幕換了、主控動了流程才跟著換
+    if (kept.current !== null) {
+      const now = `${flow.again}|${flow.at.skip.length}|${scene}|${shownIntro?.id ?? ''}`;
+      if (kept.current === 'wait') kept.current = now;
+      if (kept.current === now) return;
+      kept.current = null;
+    }
     const to = flowTab(flow.cue);
     opened.current = true;
     setFlowCue(to === 'flow');
