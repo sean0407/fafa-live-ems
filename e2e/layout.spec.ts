@@ -269,8 +269,8 @@ for (const width of [320, 375]) {
 
     // 自助報到與歡迎牆（T07）：後台設定與活動 QR、座位圖；手機的報到表單與錯誤訊息；已有身分的手機；控台看板；舞台歡迎牆
     await openAdmin(page, 'live');
-    await page.getByLabel(/^座位圖/).setInputFiles({ name: 'seats.png', mimeType: 'image/png', buffer: Buffer.from(makePng(900, 1400, (x, y) => [x % 256, y % 256, 60])) });
-    await expect(page.getByAltText('目前的座位圖')).toBeVisible();
+    await page.getByLabel(/^會場平面圖/).setInputFiles({ name: 'seats.png', mimeType: 'image/png', buffer: Buffer.from(makePng(900, 1400, (x, y) => [x % 256, y % 256, 60])) });
+    await expect(page.getByAltText('目前的平面圖')).toBeVisible();
     await openAdmin(page, 'live');
     await page.getByTestId('self-options').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);

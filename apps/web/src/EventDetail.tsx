@@ -8,6 +8,7 @@ import { okToLeave, useUnsaved } from './unsaved';
 import { RosterImport } from './RosterImport';
 import { StageDefs } from '@fafa/ui/stage-defs';
 import { Help } from './Help';
+import { SeatMapCard } from './SeatMap';
 import { useOwnFont } from '@fafa/ui/company-font';
 import { FontCheckCard } from './WinnerDisplay';
 import { LookEditor, type LookPart } from './Look';
@@ -406,6 +407,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
             )}
             <CheckinPanel key={`checkin-${purges}`} eventId={id} status={event.status} eventName={event.name} total={usage.total} closed={closed} look={data.look}
               onLookChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} onStatusChanged={reload} />
+            <SeatMapCard key={`seats-${purges}`} eventId={id} total={usage.total} image={data.look.seatmap} closed={closed} />
           </>}</div>
           <div hidden={livePart !== 'rehearsal'}>
             {has('rehearsal') && canRehearse && (

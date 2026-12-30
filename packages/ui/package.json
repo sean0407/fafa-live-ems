@@ -32,6 +32,8 @@
     "./stage-scene": "./src/StageScene.tsx",
     "./stage-scenes.css": "./src/stage-scenes.css",
     "./motion": "./src/motion.ts",
+    "./seat-map": "./src/seat-map.ts",
+    "./seat-map.css": "./src/seat-map.css",
     "./company-font": "./src/company-font.ts",
     "./auth-client": "./src/auth-client.ts"
   },

@@ -1,12 +1,15 @@
 import '@fafa/ui/base.css';
 import '@fafa/ui/phone.css';
+import '@fafa/ui/seat-map.css';
 import './attendee.css';
-import { render } from 'preact';
+import { h, render, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ClientMessage, QuizResult, QuizView, Scene } from '@fafa/protocol';
 import { connectRoom, ElsewhereError, FatalConnectError, shardUrl, tokenAttendee, type ConnectionStatus } from '@fafa/protocol/client';
 import { normalizeTheme, type PublicLook } from '@fafa/core/color';
 import { showVars, themeMark } from '@fafa/core/theme';
+import { seatOf, type SeatMap } from '@fafa/core/seats';
+import { seatMapWith } from '@fafa/ui/seat-map';
 import { PRIVACY_NOTICE } from '@fafa/core/keep';
 import { prizeSource } from '@fafa/core/winner';
 import { retryDelayMs } from './retry';
@@ -16,7 +19,7 @@ import { QuizCard, useClockSync, type AnswerAck, type Restored } from './quiz';
 type Phase = 'before' | 'open' | 'closed';
 type SelfMode = 'off' | 'static' | 'dynamic';
 interface Session {
-  token: string; eventId: string; shard: number; eventName: string; you: { name: string; table: string | null }; look?: PublicLook;
+  token: string; eventId: string; shard: number; eventName: string; you: { name: string; table: string | null }; look?: PublicLook; /** 座位圖；主辦還沒給賓客看就沒有 */ seats?: SeatMap | null;
   checkedIn?: boolean; selfCheckin?: SelfMode; checkin?: Phase; prizes?: Prize[];
 }
 /** 我得的獎。won：還沒領（code 是兌獎碼）；claimed：已領取；void：主辦作廢了。kind：不是一般抽獎時才有，會標出怎麼得的。 */
@@ -664,7 +667,9 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const canSelf = !checkedIn && session.checkin === 'open' && session.selfCheckin !== 'off';
   const needQr = canSelf && session.selfCheckin === 'dynamic' && !(hasPass && validPass());
   const theme = normalizeTheme(session.look?.theme);
-  const table = session.you.table ?? '現場安排';
+  const seats = session.seats ?? null;
+  const seat = seats ? seatOf(seats, session.you.table) : -1;
+  const table = session.you.table ?? (seats ? '請洽報到台' : '現場安排');
   return (
     <main class="page att" {...themeMark(theme)} data-view={pad ? 'answer' : 'home'} data-testid="attendee-page" style={lookVars(session.look)}>
       {pad ? <h1 class="sr">問答作答</h1> : <Band look={session.look} eventName={session.eventName} />}
@@ -710,9 +715,14 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
             <p class="pass-label">桌次</p>
             <p class="big pass-table" data-testid="attendee-table" data-words={/[^\x20-\x7e]/.test(table) ? '' : undefined} style={{ '--u': String(tableUnits(table)) }}>{table}</p>
           </div>
-          {session.look?.seatmap && (
+          {seats ? (
+            <div class="seats" data-testid="seat-map">
+              <SeatMapView map={seats} mine={seat} image={session.look?.seatmap ?? null} label={seat >= 0 ? `會場座位圖，你的位子在${table}` : '會場座位圖'} />
+              {seat < 0 && session.you.table && <p class="muted" style="margin:0">圖上找不到你的桌次，請洽報到台。</p>}
+            </div>
+          ) : session.look?.seatmap && (
             <a class="seatmap" href={session.look.seatmap} target="_blank" rel="noopener" data-testid="seatmap">
-              <img src={session.look.seatmap} alt="座位圖（點一下放大）" loading="lazy" decoding="async" />
+              <img src={session.look.seatmap} alt="平面圖（點一下放大）" loading="lazy" decoding="async" />
             </a>
           )}
           <p class="pass-scene" data-testid="attendee-scene" data-scene={scene ?? ''}>{scene ? SCENE_TEXT[scene] ?? '請看大螢幕。' : '連線中…'}</p>
@@ -723,6 +733,8 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
     </main>
   );
 }
+
+const SeatMapView = seatMapWith(h as unknown as (type: string, props: Record<string, unknown> | null, ...children: unknown[]) => VNode);
 
 function App() {
   const [code, setCode] = useState<string | null>(() => (eventCode ? takePersonalCode() : null));

@@ -310,6 +310,7 @@ const payload = (key: string) => {
     return { form };
   }
   if (key === 'PUT /api/events/:id/music') return { body: { intro: a.introId, track: 'starlight' } };
+  if (key === 'PUT /api/events/:id/seats') return { body: { map: { h: 600, r: 40, tables: [{ n: '1', x: 500, y: 200 }], marks: [] }, was: null } };
   if (key === 'PUT /api/events/:id/flow') return { body: { items: [{ id: 'welcome', k: 'welcome' }], was: null } };
   if (key === 'PUT /api/events/:id/intros/order') return { body: { ids: [a.introId] } };
   if (key === 'PUT /api/events/:id/stage-images/order') return { body: { ids: [a.imageId] } };

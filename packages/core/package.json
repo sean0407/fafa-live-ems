@@ -21,6 +21,7 @@
     "./flow": "./src/flow.ts",
     "./admin-place": "./src/admin-place.ts",
     "./music": "./src/music.ts",
+    "./seats": "./src/seats.ts",
     "./stage-custom": "./src/stage-custom.ts",
     "./stage-layout": "./src/stage-layout.ts"
   },

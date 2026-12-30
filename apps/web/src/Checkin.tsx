@@ -125,7 +125,7 @@ const MODES: [SelfMode, string, string][] = [
 /** 第三欄：報讀軟體唸的（只唸「王○明」聽不出是遮字） */
 const NAMES: [WelcomeNames, string, string][] = [['off', '只有人數', '只有人數'], ['masked', '王○明', '姓名遮住中間的字（王○明）'], ['full', '王小明', '完整姓名（王小明）']];
 
-/** 自助報到、歡迎牆、座位圖（T07，AC-CHK-04、06）。 */
+/** 自助報到、歡迎牆、平面圖（T07，AC-CHK-04、06）。 */
 function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, closed, look, onLookChanged, onChanged }: {
   eventId: string; eventName: string; code: string; self: SelfMode; welcome: WelcomeNames; counts: Summary['counts']; closed: boolean; look: Look;
   onLookChanged: (look: Look) => void; onChanged: () => Promise<void>;
@@ -190,13 +190,13 @@ function SelfCheckinOptions({ eventId, eventName, code, self, welcome, counts, c
         </div>
       )}
       <div className="stack">
-        <label>座位圖（選填，手機上顯示在桌次下面）
+        <label>會場平面圖（選填，手機上顯示在桌次下面）
           <input ref={fileInput} type="file" accept={IMAGE_ACCEPT} disabled={closed || busy} onChange={(e) => pick(e.target.files?.[0])} />
         </label>
         {seatmap && (
           <div className="row">
-            <a href={seatmap} target="_blank" rel="noopener"><img className="thumb" src={seatmap} alt="目前的座位圖" /></a>
-            {!closed && <button disabled={busy} onClick={() => void run(async () => onLookChanged((await api<{ look: Look }>(`/events/${eventId}/assets/seatmap`, { method: 'DELETE' })).look))}>移除座位圖</button>}
+            <a href={seatmap} target="_blank" rel="noopener"><img className="thumb" src={seatmap} alt="目前的平面圖" /></a>
+            {!closed && <button disabled={busy} onClick={() => void run(async () => onLookChanged((await api<{ look: Look }>(`/events/${eventId}/assets/seatmap`, { method: 'DELETE' })).look))}>移除平面圖</button>}
           </div>
         )}
       </div>

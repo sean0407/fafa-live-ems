@@ -54,8 +54,8 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   await expect(page.getByTestId('self-link').getByTestId('qr')).toBeVisible();
 
   // 座位圖：上傳後參加者的手機看得到
-  await page.getByLabel(/^座位圖/).setInputFiles({ name: 'seats.png', mimeType: 'image/png', buffer: Buffer.from(makePng(800, 500, (x, y) => [x % 256, y % 256, 90])) });
-  await expect(page.getByAltText('目前的座位圖')).toBeVisible();
+  await page.getByLabel(/^會場平面圖/).setInputFiles({ name: 'seats.png', mimeType: 'image/png', buffer: Buffer.from(makePng(800, 500, (x, y) => [x % 256, y % 256, 90])) });
+  await expect(page.getByAltText('目前的平面圖')).toBeVisible();
 
   const { consolePage, stagePage } = await openConsoleAndStage(organizer, page);
   // 還沒開放：歡迎牆不顯示 QR；手機打開活動連結看到「還沒開放」
@@ -97,7 +97,7 @@ test('自助報到：開放前擋下、輸入錯誤、成功後顯示桌次；�
   await expect(phoneA.getByTestId('attendee-checkin')).toHaveText('✓ 已報到');
   await expect(phoneA.getByTestId('attendee-table')).toHaveText('A1');
   await expect(phoneA.getByTestId('seatmap')).toBeVisible();
-  expect(await phoneA.getByAltText('座位圖（點一下放大）').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  expect(await phoneA.getByAltText('平面圖（點一下放大）').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   // 員工編號、姓名、個人碼、手機識別碼不在任何請求的網址裡（含即時連線）
   const secrets = await phoneA.evaluate(() => ({ dev: localStorage.getItem('fafa:dev')!, code: Object.keys(localStorage).filter((k) => k.startsWith('fafa:pc:')).map((k) => localStorage.getItem(k)!)[0]! }));
   expect(secrets.dev).toMatch(/^[0-9a-f]{32}$/);

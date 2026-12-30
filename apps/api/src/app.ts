@@ -37,6 +37,7 @@ import { indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from 
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { toFlow } from '@fafa/core/flow';
+import { seatGaps, toSeatMap, type SeatLabel } from '@fafa/core/seats';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
 import { alertsView, sendTest } from './alerts.js';
 import { FASTEST_MS, mailSetup, newTicket, readInquiry, readTicket, sourceKey, sourceOf, type Draft } from './inquiry.js';
@@ -242,9 +243,9 @@ app.post('/api/a/:eventCode/session', async (c) => {
 
   // 簽章在資料庫內驗證（app.attendee_session），活動金鑰不會傳到 Worker。
   // 不需要組織身分，用單一查詢（少三趟來回）。
-  const [found] = await queryOnce<{ event_id: string; event_name: string; attendee_id: string; attendee_name: string; table_label: string | null; roster_size: number; shard_count: number | null; look: LookRow; prizes: unknown[]; cv: number; checked_in: boolean; self_checkin: string; status: string }>(
+  const [found] = await queryOnce<{ event_id: string; event_name: string; attendee_id: string; attendee_name: string; table_label: string | null; roster_size: number; shard_count: number | null; look: LookRow; prizes: unknown[]; cv: number; seats: unknown; checked_in: boolean; self_checkin: string; status: string }>(
     c.env,
-    `select s.*, v.cv, app.attendee_prizes(s.event_id, s.attendee_id, v.cv) as prizes
+    `select s.*, v.cv, app.seats_shown(s.event_id) as seats, app.attendee_prizes(s.event_id, s.attendee_id, v.cv) as prizes
      from app.attendee_session($1, $2, $3) s, lateral (select app.attendee_code_version(s.attendee_id) as cv) v`,
     [eventCode, parsed.shortId, parsed.sig],
   );
@@ -266,6 +267,8 @@ app.post('/api/a/:eventCode/session', async (c) => {
     eventName: found.event_name,
     shard,
     you: { name: found.attendee_name, table: found.table_label },
+    // 座位圖：只有桌名與位置，沒有其他人的資料（AC-SEA-04）
+    seats: toSeatMap(found.seats),
     checkedIn: found.checked_in,
     selfCheckin: found.self_checkin,
     checkin: checkinPhase(found.status),
@@ -2625,6 +2628,34 @@ orgScoped.post('/events/:id/intros', async (c) => {
 
 /** 一份順序：id 清單；不是就回 null。was（看到的順序）有帶的話，和現在的不一樣就不換 */
 const orderIds = (v: unknown) => (Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === 'string' && UUID.test(x)) ? (v as string[]) : null);
+
+/** 座位圖（AC-SEA-01、02）：現在的圖，與名單上的桌次和人數 */
+type SeatsRow = { map: unknown; locked: boolean; labels: SeatLabel[] };
+const seatsOf = async (q: Query, id: string) => {
+  const [row] = await q<{ v: SeatsRow }>('select app.seats_get($1) as v', [id]);
+  return { ...row!.v, map: toSeatMap(row!.v.map) };
+};
+orgScoped.get('/events/:id/seats', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => seatsOf(q, id))));
+});
+/** 整份存。map 是 null 就拿掉；was 是看到的那一份，中間被別人改過就不存 */
+orgScoped.put('/events/:id/seats', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c, 128 * 1024);
+  const map = body.map === null ? null : toSeatMap(body.map);
+  const was = body.was === null ? null : toSeatMap(body.was);
+  if ((body.map !== null && !map) || (body.was !== null && !was)) return err(RULE_ERRORS.bad_seats![0], 400, 'bad_seats');
+  const out = await withTx(c.env, dbCtx(c), async (q) => {
+    // 名單上的桌次都要在圖上，才能給賓客看
+    if (map?.on && seatGaps(map, (await seatsOf(q, id)).labels).missing.length > 0) return null;
+    await q('select app.seats_put($1, $2::jsonb, $3::jsonb)', [id, map && JSON.stringify(map), was && JSON.stringify(was)]);
+    return seatsOf(q, id);
+  });
+  return out ? noStore(c.json(out)) : err(RULE_ERRORS.seats_missing![0], 409, 'seats_missing');
+});
 
 /** 節目流程表（AC-CON-19）：流程與可以排進去的節目 */
 orgScoped.get('/events/:id/flow', async (c) => {

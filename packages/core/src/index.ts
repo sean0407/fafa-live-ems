@@ -31,3 +31,4 @@ export * from './music.js';
 export * from './stage-custom.js';
 export * from './stage-layout.js';
 export * from './font-file.js';
+export * from './seats.js';

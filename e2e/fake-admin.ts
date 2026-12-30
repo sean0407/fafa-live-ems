@@ -42,6 +42,8 @@ export interface FakeAdminOptions {
   invited?: boolean;
   /** 塞滿長文字 */
   long?: boolean;
+  /** 名單上的桌次與人數、已經排好的座位圖 */
+  tables?: { t: string; n: number }[]; seats?: unknown;
   /** 個資已經刪除 */
   purged?: boolean;
   /** 報到設定晚多久才讀到（毫秒） */
@@ -89,6 +91,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   const issue = (i: number) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: new Date().toISOString(), decidedAt: null, device: 'abcd1234', seq: i, affected: 0, claimed: 0, detail: {}, cancels: null, winner: null, draw: null, people: [] });
   let music = { mode: 'auto', spots: {} as Record<string, string> };
   let flow: unknown[] | null = null;
+  let seats = (o.seats ?? null) as object | null;
   const answers: Record<string, () => unknown> = {
     '': () => ({
       event, usage: { trial: true, limit: 20, roster: people - removed.size, total: people - removed.size }, lastImport: null, search: '', look, rehearsal: o.rehearsing ? '99999999-2222-4333-8444-555555555555' : null,
@@ -100,6 +103,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
     '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),
     '/quizzes': () => ({ quizzes }),
+    '/seats': () => ({ map: seats, locked: !!o.clone, labels: o.tables ?? [] }),
     '/quiz-games': () => ({ games: [] }),
     '/stage-images': () => ({ images: [] }),
     '/intros': () => ({ intros: Array.from({ length: o.intros ?? 0 }, (_, i) => ({
@@ -186,6 +190,11 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     }
     if (at === '/demo/restart') { o.rehearsing = true; o.arrived = 12; round += 1; return json({ rehearsal: '99999999-2222-4333-8444-555555555555', cleared: true }, 201); }
     if (at === '/rehearsal' && route.request().method() === 'DELETE') { o.rehearsing = false; return json({ cleared: true }); }
+    if (at === '/seats' && route.request().method() === 'PUT') {
+      const b = route.request().postDataJSON() as { map: object | null; was: object | null };
+      if (JSON.stringify(b.was) !== JSON.stringify(seats)) return json({ error: '座位圖剛剛被別人改過，這次沒有存。請重新整理，看過最新的座位圖再改。', code: 'seats_changed' }, 409);
+      seats = b.map; return json(answers['/seats']!());
+    }
     if (at === '/flow' && route.request().method() === 'PUT') {
       const b = route.request().postDataJSON() as { items: unknown[]; was: unknown };
       if (o.flowTaken) { o.flowTaken = false; flow = [{ id: 'welcome', k: 'welcome' }]; return json({ error: '流程或節目剛剛被別人改過，這次沒有存。請重新整理，看過最新的流程再改。', code: 'flow_changed' }, 409); }

@@ -21,6 +21,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'intro.edit': '修改出場頁',
   'intro.order': '調整出場順序',
   'event.flow': '修改節目流程',
+  'event.seats': '修改座位圖',
   'intro.delete': '刪除出場頁',
   'music.save': '修改背景音樂設定',
   'stage_image.order': '調整全螢幕圖片順序',
