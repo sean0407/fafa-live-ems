@@ -126,6 +126,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   expect(got.at - clicked, '換到有照片的那一頁花的時間').toBeLessThan(1000);
   expect(got.seen, '舞台上依序出現的畫面').toEqual(['上一頁', '新的']);
   await expect(panel(stage)).toContainText('感謝大家這一年的努力');
+  await openTab(consolePage, 'intro');
   await expect(next).toHaveText('都出場過了');
 
   // 臨時多一位：在控台加一頁、放上大螢幕，再放回剛剛那一頁（AC-ENT-02）

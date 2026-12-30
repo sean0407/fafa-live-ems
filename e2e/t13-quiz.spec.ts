@@ -300,6 +300,7 @@ test('舞台模式：依桌次分隊、出題、公布、勾選答對的隊伍�
 
   // 自訂隊名、隊伍很多（40 隊、名字很長）：控台清單在手機寬度不超出、舞台分數板放得進畫框
   const many = Array.from({ length: 40 }, (_, i) => `很長很長的隊伍名字第${String(i + 1).padStart(2, '0')}隊喔`);
+  await openTab(consolePage, 'quiz');
   await qc.getByTestId('quiz-mode-stage').check();
   await qc.getByTestId('quiz-teams-custom').check();
   await qc.getByTestId('quiz-team-names').fill(many.join('\n'));

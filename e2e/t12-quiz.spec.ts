@@ -290,6 +290,8 @@ test('問答：後台建題庫 → 控台開始 → 舞台出題、5 支手機�
   await qc.getByTestId('quiz-main').click();
   await expect(stagePage.getByTestId('stage-quiz')).toHaveAttribute('data-phase', 'ended');
   await expect.poll(async () => (await dbAdmin('select status from quiz_games where event_id = $1', [eventId]))[0]!.status, SLOW).toBe('ended');
+  // 預覽已經是流程的下一項：點「問答」分頁可以再開一場
+  await openTab(consolePage, 'quiz');
   await expect(qc.getByTestId('quiz-start')).toBeEnabled();
 
   // 手機的即時訊息從頭到尾都沒有題目文字

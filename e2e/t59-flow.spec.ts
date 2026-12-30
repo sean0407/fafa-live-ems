@@ -226,6 +226,22 @@ test('問答還在進行、大螢幕放著別的：右邊的按鈕都完整看�
   }
 });
 
+test('最後一個獎揭曉後：預覽準備下一項，下面還留在抽獎，作廢與重抽馬上按得到', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await open(page, { prizes: ['頭獎'], quantity: 1, perDraw: 1, flow: null });
+  await row(page, '頭獎').getByRole('button').click();
+  await expect(cue(page)).toHaveText('頭獎');
+  await next(page).click();
+  const big = page.locator('.air .next button.primary');
+  for (const label of ['開始抽', '確定開始', '揭曉']) { await expect(big).toContainText(label); await big.click(); }
+  await expect(page.getByTestId('draw-result')).toBeVisible();
+  await expect(cue(page)).not.toHaveText('頭獎');
+  await expect(page.getByTestId('draw-result').getByRole('button', { name: '作廢' }).first()).toBeVisible();
+  // 播出下一項，設定才跟著換
+  await next(page).click();
+  await expect(page.getByTestId('draw-result')).toBeHidden();
+});
+
 test('審查回歸：抽獎的回應比房間慢時，預覽還是流程的下一個獎，不會變成清單的下一個', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const probe = await fakeConsole(await page.context().newPage(), { prizes: ['三獎', '二獎', '頭獎'] });

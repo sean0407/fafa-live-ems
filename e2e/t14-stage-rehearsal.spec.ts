@@ -202,6 +202,7 @@ test('彩排：用真名單試抽，舞台與控台標示「彩排」；結束�
     .toEqual([{ clone: 1, real: 0 }]);
   await quiz.getByRole('button', { name: '結束問答' }).click();
   await quiz.getByRole('button', { name: /確定結束/ }).click();
+  await openTab(consolePage, 'quiz');
   await expect(quiz.getByTestId('quiz-start')).toBeEnabled();
   // 抽獎、黑畫面時也標示彩排；標示不超出畫面
   await expect(stage.getByTestId('rehearsal-mark')).toBeVisible();

@@ -161,10 +161,11 @@ export function Console({ eventId }: { eventId: string }) {
   const [tab, setTab] = useState<WorkTab>('draw');
   /** 預覽跟著環節走；開音樂、設備、領獎時留著上一個 */
   const lastCue = useRef<CueTab>('draw');
-  /** 歡迎牆在大螢幕上時打開「報到」分頁是要看名單：預覽留著流程的下一項 */
-  const roster = useRef(false);
+  /** 這個分頁只是在看，預覽留著流程的下一項：歡迎牆播出時看名單，抽獎、問答播出時看結果 */
+  const looking = useRef(false);
+  const [, reCue] = useState(0);
   const onlyRoster = useRef(false);
-  if (isCueTab(tab) && !(tab === 'checkin' && roster.current)) lastCue.current = tab;
+  if (isCueTab(tab) && !looking.current) lastCue.current = tab;
   /** 流程的下一項沒有自己的分頁（待機、圖片、得獎者⋯）：預覽由流程自己畫 */
   const [flowCue, setFlowCue] = useState(false);
   /** 預覽與播出區的位置：各面板把自己的那一塊畫到這裡 */
@@ -188,7 +189,7 @@ export function Console({ eventId }: { eventId: string }) {
   const [roomPlays, setRoomPlays] = useState(true);
   /** 操作區定下來了：對到房間說的場景，或操作者自己換過 */
   const opened = useRef(false);
-  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); roster.current = t === 'checkin' && onlyRoster.current; if (isCueTab(t) && !roster.current) setFlowCue(false); });
+  const showTab = useRef((t: WorkTab) => { opened.current = true; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
@@ -878,7 +879,13 @@ export function Console({ eventId }: { eventId: string }) {
     const to = flowTab(flow.cue);
     opened.current = true;
     setFlowCue(to === 'flow');
-    if (to !== 'flow' && isCueTab(to)) { lastCue.current = to; setTab((t) => (isCueTab(t) ? to : t)); }
+    // 抽獎、問答還在大螢幕上時，設定留在那一項：剛揭曉就要作廢、重抽，或看各選項人數
+    const stay = owner !== null && scene === owner ? owner : null;
+    const own = to !== 'flow' && isCueTab(to) ? to : null;
+    if (own) lastCue.current = own;
+    looking.current = own !== null && stay !== null && stay !== own;
+    const show = stay ?? own;
+    if (show) setTab((t) => (isCueTab(t) ? show : t));
   }, [wants.current.n]);
   onlyRoster.current = scene === 'welcome' && want !== null;
   const cueTab: CueTab = flowCue ? 'flow' : lastCue.current;

@@ -47,6 +47,8 @@ async function expectNoWinners(watch: Watch): Promise<void> {
   for (const s of watch.seen) {
     let json: unknown;
     try { json = JSON.parse(s.body); } catch { continue; }
+    // 得獎者總覽（預覽的下一項會先讀）只有已經揭曉的：現在一位都沒有，名單要是空的
+    if (s.where.endsWith('/stage/board')) { expect((json as { winners?: unknown }).winners, `${s.where} 在揭曉前有得獎者`).toEqual([]); continue; }
     expect(hasKey(json, 'winners'), `${s.where} 在揭曉前帶了得獎者欄位`).toBe(false);
     // 離線資料包本來就有整份名單（和後台讀名單一樣），不看姓名；它不能帶得獎者，上面那一行與 offline.test.ts 有檢查
     const live = s.kind === 'ws' || (s.where.includes('/api/live/') && !s.where.includes('/offline/pack'));

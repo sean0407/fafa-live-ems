@@ -137,6 +137,7 @@ test('尾牙test 跑完整場：開場、手機報到、三個獎抽完、三題
     await expect.poll(step, { timeout: 45_000, message: `離開：${at}` }).not.toBe(at);
   }
   expect(answered).toBe(3);
+  await openTab(desk, 'quiz');
   await expect(quiz.getByTestId('quiz-start')).toBeEnabled();
 
   // 5 結果：6 位得獎者都在清冊上
