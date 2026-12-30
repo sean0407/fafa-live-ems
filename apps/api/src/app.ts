@@ -612,7 +612,14 @@ app.post('/api/live/:eventId/font', async (c) => {
   if (who instanceof Response) return who;
   const { hash } = await jsonBody(c);
   if (typeof hash !== 'string' || !FONT_HASH.test(hash)) return err('找不到這套字型，可能剛被換掉。請重新整理。', 404);
-  return fontResponse(async (part) => (await queryOnce<FontPart>(c.env, 'select * from app.live_font_part($1, $2, $3, $4, $5)', [eventId, who.user, who.pairing, hash, part]))[0]);
+  try {
+    return await fontResponse(async (part) => (await queryOnce<FontPart>(c.env, 'select * from app.live_font_part($1, $2, $3, $4, $5)', [eventId, who.user, who.pairing, hash, part]))[0]);
+  } catch (e) {
+    // 配對剛被解除、剛被移出組織：說清楚，不當成系統故障
+    const known = ruleError(e);
+    if (known) return known;
+    throw e;
+  }
 });
 
 // ---------------------------------------------------------------- 抽獎（控台）
@@ -2460,7 +2467,7 @@ orgScoped.put('/events/:id/font', async (c) => {
   let name = '';
   try { name = decodeURIComponent((c.req.header('x-font-name') ?? '').slice(0, 2000)); } catch { /* 用預設名稱 */ }
   const look = await withTx(c.env, dbCtx(c), async (q) => {
-    await q("select app.set_company_font($1, $2, $3, decode($4, 'base64'), true)", [id, fontName(name), got.type, toBase64(bytes)]);
+    await q("select app.set_company_font($1, $2, $3, $4, true)", [id, fontName(name), got.type, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)]);
     return lookOf(q, id);
   });
   return c.json({ look });

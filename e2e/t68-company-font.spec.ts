@@ -33,7 +33,7 @@ const loaded = (page: Page) => page.evaluate(() => [...document.fonts].some((f) 
 const upload = async (page: Page) => {
   await page.getByTestId('own-font-open').click();
   await page.getByTestId('own-font-licensed').check();
-  await page.getByTestId('own-font-file').setInputFiles({ name: '沃克思標準字 Bold.woff2', mimeType: 'font/woff2', buffer: BYTES });
+  await page.getByTestId('own-font-file').setInputFiles({ name: '沃克思標準字_NotoSansTraditionalChinese_VariableFont_wght.woff2', mimeType: 'font/woff2', buffer: BYTES });
 };
 
 test('上傳：要先勾授權；不是字型、壞掉的說明原因且原本的設定不動；好的馬上用在預覽，可以換回、移除', async ({ page }) => {
@@ -153,4 +153,64 @@ test('立體場景：字型載好之後，場景裡的大字也換成公司字�
   await expect(page.getByTestId('stage-scene')).toHaveAttribute('data-live', 'hall', { timeout: 60_000 });
   await page.waitForTimeout(1500);
   await shot(page, 'stage-hall');
+});
+
+// 直接叫共用的那一支，才控制得了誰先誰後
+const MODULE = `/live/@fs${process.cwd()}/packages/ui/src/company-font.ts`;
+
+test('審查回歸：下載到一半就清除，晚回來的不會又存進這台電腦；舊版要等新版存好才清', async ({ page }) => {
+  await page.goto(`${live.base}/live/nowhere`);
+  const other = readFileSync('apps/api/public/fonts/fafa-kai-700.woff2');
+  const got = await page.evaluate(async ({ mod, a, b }) => {
+    const { saveOwnFont, dropOwnFont } = await import(/* @vite-ignore */ mod) as typeof import('../packages/ui/src/company-font');
+    const bytes = (x: string) => Uint8Array.from(atob(x), (c) => c.charCodeAt(0));
+    const list = async () => (await (await caches.open('fafa-own-font')).keys()).map((r) => new URL(r.url).pathname.split('/').pop());
+    let answer!: (r: Response) => void;
+    const slow = saveOwnFont('e1', a.hash, () => new Promise<Response>((r) => { answer = r; }));
+    while (!answer) await new Promise((r) => setTimeout(r, 5));
+    await dropOwnFont('e1');
+    answer(new Response(bytes(a.data)));
+    await slow;
+    const wiped = await list();
+    await saveOwnFont('e1', a.hash, async () => new Response(bytes(a.data)));
+    await saveOwnFont('e1', b.hash, async () => new Response('', { status: 503 }));
+    const failed = await list();
+    await saveOwnFont('e1', b.hash, async () => new Response(bytes(b.data)));
+    return { wiped, failed, done: await list() };
+  }, { mod: MODULE, a: { hash: HASH, data: BYTES.toString('base64') }, b: { hash: createHash('sha256').update(other).digest('hex').slice(0, 16), data: other.toString('base64') } });
+  expect(got.wiped).toEqual([]);
+  expect(got.failed).toEqual([HASH]);
+  expect(got.done).toHaveLength(1);
+  expect(got.done).not.toContain(HASH);
+});
+
+test('審查回歸：換了字型，舊的那份晚下載完也不會蓋掉新的；換到別場活動，上一場的字型馬上拿掉', async ({ page }) => {
+  await page.goto(`${live.base}/live/nowhere`);
+  const other = readFileSync('apps/api/public/fonts/fafa-kai-700.woff2');
+  const got = await page.evaluate(async ({ mod, a, b }) => {
+    const { useOwnFont } = await import(/* @vite-ignore */ mod) as typeof import('../packages/ui/src/company-font');
+    const React = (await import(/* @vite-ignore */ '/live/@id/react' as string)).default as typeof import('react');
+    const { createRoot } = (await import(/* @vite-ignore */ '/live/@id/react-dom/client' as string)).default as typeof import('react-dom/client');
+    const bytes = (x: string) => Uint8Array.from(atob(x), (c) => c.charCodeAt(0));
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const answers: Record<string, (r: Response) => void> = {};
+    let ready = false;
+    const Probe = ({ id, hash }: { id: string; hash: string }) => { ready = useOwnFont(id, hash, (h) => new Promise((r) => { answers[`${id}/${h}`] = r; })); return null; };
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    const own = () => [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'FaFa Own');
+    const asked = async (k: string) => { for (let i = 0; i < 200 && !answers[k]; i++) await wait(10); return answers[k]!; };
+    root.render(React.createElement(Probe, { id: 'e1', hash: a.hash }));
+    const first = await asked(`e1/${a.hash}`);
+    root.render(React.createElement(Probe, { id: 'e1', hash: b.hash }));
+    (await asked(`e1/${b.hash}`))(new Response(bytes(b.data)));
+    for (let i = 0; i < 200 && !ready; i++) await wait(10);
+    const face = own()[0];
+    first(new Response(bytes(a.data)));
+    await wait(400);
+    const same = own().length === 1 && own()[0] === face && ready;
+    root.render(React.createElement(Probe, { id: 'e2', hash: a.hash }));
+    await asked(`e2/${a.hash}`);
+    return { had: !!face, same, left: own().length, ready };
+  }, { mod: MODULE, a: { hash: HASH, data: BYTES.toString('base64') }, b: { hash: createHash('sha256').update(other).digest('hex').slice(0, 16), data: other.toString('base64') } });
+  expect(got).toEqual({ had: true, same: true, left: 0, ready: false });
 });
