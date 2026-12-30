@@ -32,7 +32,7 @@ export function SeatPrint({ eventId }: { eventId: string }) {
       {data.map ? (
         <section className="seat-print-map" data-testid="print-map">
           <h2>{data.eventName}</h2>
-          <SeatMapView map={data.map} image={data.image} label="會場座位圖" />
+          <View map={data.map} image={data.image} label="會場座位圖" />
         </section>
       ) : <p className="muted seat-print-bar">還沒有儲存座位圖。</p>}
       {data.people.length > 0 && (
