@@ -323,6 +323,8 @@ describe('作答訊息格式', () => {
   it('只接受合理範圍的題號、選項與去重編號', async () => {
     const { parseClientMessage } = await import('../src/index.js');
     expect(parseClientMessage(JSON.stringify({ t: 'shake', q: 1, n: 20 }))).toEqual({ t: 'shake', q: 1, n: 20 });
+    expect(parseClientMessage(JSON.stringify({ t: 'buzz', q: 1, ms: 820 }))).toEqual({ t: 'buzz', q: 1, ms: 820 });
+    for (const ms of [-1, 1.5, 1e9, '3']) expect(parseClientMessage(JSON.stringify({ t: 'buzz', q: 1, ms }))).toBeNull();
     for (const n of [-1, 1.5, 1e9, '3']) expect(parseClientMessage(JSON.stringify({ t: 'shake', q: 1, n }))).toBeNull();
     expect(parseClientMessage(JSON.stringify({ t: 'answer', q: 1, c: 2, id: 'abc' }))).toEqual({ t: 'answer', q: 1, c: 2, id: 'abc' });
     expect(parseClientMessage(JSON.stringify({ t: 'answer', q: 1, c: 16, id: 'abc' }))).toBeNull();

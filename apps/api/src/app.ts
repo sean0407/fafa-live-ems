@@ -1196,6 +1196,7 @@ app.post('/api/live/:eventId/party/start', async (c) => {
   const body = await jsonBody(c, 1024);
   const opts = toPartyOptions(body.options);
   if (!isPartyKind(body.kind) || !opts || typeof body.request !== 'string' || !UUID.test(body.request) || !INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  if (body.kind === 'song' && !opts.licensed) return err(RULE_ERRORS.party_license![0], 409, 'party_license');
   if (body.epoch !== held.epoch) return controlLost();
   const eventId = c.req.param('eventId');
   let r: QuizStartResult;

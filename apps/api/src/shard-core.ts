@@ -10,6 +10,7 @@
  */
 import { acceptsAnswer, acceptsPick } from '@fafa/core';
 import { shakeCap } from '@fafa/core/shake';
+import { buzzMs, type Buzz } from '@fafa/core/song';
 
 /** 正在作答的那一題：第幾次出題、開始與截止（伺服器時間）、有幾個選項。 */
 export interface QuizWindow {
@@ -21,6 +22,8 @@ export interface QuizWindow {
   edit?: true;
   /** 抖抖樂：收的是搖了幾下，不是選項 */
   shake?: true;
+  /** 前奏搶答：收的是誰按了、幾毫秒 */
+  buzz?: true;
   /** 團康遊戲第二輪起：只收這些人的 */
   only?: string[];
 }
@@ -155,6 +158,18 @@ export class ShardCore {
     if (this.shook?.round !== q) this.shook = { round: q, n: new Map() };
     this.shook.n.set(attendeeId, Math.max(this.shook.n.get(attendeeId) ?? 0, Math.min(n, shakeCap(now, w.at, w.end))));
     return true;
+  }
+  private buzzed: { round: number; ms: Map<string, number> } | null = null;
+  /** 收一次搶答：同一首同一個人只算第一次。回傳要告訴房間的；不收是 null。 */
+  async buzz(attendeeId: string, q: number, said: number): Promise<Buzz | null> {
+    const w = (await this.current()).quiz;
+    const now = this.deps.now();
+    if (!w?.buzz || w.round !== q || !acceptsPick(now, w.at, w.end)) return null;
+    if (this.buzzed?.round !== q) this.buzzed = { round: q, ms: new Map() };
+    const ms = this.buzzed.ms.get(attendeeId) ?? buzzMs(said, now - w.at);
+    if (ms === null) return null;
+    this.buzzed.ms.set(attendeeId, ms);
+    return [attendeeId, ms];
   }
   /** 這一場目前每個人搖了幾下 */
   shakes(round: number): [string, number][] { return this.shook?.round === round ? [...this.shook.n] : []; }

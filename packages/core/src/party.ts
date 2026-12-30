@@ -1,14 +1,16 @@
 // 團康遊戲的規則（AC-GAM-01～04）。伺服器（房間物件）、控台、舞台、手機都用這一份。
-// 猜拳、終極密碼一輪一輪淘汰；手機抖抖樂只有一輪，比各桌搖幾下（規則在 shake.ts）；賓果一次開一個號碼（規則在 bingo.ts）。
+// 猜拳、終極密碼一輪一輪淘汰；手機抖抖樂只有一輪，比各桌搖幾下（規則在 shake.ts）；賓果一次開一個號碼（規則在 bingo.ts）；
+// 前奏搶答一次放一首，搶到的人用說的、主持人判對錯（規則在 song.ts）。
 //
 // 公平：系統的拳（號碼）在大家的答案都收完、主持人按下一步之後才產生，由伺服器產生，任何指令都不能帶結果進來。
 
 import { BINGO_LINES, BINGO_MAX } from './bingo.js';
+import { isSongList, SONG_LIMITS } from './song.js';
 
-export const PARTY_KINDS = ['rps', 'number', 'shake', 'bingo'] as const;
+export const PARTY_KINDS = ['rps', 'number', 'shake', 'bingo', 'song'] as const;
 export type PartyKind = (typeof PARTY_KINDS)[number];
 export const isPartyKind = (v: unknown): v is PartyKind => (PARTY_KINDS as readonly unknown[]).includes(v);
-export const PARTY_NAMES: Record<PartyKind, string> = { rps: '全員猜拳大會', number: '終極密碼', shake: '手機抖抖樂', bingo: '賓果連線' };
+export const PARTY_NAMES: Record<PartyKind, string> = { rps: '全員猜拳大會', number: '終極密碼', shake: '手機抖抖樂', bingo: '賓果連線', song: '前奏搶答' };
 /** 分桌比分數，沒有淘汰 */
 export const byTable = (kind: PartyKind): boolean => kind === 'shake';
 
@@ -46,26 +48,30 @@ export interface PartyOptions {
   avg: boolean;
   /** 賓果：連幾條線才算 */
   lines: number;
+  /** 前奏搶答：放哪幾首（舞台電腦上自己的音樂）、用手機搶還是舉手搶、主辦確認過有播放授權 */
+  songs: string[];
+  buzz: boolean;
+  licensed: boolean;
 }
-export const PARTY_DEFAULTS: PartyOptions = { limit: 10, keep: 1, tie: false, range: 0, avg: false, lines: 1 };
+export const PARTY_DEFAULTS: PartyOptions = { limit: 10, keep: 1, tie: false, range: 0, avg: false, lines: 1, songs: [], buzz: true, licensed: false };
 
 /** 控台送來的設定：不認得的一律不收（不默默改成預設）。 */
 export function toPartyOptions(raw: unknown): PartyOptions | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = { ...PARTY_DEFAULTS, ...(raw as Record<string, unknown>) } as Record<string, unknown>;
   const has = (list: readonly number[], v: unknown) => list.includes(v as number);
-  if (!has([...PARTY_LIMITS, ...SHAKE_LIMITS], r.limit) || !has(BINGO_KEEPS, r.keep) || !has(BINGO_LINES, r.lines) || !has(NUMBER_RANGES, r.range) || typeof r.tie !== 'boolean' || typeof r.avg !== 'boolean') return null;
-  return { limit: r.limit as number, keep: r.keep as number, tie: r.tie, range: r.range as number, avg: r.avg, lines: r.lines as number };
+  if (!has([...PARTY_LIMITS, ...SHAKE_LIMITS, ...SONG_LIMITS], r.limit) || !isSongList(r.songs) || typeof r.buzz !== 'boolean' || typeof r.licensed !== 'boolean' || !has(BINGO_KEEPS, r.keep) || !has(BINGO_LINES, r.lines) || !has(NUMBER_RANGES, r.range) || typeof r.tie !== 'boolean' || typeof r.avg !== 'boolean') return null;
+  return { limit: r.limit as number, keep: r.keep as number, tie: r.tie, range: r.range as number, avg: r.avg, lines: r.lines as number, songs: r.songs, buzz: r.buzz, licensed: r.licensed };
 }
 
 /** 自動的號碼範圍：人少時縮小，不會連續好幾輪沒人猜中。 */
 export const autoRange = (people: number): number => (people >= 200 ? 10 : people >= 100 ? 8 : people >= 40 ? 6 : people >= 20 ? 5 : people >= 6 ? 3 : 2);
 /** 這一輪有幾個選項 */
-export const choicesOf = (kind: PartyKind, opts: PartyOptions, people: number): number => (byTable(kind) ? 0 : kind === 'bingo' ? BINGO_MAX : kind === 'rps' ? HANDS.length : opts.range || autoRange(people));
+export const choicesOf = (kind: PartyKind, opts: PartyOptions, people: number): number => (byTable(kind) || kind === 'song' ? 0 : kind === 'bingo' ? BINGO_MAX : kind === 'rps' ? HANDS.length : opts.range || autoRange(people));
 
 /** 大廳 → 預備 → 作答中 → 收答案 → 截止 → 公布 →（下一輪）… → 贏家 → 結束。計時的那幾步自己走，其他都要主持人按。 */
 export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'reveal' | 'final' | 'ended';
-export const PARTY_COMMANDS = ['next', 'cancel', 'close', 'end'] as const;
+export const PARTY_COMMANDS = ['next', 'cancel', 'close', 'end', 'right', 'wrong'] as const;
 export type PartyCommand = (typeof PARTY_COMMANDS)[number];
 
 export interface PartyFlow {
@@ -109,9 +115,9 @@ export const partyDone = (f: Standing, opts: Pick<PartyOptions, 'keep'>): boolea
 
 /** 現在能不能提早結束（這一場就沒有贏家） */
 export const partyCanEnd = (f: Standing & { phase: PartyPhase }, opts: Pick<PartyOptions, 'keep'>): boolean =>
-  // 賓果只要有人連線了就有贏家：不能當作沒有，要收在這裡就先公布
-  ['lobby', 'ready', 'closed'].includes(f.phase) || (f.phase === 'reveal' && !partyDone(f, opts) && !f.won);
-/** 賓果還沒湊滿人數，但已經有人連線：可以就收在這裡，直接公布 */
+  // 賓果有人連線、搶答有人答對就有贏家：不能當作沒有，要收在這裡就先公布
+  (['lobby', 'ready', 'closed'].includes(f.phase) && !f.won) || (f.phase === 'reveal' && !partyDone(f, opts) && !f.won);
+/** 賓果還沒湊滿人數（歌還沒放完），但已經有贏家：可以就收在這裡，直接公布 */
 export const partyCanWrap = (f: Standing & { phase: PartyPhase }, opts: Pick<PartyOptions, 'keep'>): boolean => f.phase === 'reveal' && !!f.won && !partyDone(f, opts);
 
 /** 賓果開了一個號碼。還沒到開號的時候、開過的號碼都不收。 */
@@ -148,7 +154,29 @@ export function applyParty(f: PartyFlow, cmd: PartyCommand, step: number, now: n
     case 'end':
       // 已經有贏家了（只差公布）：不能當作沒有這一場，先公布再結束
       return partyCanEnd(f, opts) || f.phase === 'final' ? bump(f, { phase: 'ended' }) : 'bad_state';
+    default:
+      return 'bad_state';
   }
+}
+
+/**
+ * 前奏搶答的指令。total：一共幾首；who：現在有沒有人搶到、等著判；next：答錯之後，後面還有沒有人搶。
+ * 答錯又沒有下一位時接著放，已經答過的人這一首不能再搶（名單在房間物件裡）。
+ */
+export function applySong(f: PartyFlow, cmd: PartyCommand, step: number, now: number, opts: PartyOptions, at: { total: number; who: boolean; next: boolean; won: number; delay: number }): PartyFlow | 'stale' | 'bad_state' {
+  if (step !== f.step) return 'stale';
+  const last = f.no >= at.total;
+  if (cmd === 'next' && f.phase === 'closed') return at.who ? 'bad_state' : bump(f, { phase: 'reveal' });
+  if (cmd === 'next' && f.phase === 'reveal' && last) return bump(f, { phase: f.won ? 'final' : 'ended' });
+  if (cmd === 'close' && f.phase === 'open') return bump(f, { phase: 'closed' });
+  if (cmd === 'right') return f.phase === 'closed' && at.who ? bump(f, { phase: 'reveal', won: at.won }) : 'bad_state';
+  if (cmd === 'wrong') {
+    if (f.phase !== 'closed') return 'bad_state';
+    if (at.next) return bump(f, { phase: 'closed' });
+    const start = now + at.delay;
+    return bump(f, { phase: 'open', round: f.round + 1, at: start, end: start + opts.limit * 1000 });
+  }
+  return applyParty(f, cmd, step, now, opts);
 }
 
 /** 計時到了自己走的下一步；還沒到是 null。people：這一輪開始時有幾個人（算號碼範圍）。 */
@@ -185,13 +213,14 @@ export const choiceText = (kind: PartyKind, c: number): string => (kind === 'rps
 /** 控台那一顆大按鈕現在是什麼；null 是等計時，按不了。 */
 export function partyMain(f: MainState, opts: PartyOptions, kind: PartyKind): { cmd: PartyCommand; label: string } | null {
   switch (f.phase) {
-    case 'lobby': return { cmd: 'next', label: kind === 'bingo' ? '開第 1 個號碼' : byTable(kind) ? '開始倒數' : '開始第 1 輪' };
+    case 'lobby': return { cmd: 'next', label: kind === 'bingo' ? '開第 1 個號碼' : kind === 'song' ? '放第 1 首' : byTable(kind) ? '開始倒數' : '開始第 1 輪' };
     case 'ready': return { cmd: 'cancel', label: '取消倒數' };
-    case 'open': return { cmd: 'close', label: '提前截止' };
-    case 'closed': return { cmd: 'next', label: byTable(kind) ? '公布名次' : kind === 'rps' ? '系統出拳' : '公布號碼' };
-    case 'reveal': return partyDone(f, opts) ? { cmd: 'next', label: '公布贏家' } : { cmd: 'next', label: kind === 'bingo' ? `開第 ${f.no + 1} 個號碼` : f.void ? '同一批人再來一次' : `開始第 ${f.no + 1} 輪` };
+    case 'open': return { cmd: 'close', label: kind === 'song' ? '停' : '提前截止' };
+    case 'closed': if (kind === 'song') return f.song?.who ? { cmd: 'right', label: '答對' } : { cmd: 'next', label: '公布歌名' }; return { cmd: 'next', label: byTable(kind) ? '公布名次' : kind === 'rps' ? '系統出拳' : '公布號碼' };
+    case 'reveal': if (kind === 'song') return { cmd: 'next', label: f.no < (f.song?.total ?? 0) ? `放第 ${f.no + 1} 首` : f.won ? '公布名次' : '結束這一場' };
+      return partyDone(f, opts) ? { cmd: 'next', label: '公布贏家' } : { cmd: 'next', label: kind === 'bingo' ? `開第 ${f.no + 1} 個號碼` : f.void ? '同一批人再來一次' : `開始第 ${f.no + 1} 輪` };
     case 'final': return { cmd: 'next', label: '結束這一場' };
     default: return null;
   }
 }
-type MainState = Standing & { phase: PartyPhase; no: number; void?: boolean | undefined };
+type MainState = Standing & { phase: PartyPhase; no: number; void?: boolean | undefined; song?: { total: number; who?: unknown } | undefined };

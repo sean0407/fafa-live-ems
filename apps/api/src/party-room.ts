@@ -5,10 +5,23 @@
 import { acceptsPick, COLLECT_MARGIN_MS, GRACE_MS, welcomeName } from '@fafa/core';
 import { byTable } from '@fafa/core/party';
 import { rankTables, shakeCap, type ShakeRow } from '@fafa/core/shake';
+import { BUZZ_WAIT_MS, rankSongs, type Buzz } from '@fafa/core/song';
+import type { OwnSong } from '@fafa/core/music';
 import type { PartyFlow, PartyKind, PartyOptions, PartyPick } from '@fafa/core/party';
 import type { PartyView } from '@fafa/protocol';
 import type { AnswerRow, QuizWindow } from './shard-core.js';
 
+export interface SongPlayer { a: string; n: string; k: string | null; t: string | null }
+/** 前奏搶答：歌單、這一首搶答的順序、答過的人、輪到誰、每個人答對幾首 */
+export interface RoomSong {
+  list: OwnSong[];
+  queue: Buzz[];
+  tried: string[];
+  /** 這一次第一個搶答送到的時間：再等一下就看誰最快 */
+  first?: number;
+  who?: SongPlayer & { ms: number };
+  got: (SongPlayer & { c: number })[];
+}
 export interface RoomParty {
   game: string;
   request: string;
@@ -31,6 +44,7 @@ export interface RoomParty {
   /** 賓果：賓果的人（先賓果的在前）、幾個人只差一個號碼 */
   won?: string[];
   near?: number;
+  song?: RoomSong;
   /** 分桌比分數：截止時算好的各桌成績 */
   rows?: ShakeRow[];
   /** 這一輪有幾片沒收到答案 */
@@ -67,6 +81,21 @@ export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', 
     // 手機到公布名次才有：進行中看大螢幕就好
     if (rows && (who !== 'attendee' || f.phase === 'final' || f.phase === 'ended')) v.rows = rows;
   }
+  const s = rp.song;
+  if (s) {
+    const now = s.list[Math.max(0, f.no - 1)], shown = f.phase === 'reveal';
+    v.won = f.won ?? 0;
+    v.song = { total: s.list.length, buzz: rp.opts.buzz };
+    if (now && f.no > 0 && (shown || who === 'console') && f.phase !== 'final' && f.phase !== 'ended') v.song.title = now.name;
+    if (who === 'attendee') { if (f.phase === 'closed' && s.who) v.song.turn = s.who.a; if (s.tried.length) v.song.out = s.tried; }
+    else {
+      const name = (p: SongPlayer) => (who === 'console' ? p.n : welcomeName(rp.mode === 'off' ? 'masked' : rp.mode ?? 'masked', p.n, p.k));
+      if (who === 'stage' && now) v.song.track = f.phase === 'ready' ? (s.list[f.no] ?? now).id : now.id;
+      if (s.who && (f.phase === 'closed' || shown)) v.song.who = { n: name(s.who), t: s.who.t, ms: s.who.ms };
+      if (who === 'console') v.song.more = Math.max(0, s.queue.length - 1);
+      if (f.phase === 'final') v.rows = rankSongs(s.got).map((p) => [name(p), p.c, p.r]);
+    }
+  }
   if (who === 'attendee') return v;
   if (f.phase === 'open' || f.phase === 'closing' || f.phase === 'closed') {
     v.count = count;
@@ -85,6 +114,7 @@ export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', 
 export function partyWindow(rp: RoomParty | null | undefined): QuizWindow | null {
   const f = rp?.flow;
   if (!rp || !f || (f.phase !== 'open' && f.phase !== 'closing') || f.at === undefined || f.end === undefined) return null;
+  if (rp.kind === 'song') return rp.opts.buzz ? { round: f.round, at: f.at, end: f.end, n: 0, buzz: true } : null;
   return { round: f.round, at: f.at, end: f.end, n: f.n, ...(byTable(rp.kind) ? { shake: true as const } : { edit: true as const }), ...(rp.alive ? { only: rp.alive } : {}) };
 }
 
@@ -117,6 +147,9 @@ export function partyDueAt(f: PartyFlow): number | null {
   if (f.phase === 'closing') return (f.end ?? 0) + GRACE_MS + COLLECT_MARGIN_MS;
   return null;
 }
+/** 前奏搶答有人按了：不用等時間到，過一下就看誰最快 */
+export const partyNextAt = (rp: RoomParty): number | null =>
+  (rp.flow.phase === 'open' && rp.song?.first !== undefined ? rp.song.first + BUZZ_WAIT_MS : partyDueAt(rp.flow));
 /** 手機重新連上時要不要告訴它剛才選了什麼（搖了幾下）：抖抖樂公布名次之後畫面上還有「你搖了幾下」 */
 export const tellsPick = (phase: PartyView['phase']): boolean => ['open', 'closing', 'closed', 'reveal', 'final'].includes(phase);
 export const partyLive = (rp: RoomParty | null | undefined): boolean => !!rp && rp.flow.phase !== 'ended';

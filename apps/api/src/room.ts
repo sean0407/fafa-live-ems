@@ -15,8 +15,9 @@ import { recordError } from './errors.js';
 import { boardOf, clearRank, currentGame, editRest, fixedCount, questionsRev, resizeTeam, type GameQuestion, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
 
 import { bingoJudge, bingoRest } from '@fafa/core/bingo';
-import { applyParty, byTable, callNumber, choicesOf, closeParty, newPartyFlow, partyDone, settleRound, tickParty, type PartyCommand } from '@fafa/core/party';
-import { partyDueAt, partyLive, partyView, partyWindow, shakeRows, takePicks, type PartySeat, type PartyStart, type RoomParty } from './party-room.js';
+import { mergeBuzz, rankSongs, type Buzz } from '@fafa/core/song';
+import { applyParty, applySong, byTable, callNumber, choicesOf, closeParty, newPartyFlow, partyDone, settleRound, tickParty, type PartyCommand } from '@fafa/core/party';
+import { partyDueAt, partyNextAt, partyLive, partyView, partyWindow, shakeRows, takePicks, type PartySeat, type PartyStart, type RoomParty } from './party-room.js';
 import { rankTables, type ShakeRow } from '@fafa/core/shake';
 
 const FANOUT_TIMEOUT_MS = 3_000;
@@ -1368,6 +1369,10 @@ export class EventRoom extends DurableObject<Env> {
       let g: { game: string; status: string; here: number };
       // 分桌比賽：已經報到的人一個桌次都沒有就比不了，先說清楚
       if (byTable(req.kind) && (await this.db<PartySeat[]>('select app.party_tables($1) as v', [eventId])).length === 0) return { ok: false, code: 'party_no_tables' };
+      // 前奏搶答：歌在舞台那台電腦上，缺一首現場就會沒聲音
+      const songs = req.kind === 'song' ? this.songsNow(state) : [];
+      const list = req.kind === 'song' ? req.opts.songs.flatMap((id) => songs.find((s) => s.id === id) ?? []) : [];
+      if (req.kind === 'song' && (list.length === 0 || list.length < req.opts.songs.length)) return { ok: false, code: 'party_songs' };
       // 賓果的卡在開第一個號碼時就定下來：一個人都還沒報到就不開
       if (req.kind === 'bingo' && (await this.db<string[]>('select app.party_here($1, null) as v', [eventId])).length === 0) return { ok: false, code: 'party_nobody' };
       try {
@@ -1379,7 +1384,7 @@ export class EventRoom extends DurableObject<Env> {
         throw e;
       }
       if (g.status !== 'running' || old?.game === g.game) return { ok: false, code: 'party_state' };
-      state.party = { game: g.game, request: req.request, kind: req.kind, opts: req.opts, here: g.here, alive: null, flow: newPartyFlow(state.quizRound ?? 0, choicesOf(req.kind, req.opts, g.here)) };
+      state.party = { game: g.game, request: req.request, kind: req.kind, opts: req.opts, here: g.here, alive: null, flow: newPartyFlow(state.quizRound ?? 0, choicesOf(req.kind, req.opts, g.here)), ...(req.kind === 'song' ? { song: { list, queue: [], tried: [], got: [] } } : {}) };
       state.quizCounts = {};
       state.quizWaiting = null;
       this.collected = null;
@@ -1401,7 +1406,29 @@ export class EventRoom extends DurableObject<Env> {
       const f = rp.flow;
       if (step !== f.step) return { ok: false, error: 'stale', view: view() } as const;
       let next: ReturnType<typeof applyParty>;
-      if (rp.kind === 'bingo' && cmd === 'next' && (f.phase === 'lobby' || (f.phase === 'reveal' && !partyDone(f, rp.opts)))) {
+      if (rp.song) {
+        const s = rp.song, ready = f.phase === 'closed' && !!s.who;
+        const follow = cmd === 'wrong' && ready ? await this.nextBuzz(eventId, { ...rp, song: { ...s, queue: s.queue.slice(1) } }) : null;
+        const got = cmd === 'right' && ready ? [...s.got.filter((p) => p.a !== s.who!.a), { a: s.who!.a, n: s.who!.n, k: s.who!.k, t: s.who!.t, c: (s.got.find((p) => p.a === s.who!.a)?.c ?? 0) + 1 }] : s.got;
+        next = applySong(f, cmd, step, Date.now(), rp.opts, { total: s.list.length, who: ready, next: !!follow?.who, won: got.length, delay: OPEN_DELAY_MS });
+        if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
+        const refused = cmd === 'right'
+          ? await this.roomGate(eventId, epoch, 'with g as materialized (select app.room_gate($1, $2) as e) select app.party_round($1, $3, $4, $5::jsonb, $6::uuid[]) as v from g',
+            [game, f.round, JSON.stringify({ song: s.list[f.no - 1]?.name ?? '', by: s.who!.a }), rankSongs(got).filter((p) => p.r === 1).map((p) => p.a)])
+          : await this.roomGate(eventId, epoch);
+        if (refused) return { ok: false, error: refused, view: view() } as const;
+        s.got = got;
+        if (cmd === 'wrong') {
+          if (s.who) s.tried.push(s.who.a);
+          s.queue = follow?.queue ?? [];
+          if (follow?.who) s.who = follow.who; else delete s.who;
+          if (follow?.mode) rp.mode = follow.mode;
+        }
+        if (next.phase === 'ready' || next.phase === 'final' || next.phase === 'ended') { s.queue = []; s.tried = []; delete s.who; }
+        if (next.phase !== 'closed') delete s.first;
+        if (next.phase === 'open') s.queue = [];
+        state.quizRound = Math.max(state.quizRound ?? 0, next.round);
+      } else if (rp.kind === 'bingo' && cmd === 'next' && (f.phase === 'lobby' || (f.phase === 'reveal' && !partyDone(f, rp.opts)))) {
         // 按下去才抽號碼，抽完先記下來：資料庫沒回應、再按一次時還是同一個號碼
         if (rp.drawn?.round !== f.round + 1) {
           const refused = await this.roomGate(eventId, epoch);
@@ -1474,6 +1501,32 @@ export class EventRoom extends DurableObject<Env> {
     });
   }
 
+  /** 搶答的下一位：還是已報到的人裡反應最快的，連名字一起讀好。 */
+  private async nextBuzz(eventId: string, rp: RoomParty): Promise<{ queue: Buzz[]; who?: NonNullable<NonNullable<RoomParty['song']>['who']>; mode?: string }> {
+    const all = rp.song!.queue;
+    if (all.length === 0) return { queue: [] };
+    const here = new Set(await this.db<string[]>('select app.party_here($1, $2::uuid[]) as v', [eventId, all.map(([a]) => a)]));
+    const queue = all.filter(([a]) => here.has(a)), top = queue[0];
+    if (!top) return { queue };
+    const names = await this.db<{ mode: string; rows: NonNullable<RoomParty['winners']> }>('select app.party_names($1, $2::uuid[]) as v', [eventId, [top[0]]]);
+    const p = names.rows[0];
+    return p ? { queue, who: { a: top[0], n: p.n, k: p.k, t: p.t, ms: top[1] }, mode: names.mode } : { queue: queue.slice(1) };
+  }
+  /** 分片送來搶答的人。第一個送到之後再等一下（BUZZ_WAIT_MS）才看誰最快：比反應時間，不比網路。 */
+  partyBuzz(eventId: string, round: number, list: Buzz[]): Promise<void> {
+    return this.queueQuiz(async () => {
+      const state = await this.load();
+      const rp = state?.eventId === eventId ? state.party : null, s = rp?.song;
+      if (!state || !rp || !s || !rp.opts.buzz || rp.flow.round !== round || !['open', 'closing'].includes(rp.flow.phase)) return;
+      const queue = mergeBuzz(s.queue, list, s.tried);
+      if (queue.length === s.queue.length) return;
+      s.queue = queue;
+      s.first ??= Date.now();
+      await this.ctx.storage.put('state', state);
+      await this.ensureAlarm(partyNextAt(rp) ?? Date.now());
+    });
+  }
+
   /** 計時到了自己前進；由 alarm 呼叫。 */
   private advanceParty(): Promise<void> {
     return this.queueQuiz(async () => {
@@ -1482,6 +1535,25 @@ export class EventRoom extends DurableObject<Env> {
       if (!state || !rp) return;
       if (rp.flow.phase === 'ended') { if (!rp.endSynced) await this.endParty(state, rp); return; }
       const now = Date.now();
+      const s = rp.song;
+      if (s && ((rp.flow.phase === 'open' && s.first !== undefined && now >= partyNextAt(rp)!) || (rp.flow.phase === 'closing' && now >= (partyDueAt(rp.flow) ?? 0)))) {
+        let hit: Awaited<ReturnType<EventRoom['nextBuzz']>>;
+        try { hit = await this.nextBuzz(state.eventId, rp); } catch (e) {
+          this.logQuiz('party_buzz_failed', e);
+          await this.ctx.storage.setAlarm(Date.now() + QUIZ_RETRY_MS);
+          return;
+        }
+        s.queue = hit.queue;
+        delete s.first;
+        if (hit.who) { s.who = hit.who; rp.mode = hit.mode!; }
+        // 按的人都還沒報到：當作沒有人按，繼續放
+        else if (rp.flow.phase === 'open' && now < rp.flow.end!) { await this.ctx.storage.put('state', state); await this.ensureAlarm(rp.flow.end!); return; }
+        rp.flow = closeParty(rp.flow);
+        state.seq += 1;
+        await this.ctx.storage.put('state', state);
+        await this.broadcastParty(state);
+        return;
+      }
       const ticked = tickParty(rp.flow, now, rp.kind, rp.opts, rp.here, OPEN_DELAY_MS);
       if (ticked) {
         if (ticked.phase === 'open') {
@@ -1557,7 +1629,7 @@ export class EventRoom extends DurableObject<Env> {
       state.quizWaiting = waitingFrom(rp.flow.round, got);
       if (state.quizWaiting) this.sendCountsSoon();
     }
-    const due = rp ? partyDueAt(rp.flow) : null;
+    const due = rp ? partyNextAt(rp) : null;
     if (due !== null) await this.ensureAlarm(due);
   }
 
@@ -1833,7 +1905,7 @@ export class EventRoom extends DurableObject<Env> {
       }
     }
     let quizDue = state?.quiz ? flowDueAt(state.quiz.flow) : null;
-    if (state?.party && partyLive(state.party)) quizDue = partyDueAt(state.party.flow) ?? quizDue;
+    if (state?.party && partyLive(state.party)) quizDue = partyNextAt(state.party) ?? quizDue;
     // 剛剛試過還沒成功（分片或資料庫沒回應）：隔一下再試，不要馬上又叫醒自己
     if (quizDue !== null && quizDue <= Date.now()) quizDue = Date.now() + QUIZ_RETRY_MS;
     const pending = await this.ctx.storage.getAlarm();

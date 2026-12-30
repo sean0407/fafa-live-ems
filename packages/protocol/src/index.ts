@@ -65,6 +65,8 @@ export type ClientMessage =
   | { t: 'answer'; q: number; c: number; id: string; ms?: number }
   /** 抖抖樂：這一場到現在總共搖了幾下（每次送總數，漏掉一次也沒關係） */
   | { t: 'shake'; q: number; n: number }
+  /** 前奏搶答：第幾次放、前奏開始後幾毫秒按的 */
+  | { t: 'buzz'; q: number; ms: number }
   /** 校時：手機送出的時間（手機的時鐘，毫秒） */
   | { t: 'time'; c: number };
 
@@ -197,9 +199,28 @@ export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 're
  * 一場團康遊戲現在的樣子。系統出的（sys）、各選項幾個人（dist）公布之後才有，控台也一樣。
  * n 是有幾個選項；left 是還剩幾個人（第一輪有結果之前是 null）；no 是第幾輪；void 是全部淘汰、這一輪不算。
  */
+/** 前奏搶答現在這一首。歌名公布之後才給舞台與手機；控台一直看得到。 */
+export interface PartySong {
+  total: number;
+  /** 用手機搶；false 是舉手或搶麥 */
+  buzz: boolean;
+  title?: string;
+  /** 只給舞台：放哪一個檔 */
+  track?: string;
+  /** 只給控台與舞台：搶到的人、按下去是前奏開始後幾毫秒；公布歌名時是答對的人 */
+  who?: { n: string; t: string | null; ms: number };
+  /** 只給控台：後面還有幾個人搶 */
+  more?: number;
+  /** 房間 → 分片：輪到誰、誰答過這一首。分片換成下面兩個，不會送到手機 */
+  turn?: string;
+  out?: string[];
+  /** 只給手機：輪到你、這一首你答過了 */
+  mine?: boolean;
+  tried?: boolean;
+}
 export interface PartyView {
   game: string;
-  kind: 'rps' | 'number' | 'shake' | 'bingo';
+  kind: 'rps' | 'number' | 'shake' | 'bingo' | 'song';
   step: number;
   phase: PartyPhase;
   round: number;
@@ -232,6 +253,7 @@ export interface PartyView {
   near?: number;
   /** 賓果：這個人的卡（只給他自己的手機） */
   card?: number[];
+  song?: PartySong;
   /** 只給手機：這個人還沒淘汰（最後就是贏家） */
   in?: boolean;
 }
@@ -352,6 +374,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   ) {
     return { t: 'answer', q: o.q as number, c: o.c as number, id: o.id, ...(o.ms === undefined ? {} : { ms: Math.round(o.ms as number) }) };
   }
+  if (o.t === 'buzz' && Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 && Number.isInteger(o.ms) && (o.ms as number) >= 0 && (o.ms as number) <= 100_000) return { t: 'buzz', q: o.q as number, ms: o.ms as number };
   if (o.t === 'shake' && Number.isInteger(o.q) && (o.q as number) >= 0 && (o.q as number) < 1_000_000 && Number.isInteger(o.n) && (o.n as number) >= 0 && (o.n as number) <= 100_000) return { t: 'shake', q: o.q as number, n: o.n as number };
   if (o.t === 'time' && typeof o.c === 'number' && Number.isFinite(o.c)) return { t: 'time', c: o.c };
   return null;

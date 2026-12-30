@@ -16,6 +16,7 @@ import {
 } from './room-rules.js';
 import { SHAKE_EVERY_MS } from '@fafa/core/shake';
 import { bingoCard } from '@fafa/core/bingo';
+import type { Buzz } from '@fafa/core/song';
 import { tellsPick } from './party-room.js';
 import { ShardCore, withTimeout, type AnswerRow } from './shard-core.js';
 import type { PartyView, QuizResult, QuizView } from '@fafa/protocol';
@@ -35,11 +36,16 @@ const CATCH_UP_TRIES = 3;
  * 只接受參加者，而且憑證要指定這一片；把 EventRoom 的廣播轉發給自己這群手機；收答案。
  * 狀態與作答的規則在 shard-core.ts。通過驗證之前不寫入任何東西。
  */
+/** 同時按的搶答合成一次送給房間 */
+const BUZZ_BATCH_MS = 60;
+
 export class RoomShard extends DurableObject<Env> {
   private readonly rates = new Map<WebSocket, RateWindow>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private changeTimer: ReturnType<typeof setTimeout> | null = null;
   private shakeTimer: ReturnType<typeof setTimeout> | null = null;
+  private buzzTimer: ReturnType<typeof setTimeout> | null = null;
+  private buzzes: [round: number, buzz: Buzz][] = [];
   private core: ShardCore | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -185,6 +191,19 @@ export class RoomShard extends DurableObject<Env> {
       this.send(ws, { t: 'time', c: msg.c, s: Date.now() });
       return;
     }
+    if (msg.t === 'buzz') {
+      const round = msg.q, hit = await this.coreFor(eventId, shard).buzz(att.attendeeId!, round, msg.ms).catch(() => null);
+      if (!hit) return;
+      this.buzzes.push([round, hit]);
+      // 同時按的合成一次送；沒送到的話手機一秒後會再送
+      this.buzzTimer ??= setTimeout(() => {
+        this.buzzTimer = null;
+        const all = this.buzzes.splice(0), last = Math.max(...all.map(([r]) => r));
+        const room = this.env.EVENT_ROOM.get(this.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
+        void room.partyBuzz(eventId, last, all.filter(([r]) => r === last).map(([, b]) => b)).catch(() => undefined);
+      }, BUZZ_BATCH_MS);
+      return;
+    }
     if (msg.t === 'shake') {
       const round = msg.q;
       if (await this.coreFor(eventId, shard).shake(att.attendeeId!, round, msg.n).catch(() => false)) {
@@ -227,6 +246,10 @@ export class RoomShard extends DurableObject<Env> {
   private partyFor(v: PartyView, attendeeId: string): PartyView {
     const mine = { ...v, in: this.core?.isIn(attendeeId) ?? true };
     if (v.kind === 'bingo' && mine.in) mine.card = bingoCard(v.game, attendeeId);
+    if (v.song) {
+      const { turn, out, ...song } = v.song;
+      mine.song = { ...song, ...(turn === attendeeId ? { mine: true } : {}), ...(out?.includes(attendeeId) ? { tried: true } : {}) };
+    }
     return mine;
   }
 
@@ -275,6 +298,8 @@ export class RoomShard extends DurableObject<Env> {
     if (this.flushTimer) { clearTimeout(this.flushTimer); this.flushTimer = null; }
     if (this.changeTimer) { clearTimeout(this.changeTimer); this.changeTimer = null; }
     if (this.shakeTimer) { clearTimeout(this.shakeTimer); this.shakeTimer = null; }
+    if (this.buzzTimer) { clearTimeout(this.buzzTimer); this.buzzTimer = null; }
+    this.buzzes = [];
     this.savedQuiz = '';
     this.core = null;
     this.rates.clear();
