@@ -2,6 +2,7 @@
 // e2e/t02-stage-gallery.spec.ts 會開這一頁，量每個畫面有沒有超出畫框、字有沒有被切到，並存截圖。
 // 網址參數：theme（roundtable、newspaper、broadcast、ticket）、state（下面 STATES 的鍵）、primary（主辦主色）、
 // bg=1（有背景圖）、logo=1（square 是正方形的）、marks=1（試用、彩排、離線都標）、sheet=a,b,c（一頁排很多個畫面）、total=18（名單人數，只影響立體場景）。
+import { normalizeStageFont } from '@fafa/core/stage-custom';
 import { LAYOUT_START, type LayoutView, type StageLayout, type ViewLayout } from '@fafa/core/stage-layout';
 import { topName } from '@fafa/ui/stage-rules';
 import '@fafa/ui/base.css';
@@ -273,8 +274,8 @@ function Frame({ state, params }: { state: string; params: URLSearchParams }) {
   const base = publicLook(buildLook('00000000-0000-4000-8000-000000000000', { theme: normalizeTheme(params.get('theme')), primary: params.get('primary'), trial: marks, rehearsal: marks, assets: {} }));
   // solid=1：演立體場景（要真的顯示卡）；seated 只有歡迎牆用
   const solid = params.get('solid') === '1';
-  const look: PublicLook = { ...base, layout: shot.layout ?? {}, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: normalizeShade(params.has('shade') ? Number(params.get('shade')) : null) };
-  const show = solid ? toShow({ view: shot.view, own: state.startsWith('own-') ? { texts: OWN } : shot.layout ? { layout: shot.layout } : null, name: shot.name ?? EVENT, brand: look.primary, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state.endsWith('welcome-qr'), draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
+  const look: PublicLook = { ...base, font: normalizeStageFont(params.get('font')), layout: shot.layout ?? {}, logo: params.get('logo') === '1' ? LOGO : params.get('logo') === 'square' ? SQUARE : null, bg: params.get('bg') === '1' ? BG : params.get('bg') === 'busy' ? BUSY : null, shade: normalizeShade(params.has('shade') ? Number(params.get('shade')) : null) };
+  const show = solid ? toShow({ view: shot.view, own: state.startsWith('own-') ? { texts: OWN } : shot.layout ? { layout: shot.layout } : null, name: shot.name ?? EVENT, brand: look.primary, font: look.font, feed: state === 'welcome-noqr' ? { n: 0, total: 300 } : params.get('total') ? { n: Math.ceil(Number(params.get('total')) * 0.66), total: Number(params.get('total')) } : FEED, recent: state === 'welcome-noqr' ? [] : FEED.recent, qr: state.endsWith('welcome-qr'), draw: (shot.play ? (won ? shot.play.reveal : shot.play.spin) : shot.d) ?? null, intro: shot.i ?? null, photo: scenePhoto(look), display: shot.display ?? DEFAULT_WINNER_DISPLAY, reduced: false }) : null;
   return (
     <StageView show={show} flat={!solid} look={look} name={topName(shot.view, shot.name ?? EVENT, state.startsWith('own-') ? OWN : {}, null, state.endsWith('welcome-qr'))} settled loaded scene={shot.view === 'blackout' ? 'blackout' : shot.view === 'standby' ? 'standby' : shot.view} view={shot.view} offline={marks} seated={state.startsWith('standby') ? 0 : state === 'welcome-noqr' ? 0 : state === 'welcome-qr' ? FEED.n / FEED.total : 0.94} aside={(state === 'welcome-qr') || state.startsWith('quiz-lobby-qr')}>
       {shot.node(look)}

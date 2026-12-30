@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { THEMES, themeFontUrls } from '@fafa/core';
+import { STAGE_FONT_KEYS, STAGE_FONT_URLS, STAGE_FONTS, THEMES, themeFontUrls } from '@fafa/core';
 
 // 字型檔（U129 選 a）：檔案都在、都登記、樣式表宣告正確；參加者手機頁不引用。不需要資料庫。
 
@@ -21,6 +21,17 @@ describe('字型檔', () => {
         expect(css, url).toContain(`url("${url}")`);
       }
     }
+    // 主辦可以選的六種，和挑選時的字樣小檔（AC-CUS-03）
+    for (const k of STAGE_FONT_KEYS) {
+      for (const url of [STAGE_FONT_URLS[k], `/fonts/fafa-sample-${k}-1.woff2`]) {
+        all.add(url);
+        expect(assets, url).toContain(url.replace('/fonts/', ''));
+        expect(css, url).toContain(`url("${url}")`);
+      }
+      expect(css).toContain(`[data-font="${k}"][data-fonts="web"] { --f-head: "${STAGE_FONTS[k].family}"`);
+      // 選了字體，舞台只下載那一個中文字型
+      for (const theme of THEMES) expect(themeFontUrls(theme, 'box', k).filter((u) => statSync(new URL(`apps/api/public${u}`, root)).size > 100_000)).toEqual([STAGE_FONT_URLS[k]]);
+    }
     // 樣式表裡宣告的字型檔就是這幾個，每一個都是 swap（字型沒到之前先用系統字型）
     const faces = css.match(/@font-face\s*{[^}]*}/g) ?? [];
     expect(faces).toHaveLength(all.size);
@@ -36,6 +47,8 @@ describe('字型檔', () => {
     const size = (f: string) => statSync(new URL(f, dir)).size;
     expect(size('fafa-serif-900.woff2')).toBeLessThan(1.3 * 1024 * 1024);
     expect(size('fafa-sans-900.woff2')).toBeLessThan(1.0 * 1024 * 1024);
+    for (const f of ['fafa-round-400.woff2', 'fafa-kai-700.woff2', 'fafa-hand-400.woff2', 'fafa-poster-400.woff2']) expect(size(f), f).toBeLessThan(1.8 * 1024 * 1024);
+    for (const k of STAGE_FONT_KEYS) expect(size(`fafa-sample-${k}-1.woff2`), k).toBeLessThan(4 * 1024);
     expect(size('fafa-condensed-600.woff2')).toBeLessThan(20 * 1024);
     expect(size('fafa-site-900-5.woff2')).toBeLessThan(90 * 1024);
     expect(size('fafa-site-serif-900-1.woff2')).toBeLessThan(120 * 1024);
@@ -44,6 +57,16 @@ describe('字型檔', () => {
 
   it('字型檔的內容沒有被同名換掉：控台與舞台存過的字型不會更新，要換內容就換檔名（並更新這裡的指紋）', () => {
     const KNOWN: Record<string, string> = {
+      'fafa-hand-400.woff2': '78331cd0229a2fd6',
+      'fafa-kai-700.woff2': '9c1630248815d7e3',
+      'fafa-poster-400.woff2': '2ccb0801125612ab',
+      'fafa-round-400.woff2': 'd1ff8102bb12ae69',
+      'fafa-sample-hand-1.woff2': 'fdf8f644dc70c343',
+      'fafa-sample-kai-1.woff2': 'ea3bdea1607c46c0',
+      'fafa-sample-poster-1.woff2': '05f5690509ff150c',
+      'fafa-sample-round-1.woff2': '1e8a55dcc5a9edff',
+      'fafa-sample-sans-1.woff2': '80afe662259730f7',
+      'fafa-sample-serif-1.woff2': '4b551180b596e10b',
       'fafa-condensed-600.woff2': 'bc51df5a56e9e222',
       'fafa-sans-900.woff2': '3abda3c6c772c3a1',
       'fafa-serif-900.woff2': '5ba51ea73f37c32a',

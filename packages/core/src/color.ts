@@ -1,6 +1,6 @@
 import { normalizeClaimNote, normalizeDrawRules } from './rules.js';
 import { normalizeWinnerDisplay, type WinnerDisplay } from './winner.js';
-import { readStageTexts, type StageTexts } from './stage-custom.js';
+import { normalizeStageFont, type StageFont, readStageTexts, type StageTexts } from './stage-custom.js';
 import { readStageLayout, type StageLayout } from './stage-layout.js';
 // 主視覺的顏色：不管主辦選什麼主色，上面的文字自動用黑或白，並保證看得清楚（AC-PLT-09）。
 
@@ -103,6 +103,8 @@ export interface Look {
   winner: WinnerDisplay;
   /** 主辦自己改的大螢幕標題（AC-CUS-01）；沒寫的那幾項用預設 */
   texts: StageTexts;
+  /** 主辦選的大字字體（AC-CUS-03）；null 照主題 */
+  font: StageFont | null;
   /** 主辦自己排的位置（AC-CUS-06）；沒有的畫面照主題排 */
   layout: StageLayout;
 }
@@ -148,7 +150,7 @@ export function publicLook(look: Look): PublicLook {
 export const SHADE_DEFAULT = 60;
 export const normalizeShade = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : SHADE_DEFAULT);
 
-export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown } | null | undefined): Look {
+export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown; font?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
   const url = (kind: AssetKind | `bg_${BgView}`) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
   const theme = normalizeTheme(raw?.theme);
@@ -159,7 +161,7 @@ export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把
   const small = theme === 'blank' ? null : url('bg_small');
   const bgs: ViewBackgrounds = {};
   for (const v of BG_VIEWS) { const u = url(`bg_${v}`); if (u) bgs[v] = u; }
-  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: small, bgs, shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null, texts: readStageTexts(raw?.texts), layout: readStageLayout(raw?.layout) };
+  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: small, bgs, shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null, texts: readStageTexts(raw?.texts), layout: readStageLayout(raw?.layout), font: normalizeStageFont(raw?.font) };
 }
 
 /** 這台電腦演不動（或關掉）立體場景時的平面版：主辦沒自己選主色的，換回平面版原本的預設主色，字才夠清楚。 */

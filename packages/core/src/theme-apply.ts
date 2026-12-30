@@ -1,4 +1,5 @@
 import { normalizeTheme, type SceneKind, type Theme } from './color.js';
+import type { StageFont } from './stage-custom.js';
 import { themeMark, themeVars, type ThemeMode } from './theme.js';
 
 // 把主題套到整個頁面，以及字型檔的規則（U129 選 a）。
@@ -16,12 +17,18 @@ export const THEME_FONTS: Record<Theme, { cjk: string; stageOnly?: true; small: 
   ticket: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: ['/fonts/fafa-slab-800.woff2'] },
   blank: { cjk: '/fonts/fafa-sans-900.woff2', stageOnly: true, small: ['/fonts/fafa-condensed-600.woff2'] },
 };
+/** 主辦選的字體用哪個檔。選了就用它代替主題自己的中文字型 */
+export const STAGE_FONT_URLS: Record<StageFont, string> = {
+  sans: '/fonts/fafa-sans-900.woff2', serif: '/fonts/fafa-serif-900.woff2', round: '/fonts/fafa-round-400.woff2',
+  kai: '/fonts/fafa-kai-700.woff2', hand: '/fonts/fafa-hand-400.woff2', poster: '/fonts/fafa-poster-400.woff2',
+};
 /**
  * 這個主題會用到的字型檔（給離線資料先存起來；存著不等於會下載到畫面上）。
  * scene：大螢幕用的立體場景。摸彩箱的大字和官網一樣是宋體；電腦演不動、退回平面版時用的是黑體，所以兩個都存。
  */
-export function themeFontUrls(theme: unknown, scene: SceneKind | null = null): string[] {
+export function themeFontUrls(theme: unknown, scene: SceneKind | null = null, font: StageFont | null = null): string[] {
   const f = THEME_FONTS[normalizeTheme(theme)];
+  if (font) return [STAGE_FONT_URLS[font], ...f.small];
   return [...(scene === 'box' ? [THEME_FONTS.newspaper.cjk] : []), f.cjk, ...f.small];
 }
 

@@ -15,10 +15,11 @@ const TOSS_MS = 1500;
 export async function start(setup: StageSetup): Promise<StageShow> {
   const { host } = setup;
   let show = setup.show;
-  await document.fonts.load(`900 40px ${FONT}`, WORDS.join('') + STUB).catch(() => undefined);
+  const face = show.font ?? FONT;
+  await document.fonts.load(`900 40px ${face}`, WORDS.join('') + STUB).catch(() => undefined);
   if (setup.gone()) throw new Error('gone');
   const words = (i: number) => ({ name: WORDS[i % WORDS.length]!, no: STUB });
-  const build = () => new Pile(host, setup, { count: COUNT, label: words, desk: null, name: FONT, no: FONT, width: (w) => w * 0.098, slow: () => setup.fail(true) });
+  const build = () => new Pile(host, setup, { count: COUNT, label: words, desk: null, name: face, no: face, width: (w) => w * 0.098, slow: () => setup.fail(true) });
   let pile = build(), wide = host.clientWidth;
   const paper = new Paper(setup.paper, setup);
   let phase = '';

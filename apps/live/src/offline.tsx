@@ -86,7 +86,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
     try {
       const pack = await livePost<OfflinePack>(eventId, 'offline/pack', {}, getToken.current());
       // 這場活動主題的字型順便存到這台電腦。不等它：存不了或很慢都不影響離線就緒（離線時改用系統字型）
-      void saveFonts(pack.look.theme, pack.look.scene);
+      void saveFonts(pack.look.theme, pack.look.scene, pack.look.font ?? null);
       // 音樂比較大：名單與圖片先存好能用，音樂存完再記上
       const tunes = saveMusic().catch(() => false);
       const [media, keep] = await Promise.all([saveMedia(mediaUrls(pack)), keepForever()]);

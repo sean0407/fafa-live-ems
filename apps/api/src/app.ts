@@ -21,7 +21,7 @@ import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
 import type { AssetKind, EventSummary, RosterRow, RulePrize } from '@fafa/core';
-import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, parseStageLayout, parseStageTexts, normalizeDrawRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeStageFont, parseStageLayout, parseStageTexts, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
 import { DEMO_PICTURES } from './demo-pictures.js';
@@ -2257,7 +2257,7 @@ async function lookOf(q: Query, eventId: string) {
 orgScoped.put('/events/:id/look', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown };
+  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown; font?: unknown };
   const setTheme = body.theme !== undefined;
   const setFlat = body.flat !== undefined;
   if (setFlat && typeof body.flat !== 'boolean') return err(RULE_ERRORS.bad_scene![0], 400, 'bad_scene');
@@ -2275,7 +2275,11 @@ orgScoped.put('/events/:id/look', async (c) => {
   const setLayout = body.layout !== undefined;
   const layout = setLayout ? parseStageLayout(body.layout) : undefined;
   if (setLayout && !layout) return err(RULE_ERRORS.bad_stage_layout![0], 400, 'bad_stage_layout');
-  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setShade && !setWinner && !setRules && !setClaim && !setTexts && !setLayout);
+  // 大字的字體：null 是照主題
+  const setFont = body.font !== undefined;
+  const font = normalizeStageFont(body.font);
+  if (setFont && body.font !== null && !font) return err(RULE_ERRORS.bad_stage_font![0], 400, 'bad_stage_font');
+  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setShade && !setWinner && !setRules && !setClaim && !setTexts && !setLayout && !setFont);
   // 抽獎規則：null 或空白表示改回自動產生
   const rules = setRules ? normalizeDrawRules(body.rules) : null;
   if (setRules && rules === undefined) return err(RULE_ERRORS.bad_draw_rules![0], 400, 'bad_draw_rules');
@@ -2299,6 +2303,7 @@ orgScoped.put('/events/:id/look', async (c) => {
     if (setClaim) await q('select app.set_claim_note($1, $2)', [id, claim]);
     if (setTexts) await q('select app.set_stage_texts($1, $2::jsonb)', [id, JSON.stringify(texts)]);
     if (setLayout) await q('select app.set_stage_layout($1, $2::jsonb)', [id, JSON.stringify(layout)]);
+    if (setFont) await q('select app.set_stage_font($1, $2)', [id, font]);
     return lookOf(q, id);
   });
   // 舞台可能正顯示著得獎者：照新的設定重送（送不到的話，舞台下次連上時房間會重新問）

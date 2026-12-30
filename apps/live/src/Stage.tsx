@@ -318,7 +318,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const texts = look.texts ?? {}, layout = look.layout ?? {};
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
-  const show = look.scene && solid.on ? toShow({ view: covered || clipOn ? 'rest' : view, own: holding || cut ? null : look, name: holding ? HOLD.title : name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, intro: now.intro ? { ...now.intro, photo: now.photo ?? null } : null, photo: scenePhoto(look), display: normalizeWinnerDisplay(look.winner), reduced }) : null;
+  const show = look.scene && solid.on ? toShow({ view: covered || clipOn ? 'rest' : view, own: holding || cut ? null : look, name: holding ? HOLD.title : name, brand: look.primary, font: look.font, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, intro: now.intro ? { ...now.intro, photo: now.photo ?? null } : null, photo: scenePhoto(look), display: normalizeWinnerDisplay(look.winner), reduced }) : null;
   return (
     <div className="stage">
       {outdated && <MustUpdate />}

@@ -26,6 +26,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 
   bad_draw_rules: [`抽獎規則最多 ${DRAW_RULES_MAX_LINES} 行、${DRAW_RULES_MAX_CHARS} 個字，請刪短一點。`, 400],
   bad_scene: ['立體場景只能選「開」或「關」，請重新整理後再選一次。', 400],
   bad_shade: ['遮罩濃度要在 0 到 100 之間，請重新整理後再拉一次。', 400],
+  bad_stage_font: ['沒有這種字體，請重新整理頁面後再選一次。', 400],
   bad_stage_texts: ['大螢幕的文字太長，或有不能用的字元，請刪短一點再存一次。', 400],
   bad_stage_layout: ['大螢幕的位置設定不對，請重新整理後再排一次。', 400],
   bad_claim_note: [`領獎說明只能寫一行、最多 ${CLAIM_NOTE_MAX} 個字，請刪短一點。`, 400],

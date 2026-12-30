@@ -329,3 +329,11 @@ button.google svg { flex: none; }
 [data-mode] .adm button.arrow { min-width: 48px; padding-inline: 0; }
 /* 編輯時不演進場動畫：字一直在，才拖得準 */
 .look-preview [data-edit-place] .free-item, .look-preview [data-edit-place] .free-item * { animation: none !important; }
+
+/* 挑大螢幕的字體：每一格是名稱加字樣 */
+.font-picker { border: 0; padding: 0; margin: 0; min-width: 0; }
+.font-picker legend { padding: 0; font-weight: 700; margin-bottom: 8px; }
+.font-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.font-option { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; min-height: 64px; cursor: pointer; }
+.font-option:has(:checked) { outline: 2px solid var(--primary); outline-offset: -1px; }
+.font-sample { grid-column: 1 / -1; font-size: 24px; font-weight: 900; line-height: 1.2; white-space: nowrap; }

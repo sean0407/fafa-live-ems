@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CHEER_COUNT, normalizeStageText, STAGE_TEXT_KEYS, STAGE_TEXTS, type Look, type StageTextKey, type StageTexts } from '@fafa/core';
+import { CHEER_COUNT, normalizeStageText, STAGE_FONT_KEYS, STAGE_FONTS, type StageFont, STAGE_TEXT_KEYS, STAGE_TEXTS, type Look, type StageTextKey, type StageTexts } from '@fafa/core';
 import { api } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
@@ -55,5 +55,34 @@ export function StageTextsEditor({ eventId, eventName, look, readOnly, onChanged
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
+  );
+}
+
+/** 大字的字體（AC-CUS-03）：點了就存，預覽當場換。字樣是只有幾個字的小檔，選了才下載整套。 */
+export function StageFontPicker({ eventId, look, readOnly, onChanged }: { eventId: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void }) {
+  const { error, busy, run } = useAsync();
+  /** 點了先換過去，存不進去再跳回原本的 */
+  const [want, setWant] = useState<StageFont | null | undefined>(undefined);
+  const on = want === undefined ? look.font : want;
+  const pick = (font: StageFont | null) => {
+    setWant(font);
+    void run(async () => {
+      onChanged((await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ font }) })).look);
+    }).finally(() => setWant(undefined));
+  };
+  return (
+    <fieldset className="font-picker" disabled={busy || readOnly} data-testid="font-picker">
+      <legend>大字的字體</legend>
+      <div className="font-options">
+        {[null, ...STAGE_FONT_KEYS].map((k) => (
+          <label key={k ?? 'theme'} className="font-option">
+            <input type="radio" name={`font-${eventId}`} checked={on === k} onChange={() => pick(k)} data-testid={`font-${k ?? 'theme'}`} />
+            <span className="font-name">{k ? STAGE_FONTS[k].label : '照主題'}</span>
+            {k && <span className="font-sample" aria-hidden="true" style={{ fontFamily: `"FaFa Sample ${k}"` }}>年終尾牙</span>}
+          </label>
+        ))}
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+    </fieldset>
   );
 }

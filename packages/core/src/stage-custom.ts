@@ -48,3 +48,19 @@ export function readStageTexts(raw: unknown): StageTexts {
 /** 恭喜句拆成幾段：null 的位置放人數。沒寫 {人數} 就只有一段文字 */
 export const cheerParts = (text: string | undefined): (string | null)[] =>
   (text ?? STAGE_TEXTS.cheer.was).split(CHEER_COUNT).flatMap((s, i) => (i ? [null, s] : [s])).filter((s) => s !== '');
+
+/** 大螢幕大字可以選的字體（AC-CUS-03）；沒選就照主題。檔案在 theme-apply.ts 的 STAGE_FONT_URLS */
+export const STAGE_FONTS = {
+  sans: { label: '黑體', family: 'FaFa Sans' },
+  serif: { label: '明體', family: 'FaFa Serif' },
+  round: { label: '圓體', family: 'FaFa Round' },
+  kai: { label: '楷體', family: 'FaFa Kai' },
+  hand: { label: '手寫', family: 'FaFa Hand' },
+  poster: { label: '粗標題', family: 'FaFa Poster' },
+} as const;
+export type StageFont = keyof typeof STAGE_FONTS;
+export const STAGE_FONT_KEYS = Object.keys(STAGE_FONTS) as StageFont[];
+/** 認不得的當成沒選 */
+export const normalizeStageFont = (v: unknown): StageFont | null => STAGE_FONT_KEYS.find((k) => k === v) ?? null;
+/** 給畫布用的字體清單：字型沒有的字由系統的黑體補 */
+export const stageFontStack = (font: StageFont | null): string | null => (font ? `"${STAGE_FONTS[font].family}", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif` : null);

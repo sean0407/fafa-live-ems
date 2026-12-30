@@ -18,7 +18,7 @@ import { StageIntro } from '@fafa/ui/stage-intro';
 import { usePlaces } from './StagePlaces';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { useBrightSpots } from './photo-light';
-import { StageTextsEditor } from './StageTexts';
+import { StageFontPicker, StageTextsEditor } from './StageTexts';
 import hallThumb from './stage-style/hall.webp';
 import boxThumb from './stage-style/box.webp';
 import wallThumb from './stage-style/wall.webp';
@@ -108,7 +108,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
     const c = lookColors(primary, t, sceneOf(t));
     return { ...themeMark(t), 'data-fonts': fonts, style: { ...showVars(t, c.primary), ...(sceneOf(t) ? { '--pop': popColor(t, c.primary) } : {}), '--primary': c.primary, '--primary-text': c.onPrimary } as CSSProperties };
   };
-  const fonts = claimWebFont(theme, kind) ? 'web' : 'system';
+  const fonts = look.font || claimWebFont(theme, kind) ? 'web' : 'system';
 
   /** 背景圖上的遮罩：拉的時候預覽跟著變，放開就存 */
   const [shade, setShade] = useState(look.shade);
@@ -203,7 +203,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const person = INTRO_PEOPLE[places.intro];
   // 大預覽演的和舞台是同一個場景；只在看這一頁時才演
   const show = kind && active ? toShow({
-    view, own: { texts, layout: placed ? { [view]: placed } : {} }, name: eventName, brand: shown.primary, feed: SAMPLE_FEED, recent: feed.recent, qr: view === 'welcome' && showsQr(qr), intro: view === 'intro' ? { id: places.intro, ...person } : null,
+    view, own: { texts, layout: placed ? { [view]: placed } : {} }, name: eventName, brand: shown.primary, font: look.font, feed: SAMPLE_FEED, recent: feed.recent, qr: view === 'welcome' && showsQr(qr), intro: view === 'intro' ? { id: places.intro, ...person } : null,
     draw: view === 'draw' ? sample : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
   }) : null;
   const canvas = kind && show ? <StageScene kind={kind} show={show} onLive={setPainted} /> : null;
@@ -241,7 +241,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       <div className="studio" data-single={readOnly && part === 'main' ? '' : undefined}>
         {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
         <div className="look-preview" data-testid="look-preview" {...themeMark(theme)} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
-          <div className="stage-frame" data-testid="preview-stage" ref={frameAt} data-edit-place={editing && places.edit ? '' : undefined} {...(editing ? places.stage : {})} data-view={view} data-bg={onPhoto({ theme, bg }) ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
+          <div className="stage-frame" data-testid="preview-stage" data-font={look.font ?? undefined} ref={frameAt} data-edit-place={editing && places.edit ? '' : undefined} {...(editing ? places.stage : {})} data-view={view} data-bg={onPhoto({ theme, bg }) ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
             style={{ ...frame(theme, fonts).style, ...photoStyle({ theme, primary: shown.primary, bg, shade }, kind !== null) }}>
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
@@ -373,7 +373,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       )}
 
       </div>
-      <div hidden={part !== 'texts'}><StageTextsEditor eventId={eventId} eventName={eventName} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setTexts} onSpot={setSpot} /></div>
+      <div className="stack" hidden={part !== 'texts'}><StageFontPicker eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} /><StageTextsEditor eventId={eventId} eventName={eventName} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setTexts} onSpot={setSpot} /></div>
       <div hidden={!editing}>{places.panel}</div>
       <div hidden={part !== 'winner'}><WinnerDisplayEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setWinner} /></div>
       <div className="stack" hidden={part !== 'rules'}>

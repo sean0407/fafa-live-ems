@@ -27,7 +27,7 @@ export function readRememberedLook(eventId: string, raw: string | null): { name:
     // 存下來的東西不直接信任：顏色與圖片網址重新檢查一次
     const hash = (url: unknown) => (typeof url === 'string' ? /-([0-9a-f]{16})$/.exec(url)?.[1] : undefined);
     const look = publicLook(buildLook(eventId, {
-      theme: v.look.theme, flat: v.look.scene === null, shade: v.look.shade, primary: v.look.custom === false ? null : v.look.primary, trial: v.look.trial, rehearsal: v.look.rehearsal, winner: v.look.winner, rules: v.look.rules, claim: v.look.claim, texts: v.look.texts, layout: v.look.layout,
+      theme: v.look.theme, flat: v.look.scene === null, shade: v.look.shade, primary: v.look.custom === false ? null : v.look.primary, trial: v.look.trial, rehearsal: v.look.rehearsal, winner: v.look.winner, rules: v.look.rules, claim: v.look.claim, texts: v.look.texts, layout: v.look.layout, font: v.look.font,
       assets: { logo: hash(v.look.logo), bg: hash(v.look.bg), bg_small: hash(v.look.bgSmall), seatmap: hash(v.look.seatmap ?? null), ...Object.fromEntries(BG_VIEWS.map((k) => [`bg_${k}`, hash((v.look?.bgs as Record<string, unknown> | undefined)?.[k])])) },
     }));
     return { name: v.name.slice(0, 100), look };
@@ -113,6 +113,6 @@ export function lookStyle(look: PublicLook, withBackground: boolean, view = ''):
  * 畫框上標示用哪個主題、字型用主題自己的還是系統的。
  * 舞台一次只有一個主題，瀏覽器只會抓用到的那個字型檔；還沒向伺服器確認主題之前先用系統字型。
  */
-export function themeAttrs(look: PublicLook, settled: boolean): { 'data-theme': string; 'data-blank'?: ''; 'data-fonts': 'web' | 'system' } {
-  return { ...themeMark(look.theme), 'data-fonts': settled ? 'web' : 'system' };
+export function themeAttrs(look: PublicLook, settled: boolean): { 'data-theme': string; 'data-blank'?: ''; 'data-font'?: string; 'data-fonts': 'web' | 'system' } {
+  return { ...themeMark(look.theme), ...(look.font ? { 'data-font': look.font } : {}), 'data-fonts': settled ? 'web' : 'system' };
 }

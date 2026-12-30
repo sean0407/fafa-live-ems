@@ -453,6 +453,8 @@
 .quiz-key .qshape { width: 1em; height: 1em; }
 .quiz-opt .qopt-text { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 1.8cqw .15em; font-family: var(--f-head); font-weight: 900; font-size: 3.6cqw; line-height: 1.15; letter-spacing: .03em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .quiz-opt[data-long] .qopt-text { font-size: 2.5cqw; -webkit-line-clamp: 2; }
+/* 收掉的那一行，上緣會從底下的留白露出來：裁掉 */
+.quiz-opt[data-long] .qopt-text { clip-path: inset(0 0 .12em); }
 .quiz-opt[data-long="2"] .qopt-text, .quiz-opt[data-long][data-state] .qopt-text { font-size: 2.2cqw; -webkit-line-clamp: 3; }
 .quiz-dist { flex: none; align-self: center; display: grid; justify-items: end; padding-right: 1.4cqw; font-family: var(--f-num); font-size: 2.2cqw; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .quiz-dist small { font-size: .8em; }

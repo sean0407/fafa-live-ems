@@ -3,7 +3,7 @@ import type { DrawView, StageIntro } from '@fafa/protocol';
 import type { SceneKind } from '@fafa/core/color';
 import { maskName, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
 import type { Show, ShowDraw, StageSetup, StageShow } from '@fafa/scenes/show';
-import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
+import { STAGE_TEXTS, stageFontStack, type StageFont, type StageTexts } from '@fafa/core/stage-custom';
 import type { StageLayout } from '@fafa/core/stage-layout';
 import { useReducedMotion } from './motion';
 import { denseIntro } from './StageIntro';
@@ -25,7 +25,7 @@ export function showDraw(draw: DrawView, display: WinnerDisplay, reduced: boolea
 }
 
 /** 舞台（或後台預覽）現在的樣子整理給場景用。畫面名稱照舞台的；問答、圖片、全黑時場景休息。 */
-export function toShow({ view, name, brand, feed, recent, qr, draw, intro = null, photo, display, reduced, own }: { /** 主辦自己改的標題與位置；救場與斷線的待機給 null */ own: { texts?: StageTexts; layout?: StageLayout } | null;
+export function toShow({ view, name, brand, feed, recent, qr, draw, intro = null, photo, display, reduced, own, font = null }: { /** 主辦選的字體 */ font?: StageFont | null; /** 主辦自己改的標題與位置；救場與斷線的待機給 null */ own: { texts?: StageTexts; layout?: StageLayout } | null;
   view: string; name: string; brand: string; feed: { n: number; total: number } | null; recent: readonly string[]; qr: boolean;
   draw: DrawView | null; /** 正在出場的那一頁；photo 是真的顯示得出來的照片 */ intro?: StageIntro | null; /** 主辦的背景圖（core 的 scenePhoto） */ photo: Show['photo']; display: WinnerDisplay; reduced: boolean;
 }): Show {
@@ -33,7 +33,7 @@ export function toShow({ view, name, brand, feed, recent, qr, draw, intro = null
   // 自己排位置時，字照排的位置放在網頁上，場景（LED 牆）不再畫一次
   const placed = !!own?.layout?.[view as 'standby'];
   const at = view === 'rules' || view === 'winners' ? 'board' : view === 'standby' || view === 'welcome' || view === 'draw' || (view === 'intro' && intro) ? view as Show['view'] : 'rest';
-  return { view: at, bare: placed, title: placed ? '' : (at === 'standby' && texts.title) || name || '發發互動', hello: texts.welcome ?? STAGE_TEXTS.welcome.was, n: feed?.n ?? 0, total: feed?.total ?? 0, recent, qr, brand, photo, draw: at === 'draw' && draw ? showDraw(draw, display, reduced) : null, intro: at === 'intro' && intro ? { id: intro.id, kind: intro.kind, big: placed || intro.photo || denseIntro(intro) ? null : intro.name } : null };
+  return { view: at, bare: placed, title: placed ? '' : (at === 'standby' && texts.title) || name || '發發互動', hello: texts.welcome ?? STAGE_TEXTS.welcome.was, n: feed?.n ?? 0, total: feed?.total ?? 0, recent, qr, brand, font: stageFontStack(font), photo, draw: at === 'draw' && draw ? showDraw(draw, display, reduced) : null, intro: at === 'intro' && intro ? { id: intro.id, kind: intro.kind, big: placed || intro.photo || denseIntro(intro) ? null : intro.name } : null };
 }
 
 /** 開了省流量模式：場景要多抓約 200 KB 的程式，不抓 */
@@ -86,7 +86,7 @@ export function StageScene({ kind, show, light = false, onLive, onGone }: { kind
     const near = light ? new IntersectionObserver(([e]) => { const away = !e?.isIntersecting; if (setup.away === away) return; setup.away = away; if (!away) { made?.set(latest.current); made?.size(); } }) : null;
     near?.observe(el);
     return () => { sized.disconnect(); near?.disconnect(); drop(); };
-  }, [kind, round, still, light]);
+  }, [kind, round, still, light, show.font]);
   // 內容變了才告訴場景（畫框重畫不算）
   const key = JSON.stringify(show);
   useEffect(() => { running.current?.set(latest.current); }, [key]);

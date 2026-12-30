@@ -14,6 +14,11 @@
 | `fafa-site-serif-900-1.woff2` | Noto Serif TC（由 `fafa-serif-900.woff2` 再裁） | 900 | 「摸彩箱」風格：只有官網標題與動畫用到的字（`apps/api/src/site/font-chars.ts`）與英數標點 | 105 KB | SIL OFL 1.1（`OFL-NotoTC.txt`） | 同上，`pyftsubset` 裁出 |
 | `fafa-condensed-600.woff2` | Oswald | 600 | 英數與常用標點 | 8 KB | SIL OFL 1.1（`OFL-Oswald.txt`） | github.com/google/fonts `ofl/oswald` |
 | `fafa-slab-800.woff2` | Roboto Slab | 800 | 英數與常用標點 | 14 KB | Apache 2.0（`LICENSE-RobotoSlab-Apache-2.0.txt`） | github.com/google/fonts `apache/robotoslab` |
+| `fafa-round-400.woff2` | Huninn 粉圓 | 400 | 主辦可選的字體；同 `fafa-sans-900` 的字表（字型沒有的字由系統黑體補） | 1.08 MB | SIL OFL 1.1（`OFL-Huninn.txt`） | github.com/google/fonts `ofl/huninn` |
+| `fafa-kai-700.woff2` | LXGW WenKai TC 霞鶩文楷 | 700 | 主辦可選的字體；同 `fafa-sans-900` 的字表（字型沒有的字由系統黑體補） | 1.67 MB | SIL OFL 1.1（`OFL-LXGWWenKaiTC.txt`） | github.com/google/fonts `ofl/lxgwwenkaitc` |
+| `fafa-hand-400.woff2` | Iansui 芫荽 | 400 | 主辦可選的字體；同 `fafa-sans-900` 的字表（字型沒有的字由系統黑體補） | 1.47 MB | SIL OFL 1.1（`OFL-Iansui.txt`） | github.com/google/fonts `ofl/iansui` |
+| `fafa-poster-400.woff2` | WDXL Lubrifont TC 滑油字 | 400 | 主辦可選的字體；同 `fafa-sans-900` 的字表（字型沒有的字由系統黑體補） | 1.15 MB | SIL OFL 1.1（`OFL-WDXLLubrifontTC.txt`） | github.com/google/fonts `ofl/wdxllubrifonttc` |
+| `fafa-sample-sans-1.woff2`、`fafa-sample-serif-1.woff2`、`fafa-sample-round-1.woff2`、`fafa-sample-kai-1.woff2`、`fafa-sample-hand-1.woff2`、`fafa-sample-poster-1.woff2` | 由上面六個再裁 | — | 只有「年終尾牙 88」，後台挑字體時的字樣 | 各約 2 KB | 同來源字型 | 同上 |
 
 - 做法：可變字型取單一粗細，再用 fonttools 只留上面的字，存成 woff2。字表以外的字（少見的姓名用字）由系統字型補上，字形會略不同但不會缺字。
 - 檔名改過（OFL 規定改動後的字型不能沿用保留名稱），授權檔與字型放在一起。

@@ -17,12 +17,13 @@ const LONG = 7;
 export async function start(setup: StageSetup): Promise<StageShow> {
   const { host, frame } = setup;
   let show = setup.show;
-  await document.fonts.load(`900 80px ${FONT}`, `${show.hello}已報到共位0123456789`).catch(() => undefined);
+  const face = show.font ?? FONT;
+  await document.fonts.load(`900 80px ${face}`, `${show.hello}已報到共位0123456789`).catch(() => undefined);
   if (setup.gone()) throw new Error('gone');
   const el = canvas(host);
   let hall: Hall;
   try {
-    hall = new Hall(el, { max: MAX, font: FONT, brand: show.brand, screen: (11.1 * PANEL.h) / PANEL.w, ratio: sharp(setup, host.clientWidth, 1.5) });
+    hall = new Hall(el, { max: MAX, font: face, brand: show.brand, screen: (11.1 * PANEL.h) / PANEL.w, ratio: sharp(setup, host.clientWidth, 1.5) });
     if (setup.light) hall.r.shadowMap.autoUpdate = false;
   } catch (e) { el.remove(); throw e; }
   const paper = new Paper(setup.paper, setup);

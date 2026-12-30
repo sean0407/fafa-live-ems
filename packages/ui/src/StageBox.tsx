@@ -7,7 +7,7 @@ import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
 import { StageHall } from './StageHall';
 
 /** 預覽要用到的那幾項外觀 */
-export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'> & { shade?: number; bgs?: Look['bgs'] };
+export type BoxLook = Pick<Look, 'theme' | 'primary' | 'onPrimary' | 'custom' | 'logo' | 'bg' | 'bgSmall' | 'trial'> & { shade?: number; bgs?: Look['bgs']; font?: Look['font'] };
 
 /** 主題算出來的顏色（寫在畫框或手機框上） */
 export const lookStyle = (look: BoxLook) => ({ ...showVars(look.theme, look.primary), '--primary': look.primary, '--primary-text': look.onPrimary }) as CSSProperties;
@@ -22,7 +22,7 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
   // 空白主題每個畫面可以有自己的背景
   const own = { ...look, bg: bgOf(look, view) };
   return (
-    <div className={`stage-frame ${className}`} role="img" aria-label={label} {...themeMark(look.theme)} data-fonts={fonts ?? (claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={onPhoto(own) ? '' : undefined}
+    <div className={`stage-frame ${className}`} role="img" aria-label={label} {...themeMark(look.theme)} data-font={look.font ?? undefined} data-fonts={fonts ?? (look.font || claimWebFont(look.theme) ? 'web' : 'system')} data-view={view} data-bg={onPhoto(own) ? '' : undefined}
       style={{ ...lookStyle(look), ...photoStyle(own) }}>
       {view === 'standby' ? children : (
         <div className="stage-sheet">

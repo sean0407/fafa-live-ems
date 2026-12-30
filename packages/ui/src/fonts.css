@@ -9,6 +9,19 @@
 @font-face { font-family: "FaFa Condensed"; src: url("/fonts/fafa-condensed-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; unicode-range: U+0020-007E; }
 @font-face { font-family: "FaFa Slab"; src: url("/fonts/fafa-slab-800.woff2") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; unicode-range: U+0020-007E; }
 
+/* 主辦自己選的字體（AC-CUS-03）。圓體、楷體、手寫只有細的：標成 400，瀏覽器在大字上會自動加粗，遠處才看得清楚 */
+@font-face { font-family: "FaFa Round"; src: url("/fonts/fafa-round-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Kai"; src: url("/fonts/fafa-kai-700.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Hand"; src: url("/fonts/fafa-hand-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Poster"; src: url("/fonts/fafa-poster-400.woff2") format("woff2"); font-weight: 400 900; font-style: normal; font-display: swap; }
+/* 後台挑字體時的字樣：只有「年終尾牙 88」幾個字，不為了挑選下載整套 */
+@font-face { font-family: "FaFa Sample sans"; src: url("/fonts/fafa-sample-sans-1.woff2") format("woff2"); font-weight: 400 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Sample serif"; src: url("/fonts/fafa-sample-serif-1.woff2") format("woff2"); font-weight: 400 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Sample round"; src: url("/fonts/fafa-sample-round-1.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Sample kai"; src: url("/fonts/fafa-sample-kai-1.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Sample hand"; src: url("/fonts/fafa-sample-hand-1.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "FaFa Sample poster"; src: url("/fonts/fafa-sample-poster-1.woff2") format("woff2"); font-weight: 400 900; font-style: normal; font-display: swap; }
+
 /* 每個主題的大標（--f-head）與數字（--f-num）先用帶進來的字型，沒有或還沒到就用系統字型。
    兩個中文大檔不會同時載入：一個畫面已經用了其中一個之後，另一個主題的區塊會標 data-fonts="system"（見 core 的 claimWebFont）。 */
 [data-theme="newspaper"] { --f-head: "FaFa Serif", var(--f-ming); }
@@ -21,3 +34,11 @@
 [data-theme="broadcast"][data-fonts="system"] { --f-head: var(--f-heix); --f-num: var(--f-din); }
 [data-theme="ticket"][data-fonts="system"] { --f-num: var(--f-slab); }
 .stage-frame[data-theme="ticket"][data-fonts="system"] { --f-head: var(--f-heix); }
+
+/* 主辦選了字體：大螢幕的大字都用它，蓋過主題與立體場景自己的；字型沒有的字用系統黑體 */
+.stage-frame[data-font][data-font="sans"][data-fonts="web"] { --f-head: "FaFa Sans", var(--f-heix); --f-ming: var(--f-head); }
+.stage-frame[data-font][data-font="serif"][data-fonts="web"] { --f-head: "FaFa Serif", var(--f-heix); --f-ming: var(--f-head); }
+.stage-frame[data-font][data-font="round"][data-fonts="web"] { --f-head: "FaFa Round", var(--f-heix); --f-ming: var(--f-head); }
+.stage-frame[data-font][data-font="kai"][data-fonts="web"] { --f-head: "FaFa Kai", var(--f-heix); --f-ming: var(--f-head); }
+.stage-frame[data-font][data-font="hand"][data-fonts="web"] { --f-head: "FaFa Hand", var(--f-heix); --f-ming: var(--f-head); }
+.stage-frame[data-font][data-font="poster"][data-fonts="web"] { --f-head: "FaFa Poster", var(--f-heix); --f-ming: var(--f-head); }

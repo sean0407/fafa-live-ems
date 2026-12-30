@@ -23,9 +23,10 @@ const inkOn = (hex: string) => (contrast(hex, WHITE) >= 3 ? WHITE : '#1a0508');
 export async function start(setup: StageSetup): Promise<StageShow> {
   const { host, frame } = setup;
   let show = setup.show;
-  await document.fonts.load(`900 40px ${FONT}`, '抽獎中0123456789').catch(() => undefined);
+  const face = show.font ?? FONT;
+  await document.fonts.load(`900 40px ${face}`, '抽獎中0123456789').catch(() => undefined);
   if (setup.gone()) throw new Error('gone');
-  wallFont(FONT);
+  wallFont(face);
   const wall = new Wall(setup, host, CELLS, () => setup.fail(true));
   const lost = () => setup.fail();
   wall.el.addEventListener('webglcontextlost', lost);

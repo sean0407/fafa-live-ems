@@ -490,7 +490,7 @@ describe('公開讀取只給主視覺', () => {
     await asApp({ userId: owner.id, orgId }, (c) => c.query(`select app.add_attendee($1, '{"name": "不該出現的人", "employee_no": "SECRET1"}', 'manual')`, [ev.id]));
     const res = await call('GET', `/api/look/${ev.id}`);
     expect(Object.keys(res.json).sort()).toEqual(['look', 'name']);
-    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
+    expect(Object.keys(res.json.look as object).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'font', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
     expect(res.text).not.toContain('不該出現的人');
     expect(res.text).not.toContain(ev.code);
     expect(res.text).not.toContain(orgId);
@@ -508,7 +508,7 @@ describe('公開讀取只給主視覺', () => {
     const code = await signPersonalCode(new Uint8Array(secret), 1, 1);
     const session = async () => (await call('POST', `/api/a/${ev.code}/session`, { body: { code } })).json.look as LookJson;
     expect(await session()).toMatchObject({ primary: '#000080', onPrimary: '#ffffff', trial: true, bg: expect.stringContaining(`/api/look/${ev.id}/bg-`), bgSmall: expect.stringContaining(`/api/look/${ev.id}/bg_small-`) });
-    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
+    expect(Object.keys(await session()).sort()).toEqual(['bg', 'bgSmall', 'claim', 'custom', 'font', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
     await admin('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]);
     expect((await session()).trial).toBe(false);
   });
@@ -807,5 +807,23 @@ describe('大螢幕自己排位置（AC-CUS-06、12、13、15）', () => {
     await admin("update events set status = 'ended' where id = $1", [ev.id]);
     expect((await api('PUT', `/api/events/${ev.id}/look`, { body: { layout: {} } })).status).toBeGreaterThanOrEqual(400);
     expect(await layoutOf(ev.id)).toEqual(own);
+  });
+});
+
+describe('大螢幕的字體（AC-CUS-03）', () => {
+  it('存進去馬上讀得到、只改這一項；認不得的不收；複製會帶走；別家公司與結束後改不到', async () => {
+    const ev = await makeEvent('換字體的尾牙');
+    const put = (font: unknown) => api('PUT', `/api/events/${ev.id}/look`, { body: { font } });
+    await api('PUT', `/api/events/${ev.id}/look`, { body: { theme: 'ticket', primary: '#123456' } });
+    expect((await put('kai')).json.look).toMatchObject({ font: 'kai', theme: 'ticket', primary: '#123456' });
+    expect((await lookOf(ev.id)).look).toMatchObject({ font: 'kai' });
+    for (const bad of ['comic', '', 5, {}, 'constructor']) expect([(await put(bad)).status, (await put(bad)).json.code], JSON.stringify(bad)).toEqual([400, 'bad_stage_font']);
+    await expect(asApp({ userId: owner.id, orgId }, (c) => c.query("select app.set_stage_font($1, 'comic')", [ev.id]))).rejects.toThrow(/bad_stage_font/);
+    const copy = await api('POST', `/api/events/${ev.id}/copy`, { body: { name: '明年的尾牙', date: '2028-01-21' } });
+    expect((await lookOf((copy.json.event as { id: string }).id)).look).toMatchObject({ font: 'kai' });
+    expect((await call('PUT', `/api/events/${ev.id}/look`, { user: other.user, org: other.orgId, body: { font: 'round' } })).status).toBeGreaterThanOrEqual(400);
+    expect((await put(null)).json.look).toMatchObject({ font: null });
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    expect((await put('round')).status).toBeGreaterThanOrEqual(400);
   });
 });
