@@ -11,7 +11,9 @@ import { expectMobileLayoutOk, paintsColor, worstTextContrast } from './helpers'
 const SHOTS = process.env.SHOTS;
 const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket', 'blank'] as const;
 type Theme = (typeof THEMES)[number];
-const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f' };
+/** 畫面上標的主題：空白借用 LED 牆的排版（data-theme 是 broadcast，另外標 data-blank） */
+const mark = (t: Theme): string => (t === 'blank' ? 'broadcast' : t);
+const BRAND: Record<Theme, string> = { roundtable: '#d9232e', newspaper: '#c4301b', broadcast: '#ff3b30', ticket: '#c8200f', blank: '#2a5fe8' };
 const CODE = 'mockevt01';
 const EVENT = '2027 年度全體同仁暨眷屬尾牙晚會與年度績優表揚典禮';
 const LONG_NAME = '歐陽菲菲菲菲・Alexandria Montgomery-Wellington';
@@ -59,7 +61,7 @@ async function openPhone(page: Page, s: Setup): Promise<{ push: (m: unknown) => 
     });
   });
   await page.goto(`/a/${CODE}#t=personal-code-1`);
-  await expect(page.getByTestId('attendee-page')).toHaveAttribute('data-theme', s.theme);
+  await expect(page.getByTestId('attendee-page')).toHaveAttribute('data-theme', mark(s.theme));
   return { push: (m) => sockets.at(-1)!.send(JSON.stringify(m)), answers, fonts, setPrizes: (p) => { prizes = p; } };
 }
 
