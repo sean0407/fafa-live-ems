@@ -4,7 +4,8 @@ import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import preact from '@preact/preset-vite';
 import { fakeAdmin, serveAdmin } from './fake-admin';
-import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions, RACE } from './fake-console';
+import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions, CALLED, RACE } from './fake-console';
+import { bingoCard } from '@fafa/core/bingo';
 import { expectMobileLayoutOk, openAdmin } from './helpers';
 
 // 團康遊戲（AC-GAM-01～04、10）：後台開關、控台一顆大按鈕走完一場、大螢幕、手機。伺服器是假的。設 SHOTS=資料夾 會存截圖。
@@ -110,6 +111,12 @@ const VIEWS: [string, () => Record<string, unknown>][] = [
   ['shake-final', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'final', rows: RACE, avg: false })],
   ['shake-tie', () => ({ ...base, kind: 'shake', n: 0, left: null, phase: 'final', rows: Array.from({ length: 30 }, (_, i) => [`第 ${i + 1} 桌`, i < 9 ? 160 : 3, i < 9 ? 1 : 10]), avg: false })],
   ['shake-lobby', () => ({ ...base, kind: 'shake', n: 0, no: 0, left: null, phase: 'lobby' })],
+  ['bingo-lobby', () => ({ ...base, kind: 'bingo', n: 75, no: 0, left: null, phase: 'lobby', lines: 2, called: [], won: 0 })],
+  ['bingo-first', () => ({ ...base, kind: 'bingo', n: 75, no: 1, left: null, phase: 'reveal', lines: 1, called: [42], won: 0, near: 0 })],
+  ['bingo-many', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'reveal', lines: 1, called: CALLED, won: 0, near: 128 })],
+  ['bingo-won', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'reveal', lines: 1, called: CALLED, won: 3, near: 41 })],
+  ['bingo-final5', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'final', called: CALLED, won: 5, winners: Array.from({ length: 5 }, (_, i) => ({ n: i % 2 ? '李○哲' : '亞歷山卓拉小熊維尼', t: `第 ${i + 1} 桌` })) })],
+  ['bingo-final20', () => ({ ...base, kind: 'bingo', n: 75, no: 20, left: null, phase: 'final', called: CALLED, won: 20, winners: Array.from({ length: 20 }, (_, i) => ({ n: i % 3 ? '李○哲' : '亞歷山卓拉小熊維尼', t: i % 4 ? String(i + 1) : null })) })],
   ['final1', () => ({ ...base, kind: 'rps', n: 3, phase: 'final', winners: [{ n: '歐陽○明', t: '12' }] })],
   ['final3', () => ({ ...base, kind: 'rps', n: 3, phase: 'final', keep: 3, winners: [{ n: '亞歷山卓拉小熊維尼', t: '第 12 桌靠舞台' }, { n: '李○哲', t: null }, { n: 'Alexandra', t: '3' }] })],
 ];
@@ -306,7 +313,8 @@ for (const width of [320, 1366]) {
 const wave = (page: Page, times: number) => page.evaluate(async (k) => {
   await new Promise((r) => setTimeout(r, 300)); // 等畫面開始聽動作感應
   for (let i = 0; i < k; i++) for (const x of [15, 0]) {
-    window.dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration: { x, y: 0, z: 0 } }));
+    // WebKit 不給自己建 DeviceMotionEvent，用一般事件帶同樣的欄位
+    window.dispatchEvent(Object.assign(new Event('devicemotion'), { acceleration: { x, y: 0, z: 0 }, accelerationIncludingGravity: null }));
     await new Promise((r) => setTimeout(r, 60));
   }
 }, times);
@@ -466,3 +474,53 @@ for (const width of [320, 375, 1366]) {
     await expect(page.getByLabel('第 3 項', { exact: true })).toHaveValue('一把雨傘');
   });
 }
+
+// ---- 賓果連線（AC-GAM-06） ----
+for (const width of [320, 375, 1366]) {
+  test(`AC-GAM-06 控台 ${width}：設幾條線、開號、有人賓果可以先收、公布贏家`, async ({ page }) => {
+    await desk(page, { party: true }, width);
+    await page.getByTestId('work-party').click();
+    await page.getByTestId('party-kind-bingo').click();
+    await page.getByTestId('party-lines').selectOption('2');
+    await page.getByTestId('party-keep').selectOption('3');
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-bingo-${width}-0`);
+    await page.getByTestId('party-start').click();
+    const main = page.getByTestId('party-main');
+    await expect(main).toHaveText('開第 1 個號碼');
+    for (const n of [2, 3, 4]) { await expect(main).toBeEnabled(); await main.click(); await expect(main).toHaveText(`開第 ${n} 個號碼`); }
+    await expect(page.getByTestId('party-called').locator('li').first()).toHaveText('75');
+    await expect(page.getByText('提早結束')).toHaveCount(0);
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-bingo-${width}-1`);
+    await page.getByTestId('party-wrap').click();
+    await expect(main).toHaveText('結束這一場');
+    await expect(page.getByTestId('party-winners')).toContainText('歐陽小明');
+    await shot(page, `con-bingo-${width}-2`);
+  });
+}
+for (const width of [320, 375]) for (const theme of THEMES) {
+  test(`AC-GAM-06 手機 ${width} ${theme}：號碼自動標記，差幾個、賓果都對；重新整理是同一張`, async ({ page }) => {
+    const card = bingoCard('g', 'attendee-1'), row = card.slice(0, 5);
+    const v = (over: object) => ({ ...base, kind: 'bingo', n: 75, left: null, lines: 1, in: true, card, phase: 'reveal', won: 0, ...over });
+    const p = await attend(page, { first: v({ phase: 'lobby', no: 0, called: [] }), theme }, width);
+    await expect(page.getByTestId('bingo-card').locator('li')).toHaveCount(25);
+    await expect(page.getByTestId('bingo-card').locator('li[data-on]')).toHaveCount(1);
+    p.say({ t: 'party', v: v({ step: 4, no: 4, called: row.slice(0, 4) }) });
+    await expect(page.getByTestId('bingo-left')).toHaveText('還差 1 個號碼');
+    await expect(page.getByTestId('bingo-last')).toHaveText(String(row[3]));
+    await expectMobileLayoutOk(page);
+    await shot(page, `phone-bingo-${width}-${theme}-near`);
+    p.say({ t: 'party', v: v({ step: 5, no: 5, called: row, won: 1 }) });
+    await expect(page.getByTestId('attendee-party')).toHaveAttribute('data-won', '');
+    await shot(page, `phone-bingo-${width}-${theme}-won`);
+    p.say({ t: 'party', v: v({ step: 6, no: 5, called: row, won: 1, phase: 'final' }) });
+    await expect(page.getByTestId('bingo-left')).toHaveText('恭喜，請上台！');
+    await expect(page.locator('body')).not.toContainText('測試');
+  });
+}
+test('AC-GAM-06 開始後才報到的人：請等下一場，不給卡', async ({ page }) => {
+  await attend(page, { first: { ...base, kind: 'bingo', n: 75, left: null, lines: 1, in: false, phase: 'reveal', no: 3, called: [1, 2, 3], won: 0 } }, 320);
+  await expect(page.getByTestId('bingo-wait')).toHaveText('這一場已經開始了，下一場再一起玩。');
+  await expect(page.getByTestId('bingo-card')).toHaveCount(0);
+});

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GRACE_MS, COLLECT_MARGIN_MS } from '@fafa/core';
 import { newPartyFlow, PARTY_DEFAULTS, type PartyFlow, type PartyKind } from '@fafa/core/party';
+import { bingoCard, bingoLines, bingoMarks } from '@fafa/core/bingo';
 import type { PartyView } from '@fafa/protocol';
 import { queryOnce } from '../src/db.js';
 import { EventRoom } from '../src/room.js';
@@ -219,6 +220,60 @@ describe('手機抖抖樂：房間（AC-GAM-05）', () => {
     const none = setup(); none.seats.list = [];
     expect(await none.room.r.partyStart(EVENT, SHAKE)).toEqual({ ok: false, code: 'party_no_tables' });
     expect(none.sql.some((x) => x.q.includes('party_start'))).toBe(false);
+  });
+});
+
+describe('賓果連線：房間（AC-GAM-06）', () => {
+  const BINGO = { ...REQ, kind: 'bingo' as PartyKind, opts: { ...PARTY_DEFAULTS, keep: 1 } };
+  it('一直開到有人連線：不重複、和人工核對一致，公布前手機與舞台都沒有名字', async () => {
+    const h = setup();
+    expect(await h.room.r.partyStart(EVENT, BINGO)).toEqual({ ok: true, game: 'g1' });
+    const byHand = (called: number[]) => people.filter((p) => bingoLines(bingoMarks(bingoCard('g1', p), new Set(called))) >= 1);
+    for (let i = 1; i <= 75; i++) {
+      expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'reveal', no: i } });
+      const p = h.state().party!;
+      expect(new Set(p.flow.called).size).toBe(i);
+      expect(p.won).toEqual(byHand(p.flow.called!));
+      expect(h.state().quizRound).toBe(3 + i);
+      if (p.won!.length) break;
+    }
+    const p = h.state().party!;
+    expect(p.won!.length).toBeGreaterThan(0);
+    for (const m of [...h.stage, ...h.consoleSent, ...h.shard]) if (m.t === 'party') { expect(m.v).not.toHaveProperty('winners'); expect(m.v?.called ?? []).not.toContain(0); }
+    for (const m of h.shard) if (m.t === 'party') expect(m.v).not.toHaveProperty('near');
+    expect(await h.step('end')).toMatchObject({ ok: false, error: 'bad_state' });
+    const r = await h.step('next');
+    expect(r).toMatchObject({ ok: true, view: { phase: 'final' } });
+    expect((r as { view: PartyView }).view.winners).toHaveLength(p.won!.length);
+    expect(h.sql.filter((x) => x.q.includes('party_round')).at(-1)!.args[5]).toEqual(p.won);
+  });
+  it('開號時資料庫沒回應、房間重開：再按一次還是同一個號碼', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, BINGO);
+    h.db.fail = 'party_round';
+    await h.step('next').catch(() => undefined);
+    const drawn = h.state().party!.drawn!.sys;
+    expect(h.state().party!.flow.phase).toBe('lobby');
+    h.db.fail = ''; h.room.r = h.make();
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { called: [drawn] } });
+  });
+  it('開始之後才報到的等下一場；被取消報到的不算；沒有人報到時不開；被接手不抽', async () => {
+    const h = setup();
+    h.setHere(['p0', 'p1']);
+    await h.room.r.partyStart(EVENT, { ...BINGO, opts: { ...BINGO.opts, keep: 10 } });
+    await h.step('next');
+    h.setHere(people);
+    expect(h.state().party!.alive).toEqual(['p0', 'p1']);
+    h.setHere(['p1', 'p5']);
+    for (let i = 0; i < 74; i++) await h.step('next');
+    expect(h.state().party!.won).toEqual(['p1']);
+    expect(h.state().party!.flow.called).toHaveLength(75);
+    expect(await h.step('next')).toMatchObject({ ok: true, view: { phase: 'final' } });
+    const none = setup(); none.setHere([]);
+    expect(await none.room.r.partyStart(EVENT, BINGO)).toEqual({ ok: false, code: 'party_nobody' });
+    const lost = setup(); await lost.room.r.partyStart(EVENT, BINGO); lost.db.gate = 'control_lost';
+    expect(await lost.step('next')).toMatchObject({ ok: false, error: 'control_lost' });
+    expect(lost.state().party!.drawn).toBeUndefined();
   });
 });
 

@@ -799,7 +799,7 @@ export function Console({ eventId }: { eventId: string }) {
   // 認輪次：上一輪留下來的回報不會讓這一輪停掉，按一下就收起來的也算
   const stageHeld = draw?.phase === 'spinning' && !!seen?.some((s) => s?.held === draw.id);
   const mirror = real ? { scene: real.s, image: real.i ?? null } : stageNowShown;
-  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'quiz' && teamGame ? '遊戲' : s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? intros.find((x) => x.id === i)?.name ?? '出場' : SCENE_LABELS[s]);
+  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'quiz' && shownTeam?.kind && shownTeam.phase !== 'ended' ? '遊戲' : s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? intros.find((x) => x.id === i)?.name ?? '出場' : SCENE_LABELS[s]);
   const odd = seen?.find((s) => s && (s.s !== scene || (s.i ?? null) !== image));
   const [cannot, setCannot] = useState(false);
   const flatStage = real ? real.flat === true : !solid.on;

@@ -521,6 +521,9 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
 .party-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
 .party-opts select { width: 100%; }
 .party-side { align-content: start; }
+.bingo-called { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.bingo-called li { min-width: 34px; padding: 4px 6px; text-align: center; border: 1px solid var(--border); border-radius: 8px; }
+.bingo-called li:first-child { background: var(--primary); color: var(--primary-text); border-color: transparent; font-weight: 700; }
 /* 「遊戲（測試）」字比較多：分頁寬一點；手機一列放不下就換成兩列 */
 .work-tabs button[data-testid="work-party"] { flex-grow: 1.9; }
 @media (max-width: 560px) {

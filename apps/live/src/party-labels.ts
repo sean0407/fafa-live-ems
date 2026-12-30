@@ -5,4 +5,4 @@ export const PARTY_PHASE_LABELS: Record<PartyPhase, string> = {
 };
 /** 分桌比分數的遊戲沒有「作答」，換一個說法 */
 export const partyPhase = (kind: PartyView['kind'], phase: PartyPhase): string =>
-  (kind === 'shake' ? ({ open: '搖手機中', closing: '時間到，算次數中', final: '名次' } as Partial<Record<PartyPhase, string>>)[phase] : undefined) ?? PARTY_PHASE_LABELS[phase];
+  (kind === 'bingo' && phase === 'reveal' ? '開號中' : kind === 'shake' ? ({ open: '搖手機中', closing: '時間到，算次數中', final: '名次' } as Partial<Record<PartyPhase, string>>)[phase] : undefined) ?? PARTY_PHASE_LABELS[phase];

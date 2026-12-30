@@ -1,12 +1,14 @@
 // 團康遊戲的規則（AC-GAM-01～04）。伺服器（房間物件）、控台、舞台、手機都用這一份。
-// 猜拳、終極密碼一輪一輪淘汰；手機抖抖樂只有一輪，比各桌搖幾下（規則在 shake.ts）。
+// 猜拳、終極密碼一輪一輪淘汰；手機抖抖樂只有一輪，比各桌搖幾下（規則在 shake.ts）；賓果一次開一個號碼（規則在 bingo.ts）。
 //
 // 公平：系統的拳（號碼）在大家的答案都收完、主持人按下一步之後才產生，由伺服器產生，任何指令都不能帶結果進來。
 
-export const PARTY_KINDS = ['rps', 'number', 'shake'] as const;
+import { BINGO_LINES, BINGO_MAX } from './bingo.js';
+
+export const PARTY_KINDS = ['rps', 'number', 'shake', 'bingo'] as const;
 export type PartyKind = (typeof PARTY_KINDS)[number];
 export const isPartyKind = (v: unknown): v is PartyKind => (PARTY_KINDS as readonly unknown[]).includes(v);
-export const PARTY_NAMES: Record<PartyKind, string> = { rps: '全員猜拳大會', number: '終極密碼', shake: '手機抖抖樂' };
+export const PARTY_NAMES: Record<PartyKind, string> = { rps: '全員猜拳大會', number: '終極密碼', shake: '手機抖抖樂', bingo: '賓果連線' };
 /** 分桌比分數，沒有淘汰 */
 export const byTable = (kind: PartyKind): boolean => kind === 'shake';
 
@@ -27,6 +29,8 @@ export const PARTY_LIMITS = [5, 10, 15, 20] as const;
 export const SHAKE_LIMITS = [15, 20, 30] as const;
 /** 剩到幾個人就結束 */
 export const PARTY_KEEPS = [1, 2, 3] as const;
+/** 賓果：幾個人連線就結束 */
+export const BINGO_KEEPS = [1, 2, 3, 5, 10] as const;
 /** 終極密碼的範圍：1 到幾（0 是依剩下的人數自動） */
 export const NUMBER_RANGES = [0, 2, 3, 5, 6, 8, 10] as const;
 export const PARTY_READY_MS = 3_000;
@@ -40,22 +44,24 @@ export interface PartyOptions {
   range: number;
   /** 抖抖樂：除以那一桌已報到的人數（預設加總） */
   avg: boolean;
+  /** 賓果：連幾條線才算 */
+  lines: number;
 }
-export const PARTY_DEFAULTS: PartyOptions = { limit: 10, keep: 1, tie: false, range: 0, avg: false };
+export const PARTY_DEFAULTS: PartyOptions = { limit: 10, keep: 1, tie: false, range: 0, avg: false, lines: 1 };
 
 /** 控台送來的設定：不認得的一律不收（不默默改成預設）。 */
 export function toPartyOptions(raw: unknown): PartyOptions | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = { ...PARTY_DEFAULTS, ...(raw as Record<string, unknown>) } as Record<string, unknown>;
   const has = (list: readonly number[], v: unknown) => list.includes(v as number);
-  if (!has([...PARTY_LIMITS, ...SHAKE_LIMITS], r.limit) || !has(PARTY_KEEPS, r.keep) || !has(NUMBER_RANGES, r.range) || typeof r.tie !== 'boolean' || typeof r.avg !== 'boolean') return null;
-  return { limit: r.limit as number, keep: r.keep as number, tie: r.tie, range: r.range as number, avg: r.avg };
+  if (!has([...PARTY_LIMITS, ...SHAKE_LIMITS], r.limit) || !has(BINGO_KEEPS, r.keep) || !has(BINGO_LINES, r.lines) || !has(NUMBER_RANGES, r.range) || typeof r.tie !== 'boolean' || typeof r.avg !== 'boolean') return null;
+  return { limit: r.limit as number, keep: r.keep as number, tie: r.tie, range: r.range as number, avg: r.avg, lines: r.lines as number };
 }
 
 /** 自動的號碼範圍：人少時縮小，不會連續好幾輪沒人猜中。 */
 export const autoRange = (people: number): number => (people >= 200 ? 10 : people >= 100 ? 8 : people >= 40 ? 6 : people >= 20 ? 5 : people >= 6 ? 3 : 2);
 /** 這一輪有幾個選項 */
-export const choicesOf = (kind: PartyKind, opts: PartyOptions, people: number): number => (byTable(kind) ? 0 : kind === 'rps' ? HANDS.length : opts.range || autoRange(people));
+export const choicesOf = (kind: PartyKind, opts: PartyOptions, people: number): number => (byTable(kind) ? 0 : kind === 'bingo' ? BINGO_MAX : kind === 'rps' ? HANDS.length : opts.range || autoRange(people));
 
 /** 大廳 → 預備 → 作答中 → 收答案 → 截止 → 公布 →（下一輪）… → 贏家 → 結束。計時的那幾步自己走，其他都要主持人按。 */
 export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 'reveal' | 'final' | 'ended';
@@ -78,6 +84,9 @@ export interface PartyFlow {
   at?: number;
   end?: number;
   back?: 'lobby' | 'reveal';
+  /** 賓果：開過的號碼（照順序，最後一個是剛開的）、幾個人賓果了 */
+  called?: number[];
+  won?: number;
   /** 上一次公布的結果 */
   last?: PartyRound;
 }
@@ -93,12 +102,24 @@ const bump = (f: PartyFlow, patch: Partial<PartyFlow>): PartyFlow => {
   return next;
 };
 
-/** 剩下的人已經不超過設定的人數：這一場有結果了 */
-export const partyDone = (f: PartyFlow, opts: PartyOptions): boolean => f.left !== null && f.left > 0 && f.left <= opts.keep;
+type Standing = { left: number | null; won?: number | undefined; called?: readonly number[] | undefined };
+/** 這一場有結果了：剩下的人不超過設定的人數；賓果是賓果的人夠了（或號碼開完了） */
+export const partyDone = (f: Standing, opts: Pick<PartyOptions, 'keep'>): boolean =>
+  f.called ? (f.won ?? 0) >= opts.keep || f.called.length >= BINGO_MAX : f.left !== null && f.left > 0 && f.left <= opts.keep;
 
 /** 現在能不能提早結束（這一場就沒有贏家） */
-export const partyCanEnd = (f: Pick<PartyFlow, 'phase' | 'left'>, opts: Pick<PartyOptions, 'keep'>): boolean =>
-  ['lobby', 'ready', 'closed'].includes(f.phase) || (f.phase === 'reveal' && !(f.left !== null && f.left > 0 && f.left <= opts.keep));
+export const partyCanEnd = (f: Standing & { phase: PartyPhase }, opts: Pick<PartyOptions, 'keep'>): boolean =>
+  // 賓果只要有人連線了就有贏家：不能當作沒有，要收在這裡就先公布
+  ['lobby', 'ready', 'closed'].includes(f.phase) || (f.phase === 'reveal' && !partyDone(f, opts) && !f.won);
+/** 賓果還沒湊滿人數，但已經有人連線：可以就收在這裡，直接公布 */
+export const partyCanWrap = (f: Standing & { phase: PartyPhase }, opts: Pick<PartyOptions, 'keep'>): boolean => f.phase === 'reveal' && !!f.won && !partyDone(f, opts);
+
+/** 賓果開了一個號碼。還沒到開號的時候、開過的號碼都不收。 */
+export function callNumber(f: PartyFlow, n: number, won: number, opts: PartyOptions): PartyFlow | 'bad_state' {
+  const called = f.called ?? [];
+  if ((f.phase !== 'lobby' && f.phase !== 'reveal') || called.includes(n) || (f.called && partyDone(f, opts))) return 'bad_state';
+  return bump(f, { phase: 'reveal', round: f.round + 1, no: called.length + 1, called: [...called, n], won });
+}
 
 /**
  * 控台按下的指令。settled：按「系統出拳」時伺服器剛產生的結果；分桌比分數的是 'final'（只有截止之後用得到，由房間物件算好帶進來）。
@@ -122,6 +143,7 @@ export function applyParty(f: PartyFlow, cmd: PartyCommand, step: number, now: n
     case 'cancel':
       return f.phase === 'ready' && f.back ? bump(f, { phase: f.back }) : 'bad_state';
     case 'close':
+      if (partyCanWrap(f, opts)) return bump(f, { phase: 'final' });
       return f.phase === 'open' ? bump(f, { phase: 'closing', end: Math.min(f.end ?? now, now) }) : 'bad_state';
     case 'end':
       // 已經有贏家了（只差公布）：不能當作沒有這一場，先公布再結束
@@ -163,13 +185,13 @@ export const choiceText = (kind: PartyKind, c: number): string => (kind === 'rps
 /** 控台那一顆大按鈕現在是什麼；null 是等計時，按不了。 */
 export function partyMain(f: MainState, opts: PartyOptions, kind: PartyKind): { cmd: PartyCommand; label: string } | null {
   switch (f.phase) {
-    case 'lobby': return { cmd: 'next', label: byTable(kind) ? '開始倒數' : '開始第 1 輪' };
+    case 'lobby': return { cmd: 'next', label: kind === 'bingo' ? '開第 1 個號碼' : byTable(kind) ? '開始倒數' : '開始第 1 輪' };
     case 'ready': return { cmd: 'cancel', label: '取消倒數' };
     case 'open': return { cmd: 'close', label: '提前截止' };
     case 'closed': return { cmd: 'next', label: byTable(kind) ? '公布名次' : kind === 'rps' ? '系統出拳' : '公布號碼' };
-    case 'reveal': return f.left !== null && f.left > 0 && f.left <= opts.keep ? { cmd: 'next', label: '公布贏家' } : { cmd: 'next', label: f.void ? '同一批人再來一次' : `開始第 ${f.no + 1} 輪` };
+    case 'reveal': return partyDone(f, opts) ? { cmd: 'next', label: '公布贏家' } : { cmd: 'next', label: kind === 'bingo' ? `開第 ${f.no + 1} 個號碼` : f.void ? '同一批人再來一次' : `開始第 ${f.no + 1} 輪` };
     case 'final': return { cmd: 'next', label: '結束這一場' };
     default: return null;
   }
 }
-type MainState = { phase: PartyPhase; no: number; left: number | null; void?: boolean | undefined };
+type MainState = Standing & { phase: PartyPhase; no: number; void?: boolean | undefined };

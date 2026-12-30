@@ -199,7 +199,7 @@ export type PartyPhase = 'lobby' | 'ready' | 'open' | 'closing' | 'closed' | 're
  */
 export interface PartyView {
   game: string;
-  kind: 'rps' | 'number' | 'shake';
+  kind: 'rps' | 'number' | 'shake' | 'bingo';
   step: number;
   phase: PartyPhase;
   round: number;
@@ -224,6 +224,14 @@ export interface PartyView {
   rows?: [table: string, score: number, rank: number][];
   /** 成績是平均每人 */
   avg?: boolean;
+  /** 賓果：要連幾條線、開過的號碼（最後一個是剛開的）、幾個人賓果了 */
+  lines?: number;
+  called?: number[];
+  won?: number;
+  /** 賓果：幾個人只差一個號碼（只給控台與舞台） */
+  near?: number;
+  /** 賓果：這個人的卡（只給他自己的手機） */
+  card?: number[];
   /** 只給手機：這個人還沒淘汰（最後就是贏家） */
   in?: boolean;
 }

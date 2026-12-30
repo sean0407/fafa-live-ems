@@ -14,7 +14,8 @@ import { queryOnce } from './db.js';
 import { recordError } from './errors.js';
 import { boardOf, clearRank, currentGame, editRest, fixedCount, questionsRev, resizeTeam, type GameQuestion, isTeamFlow, podiumOf, decideStart, quizView, RANK_PHASES, quizWindow, resultsOf, scoreAnswers, sendsResults, teamView, noteWaiting, phonesTotal, waitingFrom, type DbGame, type RoomQuiz, type RoomTeam, type Standings, type StartRequest, type QuizWaiting } from './quiz-room.js';
 
-import { applyParty, byTable, choicesOf, closeParty, newPartyFlow, partyDone, settleRound, tickParty, type PartyCommand } from '@fafa/core/party';
+import { bingoJudge, bingoRest } from '@fafa/core/bingo';
+import { applyParty, byTable, callNumber, choicesOf, closeParty, newPartyFlow, partyDone, settleRound, tickParty, type PartyCommand } from '@fafa/core/party';
 import { partyDueAt, partyLive, partyView, partyWindow, shakeRows, takePicks, type PartySeat, type PartyStart, type RoomParty } from './party-room.js';
 import { rankTables, type ShakeRow } from '@fafa/core/shake';
 
@@ -1367,6 +1368,8 @@ export class EventRoom extends DurableObject<Env> {
       let g: { game: string; status: string; here: number };
       // 分桌比賽：已經報到的人一個桌次都沒有就比不了，先說清楚
       if (byTable(req.kind) && (await this.db<PartySeat[]>('select app.party_tables($1) as v', [eventId])).length === 0) return { ok: false, code: 'party_no_tables' };
+      // 賓果的卡在開第一個號碼時就定下來：一個人都還沒報到就不開
+      if (req.kind === 'bingo' && (await this.db<string[]>('select app.party_here($1, null) as v', [eventId])).length === 0) return { ok: false, code: 'party_nobody' };
       try {
         g = await this.db('with g as materialized (select app.room_gate($1, $4) as e) select app.party_start($1, $2, $3, $4, $5, $6::jsonb) as v from g',
           [eventId, req.user, req.kind, req.epoch, req.request, JSON.stringify(req.opts)]);
@@ -1398,6 +1401,31 @@ export class EventRoom extends DurableObject<Env> {
       const f = rp.flow;
       if (step !== f.step) return { ok: false, error: 'stale', view: view() } as const;
       let next: ReturnType<typeof applyParty>;
+      if (rp.kind === 'bingo' && cmd === 'next' && (f.phase === 'lobby' || (f.phase === 'reveal' && !partyDone(f, rp.opts)))) {
+        // 按下去才抽號碼，抽完先記下來：資料庫沒回應、再按一次時還是同一個號碼
+        if (rp.drawn?.round !== f.round + 1) {
+          const refused = await this.roomGate(eventId, epoch);
+          if (refused) return { ok: false, error: refused, view: view() } as const;
+          const rest = bingoRest(f.called ?? []);
+          rp.drawn = { round: f.round + 1, sys: rest[uniformInt(rest.length, secureRandom)]! };
+          await this.ctx.storage.put('state', state);
+        }
+        const n = rp.drawn.sys;
+        // 有卡的是開第一個號碼時已經報到的人；之後才來的等下一場，不會一來就因為前面的號碼直接賓果
+        const here = [...await this.db<string[]>('select app.party_here($1, $2::uuid[]) as v', [eventId, rp.alive])].sort();
+        const { won, near } = bingoJudge(rp.game, here, [...(f.called ?? []), n], rp.opts.lines, rp.won ?? []);
+        next = callNumber(f, n, won.length, rp.opts);
+        if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
+        const names = won.length > 0 ? await this.db<{ mode: string; rows: NonNullable<RoomParty['winners']> }>('select app.party_names($1, $2::uuid[]) as v', [eventId, won]) : null;
+        const refused = await this.roomGate(eventId, epoch, 'with g as materialized (select app.room_gate($1, $2) as e) select app.party_round($1, $3, $4, $5::jsonb, $6::uuid[]) as v from g',
+          [game, f.round + 1, JSON.stringify({ n }), won]);
+        if (refused) return { ok: false, error: refused, view: view() } as const;
+        rp.alive ??= here;
+        rp.won = won;
+        rp.near = near;
+        if (names) { rp.winners = names.rows; rp.mode = names.mode; } else delete rp.winners;
+        state.quizRound = Math.max(state.quizRound ?? 0, next.round);
+      } else
       if (cmd === 'next' && f.phase === 'closed' && byTable(rp.kind)) {
         next = applyParty(f, cmd, step, Date.now(), rp.opts, 'final');
         if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;

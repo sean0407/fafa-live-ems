@@ -187,3 +187,11 @@ main.att > .sr { color: var(--on-ground); }
 .att .shake-pad.party-button { flex: 1 1 auto; flex-direction: column; gap: 6px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .att .shake-pad b { font-size: 104px; font-variant-numeric: tabular-nums; }
 .att .shake-pad small { font-size: 16px; font-weight: 400; }
+/* 賓果卡：開過的格子反白，剛開的外面多一圈 */
+.att .bingo-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+.att .bingo-last { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--on-card); color: var(--card); font-family: var(--f-num); font-size: 32px; line-height: 1; }
+.att .bingo { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.att .bingo li { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 8px; box-shadow: inset 0 0 0 1.5px currentColor; font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 22px; line-height: 1; }
+.att .bingo li[data-on] { background: var(--on-card); color: var(--card); box-shadow: none; font-weight: 800; }
+.att .bingo li[data-new] { outline: 3px solid var(--on-card); outline-offset: 2px; }
+.att .bingo li[data-free] { font-size: 14px; }

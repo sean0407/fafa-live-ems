@@ -15,6 +15,7 @@ import {
   type RateWindow,
 } from './room-rules.js';
 import { SHAKE_EVERY_MS } from '@fafa/core/shake';
+import { bingoCard } from '@fafa/core/bingo';
 import { ShardCore, withTimeout, type AnswerRow } from './shard-core.js';
 import type { PartyView, QuizResult, QuizView } from '@fafa/protocol';
 
@@ -165,7 +166,7 @@ export class RoomShard extends DurableObject<Env> {
       // 重新連上（重新整理、鎖屏回來、換手機）：補上自己在這一題選了什麼，與最後一題的結果和分數
       if (first && view) await this.catchUp(ws, eventId, shard, token.a, view)
         .catch((e: unknown) => console.error(JSON.stringify({ at: 'quiz_catch_up_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })));
-      if (first && snap.party && ['open', 'closing', 'closed', 'reveal'].includes(snap.party.phase)) {
+      if (first && snap.party && ['open', 'closing', 'closed', 'reveal', 'final'].includes(snap.party.phase)) {
         const c = await this.coreFor(eventId, shard).choiceOf(token.a, snap.party.round).catch(() => null);
         if (c !== null) this.send(ws, { t: 'you.pick', game: snap.party.game, round: snap.party.round, c });
       }
@@ -223,7 +224,9 @@ export class RoomShard extends DurableObject<Env> {
 
   /** 給這個人看的遊戲：加上他淘汰了沒 */
   private partyFor(v: PartyView, attendeeId: string): PartyView {
-    return { ...v, in: this.core?.isIn(attendeeId) ?? true };
+    const mine = { ...v, in: this.core?.isIn(attendeeId) ?? true };
+    if (v.kind === 'bingo' && mine.in) mine.card = bingoCard(v.game, attendeeId);
+    return mine;
   }
 
   private async catchUp(ws: WebSocket, eventId: string, shard: number, attendeeId: string, view: QuizView): Promise<void> {

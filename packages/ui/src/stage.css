@@ -818,5 +818,13 @@
   .race li { transition: top .6s cubic-bezier(.3, .8, .3, 1); }
   .race-bar { transition: width .9s linear; }
 }
+/* 賓果：1～75，一列 15 個，前面是 B I N G O */
+.bingo-board { display: grid; grid-template-columns: 4cqw repeat(15, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr)); gap: .5cqw; min-height: 0; }
+.bingo-letter, .bingo-num { display: grid; place-items: center; min-width: 0; min-height: 0; line-height: 1; }
+.bingo-letter { font-family: var(--f-head); font-weight: 900; font-size: 3.4cqw; }
+.bingo-num { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 2.5cqw; color: var(--mute-ground); box-shadow: inset 0 0 0 .12cqw currentColor; border-radius: var(--radius-s, .4cqw); }
+.bingo-num[data-on] { background: var(--card); color: var(--on-card); box-shadow: none; font-weight: 800; }
+.bingo-num[data-new] { box-shadow: 0 0 0 .35cqw var(--card), 0 0 0 .7cqw var(--on-card); z-index: 1; position: relative; }
+@media (prefers-reduced-motion: no-preference) { .bingo-num[data-new] { animation: party-pop .5s cubic-bezier(.2, 1.4, .4, 1); } }
 @keyframes party-pop { from { transform: scale(.2) rotate(-18deg); } }
 @keyframes party-keep { from { transform: scale(.92); } }

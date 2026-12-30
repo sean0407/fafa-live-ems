@@ -11,6 +11,9 @@ import { applyTeamCommand, newTeamFlow, teamTotals, type TeamCommand, type TeamF
 /** 抖抖樂各桌的成績（照名次） */
 export const RACE: [string, number, number][] = [['第 12 桌', 1284, 1], ['主桌', 1190, 2], ['第 3 桌', 1190, 2], ['業務一部資深同仁桌', 980, 4], ['第 7 桌', 871, 5], ['第 20 桌', 640, 6], ['第 1 桌', 512, 7], ['第 2 桌', 333, 8], ['第 9 桌', 120, 9], ['第 10 桌', 0, 10]];
 
+/** 賓果依序開出的號碼 */
+export const CALLED = [42, 7, 75, 13, 28, 61, 1, 33, 50, 19, 66, 24, 45, 9, 70, 31, 58, 2, 16, 39];
+
 export const FAKE_EVENT = '11111111-2222-4333-8444-555555555555';
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
@@ -52,7 +55,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let seq = 0;
   let draw: Record<string, unknown> | null = null;
   let quiz: Record<string, unknown> | null = null;
-  let party: Record<string, unknown> | null = null, partyKind = 'rps', partyOpts = { keep: 1, tie: false, range: 0 };
+  let party: Record<string, unknown> | null = null, partyKind = 'rps', partyOpts: { keep: number; tie: boolean; range: number; lines?: number } = { keep: 1, tie: false, range: 0 };
   /** 不用手機的遊戲（支援前線）：真的用同一套計分流程 */
   const TASKS = o.long ? ['三樣有公司 Logo 的東西（不能是識別證）', 'Alexandria 名片五張不同的', '兩副眼鏡'] : ['一支口紅', '三樣有公司 Logo 的東西', '兩副眼鏡'];
   const TABLES = o.tables ?? Array.from({ length: 24 }, (_, i) => `${i + 1}`);
@@ -68,7 +71,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   };
   const showParty = (patch: Record<string, unknown>) => {
     const keepAt = ['open', 'closed'].includes(patch.phase as string);
-    party = { game: 'p1', kind: partyKind, n: partyKind === 'shake' ? 0 : partyKind === 'rps' ? 3 : partyOpts.range || 8, keep: partyOpts.keep, tie: partyOpts.tie, round: 0, no: 0, left: party?.left ?? null, ...(party ? { no: party.no, round: party.round } : {}), ...(keepAt ? { at: party?.at, end: party?.end } : {}), ...patch };
+    party = { game: 'p1', kind: partyKind, ...(partyKind === 'bingo' ? { lines: partyOpts.lines, called: party?.called ?? [], won: party?.won ?? 0, near: party?.near ?? 0 } : {}), n: partyKind === 'shake' ? 0 : partyKind === 'rps' ? 3 : partyOpts.range || 8, keep: partyOpts.keep, tie: partyOpts.tie, round: 0, no: 0, left: party?.left ?? null, ...(party ? { no: party.no, round: party.round } : {}), ...(keepAt ? { at: party?.at, end: party?.end } : {}), ...patch };
     send({ t: 'party', v: party });
   };
   let step = 0;
@@ -197,11 +200,17 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       }
       case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
       case 'party/board': return { epoch, status: 'checkin', on: true, here: 120, total: 200, tables: TABLES.length, banks: [{ id: TASK_BANK, game: 'supply', name: '支援前線', count: TASKS.length }] };
-      case 'party/start': partyOpts = body.options as { keep: number; tie: boolean; range: number }; partyKind = body.kind as string; toScene('party'); showParty({ step: 1, phase: 'lobby', round: 0, no: 0, left: null }); return { game: 'p1' };
+      case 'party/start': partyOpts = body.options as typeof partyOpts; partyKind = body.kind as string; toScene('party'); showParty({ step: 1, phase: 'lobby', round: 0, no: 0, left: null }); return { game: 'p1' };
       case 'party/command': {
         const v = party!, step = (v.step as number) + 1, now = Date.now();
         if (body.step !== v.step) return { __status: 409, error: '畫面上的狀態不是最新的。', code: 'party_stale' };
-        if (body.cmd === 'end') showParty({ step, phase: 'ended' });
+        if (partyKind === 'bingo' && body.cmd !== 'end') {
+          const called = v.called as number[], won = v.won as number;
+          if (v.phase === 'final') showParty({ step, phase: 'ended' });
+          else if (body.cmd === 'close' || won >= partyOpts.keep) showParty({ step, phase: 'final', winners: Array.from({ length: won }, (_, i) => ({ n: ['歐陽小明', '林志強', '陳美'][i], t: String(12 + i) })) });
+          else { const all = [...called, CALLED[called.length]!]; showParty({ step, phase: 'reveal', no: all.length, called: all, near: all.length * 2, won: Math.max(0, all.length - 2) }); }
+        }
+        else if (body.cmd === 'end') showParty({ step, phase: 'ended' });
         else if (body.cmd === 'cancel') showParty({ step, phase: v.no === 1 ? 'lobby' : 'reveal' });
         else if (body.cmd === 'close') showParty({ step, phase: 'closed', count: 104, ...(partyKind === 'shake' ? { rows: RACE } : {}) });
         else if (v.phase === 'lobby' || (v.phase === 'reveal' && (v.left as number) > partyOpts.keep)) {

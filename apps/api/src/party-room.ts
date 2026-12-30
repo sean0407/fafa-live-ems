@@ -28,6 +28,9 @@ export interface RoomParty {
   /** 贏家（有結果的那一輪公布時就讀好） */
   winners?: { n: string; k: string | null; t: string | null }[];
   mode?: string;
+  /** 賓果：賓果的人（先賓果的在前）、幾個人只差一個號碼 */
+  won?: string[];
+  near?: number;
   /** 分桌比分數：截止時算好的各桌成績 */
   rows?: ShakeRow[];
   /** 這一輪有幾片沒收到答案 */
@@ -51,6 +54,12 @@ export function partyView(rp: RoomParty, who: 'console' | 'stage' | 'attendee', 
     v.sys = f.last.sys;
     v.void = f.last.void;
     if (who !== 'attendee') v.dist = f.last.dist;
+  }
+  if (rp.kind === 'bingo') {
+    v.lines = rp.opts.lines;
+    v.called = f.called ?? [];
+    v.won = f.won ?? 0;
+    if (who !== 'attendee') v.near = rp.near ?? 0;
   }
   if (byTable(rp.kind)) {
     v.avg = rp.opts.avg;
