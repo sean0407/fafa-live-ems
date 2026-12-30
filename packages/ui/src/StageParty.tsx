@@ -34,7 +34,7 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const howOf = (v: PartyView) => (v.kind === 'bingo' ? `手機上有賓果卡，連 ${v.lines ?? 1} 條線就賓果` : v.kind === 'shake' ? '搖手機，各桌比次數' : v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
+const howOf = (v: PartyView) => (v.kind === 'bingo' ? `連 ${v.lines ?? 1} 條線就賓果` : v.kind === 'shake' ? '搖手機，各桌比次數' : v.kind === 'number' ? '猜中號碼的人留下來' : v.tie ? '贏或平手的人留下來' : '贏系統的人留下來');
 const shakeScore = (s: number, avg?: boolean) => (avg ? s.toFixed(1) : String(s));
 /** 進行中最多放幾桌：再多字就太小，後排看不到 */
 const RACE_ROWS = 8;
@@ -155,7 +155,7 @@ export function StageParty({ view, skew, qr = null }: { view: PartyView; skew: n
     );
   }
   if (view.phase === 'final') {
-    const all = view.winners ?? [], winners = all.slice(0, 18), cols = winners.length > 12 ? 3 : winners.length > 6 ? 2 : 1;
+    const all = view.winners ?? [], winners = all.slice(0, 16), cols = winners.length > 6 ? 2 : 1;
     return (
       <div className="stage-panel quiz list" {...panel}>
         <p className="quiz-heading">{name}・贏家{all.length > winners.length && `（共 ${all.length} 人）`}</p>

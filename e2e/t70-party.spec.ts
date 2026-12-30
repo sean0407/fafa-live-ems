@@ -475,6 +475,16 @@ for (const width of [320, 375, 1366]) {
   });
 }
 
+test('審查回歸：同分的桌超過放得下的數量，大螢幕說還有幾桌', async ({ page }) => {
+  const fake = await fakeConsole(page, { people: 120, party: true, theme: 'roundtable' } as FakeOptions);
+  await page.goto(`${live.base}/live/stage/${FAKE_EVENT}`);
+  await expect(page.getByTestId('stage-scene')).toBeVisible();
+  await page.waitForTimeout(400);
+  await fake.say({ t: 'party', v: { ...base, kind: 'shake', n: 0, left: null, phase: 'final', rows: Array.from({ length: 15 }, (_, i) => [`第 ${i + 1} 桌`, 160, 1]), avg: false } });
+  await fake.say({ t: 'scene', s: 'party' });
+  await expect(page.getByTestId('stage-party')).toContainText('另外 3 桌同分');
+});
+
 // ---- 賓果連線（AC-GAM-06） ----
 for (const width of [320, 375, 1366]) {
   test(`AC-GAM-06 控台 ${width}：設幾條線、開號、有人賓果可以先收、公布贏家`, async ({ page }) => {

@@ -773,7 +773,7 @@
 .stage-panel.party .quiz-qrow { min-height: 14.5cqw; }
 .party-opt:has(.party-dist) .hand { font-size: 10cqw; }
 /* 贏家不分名次：一樣大 */
-.stage-panel[data-testid="stage-party"]:not([data-kind="shake"]) .quiz-podium li[data-rank="1"] { font-size: 4.6cqw; padding: 1cqw 2.4cqw; }
+.stage-panel[data-testid="stage-party"]:not([data-kind="shake"]) .quiz-podium:not([data-many]) li[data-rank="1"] { font-size: 4.6cqw; padding: 1cqw 2.4cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel[data-testid="stage-party"]:not([data-kind="shake"]) .quiz-podium:not(:has(> :nth-child(4))) li[data-rank="1"] { width: 27cqw; height: 27cqw; padding: 1.6cqw; font-size: 2.5cqw; }
 :where(.stage-frame)[data-theme="roundtable"] .stage-panel[data-testid="stage-party"].quiz-join .stage-sub { font-size: 2.2cqw; }
 .stage-panel.party .quiz-clock { width: 13cqw; height: 13cqw; }
@@ -824,6 +824,7 @@
 .bingo-letter { font-family: var(--f-head); font-weight: 900; font-size: 3.4cqw; }
 .bingo-num { font-family: var(--f-num); font-variant-numeric: tabular-nums; font-size: 2.5cqw; color: var(--mute-ground); box-shadow: inset 0 0 0 .12cqw currentColor; border-radius: var(--radius-s, .4cqw); }
 .bingo-num[data-on] { background: var(--card); color: var(--on-card); box-shadow: none; font-weight: 800; }
+:is(.stage-frame[data-theme="newspaper"], .stage-frame[data-theme="broadcast"], .stage-frame[data-theme="blank"]) .bingo-num[data-on] { background: var(--brand); color: var(--on-brand); }
 .bingo-num[data-new] { box-shadow: 0 0 0 .35cqw var(--card), 0 0 0 .7cqw var(--on-card); z-index: 1; position: relative; }
 @media (prefers-reduced-motion: no-preference) { .bingo-num[data-new] { animation: party-pop .5s cubic-bezier(.2, 1.4, .4, 1); } }
 @keyframes party-pop { from { transform: scale(.2) rotate(-18deg); } }

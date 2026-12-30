@@ -117,4 +117,6 @@ export function partyDueAt(f: PartyFlow): number | null {
   if (f.phase === 'closing') return (f.end ?? 0) + GRACE_MS + COLLECT_MARGIN_MS;
   return null;
 }
+/** 手機重新連上時要不要告訴它剛才選了什麼（搖了幾下）：抖抖樂公布名次之後畫面上還有「你搖了幾下」 */
+export const tellsPick = (phase: PartyView['phase']): boolean => ['open', 'closing', 'closed', 'reveal', 'final'].includes(phase);
 export const partyLive = (rp: RoomParty | null | undefined): boolean => !!rp && rp.flow.phase !== 'ended';

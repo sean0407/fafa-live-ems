@@ -5,7 +5,7 @@ import { bingoCard, bingoLines, bingoMarks } from '@fafa/core/bingo';
 import type { PartyView } from '@fafa/protocol';
 import { queryOnce } from '../src/db.js';
 import { EventRoom } from '../src/room.js';
-import { partyView, partyWindow, takePicks, type RoomParty } from '../src/party-room.js';
+import { partyView, partyWindow, takePicks, tellsPick, type RoomParty } from '../src/party-room.js';
 import type { Env } from '../src/env.js';
 
 // 房間物件跑完整場團康遊戲：不需要資料庫，也不需要 Workers 環境。
@@ -282,6 +282,9 @@ describe('團康遊戲：計算', () => {
   it('收答案：每人最後一次、時間內、還沒淘汰、選項對', () => {
     const row = (a: string, c: number, at: number) => ({ a, q: 1, c, id: a, at });
     expect(takePicks([row('a', 0, 10), row('a', 2, 20), row('b', 1, 99_999), row('c', 1, 10), row('d', 5, 10)], rp({}, ['a', 'b', 'd']), 3, 0, 1000)).toEqual([['a', 2]]);
+  });
+  it('審查回歸：公布名次之後手機重新整理，還是會補送搖了幾下', () => {
+    expect((['lobby', 'ready', 'open', 'closed', 'reveal', 'final', 'ended'] as const).filter(tellsPick)).toEqual(['open', 'closed', 'reveal', 'final']);
   });
   it('只有作答中與收答案時收；第二輪起帶還在的人', () => {
     expect(partyWindow(rp({ phase: 'ready' }))).toBeNull();
