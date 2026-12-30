@@ -106,6 +106,7 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     // 問答：一份有圖片的題庫、一場問答與一筆答案
     const quiz = (await one<{ id: string }>(a.ctx, "select app.quiz_save($1, null, '暖身', null) as id", [eventOfA])).id;
     await one(a.ctx, `select app.quiz_set_questions($1, $2, '[{"kind":"single","text":"幾歲","options":["1","2"],"answer":0,"limit":10,"points":"standard"}]'::jsonb, 1)`, [eventOfA, quiz]);
+    await one(a.ctx, "select app.set_company_font($1, '甲公司字型', 'font/woff2', '\\x774f4632000100000000003000010000'::bytea, true)", [eventOfA]);
     const question = (await asAdmin(async (c) => (await c.query('select id from questions where quiz_id = $1', [quiz])).rows))[0].id as string;
     await one(a.ctx, "select app.set_question_image($1, $2, 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA, question]);
     const game = (await one<{ v: { game: string } }>({}, "select app.quiz_game_start($1, $2, $3, 0, gen_random_uuid(), 'solo', null, 5) as v", [eventOfA, a.owner.id, quiz])).v.game;

@@ -12,7 +12,7 @@
 --   update public.events set settings = settings - 'font' where settings->>'font' = 'own';
 --   drop trigger event_font_purged on public.events; drop function app.drop_purged_font();
 --   drop function app.live_font_part(uuid, uuid, uuid, text, integer), app.org_font_part(uuid, text, integer), app.font_part(uuid, text, integer), app.set_company_font(uuid, text, text, bytea, boolean), app.delete_company_font(uuid);
---   app.look_json、app.set_stage_font 換回 20270203000063 的版本；drop function app.font_event(uuid); drop table public.event_fonts。
+--   app.look_json、app.set_stage_font 換回 20270203000063 的版本；drop function app.font_event(uuid); drop table public.event_fonts; delete from public.data_registry where table_name = 'event_fonts'。
 
 create table public.event_fonts (
   event_id uuid primary key,
@@ -37,6 +37,9 @@ create index event_fonts_org_idx on public.event_fonts(org_id);
 alter table public.event_fonts enable row level security;
 revoke all on public.event_fonts from anon, authenticated, fafa_app;
 create trigger event_fonts_not_purged before insert on public.event_fonts for each row execute function app.guard_not_purged();
+
+insert into public.data_registry (table_name, has_personal_data, retention, purge) values
+  ('event_fonts', false, '活動刪除或清除個資時一起刪（主辦的授權字型，不留）', 'with_event');
 
 -- 這場活動的字型放在哪一場：彩排分身用正式活動的
 create function app.font_event(p_event uuid) returns uuid

@@ -28,6 +28,22 @@ async function kept(eventId: string, hash: string): Promise<ArrayBuffer | null> 
 async function keep(eventId: string, hash: string, bytes: ArrayBuffer): Promise<void> {
   try { await (await caches.open(CACHE)).put(prefix(eventId) + hash, new Response(bytes, { headers: { 'x-saved': String(Date.now()) } })); } catch { /* 存不了：下次再下載 */ }
 }
+/** 先存到這台電腦（離線資料包用）。存過就不再下載；存不了不擋離線準備 */
+export async function saveOwnFont(eventId: string, hash: string, read: (hash: string) => Promise<Response>): Promise<void> {
+  try {
+    if (await kept(eventId, hash)) return;
+    const res = await read(hash);
+    const bytes = res.ok ? await res.arrayBuffer() : null;
+    if (bytes && (await digest(bytes)) === hash) await keep(eventId, hash, bytes);
+  } catch { /* 沒存到：斷網重開時大字用黑體 */ }
+}
+/** 登出時清掉：留著的只有 held 裡的活動 */
+export async function dropOwnFonts(held: ReadonlySet<string>): Promise<void> {
+  try {
+    const cache = await caches.open(CACHE);
+    for (const req of await cache.keys()) if (!held.has(new URL(req.url).pathname.split('/')[2] ?? '')) await cache.delete(req);
+  } catch { /* 沒有存過 */ }
+}
 /** 清除這台電腦上這場活動的字型 */
 export async function dropOwnFont(eventId: string): Promise<void> {
   try {

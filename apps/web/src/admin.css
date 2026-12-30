@@ -337,3 +337,4 @@ button.google svg { flex: none; }
 .font-option { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; min-height: 64px; cursor: pointer; }
 .font-option:has(:checked) { outline: 2px solid var(--primary); outline-offset: -1px; }
 .font-sample { grid-column: 1 / -1; font-size: 24px; font-weight: 900; line-height: 1.2; white-space: nowrap; }
+.company-font { margin-top: 12px; }

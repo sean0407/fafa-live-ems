@@ -64,9 +64,9 @@ describe('給畫面的主視覺', () => {
     expect(buildLook(id, { primary: '#000080', trial: false, assets: { logo: '0123456789abcdef', bg_small: 'fedcba9876543210' } })).toEqual({
       theme: 'roundtable', scene: 'hall', flat: false, primary: '#000080', onPrimary: '#ffffff', custom: true, trial: false, rehearsal: false,
       logo: `/api/look/${id}/logo-0123456789abcdef`, bg: null, bgSmall: `/api/look/${id}/bg_small-fedcba9876543210`, bgs: {}, shade: 60, seatmap: null,
-      winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {}, font: null,
+      winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {}, font: null, fontHash: null, fontName: null,
     });
-    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', scene: 'hall', flat: false, primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, bgs: {}, shade: 60, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {}, font: null });
+    expect(buildLook(id, null)).toEqual({ theme: 'roundtable', scene: 'hall', flat: false, primary: '#d9232e', onPrimary: '#ffffff', custom: false, trial: true, rehearsal: false, logo: null, bg: null, bgSmall: null, bgs: {}, shade: 60, seatmap: null, winner: DEFAULT_WINNER_DISPLAY, rules: null, claim: null, texts: {}, layout: {}, font: null, fontHash: null, fontName: null });
   });
   it('空白主題：每個畫面可以有自己的背景，沒有的用共用那一張；手機不放背景圖；其他主題不看單獨的', () => {
     const h = (c: string) => c.repeat(16), assets = { bg: h('a'), bg_small: h('b'), bg_draw: h('c'), bg_quiz: 'x' };
@@ -160,7 +160,7 @@ describe('圖片尺寸與標題字級', () => {
   });
   it('公開給舞台與手機的主視覺不含後台才需要的欄位', () => {
     const full = buildLook('11111111-1111-4111-8111-111111111111', { primary: '#000080', assets: {}, trial: true });
-    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'bgs', 'claim', 'custom', 'font', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
+    expect(Object.keys(publicLook(full)).sort()).toEqual(['bg', 'bgSmall', 'bgs', 'claim', 'custom', 'font', 'fontHash', 'layout', 'logo', 'onPrimary', 'primary', 'rehearsal', 'rules', 'scene', 'seatmap', 'shade', 'texts', 'theme', 'trial', 'winner']);
     // 彩排的分身活動：只有明確是 true 才標示
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: true })).rehearsal).toBe(true);
     expect(publicLook(buildLook('11111111-1111-4111-8111-111111111111', { rehearsal: 'yes' })).rehearsal).toBe(false);

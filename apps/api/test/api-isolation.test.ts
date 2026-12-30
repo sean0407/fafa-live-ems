@@ -13,7 +13,7 @@ import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 const MARK = `甲方機密${crypto.randomUUID().slice(0, 8)}`;
 
 interface Fixture {
-  owner: TestUser; member: TestUser; orgId: string; eventId: string; introId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
+  owner: TestUser; member: TestUser; orgId: string; eventId: string; fontHash: string; introId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
 }
 const ROW = { row_no: 1, employee_no: 'E900', name: '匯入的人', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null, verify_code: 'DRAFT7788' };
 let a: Fixture;
@@ -59,6 +59,10 @@ beforeAll(async () => {
   const image = await call('POST', `/api/events/${event.id}/stage-images`, { user: orgA.owner, org: orgA.orgId, form: picture });
   expect(image.status, image.text).toBe(200);
   const imageId = (image.json.images as { id: string }[])[0]!.id;
+  // 公司字型
+  const font = await call('PUT', `/api/events/${event.id}/font`, { user: orgA.owner, org: orgA.orgId, raw: FONT, headers: { 'x-font-licensed': 'yes', 'x-font-name': encodeURIComponent(`${MARK}字型`) } });
+  expect(font.status, font.text).toBe(200);
+  const fontHash = (font.json.look as { fontHash: string }).fontHash;
   // 一頁出場（姓名與照片）
   const introForm = new FormData();
   for (const [k, v] of Object.entries({ kind: 'guest', name: `${MARK}總經理`, title: '總經理', line: '歡迎大家' })) introForm.set(k, v);
@@ -120,6 +124,7 @@ async function fingerprintOfA(): Promise<string> {
       await q('select id, status, expected_rows, summary from import_batches where org_id = $1 order by id'),
       await q('select * from import_rows where org_id = $1 order by batch_id, row_no'),
       await q('select event_id, kind, hash, updated_at from event_assets where org_id = $1 order by event_id, kind'),
+      await q('select event_id, name, hash, created_at from event_fonts where org_id = $1 order by event_id'),
       await q('select id, name, position, hash, updated_at from stage_images where org_id = $1 order by id'),
       await q('select id, kind, name, title, line, position, hash, updated_at from intros where org_id = $1 order by id'),
       await q('select id, label, revoked_at, failed_attempts, locked_until from staff_links where org_id = $1 order by id'),
@@ -199,6 +204,7 @@ const PUBLIC: Record<string, string> = {
   'POST /api/station/logout': '報到站憑證：只能讓自己這張憑證失效（onsite-watch.test.ts）',
   'POST /api/station/report': '報到站憑證：同上（onsite-watch.test.ts）',
   'POST /api/live/:eventId/stage/board': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（draw.test.ts、stage-pair.test.ts）',
+  'POST /api/live/:eventId/font': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（company-font.test.ts）',
   'POST /api/live/:eventId/stage/images': '控台或舞台的連線憑證：配對解除、別場活動、別家公司、參加者的憑證都擋下（stage-images.test.ts）',
   'POST /api/live/:eventId/draw/board': '控台的連線憑證（別場活動、舞台與參加者的憑證、離開組織的人都擋下，draw.test.ts）',
   'POST /api/live/:eventId/draw/select': '控台的連線憑證（draw.test.ts）',
@@ -236,7 +242,7 @@ const REALTIME: Record<string, string> = {
   'GET /ws/a/:eventId/:shard': '參加者只能連憑證指定的分片',
 };
 // 路徑參數要填甲公司的哪一筆資料。出現沒列過的參數名稱時測試會失敗，逼新路徑補上。
-const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, attendee: a.attendeeId, kind: 'logo', view: 'draw', introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
+const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, attendee: a.attendeeId, kind: 'logo', view: 'draw', hash: a.fontHash, introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
 const paramOverride = (): Record<string, Record<string, string>> => ({
   'DELETE /api/invites/:id': { id: a.inviteId },
   'POST /api/invites/:id/accept': { id: a.inviteId },
@@ -280,6 +286,8 @@ const QUERY: Record<string, string> = {
   'GET /api/events/:id/cards': `?by=table&key=${encodeURIComponent('第 1 桌')}`,
 };
 // 內容不是 JSON 的路徑（上傳圖片）：送一張真的圖
+/** 真的字型檔（自家字樣的小檔） */
+const FONT = new Uint8Array(readFileSync(new URL('../public/fonts/fafa-sample-poster-1.woff2', import.meta.url)));
 const RAW: Record<string, Uint8Array> = { 'PUT /api/events/:id/assets/logo': solidPng([1, 2, 3]), 'PUT /api/events/:id/assets/seatmap': solidPng([1, 2, 3]), 'PUT /api/events/:id/backgrounds/:view': solidPng([1, 2, 3]), 'PUT /api/events/:id/prizes/:prizeId/image': solidPng([1, 2, 3]), 'PUT /api/events/:id/questions/:questionId/image': solidPng([1, 2, 3]) };
 const backgroundForm = () => {
   const form = new FormData();
@@ -308,6 +316,8 @@ const payload = (key: string) => {
   // 復原要指定是哪一次匯入：填甲公司真的那一批，被擋才一定是因為權限
   if (key === 'POST /api/events/:id/imports/undo') return { body: { batch: a.batchId } };
   if (key === 'PUT /api/events/:id/prizes/order') return { body: { ids: [a.prizeId] } };
+  // 真的字型加上授權確認：被擋才一定是因為權限
+  if (key === 'PUT /api/events/:id/font') return { raw: FONT, headers: { 'x-font-licensed': 'yes', 'x-font-name': 'x' } };
   return RAW[key] ? { raw: RAW[key] } : { body: BODY[key] ?? DEFAULT_BODY };
 };
 

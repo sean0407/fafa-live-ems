@@ -3,6 +3,8 @@ import type { DrawView, OfflineSource, StageBoard, StageGear, StageIntro, TeamVi
 import { sweepControl } from './control-store';
 import { SOUND_SET, type MusicSettings, type MusicState, type SfxId } from '@fafa/core/music';
 import { saveMusic } from './bgm';
+import { saveOwnFont } from '@fafa/ui/company-font';
+import { readLiveFont } from './own-font';
 import { clearLocal, drawStep, getLocal, keepForever, localExpired, mediaUrls, noteDraw, offlineReady, saveFonts, saveMedia, sweepLocal, tunesReady, updateLocal, type LocalEvent, type LocalOffline, type OfflinePack } from './offline-store';
 import { livePost } from './token';
 import type { Pwa } from './pwa';
@@ -87,6 +89,7 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       const pack = await livePost<OfflinePack>(eventId, 'offline/pack', {}, getToken.current());
       // 這場活動主題的字型順便存到這台電腦。不等它：存不了或很慢都不影響離線就緒（離線時改用系統字型）
       void saveFonts(pack.look.theme, pack.look.scene, pack.look.font ?? null);
+      if (pack.look.font === 'own' && pack.look.fontHash) void saveOwnFont(eventId, pack.look.fontHash, readLiveFont(eventId, () => getToken.current()));
       // 音樂比較大：名單與圖片先存好能用，音樂存完再記上
       const tunes = saveMusic().catch(() => false);
       const [media, keep] = await Promise.all([saveMedia(mediaUrls(pack)), keepForever()]);

@@ -3,6 +3,8 @@
  * 後台和現場頁面是同一個網站，所以後台結束彩排時可以直接把分身的這些資料清掉；
  * 名稱與格式要和 apps/live/src/offline-store.ts、control-store.ts、look.ts、pairing.tsx 一致。
  */
+import { dropOwnFont, dropOwnFonts } from '@fafa/ui/company-font';
+
 const DB = 'fafa-live';
 const STORE = 'events';
 const MEDIA = 'fafa-live-media';
@@ -14,6 +16,7 @@ export async function forgetLocalEvent(eventId: string): Promise<void> {
     localStorage.removeItem(`fafa-stage-pair:${eventId}`);
   } catch { /* 沒有就算了 */ }
   await Promise.all([
+    dropOwnFont(eventId),
     new Promise<void>((resolve) => {
       try {
         const req = indexedDB.open(DB, 1);
@@ -142,6 +145,7 @@ async function clearAll(all: boolean): Promise<void> {
     }
   }
   if ('caches' in window) {
+    await dropOwnFonts(ids);
     const cache = await caches.open(MEDIA);
     await Promise.all((await cache.keys()).filter((r) => !ids.has(new URL(r.url).pathname.split('/')[3] ?? '')).map((r) => cache.delete(r)));
   }
