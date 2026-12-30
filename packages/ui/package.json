@@ -32,6 +32,7 @@
     "./stage-scene": "./src/StageScene.tsx",
     "./stage-scenes.css": "./src/stage-scenes.css",
     "./motion": "./src/motion.ts",
+    "./company-font": "./src/company-font.ts",
     "./auth-client": "./src/auth-client.ts"
   },
   "dependencies": {

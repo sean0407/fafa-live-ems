@@ -12,6 +12,7 @@ import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
 import { toShow } from '@fafa/ui/stage-scene';
+import { useLiveFont } from './own-font';
 import { useReducedMotion } from '@fafa/ui/motion';
 
 /**
@@ -36,8 +37,9 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
   const view: StageViewName = scene === 'blackout' ? 'blackout' : scene === 'draw' && draw ? 'draw' : scene === 'quiz' && quizOn ? 'quiz'
     : scene === 'welcome' ? 'welcome' : scene === 'image' && image ? 'image' : scene === 'intro' && intro ? 'intro' : boardScene ? scene : 'standby';
   const reduced = useReducedMotion();
+  const fontReady = useLiveFont(eventId, look.look, getToken);
   const welcome = view === 'welcome';
-  const show = look.look.scene && !flat ? toShow({ view: clip ? 'rest' : view, own: scene === 'hold' ? null : look.look, name: scene === 'hold' ? HOLD.title : look.name, brand: look.look.primary, font: look.look.font, feed, recent: online && feed ? feed.recent : [], qr: welcome && showsQr(qr), draw: view === 'draw' ? draw : null, intro, photo: scenePhoto(look.look), display, reduced }) : null;
+  const show = look.look.scene && !flat ? toShow({ view: clip ? 'rest' : view, own: scene === 'hold' ? null : look.look, name: scene === 'hold' ? HOLD.title : look.name, brand: look.look.primary, font: look.look.font, fontReady, feed, recent: online && feed ? feed.recent : [], qr: welcome && showsQr(qr), draw: view === 'draw' ? draw : null, intro, photo: scenePhoto(look.look), display, reduced }) : null;
   return (
     <div className="stage-live" aria-hidden="true" data-testid={cue ? 'stage-cue' : 'stage-live'}>
       <StageView look={look.look} name={topName(view, look.name, texts, shownBoard?.rules ?? null, showsQr(qr))} settled={look.settled} loaded={look.loaded} scene={scene ?? 'standby'} view={view} offline={offline} show={show} flat={flat} light onGone={onGone} cover={clip && <video className="stage-rescue" data-on src={clip} muted autoPlay loop playsInline tabIndex={-1} data-testid="stage-live-clip" />} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={(view === 'welcome' || (view === 'quiz' && !team && quiz?.phase === 'lobby')) && showsQr(qr)}>

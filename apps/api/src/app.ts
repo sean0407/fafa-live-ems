@@ -22,6 +22,7 @@ import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
 import type { AssetKind, EventSummary, RosterRow, RulePrize } from '@fafa/core';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeStageFont, parseStageLayout, parseStageTexts, normalizeDrawRules } from '@fafa/core';
+import { FONT_FILE_MAX_BYTES, FONT_PROBLEMS, fontName, readFontFile } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
 import { DEMO_PICTURES } from './demo-pictures.js';

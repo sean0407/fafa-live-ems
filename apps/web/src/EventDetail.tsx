@@ -1,13 +1,14 @@
 import { taipeiToday } from './dates';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
-import { api } from './supabase';
+import { api, fetchFile } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
 import { RosterImport } from './RosterImport';
 import { StageDefs } from '@fafa/ui/stage-defs';
 import { Help } from './Help';
+import { useOwnFont } from '@fafa/ui/company-font';
 import { FontCheckCard } from './WinnerDisplay';
 import { LookEditor, type LookPart } from './Look';
 import { FlowEditor } from './Flow';
@@ -86,6 +87,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   // 沒有彩排可看了（已結束的活動把彩排也結束了）：畫面回到報到，網址也跟著改
   const stale = tab === 'rehearsal' && !!data && !canRehearse;
   useEffect(() => { if (stale) onTab('live', true); }, [stale]);
+  // 公司字型：看外觀頁、或大字正用著它（各頁的預覽也要）才下載
+  const fontReady = useOwnFont(id, data && (data.look.font === 'own' || view === 'look') ? data.look.fontHash : null, (hash) => fetchFile(`/events/${id}/font/${hash}`));
   /** 外觀頁正在看哪一個畫面 */
   const [lookPart, setLookPart] = useState<LookPart>('main');
   // 去過的頁才載入，載入後一直留著（只是藏起來）：換頁再回來，填到一半的東西還在
@@ -370,7 +373,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         </div>
 
         <div hidden={view !== 'look'}>{has('look') && <>
-          <LookEditor part={lookPart} onPart={setLookPart} active={view === 'look'} eventId={id} eventName={event.name} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
+          <LookEditor fontReady={fontReady} part={lookPart} onPart={setLookPart} active={view === 'look'} eventId={id} eventName={event.name} look={data.look} readOnly={closed} onChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} />
           <StageImagesPanel eventId={id} closed={closed} />
           <FontCheckCard eventId={id} theme={data.look.theme} font={data.look.font} />
         </>}</div>

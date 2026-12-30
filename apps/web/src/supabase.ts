@@ -179,9 +179,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await (await request(path, init)).json()) as T;
 }
 
+/** 要帶登入憑證讀的檔案 */
+export const fetchFile = (path: string): Promise<Response> => request(path, {});
+
 /** 上傳一個檔案（內容就是檔案本身）。 */
-export async function upload<T>(path: string, blob: Blob): Promise<T> {
-  return (await (await request(path, { method: 'PUT', body: blob, headers: { 'content-type': 'application/octet-stream' } })).json()) as T;
+export async function upload<T>(path: string, blob: Blob, extra: Record<string, string> = {}): Promise<T> {
+  return (await (await request(path, { method: 'PUT', body: blob, headers: { ...extra, 'content-type': 'application/octet-stream' } })).json()) as T;
 }
 
 /** 下載檔案（要帶登入憑證，所以不能直接用連結）。 */

@@ -52,7 +52,7 @@ const SAMPLE_QUIZ = { game: 'sample', name: '有獎問答', total: 5, step: 0, i
 const SAMPLE_RULES = ['要報到、人在現場才抽得到。', '中過獎的人不會再被抽到。', '中獎的人手機會收到通知。'];
 const SAMPLE_FEED = { n: 168, total: 240, recent: [] as string[] };
 
-export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part, onPart, active }: {
+export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part, onPart, active, fontReady }: { /** 公司字型載好了沒 */ fontReady: boolean;
   eventId: string; eventName: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
   part: LookPart; onPart: (p: LookPart) => void; /** 正在看外觀這一頁 */ active: boolean;
 }) {
@@ -203,7 +203,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const person = INTRO_PEOPLE[places.intro];
   // 大預覽演的和舞台是同一個場景；只在看這一頁時才演
   const show = kind && active ? toShow({
-    view, own: { texts, layout: placed ? { [view]: placed } : {} }, name: eventName, brand: shown.primary, font: look.font, feed: SAMPLE_FEED, recent: feed.recent, qr: view === 'welcome' && showsQr(qr), intro: view === 'intro' ? { id: places.intro, ...person } : null,
+    view, own: { texts, layout: placed ? { [view]: placed } : {} }, name: eventName, brand: shown.primary, font: look.font, fontReady, feed: SAMPLE_FEED, recent: feed.recent, qr: view === 'welcome' && showsQr(qr), intro: view === 'intro' ? { id: places.intro, ...person } : null,
     draw: view === 'draw' ? sample : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
   }) : null;
   const canvas = kind && show ? <StageScene kind={kind} show={show} onLive={setPainted} /> : null;
@@ -373,7 +373,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       )}
 
       </div>
-      <div className="stack" hidden={part !== 'texts'}><StageFontPicker eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} /><StageTextsEditor eventId={eventId} eventName={eventName} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setTexts} onSpot={setSpot} /></div>
+      <div className="stack" hidden={part !== 'texts'}><StageFontPicker fontReady={fontReady} eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} /><StageTextsEditor eventId={eventId} eventName={eventName} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setTexts} onSpot={setSpot} /></div>
       <div hidden={!editing}>{places.panel}</div>
       <div hidden={part !== 'winner'}><WinnerDisplayEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setWinner} /></div>
       <div className="stack" hidden={part !== 'rules'}>

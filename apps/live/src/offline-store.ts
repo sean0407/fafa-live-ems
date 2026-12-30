@@ -2,6 +2,7 @@ import type { PublicLook } from '@fafa/core/color';
 import type { SceneKind } from '@fafa/core/color';
 import { themeFontUrls } from '@fafa/core/theme-apply';
 import type { StageFont } from '@fafa/core/stage-custom';
+import { dropOwnFont } from '@fafa/ui/company-font';
 import { SOUND_SET, type MusicSettings, type MusicState } from '@fafa/core/music';
 import type { BaseDraw, BasePending, StationSnapshot } from '@fafa/core';
 import type { DrawView, OfflineSource, Scene, StageImage, StageIntro } from '@fafa/protocol';
@@ -207,6 +208,7 @@ export async function saveFonts(theme: unknown, scene: SceneKind | null = null, 
 
 /** 清除這台電腦上這場活動的離線資料（名單、題庫、圖片）。 */
 export async function clearLocal(eventId: string): Promise<void> {
+  await dropOwnFont(eventId);
   await run('readwrite', (s) => s.delete(eventId));
   if ('caches' in window) {
     // 這場活動存過的每一版圖片都刪（網址帶指紋：換過的座位圖是另一個網址，只照最新資料包列的刪會留下舊的）
