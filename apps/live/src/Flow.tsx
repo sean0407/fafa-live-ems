@@ -119,7 +119,7 @@ export function useFlow({ eventId, online, sure, active, nudge, pack, shown, sav
   };
   return {
     rows, rest, at, cue, again, error, on: match, over: rows.length > 0 && next === null,
-    choose: (id: string) => { setChosen(idle(id) ? null : id); setAgain((n) => n + 1); },
+    choose: (id: string) => { if (idle(id)) return; setChosen(id); setAgain((n) => n + 1); },
     skip: () => { if (next) { setChosen(null); setAt({ ...at, skip: [...at.skip.filter((x) => x !== next.id), next.id] }); } },
     // 大螢幕正放著第一項時從頭走：第一項算播了，直接準備第二項
     restart: () => { setChosen(null); setAt(rows[0] && idle(rows[0].id) ? flowGo(rows, FLOW_START, rows[0].id) : FLOW_START); setAgain((n) => n + 1); },

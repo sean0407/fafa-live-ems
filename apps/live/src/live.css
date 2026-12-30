@@ -353,12 +353,14 @@ li[data-sorting] > .sort-arrows { order: 2; }
   .panel[data-testid="music-panel"] > .side { min-height: 120px; }
   .panel > .side .draw-winners { max-height: none; }
   /* 畫面矮的時候縮小監看畫面，留位置給按鈕 */
-  .air .stage-live { max-width: calc((100vh - 546px) * 16 / 9); min-width: 236px; margin-inline: auto; }
-  /* 多了「換回問答」或提醒那一條：監看畫面讓出高度，下面的按鈕才不會被切掉一半 */
-  .air:has(.air-back) .stage-live { max-width: calc((100vh - 610px) * 16 / 9); }
-  .air:has(> .con-alert) .stage-live { max-width: calc((100vh - 620px) * 16 / 9); }
-  .air:has(.air-back):has(> .con-alert) .stage-live { max-width: calc((100vh - 684px) * 16 / 9); }
-  .air:has(.scene-images:not([hidden])) .stage-live { max-width: calc((100vh - 666px) * 16 / 9); min-width: 240px; }
+  .air { --back: 0px; --alert: 0px; --shots: 0px; --ask: 0px; }
+  .air .stage-live { max-width: calc((100vh - 546px - var(--back) - var(--alert) - var(--shots) - var(--ask)) * 16 / 9); min-width: 236px; margin-inline: auto; }
+  /* 每多一條提示，監看畫面就讓出那一條的高度，下面的按鈕才不會被切掉 */
+  .air:has(.air-back) { --back: 64px; }
+  .air:has(> .con-alert) { --alert: 74px; }
+  .air:has(.scene-images:not([hidden])) { --shots: 120px; }
+  .air:has(> .air-ask) { --ask: 120px; }
+  .air:has(> .con-alert) .stage-live, .air:has(> .air-ask) .stage-live { min-width: 128px; }
 }
 @media (min-width: 1000px) {
   .flow-list { flex: 1 1 0; min-height: 160px; overflow-y: auto; }

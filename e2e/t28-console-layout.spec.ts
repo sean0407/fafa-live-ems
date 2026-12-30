@@ -167,7 +167,7 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
     await page.getByTestId('work-music').click();
     const box = page.getByTestId('music-panel');
     await expect(box.getByTestId('music-now')).toHaveText(trackOf(RECOMMENDED.standby[0])!.name);
-    await expect(box.getByTestId('music-trouble')).toContainText('在畫面上點一下');
+    await expect(box.getByTestId('music-trouble')).toContainText('舞台還沒有聲音');
     if (width >= 1000) await expectNoScroll(page, box.getByTestId('music-play'), '音樂');
     await expectMobileLayoutOk(page);
     for (const b of await box.locator('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);

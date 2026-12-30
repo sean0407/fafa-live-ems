@@ -215,11 +215,14 @@ test('問答還在進行、大螢幕放著別的：右邊的按鈕都完整看�
   fake.say({ t: 'stages', v: [{ s: 'welcome', snd: 'wait', vol: 70 }] });
   await expect(page.getByTestId('stage-alert-wake')).toBeVisible();
   await expect(page.getByTestId('stage-wake')).toBeVisible();
-  for (const height of [929, 860, 800]) {
+  for (const height of [929, 860, 800, 768, 720]) {
     await page.setViewportSize({ width: 1739, height });
     await page.waitForTimeout(200);
     await shot(page, `air-sound-${height}`);
-    expect(await page.locator('.air-act').evaluate((el) => el.scrollHeight - el.clientHeight), `聲音 ${height}`).toBeLessThanOrEqual(1);
+    // 再矮就讓中間那塊自己捲，最下面的「救場」一定在畫面裡
+    if (height >= 768) expect(await page.locator('.air-act').evaluate((el) => el.scrollHeight - el.clientHeight), `聲音 ${height}`).toBeLessThanOrEqual(1);
+    const low = await page.locator('.air').evaluate((el) => Math.max(...[...el.querySelectorAll('button')].filter((b) => !b.closest('.air-act') && b.offsetParent).map((b) => b.getBoundingClientRect().bottom)));
+    expect(low, `最下面的按鈕 ${height}`).toBeLessThanOrEqual(height);
   }
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /** 大螢幕的狀況，一次只說最要緊的一件（AC-CON-05 的 S2、S3、S12） */
-export function StageAlert({ active, count, sound, wake, canWake, open }: { /** 現在要不要說。控台自己斷線時不說，但要記得連上過 */ active: boolean; /** 連著幾台舞台；null 是還不知道 */ count: number | null; /** 沒有聲音的說明 */ sound: string; /** 從這裡打開聲音；null 是現在不能按（正在抽獎） */ wake: (() => void) | null; /** 這個問題按「打開聲音」有用 */ canWake: boolean; open: () => void }) {
+export function StageAlert({ active, count, sound, again, wake, canWake, open }: { /** 現在要不要說。控台自己斷線時不說，但要記得連上過 */ active: boolean; /** 連著幾台舞台；null 是還不知道 */ count: number | null; /** 沒有聲音的說明 */ sound: string; /** 變了就把按過「知道了」的提示再拿出來 */ again: number; /** 從這裡打開聲音；null 是現在不能按（正在抽獎） */ wake: (() => void) | null; /** 這個問題按「打開聲音」有用 */ canWake: boolean; open: () => void }) {
   /** 連著的舞台什麼時候不見的；這次還沒連過是 null */
   const [lostAt, setLostAt] = useState<number | null>(null);
   const [met, setMet] = useState(false);
@@ -11,6 +11,7 @@ export function StageAlert({ active, count, sound, wake, canWake, open }: { /** 
     if (count === null) return;
     if (count > 0) { setMet(true); setLostAt(null); } else if (met) setLostAt((v) => v ?? Date.now());
   }, [count, met]);
+  useEffect(() => setQuiet(''), [again]);
   // 控台閃斷再連上時，聲音的說明會慢一兩秒才回來：等穩了才算真的好了
   useEffect(() => {
     if (sound || count === null) return;

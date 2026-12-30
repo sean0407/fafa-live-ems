@@ -68,6 +68,10 @@ for (const width of [1366, 375, 320]) {
     await note.getByRole('button', { name: '打開聲音' }).click();
     await expect(note).toContainText('要在舞台那台電腦的畫面上點一下');
     await expect(note.getByRole('button', { name: '打開聲音' })).toHaveCount(0);
+    // 從這台開一個舞台：又可以從這裡打開了
+    const [opened] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
+    await expect(note.getByRole('button', { name: '打開聲音' })).toBeVisible();
+    await opened.close();
     await expectMobileLayoutOk(page);
     await note.getByRole('button', { name: '知道了' }).click();
     await expect(note).toHaveCount(0);

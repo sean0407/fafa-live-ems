@@ -60,6 +60,17 @@ test('舞台還沒有聲音：控台按「打開聲音」就重新載入由這�
     await page.getByTestId(at).click();
     await again;
   }
+  // 視窗關了、提示也按過「知道了」：再按上面那顆，說明要出現
+  await page.getByTestId('stage-alert').getByRole('button', { name: '知道了' }).click();
+  await stage.close();
+  await page.getByTestId('stage-wake').click();
+  await expect(page.getByTestId('stage-alert')).toContainText('要在舞台那台電腦的畫面上點一下');
+  await page.getByTestId('stage-alert').getByRole('button', { name: '知道了' }).click();
+  await page.getByTestId('stage-wake').click();
+  await expect(page.getByTestId('stage-alert')).toBeVisible();
+  // 放影片時不重新載入
+  fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'wait', vol: 70, video: 1000 }] });
+  await expect(page.getByTestId('stage-wake')).toBeDisabled();
   fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on', vol: 70 }] });
   await expect(page.getByTestId('stage-wake')).toHaveCount(0);
   await expect(page.getByTestId('stage-alert')).toHaveCount(0);
