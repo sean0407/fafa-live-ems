@@ -58,6 +58,8 @@ export const wiped: { eventId: string; shards: number }[] = [];
 export const offlineSets: { eventId: string; offline: unknown }[] = [];
 /** 房間收到的「全螢幕圖片的清單變了」通知；gone 是剛刪掉的那一張 */
 export const imaged: { eventId: string; gone?: string }[] = [];
+/** 房間收到的「照片牆變了」通知 */
+export const photoed: string[] = [];
 /** 房間收到的「解除舞台配對」通知 */
 export const unpaired: { eventId: string; pairing: string }[] = [];
 
@@ -120,6 +122,7 @@ export function env(): Env {
           if (room.down) throw new Error('房間沒有回應');
           imaged.push({ eventId, ...(gone ? { gone } : {}) });
         },
+        photosChanged: async (eventId: string) => { photoed.push(eventId); },
         checkinChanged: async (eventId: string, who?: string) => { notified.push({ eventId, ...(who ? { who } : {}) }); },
         checkinChangedMany: async (eventId: string, who: string[]) => { for (const w of who) notified.push({ eventId, who: w }); },
         prizeChanged: async (eventId: string, who: string[]) => { prized.push({ eventId, who: [...who] }); },

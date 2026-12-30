@@ -69,6 +69,10 @@ async function fullEvent(name: string, date: string): Promise<{ id: string; atte
         select g.id, $1, $2, 0, $4, 1, 100, 100, true, 10 from g
     ), pg as (
       insert into party_games (org_id, event_id, kind, options, request_id, control_epoch, rounds, winners) values ($1, $2, 'rps', '{}', gen_random_uuid(), 0, jsonb_build_object('1', jsonb_build_object('kept', jsonb_build_array($4::uuid))), array[$4::uuid])
+    ), pw as (
+      insert into photo_walls (org_id, event_id, blocked) values ($1, $2, array[$4::uuid])
+    ), wp as (
+      insert into wall_photos (org_id, event_id, attendee_id, status, bytes, hash) values ($1, $2, $4, 'on', '\\xffd8ff00'::bytea, repeat('a', 16))
     ), ib as (
       insert into import_batches (org_id, event_id, created_by, expected_rows, status, before) values ($1, $2, $3, 1, 'applied', '{"names":["王小明"]}') returning id
     )
@@ -97,6 +101,8 @@ const LEFT: Record<string, string> = {
   checkin_events: 'select count(*)::int as n from checkin_events where event_id = $1',
   checkin_replays: 'select count(*)::int as n from checkin_replays where event_id = $1',
   quiz_answers: 'select count(*)::int as n from quiz_answers where event_id = $1',
+  photo_walls: 'select count(*)::int as n from photo_walls where event_id = $1',
+  wall_photos: 'select count(*)::int as n from wall_photos where event_id = $1',
   party_games: 'select count(*)::int as n from party_games where event_id = $1',
   stations: 'select count(*)::int as n from stations where event_id = $1',
   import_batches: 'select count(*)::int as n from import_batches where event_id = $1',

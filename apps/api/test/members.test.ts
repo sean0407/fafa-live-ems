@@ -114,6 +114,11 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     // 團康遊戲：打開、開一場（規則由 party.test.ts 測）
     await one(a.ctx, 'select app.party_set($1, true)', [eventOfA]);
     await one({}, "select app.party_start($1, $2, 'rps', 0, gen_random_uuid(), '{}'::jsonb)", [eventOfA, a.owner.id]);
+    // 照片牆：設定與一張照片（規則由 photos.test.ts 測）
+    await asAdmin(async (c) => {
+      await c.query('insert into photo_walls (event_id, org_id) values ($1, $2)', [eventOfA, a.orgId]);
+      await c.query("insert into wall_photos (event_id, org_id, attendee_id, status, bytes, hash) values ($1, $2, $3, 'on', '\\xffd8ff00'::bytea, repeat('a', 16))", [eventOfA, a.orgId, guest]);
+    });
     // 離線補傳：當過主控的控台、一筆補傳的紀錄、一筆對帳（內容由 control-sync.test.ts 測；這裡只要有甲公司的資料）
     await asAdmin(async (c) => {
       await c.query("insert into control_holders (event_id, org_id, device, epoch) values ($1, $2, 'c-' || repeat('a', 40), 0)", [eventOfA, a.orgId]);

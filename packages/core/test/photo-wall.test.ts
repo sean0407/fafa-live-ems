@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { cellOrder, cellsFor, leastCells, photoProblem, PHOTO_LIMITS, PHOTO_SHAPES, placePhotos, shapeMask, toPhotoSetup, wallGrid } from '../src/photo-wall.js';
+
+const jpeg = (w: number, h: number, extra: number[] = [], pad = 0) => new Uint8Array([0xff, 0xd8, ...extra, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0, 0, ...new Array<number>(pad).fill(0)]);
+
+describe('照片牆：圖案與格子（AC-GAM-14）', () => {
+  it('1、10、100、500 張：每一張都有位置，不重疊、不超出，格子至少填一半以上', () => {
+    for (const shape of ['heart', 'square', 'circle', 'star'] as const) for (const n of [1, 10, 100, 500]) {
+      const least = leastCells(shape, ''), g = wallGrid(shapeMask(shape), cellsFor(n, least)), at = `${shape} ${n}`;
+      expect(g.cells.length, at).toBeGreaterThanOrEqual(Math.max(n, least));
+      expect(g.cells.length, at).toBeLessThan(Math.max(n, least) * 2);
+      const keys = new Set(g.cells.map((c) => `${Math.round(c.x / g.size)}:${Math.round(c.y / g.size)}`));
+      expect(keys.size, at).toBe(g.cells.length);
+      for (const c of g.cells) { expect(c.x + g.size, at).toBeLessThanOrEqual(1.0001); expect(c.y + g.size, at).toBeLessThanOrEqual(1 / g.ratio + 0.03); }
+      const spots = placePhotos(new Map(), Array.from({ length: n }, (_, i) => `p${i}`), cellOrder(g.cells.length));
+      expect(new Set(spots.values()).size, at).toBe(n);
+    }
+  });
+  it('愛心、星星、圓形認得出來：角落是空的，正方形填滿', () => {
+    const corner = (s: 'heart' | 'star' | 'circle' | 'square') => { const g = wallGrid(shapeMask(s), 200); return g.cells.some((c) => c.x < g.size / 2 && c.y < g.size / 2); };
+    expect([corner('heart'), corner('star'), corner('circle'), corner('square')]).toEqual([false, false, false, true]);
+  });
+  it('多一張不會整面重排；拿掉一張別人不動，空位給下一張', () => {
+    expect(cellsFor(61, 60)).toBe(cellsFor(90, 60));
+    expect(cellsFor(500, 60)).toBe(500);
+    const order = cellOrder(16), was = placePhotos(new Map(), ['a', 'b', 'c'], order);
+    const next = placePhotos(was, ['a', 'c', 'd'], order);
+    expect([next.get('a'), next.get('c'), next.get('d')]).toEqual([was.get('a'), was.get('c'), was.get('b')]);
+  });
+  it('空的圖案（Logo 還沒載到）不會當掉', () => { expect(wallGrid({ w: 4, h: 4, on: new Uint8Array(16) }, 10).cells).toEqual([]); });
+});
+describe('照片牆：能不能收（AC-GAM-15）', () => {
+  it('只收縮過、沒有拍攝資訊的 JPEG；檔案小但展開很大的不收', () => {
+    expect(photoProblem(jpeg(640, 480))).toBeNull();
+    expect(photoProblem(jpeg(640, 480, [0xff, 0xe0, 0, 4, 1, 1]))).toBeNull();
+    expect(photoProblem(jpeg(640, 480, [0xff, 0xe1, 0, 4, 1, 1]))).toBe('type');
+    expect(photoProblem(jpeg(20_000, 20_000))).toBe('size');
+    expect(photoProblem(jpeg(640, 480, [], PHOTO_LIMITS.bytes))).toBe('size');
+    expect(photoProblem(new TextEncoder().encode('<svg onload=alert(1)>'))).toBe('type');
+    expect(photoProblem(new Uint8Array([0xff, 0xd8, 0xff]))).toBe('type');
+  });
+  it('設定：最多 8 個字、1～10 張；文字圖案一定要有字', () => {
+    const ok = { shape: 'text', words: ' 春酒 2027 ', per: 5, review: false, open: true };
+    expect(toPhotoSetup(ok)).toEqual({ ...ok, words: '春酒 2027' });
+    for (const bad of [{ words: '' }, { words: '一二三四五六七八九' }, { per: 0 }, { per: 11 }, { shape: 'cat' }, { review: 1 }, { open: undefined }]) expect(toPhotoSetup({ ...ok, ...bad })).toBeNull();
+    for (const shape of PHOTO_SHAPES) expect(toPhotoSetup({ ...ok, shape })).not.toBeNull();
+  });
+});

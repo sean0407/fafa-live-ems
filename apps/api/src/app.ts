@@ -37,6 +37,7 @@ import { indexable, robotsTxt, siteAt, SITE_PATHS, sitemapXml, type Site } from 
 import { dataProcessingPage, privacyPage, termsPage } from './site/legal.js';
 import { siteCache } from './site/cache.js';
 import { toFlow } from '@fafa/core/flow';
+import { PHOTO_LIMITS, photoProblem, toPhotoSetup } from '@fafa/core/photo-wall';
 import { isPartyKind, PARTY_COMMANDS, toPartyOptions, type PartyCommand, type PartyKind } from '@fafa/core/party';
 import { guestSeats, seatGaps, toSeatMap, type SeatLabel } from '@fafa/core/seats';
 import { DEFAULT_SITE_STYLE, isSiteStyle } from '@fafa/core/site-style';
@@ -291,6 +292,57 @@ app.post('/api/a/prizes', async (c) => {
   const [row] = await queryOnce<{ v: unknown[] | null; claim: unknown }>(c.env, "select app.attendee_prizes($1, $2, $3) as v, (select look->'claim' from app.event_look($1)) as claim", [token.e, token.a, token.v]);
   if (!row?.v) return err('請重新整理頁面。', 401, 'bad_token');
   return noStore(c.json({ prizes: row.v, claim: normalizeClaimNote(row.claim ?? null) ?? null }));
+});
+
+// ---------------------------------------------------------------- 照片牆（手機，AC-GAM-15）
+/** 手機的連線憑證；不是來賓的、過期的是 null */
+async function guestToken(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<{ e: string; a: string; v: number } | null> {
+  const raw = /^Room (\S{20,600})$/.exec(c.req.header('authorization') ?? '')?.[1];
+  const token = raw ? await verifyRoomToken(secretFromString(c.env.ROOM_SECRET), raw, Math.floor(Date.now() / 1000)) : null;
+  return token && token.r === 'attendee' && token.a && UUID.test(token.a) && UUID.test(token.e) && INT4(token.v) ? { e: token.e, a: token.a, v: token.v } : null;
+}
+const photoHash = async (bytes: Uint8Array): Promise<string> =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+const NO_TOKEN = () => err('請重新整理頁面。', 401, 'bad_token');
+/** 跑一個手機的照片函式；changed：成功後通知房間 */
+async function photoCall(c: Context<{ Bindings: Env; Variables: Vars }>, token: { e: string; a: string; v: number }, sql: string, more: unknown[], changed: boolean): Promise<Response> {
+  let v: Record<string, unknown> | null | undefined;
+  try {
+    v = (await queryOnce<{ v: Record<string, unknown> | null }>(c.env, sql, [token.e, token.a, token.v, ...more]))[0]?.v;
+  } catch (e) {
+    const known = ruleError(e);
+    if (known) return known;
+    throw e;
+  }
+  if (!v) return NO_TOKEN();
+  if (changed) photosChanged(c, token.e);
+  return noStore(c.json(v));
+}
+function photosChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string): void {
+  later(c, roomCall(c, eventId, (room) => room.photosChanged(eventId) as Promise<void>));
+}
+/** 我傳過的照片、還能傳幾張 */
+app.post('/api/a/photos', async (c) => {
+  const token = await guestToken(c);
+  return token ? photoCall(c, token, 'select app.photo_mine($1, $2, $3) as v', [], false) : NO_TOKEN();
+});
+/** 傳一張：內容就是圖檔。手機先縮小、重存過；沒處理過的不收 */
+app.put('/api/a/photos', async (c) => {
+  const token = await guestToken(c);
+  if (!token) return NO_TOKEN();
+  const ok = await c.env.SESSION_LIMITER.limit({ key: `photo:${token.a}` }).then((r) => r.success, () => true);
+  if (!ok) return busy();
+  const bytes = await readCapped(c, PHOTO_LIMITS.bytes, RULE_ERRORS.photo_size![0]);
+  const bad = photoProblem(bytes);
+  if (bad) { const e = RULE_ERRORS[`photo_${bad}`]!; return err(e[0], e[1], `photo_${bad}`); }
+  return photoCall(c, token, "select app.photo_add($1, $2, $3, decode($4, 'base64'), $5) as v", [toBase64(bytes), await photoHash(bytes)], true);
+});
+app.post('/api/a/photos/drop', async (c) => {
+  const token = await guestToken(c);
+  if (!token) return NO_TOKEN();
+  const body = await jsonBody(c, 1024);
+  if (typeof body.id !== 'string' || !UUID.test(body.id)) return err(RULE_ERRORS.photo_gone![0], 404, 'photo_gone');
+  return photoCall(c, token, 'select app.photo_drop($1, $2, $3, $4) as v', [body.id], true);
 });
 
 // ---------------------------------------------------------------- 自助報到（AC-CHK-04）
@@ -1228,6 +1280,42 @@ app.post('/api/live/:eventId/party/command', async (c) => {
   return noStore(c.json({ error: RULE_ERRORS[code]![0], code, view: r.view }, 409));
 });
 
+/** 控台的照片牆：設定、每一張是誰傳的（AC-GAM-15） */
+app.post('/api/live/:eventId/photos/board', async (c) => {
+  const user = await consoleUser(c);
+  if (user instanceof Response) return user;
+  const v = await liveCall<Record<string, unknown>>(c, 'select app.live_photos($1, $2) as v', [c.req.param('eventId'), user]);
+  return v instanceof Response ? v : noStore(c.json(v));
+});
+/** 圖案、每人幾張、先看過再上牆、收不收：只有主控 */
+app.post('/api/live/:eventId/photos/set', async (c) => {
+  const held = await holderUser(c);
+  if (held instanceof Response) return held;
+  const body = await jsonBody(c, 1024);
+  const setup = toPhotoSetup(body.setup);
+  if (!setup || !INT4(body.epoch)) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  if (body.epoch !== held.epoch) return controlLost();
+  const eventId = c.req.param('eventId');
+  const v = await liveCall<unknown>(c, 'select app.photo_set($1, $2, $3, $4::jsonb) as v', [eventId, held.user, body.epoch, JSON.stringify(setup)]);
+  if (v instanceof Response) return v;
+  photosChanged(c, eventId);
+  return noStore(c.json({ ok: true }));
+});
+/** 拿掉、通過、停止某個人上傳：每一台控台都可以 */
+app.post('/api/live/:eventId/photos/act', async (c) => {
+  const user = await consoleUser(c);
+  if (user instanceof Response) return user;
+  const body = await jsonBody(c, 1024);
+  if (!['ok', 'off', 'block', 'unblock'].includes(body.act as string) || !(body.id === null || (typeof body.id === 'string' && UUID.test(body.id)))) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const eventId = c.req.param('eventId');
+  const v = await liveCall<unknown>(c, 'select app.photo_act($1, $2, $3, $4) as v', [eventId, user, body.act, body.id]);
+  if (v instanceof Response) return v;
+  // 拿掉的照片，這裡留著的那一份也不要了
+  assetCache.purge(`${eventId}/photo-`);
+  photosChanged(c, eventId);
+  return noStore(c.json({ ok: true }));
+});
+
 /** 控台的問答面板：這場活動的題庫（只有名稱與題數，不含答案）。 */
 app.post('/api/live/:eventId/quiz/board', async (c) => {
   const user = await consoleUser(c);
@@ -1391,9 +1479,9 @@ app.post('/api/live/:eventId/team/command', async (c) => {
 type LookRow = { theme?: unknown; flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; claim?: unknown } | null;
 
 /** 公開的主視覺端點每次沒命中快取都要讀資料庫：同一個來源太頻繁就請它稍等（門檻和換憑證一樣，各算各的）。 */
-async function lookAllowed(c: Context<{ Bindings: Env; Variables: Vars }>): Promise<boolean> {
+async function lookAllowed(c: Context<{ Bindings: Env; Variables: Vars }>, part = ''): Promise<boolean> {
   const source = c.req.header('cf-connecting-ip') ?? 'unknown';
-  return c.env.SESSION_LIMITER.limit({ key: `look:${source}` }).then(
+  return c.env.SESSION_LIMITER.limit({ key: `look${part}:${source}` }).then(
     (r) => r.success,
     (e: unknown) => {
       console.error(JSON.stringify({ at: 'limiter_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }));
@@ -1423,16 +1511,17 @@ app.get('/api/look/:eventId/:file', async (c) => {
   const file = c.req.param('file');
   const m = /^(logo|bg|bg_small|seatmap|bg_(?:standby|welcome|intro|draw|quiz|rules|winners))-([0-9a-f]{16})$/.exec(file);
   // 獎項、題目、舞台的圖片與出場頁的照片：種類-編號-指紋
-  const pm = m ? null : /^(prize|question|stage|intro)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
+  const pm = m ? null : /^(prize|question|stage|intro|photo)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{16})$/.exec(file);
   if (!UUID.test(eventId) || (!m && !pm)) return err('找不到這張圖，請重新整理。', 404);
   let hit;
   try {
     hit = await assetCache.get(`${eventId}/${file}`, async () => {
-      if (!(await lookAllowed(c))) throw new RateLimited();
+      // 照片牆一次會要幾百張：照編號分成幾組算，舞台剛打開不會擋到自己
+      if (!(await lookAllowed(c, pm?.[1] === 'photo' ? pm[2]![0] : ''))) throw new RateLimited();
       // 指紋在資料庫裡比對：對不上（圖已經換掉或移除）就不會把圖讀出來
       const [row] = m
         ? await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, 'select content_type, bytes from app.event_asset($1, $2, $3)', [eventId, m[1], m[2]])
-        : await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, `select content_type, bytes from app.${pm![1] as 'prize' | 'question' | 'stage' | 'intro'}_image($1, $2, $3)`, [eventId, pm![2], pm![3]]);
+        : await queryOnce<{ content_type: string; bytes: Uint8Array }>(c.env, `select content_type, bytes from app.${pm![1] as 'prize' | 'question' | 'stage' | 'intro' | 'photo'}_image($1, $2, $3)`, [eventId, pm![2], pm![3]]);
       return row ? { type: row.content_type, bytes: new Uint8Array(row.bytes) } : null;
     });
   } catch (e) {
@@ -1445,7 +1534,7 @@ app.get('/api/look/:eventId/:file', async (c) => {
       'content-type': hit.type,
       'content-length': String(hit.bytes.byteLength),
       // 座位圖可能印著姓名、全螢幕圖片與出場頁有人像：刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
-      'cache-control': /\/(seatmap|stage|intro)-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
+      'cache-control': c.req.path.includes('/photo-') ? 'private, max-age=3600' : /\/(seatmap|stage|intro)-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       'content-disposition': 'inline',
     },
   });
@@ -2735,8 +2824,9 @@ orgScoped.put('/events/:id/party', async (c) => {
     await q('select app.party_set($1, $2)', [id, body.on]);
     return q<{ v: { on: boolean; locked: boolean } }>('select app.party_get($1) as v', [id]);
   });
-  // 開著的控台重讀一次，分頁跟著出現或收起
+  // 開著的控台重讀一次，分頁跟著出現或收起；關掉時手機也不能再傳照片
   imagesChanged(c, id);
+  photosChanged(c, id);
   return noStore(c.json(row!.v));
 });
 

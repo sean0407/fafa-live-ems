@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { quizTakesStage } from '@fafa/core/quiz-look';
 import { teamGameOf, MUSIC_START, OPEN_DELAY_MS, secureRandom, uniformInt, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, welcomeName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
-import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type PartyView, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
+import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type PartyView, type PhotoWall, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
   canReceive, helloOverdue, HELLO_TIMEOUT_MS, HOST_RECHECK_MS, hostsToClose, hostTokenComplete, isExpired, isRevokedToken, revokeKey,
@@ -88,6 +88,8 @@ interface RoomState {
   teamEndedAt?: number;
   /** 進行中（或剛結束）的團康遊戲 */
   party?: RoomParty | null;
+  /** 正在收照片：手機看得到「傳照片」 */
+  photo?: true;
   /** 現在的主控（API 在資料庫寫好之後通知；只有主控的控台能切換場景） */
   control?: RoomControl | null;
   /** 現場現在是離線進行（API 在資料庫記好之後通知）：source 是離線期間抽獎用的報到資料 */
@@ -107,6 +109,8 @@ export interface RoomSnapshot {
   offline?: boolean;
   /** 已經開放報到 */
   open?: true;
+  /** 正在收照片 */
+  photo?: true;
 }
 
 export type QuizCommandResult = { ok: true; view: QuizView } | { ok: false; error: 'stale' | 'bad_state' | 'no_game' | 'control_lost' | 'event_offline'; view?: QuizView };
@@ -302,6 +306,7 @@ export class EventRoom extends DurableObject<Env> {
       if (fresh && typeof asked === 'boolean' && this.maskTurn === maskTurn) await this.applyMask(state.eventId, asked);
       // 上面只先給人數：記憶體裡的姓名可能是主辦改成「不顯示」之前的。每次有控台或舞台連上就重新問一次，問到了再廣播（含姓名）。
       await this.checkinChanged(att.eventId!).catch(() => undefined);
+      if (next.role !== 'station') await this.photosChanged(att.eventId!).catch(() => undefined);
       return;
     }
 
@@ -663,6 +668,40 @@ export class EventRoom extends DurableObject<Env> {
     }));
   }
 
+  private photoRun: Promise<void> | null = null;
+  private photoBusy: Promise<void> = Promise.resolve();
+  /** 照片牆有變（API 在資料庫寫好之後呼叫）：等一下下，把同時來的併成一次讀。 */
+  async photosChanged(eventId: string): Promise<void> {
+    const state = await this.load();
+    if (!state || state.eventId !== eventId) return;
+    this.photoRun ??= (async () => {
+      const before = this.photoBusy;
+      await new Promise((r) => setTimeout(r, FEED_DELAY_MS));
+      await before.catch(() => undefined);
+      // 從這裡開始才進來的變動要排下一輪
+      this.photoRun = null;
+      this.photoBusy = this.refreshPhotos(eventId);
+      await this.photoBusy;
+    })();
+    return this.photoRun;
+  }
+  private async refreshPhotos(eventId: string, tries = 0): Promise<void> {
+    let v: PhotoWall | null;
+    try { v = (await this.db<PhotoWall | null>('select app.photo_wall($1) as v', [eventId])) ?? null; } catch (e) {
+      this.report('photos', e);
+      // 拿掉的照片不能因為一次讀不到就留在大螢幕上
+      if (tries < FEED_RETRIES) { await new Promise((r) => setTimeout(r, FEED_RETRY_MS * (tries + 1))); return this.refreshPhotos(eventId, tries + 1); }
+      return;
+    }
+    this.broadcastLocal({ t: 'photos', v }, ['console', 'stage']);
+    const state = await this.load();
+    if (!state || state.eventId !== eventId || !!state.photo === !!v?.open) return;
+    if (v?.open) state.photo = true; else delete state.photo;
+    state.seq += 1;
+    await this.ctx.storage.put('state', state);
+    await this.broadcast(state, { t: 'photo', seq: state.seq, on: !!v?.open }, false);
+  }
+
   private async refreshFeed(eventId: string): Promise<void> {
     const you = [...this.pendingYou];
     this.pendingYou.clear();
@@ -791,7 +830,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   private snapOf(state: RoomState): RoomSnapshot {
-    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), /* 結束的那一場不能影響之後的問答：可作答人數會只算到贏家 */ alive: partyLive(state.party) ? state.party.alive : null } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}) };
+    return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), /* 結束的那一場不能影響之後的問答：可作答人數會只算到贏家 */ alive: partyLive(state.party) ? state.party.alive : null } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}), ...(state.photo ? { photo: true as const } : {}) };
   }
 
   /**

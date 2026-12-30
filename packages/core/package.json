@@ -30,7 +30,8 @@
     "./party": "./src/party.ts",
     "./shake": "./src/shake.ts",
     "./bingo": "./src/bingo.ts",
-    "./song": "./src/song.ts"
+    "./song": "./src/song.ts",
+    "./photo-wall": "./src/photo-wall.ts"
   },
   "dependencies": {
     "fflate": "^0.8.4"
