@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type PartyView, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
+import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type PartyView, type PhotoWall, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
@@ -44,7 +44,7 @@ import { partyPhase } from './party-labels';
 import { adminHash } from '@fafa/core/admin-place';
 import { ConsolePlace } from './ConsolePlace';
 
-const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', party: '遊戲', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
+const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', party: '遊戲', photos: '照片牆', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
 /** 隨時能換、不用先預覽的畫面；救場另外放，斷線時也按得動 */
 const QUICK_SCENES = ['standby', 'blackout'] as const;
 const noop = () => undefined;
@@ -205,6 +205,7 @@ export function Console({ eventId }: { eventId: string }) {
   const [quiz, setQuiz] = useState<QuizView | null>(null);
   const [team, setTeam] = useState<TeamView | null>(null);
   const [party, setParty] = useState<PartyView | null>(null);
+  const [wall, setWall] = useState<PhotoWall | null>(null);
   /** 伺服器時間減這台電腦的時間（倒數用） */
   const [skew, setSkew] = useState(0);
   /** 最近一次收到伺服器時間的那一刻（自動揭曉的倒數用；不受這台電腦改時間影響） */
@@ -367,6 +368,7 @@ export function Console({ eventId }: { eventId: string }) {
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
         if (m.t === 'party') setParty(m.v);
+        if (m.t === 'photos') setWall(m.v);
         if (m.t === 'checkin.count') setFeed({ n: m.n, total: m.total, recent: m.recent, ...(m.guests ? { guests: m.guests } : {}) });
       },
     });
@@ -824,7 +826,7 @@ export function Console({ eventId }: { eventId: string }) {
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
       {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
-        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} party={shownParty} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
+        feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} party={shownParty} wall={offlineHere ? null : wall} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
         {scene === 'image' && imageLoad === 'failed' && <span role="alert" data-testid="stage-mini-failed">圖片載不下來，舞台會停在待機</span>}
@@ -921,7 +923,7 @@ export function Console({ eventId }: { eventId: string }) {
     hold: mine && !offline && !fatal && !refusedNow && status !== 'online' ? (status === 'connecting' && !heard ? '連線中，連上就能播出。' : '網路斷了，正在重新連線。連上就能播出。') : null, need: onNeed.current, lost: onLost.current,
     acting: owner === 'quiz' || owner === 'party' || (owner === 'draw' && (draw?.phase !== 'revealed' || needs.draw !== null)),
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={v.image ? images.find((x) => x.ref === v.image)?.image ?? null : null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
-      feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} party={v.party ?? null} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat clip={null} onGone={noop} getToken={getToken.current} />),
+      feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} party={v.party ?? null} wall={v.wall ?? null} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat clip={null} onGone={noop} getToken={getToken.current} />),
   };
   const partyOn = offlineHere ? !!data.local?.pack.party && !!data.local.pack.banks?.length : !!listed?.party;
   // 後台關掉了：原本停在這個分頁的換到流程
@@ -1110,7 +1112,7 @@ export function Console({ eventId }: { eventId: string }) {
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
                 {!offline && <QuizConsole changed={ordersRound} onBank={(quiz, sorted) => { if (sorted) orderSaved({ quiz }); void data.refresh(); }} show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team?.kind ? null : team} skew={skew} gaming={teamGame} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
-                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} songs={stageSongs} view={party} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
+                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} songs={stageSongs} view={party} wall={wall} logo={!!eventLook.look.logo} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
                 {!offline && <DrawPanel changed={String(ordersRound)} saveOrder={async (ids) => { await hostPost(`/events/${eventId}/prizes/order`, { ids }, 'PUT'); orderSaved('prizes'); void data.refresh(); }} show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
                   epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} stageHeld={stageHeld} onDenied={onDrawDenied.current} />}
               </fieldset>

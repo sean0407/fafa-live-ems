@@ -536,3 +536,14 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
 .song-now strong { margin-left: 6px; }
 .song-who { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .song-who strong { font-size: 26px; margin-right: 6px; }
+/* 照片牆 */
+.photo-shapes { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.photo-shapes button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge, var(--primary)); }
+.photo-grid { list-style: none; margin: 0; padding: 2px; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; max-height: 340px; overflow-y: auto; }
+.photo-grid button { position: relative; display: block; width: 100%; aspect-ratio: 1; height: auto; min-height: 0; padding: 0; overflow: hidden; border-radius: 8px; }
+.photo-grid img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-grid button[aria-pressed="true"] { outline: 3px solid var(--primary); outline-offset: -3px; }
+.photo-grid span { position: absolute; inset: auto 0 0; background: #1b1a17; color: #fff; font-size: 13px; line-height: 1.6; }
+.photo-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; align-items: start; }
+.photo-pick img { width: 100%; max-height: 300px; object-fit: contain; border-radius: 8px; }
+.photo-blocked { list-style: none; margin: 0; padding: 0; }

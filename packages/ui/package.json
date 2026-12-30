@@ -13,6 +13,7 @@
     "./qr-code": "./src/QrCode.tsx",
     "./stage-box": "./src/StageBox.tsx",
     "./phone": "./src/Phone.tsx",
+    "./stage-photos": "./src/StagePhotos.tsx",
     "./stage-seats": "./src/StageSeats.tsx",
     "./stage-welcome": "./src/StageWelcome.tsx",
     "./stage-draw": "./src/StageDraw.tsx",

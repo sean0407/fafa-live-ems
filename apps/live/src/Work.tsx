@@ -4,7 +4,7 @@ import type { Scene } from '@fafa/protocol';
 /** 控台的操作面板。換面板只換操作區，大螢幕不會跟著變。 */
 export type WorkTab = 'flow' | 'draw' | 'quiz' | 'party' | 'intro' | 'music' | 'checkin' | 'claim' | 'gear';
 /** 大螢幕放這個場景時，操作區用得到的面板 */
-export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', party: 'party', intro: 'intro', welcome: 'checkin' };
+export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', party: 'party', photos: 'party', intro: 'intro', welcome: 'checkin' };
 /**
  * 剛打開控台時操作區先開哪個面板。還沒聽過房間說話（heard 是 false）時只能照這台上次記的場景，
  * 別台可能已經換過了，所以先不算定下來（settled），聽到房間的再對一次。

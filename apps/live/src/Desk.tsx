@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNextFocus } from './next-focus';
-import type { DrawView, PartyView, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
+import type { DrawView, PartyView, PhotoWall, QuizView, Scene, StageIntro, TeamView } from '@fafa/protocol';
 
 /** 能放進預覽的環節（音樂、設備沒有畫面） */
 export type CueTab = 'draw' | 'quiz' | 'party' | 'intro' | 'checkin' | 'flow';
@@ -9,7 +9,7 @@ export type CueTab = 'draw' | 'quiz' | 'party' | 'intro' | 'checkin' | 'flow';
 export interface CueWant { n: number; tab: CueTab; ref: string }
 export type AirOwner = 'draw' | 'quiz' | 'party';
 /** 預覽要畫的東西：用和大螢幕同一套元件畫 */
-export interface CueView { scene: Scene; intro?: StageIntro; image?: string; draw?: DrawView; quiz?: QuizView; team?: TeamView; party?: PartyView }
+export interface CueView { scene: Scene; intro?: StageIntro; image?: string; draw?: DrawView; quiz?: QuizView; team?: TeamView; party?: PartyView; wall?: PhotoWall }
 /** must：這一輪非處理完不可（轉動中）；act：正在播的這一項還有動作要做 */
 export type AirNeed = 'must' | 'act' | null;
 

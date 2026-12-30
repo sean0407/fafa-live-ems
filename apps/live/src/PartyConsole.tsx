@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { PhotoArt, PhotoConsole, PhotoList, usePhotoDesk } from './PhotoConsole';
 import { BINGO_LINES } from '@fafa/core/bingo';
 import { autoRange, BINGO_KEEPS, byTable, choicesOf, choiceText, HANDS, NUMBER_RANGES, PARTY_DEFAULTS, PARTY_KEEPS, PARTY_KINDS, PARTY_LIMITS, PARTY_NAMES, partyCanEnd, partyCanWrap, partyMain, SHAKE_LIMITS, type PartyCommand, type PartyKind, type PartyOptions } from '@fafa/core/party';
 import { partyPhase } from './party-labels';
 import { tableText } from '@fafa/core/seats';
-import type { PartyView, TeamView } from '@fafa/protocol';
+import type { PartyView, PhotoWall, TeamView } from '@fafa/protocol';
 import { TEAM_GAMES, TEAM_GAME_NAMES, type TeamGame } from '@fafa/core';
 import { TEAM_WHAT, TeamArt, TeamGameConsole, type GameBank } from './TeamGame';
 import { BingoArt, Hand, ShakeArt } from '@fafa/ui/stage-party';
@@ -37,14 +38,18 @@ function useNow(active: boolean): number {
  * 控台的團康遊戲（AC-GAM-02～04、08）：選一個遊戲、看預覽、投放大螢幕；之後每一步都是右邊那一顆大按鈕。
  * 系統的拳（號碼）在按下公布的那一刻才由伺服器產生，這裡也看不到，更沒有地方可以指定。
  */
-export function PartyConsole({ show: shown, eventId, online, songs, view, team, skew, drawing, quizOn, getToken }: {
-  show: boolean; eventId: string; online: boolean; /** 舞台電腦上自己的音樂 */ songs: OwnSong[]; view: PartyView | null; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
+export function PartyConsole({ show: shown, eventId, online, songs, view, wall, logo, team, skew, drawing, quizOn, getToken }: {
+  show: boolean; eventId: string; online: boolean; /** 舞台電腦上自己的音樂 */ songs: OwnSong[]; view: PartyView | null; wall: PhotoWall | null; logo: boolean; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
   /** drawing：有抽獎還沒揭曉；quizOn：問答還在進行 */ drawing: boolean; quizOn: boolean; getToken: () => Promise<string>;
 }) {
   const desk = useDesk();
   const [board, setBoard] = useState<Board | null>(null);
   const [kind, setKind] = useState<PartyKind>('rps');
   const [game, setGame] = useState<TeamGame | null>(null);
+  const [photo, setPhoto] = useState(false);
+  const photos = usePhotoDesk(eventId, online, wall, photo || !!wall, getToken);
+  // 玩別的遊戲時也看得到照片：來賓還是可以傳，要能馬上拿掉
+  const photoList = wall && <PhotoList eventId={eventId} desk={photos} online={online} />;
   const [opts, setOpts] = useState<PartyOptions>(PARTY_DEFAULTS);
   const [skip, setSkip] = useState<string[]>([]);
   const [songOpts, setSongOpts] = useState<SongSetup>(SONG_SETUP);
@@ -118,6 +123,7 @@ export function PartyConsole({ show: shown, eventId, online, songs, view, team, 
       <WorkPanel show={shown} label={LABEL} testid="party-console">
         <SongRun view={view} ready={online && !!board} busy={busy} skew={skew} testid="party-console" button="party-start" onCommand={command}
           note={<>{!board && online && <p className="muted" style={{ margin: 0 }} role="status">讀取主控權中…</p>}{problem}</>} />
+        {photoList && <div className="side stack party-side">{photoList}</div>}
       </WorkPanel>
     );
   }
@@ -173,6 +179,7 @@ export function PartyConsole({ show: shown, eventId, online, songs, view, team, 
             ? <ol className="bingo-called" data-testid="party-called" aria-label="開過的號碼">{[...view.called].reverse().map((n) => <li key={n}>{n}</li>)}</ol>
             : <p className="muted" style={{ margin: 0 }}>開過的號碼會列在這裡，最新的在最前面。</p>)}
           {!bingo && !byTable(view.kind) && view.sys === undefined && !view.winners && <p className="muted" style={{ margin: 0 }}>公布之後，這裡會顯示各選項有幾個人。</p>}
+          {photoList}
         </div>
       </WorkPanel>
     );
@@ -182,22 +189,33 @@ export function PartyConsole({ show: shown, eventId, online, songs, view, team, 
   const picker = (
     <div className="party-kinds" role="group" aria-label="遊戲">
       {PARTY_KINDS.map((k) => (
-        <button key={k} type="button" aria-pressed={!game && kind === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setGame(null); setKind(k); if ((k === 'bingo') !== (kind === 'bingo')) setOpts((o) => ({ ...o, keep: PARTY_DEFAULTS.keep })); if (byTable(k) !== byTable(kind)) setOpts((o) => ({ ...o, limit: byTable(k) ? 20 : PARTY_DEFAULTS.limit })); }}>
+        <button key={k} type="button" aria-pressed={!photo && !game && kind === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setPhoto(false); setGame(null); setKind(k); if ((k === 'bingo') !== (kind === 'bingo')) setOpts((o) => ({ ...o, keep: PARTY_DEFAULTS.keep })); if (byTable(k) !== byTable(kind)) setOpts((o) => ({ ...o, limit: byTable(k) ? 20 : PARTY_DEFAULTS.limit })); }}>
           <span className="party-kind-art" aria-hidden="true">{ART[k]}</span><strong>{PARTY_NAMES[k]}</strong><small>{WHAT[k]}</small>
         </button>
       ))}
       {TEAM_GAMES.filter((k) => board?.banks?.some((b) => b.game === k)).map((k) => (
-        <button key={k} type="button" aria-pressed={game === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setGame(k); }}>
+        <button key={k} type="button" aria-pressed={!photo && game === k} data-testid={`party-kind-${k}`} onClick={() => { desk.open('party'); setPhoto(false); setGame(k); }}>
           <span className="party-kind-art" aria-hidden="true"><TeamArt game={k} /></span><strong>{TEAM_GAME_NAMES[k]}</strong><small>{TEAM_WHAT[k]}</small>
         </button>
       ))}
+      <button type="button" aria-pressed={photo} data-testid="party-kind-photo" onClick={() => { desk.open('party'); setPhoto(true); }}>
+        <span className="party-kind-art" aria-hidden="true"><PhotoArt /></span><strong>照片牆</strong><small>來賓傳照片，拼成字或圖案</small>
+      </button>
     </div>
   );
+  if (photo && !teamOn) {
+    return (
+      <WorkPanel show={shown} label={LABEL} testid="party-console">
+        <PhotoConsole eventId={eventId} online={online} wall={wall} state={photos} picker={picker} logo={logo} why={quizOn ? '問答還在進行，結束後才能開始' : drawing ? '等抽獎揭曉再播出' : null} />
+      </WorkPanel>
+    );
+  }
   const playing = teamOn ? team.kind! : game;
   if (playing) {
     return (
       <WorkPanel show={shown} label={LABEL} testid="party-console">
         <TeamGameConsole eventId={eventId} game={playing} bank={board?.banks?.find((b) => b.game === playing)} tables={board?.tables ?? 0} epoch={board?.epoch ?? null} team={team} ready={online} why={wait} picker={picker} getToken={getToken} onLost={() => void load()} />
+        {teamOn && photoList && <div className="side stack party-side">{photoList}</div>}
       </WorkPanel>
     );
   }

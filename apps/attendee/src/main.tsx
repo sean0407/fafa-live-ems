@@ -16,6 +16,7 @@ import { retryDelayMs } from './retry';
 import { tableUnits } from './fit';
 import { PartyCard } from './party';
 import { SongCard } from './song';
+import { PhotoCard } from './photo';
 import { BingoCard } from './bingo';
 import { ShakeCard } from './shake';
 import { QuizCard, useClockSync, type AnswerAck, type Restored } from './quiz';
@@ -453,6 +454,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [quiz, setQuiz] = useState<QuizView | null>(null);
   const [party, setParty] = useState<PartyView | null>(null);
+  const [photoOn, setPhotoOn] = useState(false);
   const [picked, setPicked] = useState<Restored | null>(null);
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
   const [ack, setAck] = useState<AnswerAck | null>(null);
@@ -578,13 +580,14 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
           else setError(e.message);
         },
         onMessage: (m) => {
-          if (m.t === 'welcome') { setScene(m.scene); setQuiz(m.quiz ?? null); setParty(m.party ?? null); setOffline(!!m.offline); }
+          if (m.t === 'welcome') { setScene(m.scene); setQuiz(m.quiz ?? null); setParty(m.party ?? null); setOffline(!!m.offline); setPhotoOn(!!m.photo); }
           // 開放報到了：原本顯示「還沒開放」的，直接換成「我到了」（不必每支手機都再問一次伺服器）
           if (m.t === 'checkin.open' || (m.t === 'welcome' && m.open)) setSession((s) => (s?.checkin === 'before' ? { ...s, checkin: 'open' } : s));
           if (m.t === 'offline') setOffline(m.on);
           if (m.t === 'scene') setScene(m.s);
           if (m.t === 'quiz') setQuiz(m.v);
           if (m.t === 'party') setParty(m.v);
+          if (m.t === 'photo') setPhotoOn(m.on);
           if (m.t === 'you.pick') setPicked({ game: m.game, round: m.round, c: m.c });
           if (m.t === 'you.result') { const { t: _, ...r } = m; setQuizResult(r); }
           if (m.t === 'you.answer') setRestored({ game: m.game, round: m.round, c: m.c });
@@ -694,6 +697,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
         party.kind === 'song' ? <SongCard key={`party-${who}`} view={party} checked={checkedIn} offset={clock.offset} online={status === 'online'} send={sendRef.current} onPad={setPad} /> : party.kind === 'bingo' ? <BingoCard view={party} checked={checkedIn} /> : party.kind === 'shake' ? <ShakeCard key={`party-${who}`} view={party} checked={checkedIn} table={session.you.table} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} onPad={setPad} />
           : <PartyCard key={`party-${who}`} view={party} checked={checkedIn} ack={ack} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} onPad={setPad} />
       )}
+      {!pad && checkedIn && !offline && <PhotoCard key={`photo-${who}`} eventId={session.eventId} open={photoOn} online={status === 'online'} token={session.token} renew={() => refresh.current()} />}
       {!pad && <Prizes list={prizes} claim={claim} compact={false} />}
       {prizeNote && !pad && (
         <p class="card muted" role="status" data-testid="prize-stale">

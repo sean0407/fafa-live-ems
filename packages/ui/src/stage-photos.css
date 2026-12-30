@@ -1,0 +1,18 @@
+/* 照片牆（AC-GAM-14）：左邊是照片拼成的圖案，收照片時右邊有 QR。顏色用主題的內容卡。 */
+.stage-panel.photo-wall { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 2cqw; padding: 0; }
+.stage-panel.photo-wall[data-side] { grid-template-columns: minmax(0, 1fr) 18cqw; }
+.photo-wall-area { container-type: size; display: grid; place-items: center; min-width: 0; min-height: 0; font-family: var(--f-title, inherit); }
+.photo-wall-shape { position: relative; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); }
+.photo-cell, .photo-tile { position: absolute; aspect-ratio: 1; box-sizing: border-box; border: 1px solid transparent; background-clip: padding-box; border-radius: 6%; }
+.photo-cell { background-color: color-mix(in srgb, var(--card) 38%, transparent); }
+.photo-tile { object-fit: cover; background-color: var(--card); transition: left .7s, top .7s, width .7s; }
+.photo-hero { position: absolute; z-index: 2; left: 50%; top: 50%; width: auto; height: 86cqh; max-width: 86cqw; max-height: 86cqh; transform: translate(-50%, -50%); object-fit: cover; box-sizing: border-box; border: .8cqw solid #fff; border-radius: 1cqw; box-shadow: 0 1cqw 4cqw rgb(0 0 0 / .45); animation: photo-in .45s cubic-bezier(.2, .9, .3, 1.2); }
+.photo-hero[style] { aspect-ratio: 1; box-shadow: none; transition: left .7s, top .7s, width .7s, height .7s, transform .7s, border-width .7s; }
+@keyframes photo-in { from { opacity: 0; scale: .6; } }
+.photo-wall-side { align-self: center; display: grid; justify-items: center; gap: 1.2cqw; padding: 1.6cqw 1cqw; background: var(--card); color: var(--on-card); border-radius: 1.2cqw; box-shadow: 0 0 0 .15cqw var(--card-edge); text-align: center; }
+.photo-wall-side p { margin: 0; }
+.photo-wall-code { display: block; width: 15cqw; height: 15cqw; box-sizing: border-box; background: #fff; padding: .8cqw; border-radius: .6cqw; }
+.photo-wall-how { font-size: 2.1cqw; line-height: 1.35; font-weight: 800; }
+.photo-wall-count { font-size: 1.8cqw; font-weight: 700; }
+.photo-wall-count strong { font-family: var(--f-num); font-size: 4.4cqw; line-height: 1; color: var(--num); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .photo-tile { transition: none; } }
