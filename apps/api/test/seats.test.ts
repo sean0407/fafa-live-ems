@@ -92,6 +92,8 @@ describe('座位圖', () => {
     expect(await seats(clone)).toMatchObject({ map, locked: true });
     expect(await put(clone, null, map)).toMatchObject({ status: 409, json: { code: 'seats_in_rehearsal' } });
     expect((await api('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`)).status).toBeLessThan(300);
+    // 開通過的活動才是「只清個資」；沒開通的試用會整場刪掉
+    await asAdmin((c) => c.query('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]));
     const gone = await api('POST', `/api/events/${ev.id}/delete`, { confirmName: '座位測試', whole: false });
     expect(gone.status, gone.text).toBeLessThan(300);
     expect(((await asAdmin((c) => c.query('select seats from events where id = $1', [ev.id]))).rows[0] as { seats: unknown }).seats).toBeNull();
@@ -131,6 +133,7 @@ describe('座位圖', () => {
     await sql('select app.import_undo($1, $2)', [ev.id, third.batch]);
     expect(bare(await now())).toEqual(changed);
     await expect(sql('select app.add_attendee($1, $2::jsonb, $3)', [ev.id, JSON.stringify({ name: '乙', nickname: 'A123456789' }), 'manual'])).rejects.toThrow(/attendees_/);
+    await asAdmin((c) => c.query('update events set activated_at = now(), attendee_limit = 100 where id = $1', [ev.id]));
     expect((await api('POST', `/api/events/${ev.id}/delete`, { confirmName: '座位欄位', whole: false })).status).toBeLessThan(300);
     expect((await now()).filter((x) => x.q || x.k)).toEqual([]);
   });

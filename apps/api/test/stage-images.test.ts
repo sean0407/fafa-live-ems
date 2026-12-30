@@ -242,7 +242,7 @@ describe('現場讀全螢幕圖片', () => {
     const paired = await token(ev.id, { r: 'stage', p: pair.json.id });
     expect((await read(paired)).status, '還沒在控台輸入配對碼').toBe(401);
     expect((await live(ev.id, 'stage/pair', undefined, { code: pair.json.code })).status).toBe(200);
-    expect((await read(paired)).json).toEqual({ images: all, intros: [], music: { mode: 'auto', spots: {} } });
+    expect((await read(paired)).json).toEqual({ images: all, intros: [], music: { mode: 'auto', spots: {} }, seats: null });
     await live(ev.id, 'stage/unpair', undefined, { id: pair.json.id });
     expect((await read(paired)).status, '解除配對之後').toBe(401);
 
