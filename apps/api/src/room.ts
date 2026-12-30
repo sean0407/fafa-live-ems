@@ -1425,8 +1425,26 @@ export class EventRoom extends DurableObject<Env> {
         rp.near = near;
         if (names) { rp.winners = names.rows; rp.mode = names.mode; } else delete rp.winners;
         state.quizRound = Math.max(state.quizRound ?? 0, next.round);
-      } else
-      if (cmd === 'next' && f.phase === 'closed' && byTable(rp.kind)) {
+      } else if (rp.kind === 'bingo' && f.phase === 'reveal') {
+        // 公布贏家：開號之後被取消報到的人不上榜
+        next = applyParty(f, cmd, step, Date.now(), rp.opts);
+        if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
+        const was = rp.won ?? [];
+        const here = next.phase === 'final' ? new Set(await this.db<string[]>('select app.party_here($1, $2::uuid[]) as v', [eventId, was])) : null;
+        const won = here ? was.filter((a) => here.has(a)) : was;
+        const fewer = won.length < was.length;
+        const refused = fewer && won.length > 0
+          ? await this.roomGate(eventId, epoch, 'with g as materialized (select app.room_gate($1, $2) as e) select app.party_round($1, $3, $4, $5::jsonb, $6::uuid[]) as v from g',
+            [game, f.round + 1, JSON.stringify({ won: won.length }), won])
+          : await this.roomGate(eventId, epoch);
+        if (refused) return { ok: false, error: refused, view: view() } as const;
+        if (fewer) {
+          rp.won = won;
+          rp.winners = (await this.db<{ rows: NonNullable<RoomParty['winners']> }>('select app.party_names($1, $2::uuid[]) as v', [eventId, won])).rows;
+          // 一個都不剩：不公布，回去繼續開號
+          next = won.length > 0 ? { ...next, won: won.length } : { ...f, step: f.step + 1, won: 0 };
+        }
+      } else if (cmd === 'next' && f.phase === 'closed' && byTable(rp.kind)) {
         next = applyParty(f, cmd, step, Date.now(), rp.opts, 'final');
         if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
         const refused = await this.roomGate(eventId, epoch, 'with g as materialized (select app.room_gate($1, $2) as e) select app.party_round($1, $3, $4, $5::jsonb, $6::uuid[]) as v from g',
@@ -1468,7 +1486,7 @@ export class EventRoom extends DurableObject<Env> {
       if (next.phase === 'ended') rp.endedAt = Date.now();
       await this.ctx.storage.put('state', state);
       await this.broadcastParty(state);
-      if (cmd === 'next' && next.phase !== 'ended' && quizTakesStage(state.scene, state.draw?.phase === 'spinning', false, 'party')) await this.toScene(state, 'party');
+      if ((cmd === 'next' || next.phase === 'final') && next.phase !== 'ended' && quizTakesStage(state.scene, state.draw?.phase === 'spinning', false, 'party')) await this.toScene(state, 'party');
       if (next.phase === 'ended') await this.endParty(state, rp);
       return { ok: true, view: view() } as const;
     });

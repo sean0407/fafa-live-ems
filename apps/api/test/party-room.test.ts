@@ -257,6 +257,28 @@ describe('賓果連線：房間（AC-GAM-06）', () => {
     h.db.fail = ''; h.room.r = h.make();
     expect(await h.step('next')).toMatchObject({ ok: true, view: { called: [drawn] } });
   });
+  it('審查回歸：公布前被取消報到的不上榜；提早公布時大螢幕切回遊戲；一個都不剩就繼續開號', async () => {
+    const h = setup();
+    await h.room.r.partyStart(EVENT, { ...BINGO, opts: { ...BINGO.opts, keep: 10 } });
+    while ((h.state().party!.won ?? []).length < 2) await h.step('next');
+    const [gone, ...stay] = h.state().party!.won!;
+    if (stay.length + 1 >= 10) return;
+    h.state().scene = 'welcome';
+    h.setHere([]);
+    expect(await h.step('close')).toMatchObject({ ok: true, view: { phase: 'reveal', won: 0 } });
+    h.setHere(people);
+    await h.step('next');
+    expect(h.state().party!.won!.length).toBeGreaterThanOrEqual(2);
+    h.setHere(people.filter((p) => p !== gone));
+    h.state().scene = 'welcome';
+    const before = h.state().party!.won!;
+    const r = await h.step('close');
+    expect(r).toMatchObject({ ok: true, view: { phase: 'final', won: before.length - 1 } });
+    expect((r as { view: PartyView }).view.winners).toHaveLength(before.length - 1);
+    expect(h.state().party!.won).toEqual(before.filter((p) => p !== gone));
+    expect(h.sql.filter((x) => x.q.includes('party_round')).at(-1)!.args[5]).not.toContain(gone);
+    expect(h.state().scene).toBe('party');
+  });
   it('開始之後才報到的等下一場；被取消報到的不算；沒有人報到時不開；被接手不抽', async () => {
     const h = setup();
     h.setHere(['p0', 'p1']);

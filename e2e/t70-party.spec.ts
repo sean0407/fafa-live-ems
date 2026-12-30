@@ -504,6 +504,9 @@ for (const width of [320, 375, 1366]) {
     if (width < 700) await expectMobileLayoutOk(page);
     await shot(page, `con-bingo-${width}-1`);
     await page.getByTestId('party-wrap').click();
+    if (width < 700) await expectMobileLayoutOk(page);
+    await shot(page, `con-bingo-${width}-wrap`);
+    await page.getByTestId('party-wrap-yes').click();
     await expect(main).toHaveText('結束這一場');
     await expect(page.getByTestId('party-winners')).toContainText('歐陽小明');
     await shot(page, `con-bingo-${width}-2`);
