@@ -604,6 +604,16 @@ app.post('/api/live/:eventId/stage/images', async (c) => {
   return noStore(c.json({ images: stageImages(eventId, row.v), intros: stageIntros(eventId, row.intros), music: toMusicSettings(row.music) }));
 });
 
+/** 公司字型（AC-CUS-04）：控台與舞台用連線憑證讀，不在公開網址。 */
+app.post('/api/live/:eventId/font', async (c) => {
+  const eventId = c.req.param('eventId');
+  const who = await stageReader(c);
+  if (who instanceof Response) return who;
+  const { hash } = await jsonBody(c);
+  if (typeof hash !== 'string' || !FONT_HASH.test(hash)) return err('找不到這套字型，可能剛被換掉。請重新整理。', 404);
+  return fontResponse(async (part) => (await queryOnce<FontPart>(c.env, 'select * from app.live_font_part($1, $2, $3, $4, $5)', [eventId, who.user, who.pairing, hash, part]))[0]);
+});
+
 // ---------------------------------------------------------------- 抽獎（控台）
 // 控台用連線憑證操作抽獎；每個請求都由資料庫當場確認憑證上的人還是成員。
 // 得獎者在 draw_start 的同一筆交易裡抽出並寫入，回應與送給舞台的內容都不含得獎者；揭曉（draw_reveal）才交出來。
@@ -2413,6 +2423,64 @@ orgScoped.delete('/events/:id/assets/:kind', async (c) => {
   assetCache.purge(`${id}/${kind}-`);
   if (kind === 'bg') assetCache.purge(`${id}/bg_small-`);
   return c.json({ look });
+});
+
+// 公司字型（AC-CUS-04）-----------------------------------------------------------
+type FontPart = { content_type: string; size: number; bytes: Uint8Array };
+/** 一段一段讀、一段一段送：整個檔（最大 10 MB）一次放進記憶體，好幾台一起讀時會不夠。每一段都由資料庫重新確認身分 */
+async function fontResponse(read: (part: number) => Promise<FontPart | undefined>): Promise<Response> {
+  const first = await read(0);
+  if (!first) return err('找不到這套字型，可能剛被換掉。請重新整理。', 404);
+  let next = 1;
+  let sent = first.bytes.byteLength;
+  const body = new ReadableStream<Uint8Array>({
+    start(ctl) { ctl.enqueue(new Uint8Array(first.bytes)); if (sent >= first.size) ctl.close(); },
+    async pull(ctl) {
+      const part = await read(next++);
+      // 傳到一半被換掉、被移除：整個算失敗，不給半個檔
+      if (!part || part.bytes.byteLength === 0) { ctl.error(new Error('font_gone')); return; }
+      sent += part.bytes.byteLength;
+      ctl.enqueue(new Uint8Array(part.bytes));
+      if (sent >= first.size) ctl.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': first.content_type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-font-size': String(first.size) } });
+}
+const FONT_HASH = /^[0-9a-f]{16}$/;
+
+/** 上傳公司字型：內容就是檔案；檔名與授權確認放在標頭（檔名不放網址，不留在存取紀錄）。 */
+orgScoped.put('/events/:id/font', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (c.req.header('x-font-licensed') !== 'yes') return err(RULE_ERRORS.font_license![0], 400, 'font_license');
+  const bytes = await readCapped(c, FONT_FILE_MAX_BYTES, FONT_PROBLEMS.large);
+  const got = readFontFile(bytes);
+  if ('problem' in got) return err(FONT_PROBLEMS[got.problem], got.problem === 'large' ? 413 : 400, 'bad_font');
+  let name = '';
+  try { name = decodeURIComponent((c.req.header('x-font-name') ?? '').slice(0, 2000)); } catch { /* 用預設名稱 */ }
+  const look = await withTx(c.env, dbCtx(c), async (q) => {
+    await q("select app.set_company_font($1, $2, $3, decode($4, 'base64'), true)", [id, fontName(name), got.type, toBase64(bytes)]);
+    return lookOf(q, id);
+  });
+  return c.json({ look });
+});
+orgScoped.delete('/events/:id/font', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const look = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.delete_company_font($1)', [id]);
+    return lookOf(q, id);
+  });
+  return c.json({ look });
+});
+/** 後台預覽用 */
+orgScoped.get('/events/:id/font/:hash', async (c) => {
+  const id = c.req.param('id');
+  const hash = c.req.param('hash');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!FONT_HASH.test(hash)) return err('找不到這套字型，可能剛被換掉。請重新整理。', 404);
+  const ctx = dbCtx(c);
+  return fontResponse(async (part) => (await withTx(c.env, ctx, (q) => q<FontPart>('select * from app.org_font_part($1, $2, $3)', [id, hash, part])))[0]);
 });
 
 // 舞台圖片（AC-LIV-01）----------------------------------------------------------

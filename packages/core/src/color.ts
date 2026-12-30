@@ -105,6 +105,9 @@ export interface Look {
   texts: StageTexts;
   /** 主辦選的大字字體（AC-CUS-03）；null 照主題 */
   font: StageFont | null;
+  /** 主辦上傳的公司字型（AC-CUS-04）：檔案的指紋與名稱；沒上傳是 null */
+  fontHash: string | null;
+  fontName: string | null;
   /** 主辦自己排的位置（AC-CUS-06）；沒有的畫面照主題排 */
   layout: StageLayout;
 }
@@ -139,9 +142,9 @@ export type IntroKind = (typeof INTRO_KINDS)[number];
 export const INTRO_MAX = { name: 40, title: 40, line: 60 } as const;
 
 /** 不必登入就讀得到的主視覺：不含「開關設成什麼」這種只有後台用得到的資訊（要演哪個場景看 scene）。 */
-export type PublicLook = Omit<Look, 'flat'>;
+export type PublicLook = Omit<Look, 'flat' | 'fontName'>;
 export function publicLook(look: Look): PublicLook {
-  const { flat: _flat, ...rest } = look;
+  const { flat: _flat, fontName: _name, ...rest } = look;
   return rest;
 }
 
@@ -150,7 +153,7 @@ export function publicLook(look: Look): PublicLook {
 export const SHADE_DEFAULT = 60;
 export const normalizeShade = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : SHADE_DEFAULT);
 
-export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown; font?: unknown } | null | undefined): Look {
+export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把立體場景關掉了 */ flat?: unknown; primary?: unknown; trial?: unknown; rehearsal?: unknown; assets?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown; layout?: unknown; font?: unknown; fontFile?: unknown } | null | undefined): Look {
   const assets = (raw?.assets && typeof raw.assets === 'object' ? raw.assets : {}) as Record<string, unknown>;
   const url = (kind: AssetKind | `bg_${BgView}`) => (typeof assets[kind] === 'string' && /^[0-9a-f]{16}$/.test(assets[kind] as string) ? `/api/look/${eventId}/${kind}-${assets[kind] as string}` : null);
   const theme = normalizeTheme(raw?.theme);
@@ -160,8 +163,11 @@ export function buildLook(eventId: string, raw: { theme?: unknown; /** 主辦把
   // 空白主題的背景是照大螢幕設計的，手機上裁一塊不好看：手機只用主色
   const small = theme === 'blank' ? null : url('bg_small');
   const bgs: ViewBackgrounds = {};
+  const file = (raw?.fontFile && typeof raw.fontFile === 'object' ? raw.fontFile : {}) as { hash?: unknown; name?: unknown };
+  const fontHash = typeof file.hash === 'string' && /^[0-9a-f]{16}$/.test(file.hash) ? file.hash : null;
+  const picked = normalizeStageFont(raw?.font);
   for (const v of BG_VIEWS) { const u = url(`bg_${v}`); if (u) bgs[v] = u; }
-  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: small, bgs, shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null, texts: readStageTexts(raw?.texts), layout: readStageLayout(raw?.layout), font: normalizeStageFont(raw?.font) };
+  return { theme, scene, flat, ...colors, custom: normalizeHex(raw?.primary) !== null, trial: raw?.trial !== false, rehearsal: raw?.rehearsal === true, logo: url('logo'), bg: url('bg'), bgSmall: small, bgs, shade: normalizeShade(raw?.shade), seatmap: url('seatmap'), winner: normalizeWinnerDisplay(raw?.winner), rules: normalizeDrawRules(raw?.rules) ?? null, claim: normalizeClaimNote(raw?.claim) ?? null, texts: readStageTexts(raw?.texts), layout: readStageLayout(raw?.layout), font: picked === 'own' && !fontHash ? null : picked, fontHash, fontName: fontHash && typeof file.name === 'string' ? file.name : null };
 }
 
 /** 這台電腦演不動（或關掉）立體場景時的平面版：主辦沒自己選主色的，換回平面版原本的預設主色，字才夠清楚。 */

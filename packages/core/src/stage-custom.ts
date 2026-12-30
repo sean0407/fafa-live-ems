@@ -58,9 +58,17 @@ export const STAGE_FONTS = {
   hand: { label: '手寫', family: 'FaFa Hand' },
   poster: { label: '粗標題', family: 'FaFa Poster' },
 } as const;
-export type StageFont = keyof typeof STAGE_FONTS;
-export const STAGE_FONT_KEYS = Object.keys(STAGE_FONTS) as StageFont[];
+/** 內建的六種 */
+export type BuiltInFont = keyof typeof STAGE_FONTS;
+/** own 是主辦上傳的公司字型（AC-CUS-04） */
+export type StageFont = BuiltInFont | 'own';
+export const OWN_FONT_FAMILY = 'FaFa Own';
+export const STAGE_FONT_KEYS = Object.keys(STAGE_FONTS) as BuiltInFont[];
 /** 認不得的當成沒選 */
-export const normalizeStageFont = (v: unknown): StageFont | null => STAGE_FONT_KEYS.find((k) => k === v) ?? null;
+export const normalizeStageFont = (v: unknown): StageFont | null => (v === 'own' ? v : STAGE_FONT_KEYS.find((k) => k === v) ?? null);
 /** 給畫布用的字體清單：字型沒有的字由系統的黑體補 */
-export const stageFontStack = (font: StageFont | null): string | null => (font ? `"${STAGE_FONTS[font].family}", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif` : null);
+export const stageFontStack = (font: StageFont | null, /** 公司字型載好了沒：還沒就先用系統黑體 */ ready = true): string | null => {
+  if (!font) return null;
+  const own = font === 'own' ? (ready ? OWN_FONT_FAMILY : null) : STAGE_FONTS[font].family;
+  return `${own ? `"${own}", ` : ''}"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`;
+};

@@ -43,4 +43,5 @@
 .stage-frame[data-font][data-font="round"][data-fonts="web"] { --f-head: "FaFa Round", var(--f-heix); --f-ming: var(--f-head); }
 .stage-frame[data-font][data-font="kai"][data-fonts="web"] { --f-head: "FaFa Kai", var(--f-heix); --f-ming: var(--f-head); }
 .stage-frame[data-font][data-font="hand"][data-fonts="web"] { --f-head: "FaFa Hand", var(--f-heix); --f-ming: var(--f-head); }
+.stage-frame[data-font][data-font="own"][data-fonts="web"] { --f-head: "FaFa Own", var(--f-heix); --f-ming: var(--f-head); }
 .stage-frame[data-font][data-font="poster"][data-fonts="web"] { --f-head: "FaFa Poster", var(--f-heix); --f-ming: var(--f-head); }
