@@ -403,7 +403,7 @@ describe('前奏搶答：收搶答（AC-GAM-08）', () => {
     d.clock.now = 500; expect(await core.buzz('p1', 4, 0)).toBeNull();
     d.clock.now = 2_000; expect(await core.buzz('p1', 4, 700)).toEqual(['p1', 700]);
     d.clock.now = 3_000; expect(await core.buzz('p1', 4, 1)).toEqual(['p1', 700]);
-    expect(await core.buzz('p2', 4, 1)).toEqual(['p2', 500]);
+    expect(await core.buzz('p2', 4, 1)).toEqual(['p2', 1200]);
     expect(await core.buzz('p2', 3, 1)).toBeNull();
     d.clock.now = 90_000; expect(await core.buzz('p3', 4, 1)).toBeNull();
   });

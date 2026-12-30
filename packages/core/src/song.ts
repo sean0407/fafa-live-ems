@@ -6,7 +6,7 @@ export const SONG_LIMITS = [20, 30, 60] as const;
 /** 第一個人按下之後再等多久：比的是「從前奏開始到按下」，不是誰的網路快 */
 export const BUZZ_WAIT_MS = 600;
 /** 手機說的時間最多能比送到的時間早多少：網路慢的人不吃虧，也不能隨便說自己很早就按了 */
-export const BUZZ_LAG_MS = 1_500;
+export const BUZZ_LAG_MS = 800;
 /** 一次最多記幾個搶答的人 */
 export const BUZZ_KEEP = 20;
 

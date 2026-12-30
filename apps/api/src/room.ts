@@ -416,6 +416,8 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 換場景並廣播。是哪一張圖、哪一頁只告訴控台與舞台：手機不顯示。 */
   private async toScene(state: RoomState, scene: Scene, image?: string): Promise<void> {
+    // 歌只在遊戲畫面放：換走了就先停下來，不會沒聲音還在倒數。排在佇列裡做，不和正在處理的指令打架
+    if (scene !== 'party' && state.party?.song && state.party.flow.phase === 'open') this.ctx.waitUntil(this.pauseSong().catch((e) => this.logQuiz('party_pause_failed', e)));
     state.scene = scene;
     if (image) state.image = image;
     else delete state.image;
@@ -1408,6 +1410,8 @@ export class EventRoom extends DurableObject<Env> {
       let g: { game: string; status: string; here: number };
       // 分桌比賽：已經報到的人一個桌次都沒有就比不了，先說清楚
       if (byTable(req.kind) && (await this.db<PartySeat[]>('select app.party_tables($1) as v', [eventId])).length === 0) return { ok: false, code: 'party_no_tables' };
+      // 更新前就開著的舞台頁不認得新的遊戲，畫面會壞掉：先請人重新整理。剛連上還沒回報的不擋
+      if (req.kind === 'song' && this.stagesNow().some((s) => s && (s.p ?? 0) < 1)) return { ok: false, code: 'party_old_stage' };
       // 前奏搶答：歌在舞台那台電腦上，缺一首現場就會沒聲音
       const songs = req.kind === 'song' ? this.songsNow(state) : [];
       const list = req.kind === 'song' ? req.opts.songs.flatMap((id) => songs.find((s) => s.id === id) ?? []) : [];
@@ -1448,6 +1452,8 @@ export class EventRoom extends DurableObject<Env> {
       if (rp.song) {
         const s = rp.song, ready = f.phase === 'closed' && !!s.who;
         const follow = cmd === 'wrong' && ready ? await this.nextBuzz(eventId, { ...rp, song: { ...s, queue: s.queue.slice(1) } }) : null;
+        // 剛有人按、還在等誰最快的時候主持人按了停：照樣算搶到
+        const hit = cmd === 'close' && f.phase === 'open' && s.queue.length > 0 ? await this.nextBuzz(eventId, rp) : null;
         const got = cmd === 'right' && ready ? [...s.got.filter((p) => p.a !== s.who!.a), { a: s.who!.a, n: s.who!.n, k: s.who!.k, t: s.who!.t, c: (s.got.find((p) => p.a === s.who!.a)?.c ?? 0) + 1 }] : s.got;
         next = applySong(f, cmd, step, Date.now(), rp.opts, { total: s.list.length, who: ready, next: !!follow?.who, won: got.length, delay: OPEN_DELAY_MS });
         if (typeof next === 'string') return { ok: false, error: next, view: view() } as const;
@@ -1463,6 +1469,7 @@ export class EventRoom extends DurableObject<Env> {
           if (follow?.who) s.who = follow.who; else delete s.who;
           if (follow?.mode) rp.mode = follow.mode;
         }
+        if (hit) { s.queue = hit.queue; if (hit.who) { s.who = hit.who; rp.mode = hit.mode!; } }
         if (next.phase === 'ready' || next.phase === 'final' || next.phase === 'ended') { s.queue = []; s.tried = []; delete s.who; }
         if (next.phase !== 'closed') delete s.first;
         if (next.phase === 'open') s.queue = [];
@@ -1552,9 +1559,26 @@ export class EventRoom extends DurableObject<Env> {
       if (next.phase === 'ended') rp.endedAt = Date.now();
       await this.ctx.storage.put('state', state);
       await this.broadcastParty(state);
-      if ((cmd === 'next' || next.phase === 'final') && next.phase !== 'ended' && quizTakesStage(state.scene, state.draw?.phase === 'spinning', false, 'party')) await this.toScene(state, 'party');
+      if ((cmd === 'next' || next.phase === 'final' || (rp.song && next.phase === 'open')) && next.phase !== 'ended' && quizTakesStage(state.scene, state.draw?.phase === 'spinning', false, 'party')) await this.toScene(state, 'party');
       if (next.phase === 'ended') await this.endParty(state, rp);
       return { ok: true, view: view() } as const;
+    });
+  }
+
+  /** 前奏搶答：大螢幕換到別的畫面（或倒數完發現不在遊戲畫面）就停。已經有人按的照樣算；換回來按「繼續放」。 */
+  private pauseSong(): Promise<void> {
+    return this.queueQuiz(async () => {
+      const state = await this.load();
+      const rp = state?.party, s = rp?.song;
+      if (!state || !rp || !s || state.scene === 'party' || rp.flow.phase !== 'open') return;
+      const hit = s.queue.length > 0 ? await this.nextBuzz(state.eventId, rp) : null;
+      s.queue = hit?.queue ?? [];
+      delete s.first;
+      if (hit?.who) { s.who = hit.who; rp.mode = hit.mode!; }
+      rp.flow = closeParty(rp.flow);
+      state.seq += 1;
+      await this.ctx.storage.put('state', state);
+      await this.broadcastParty(state);
     });
   }
 
@@ -1625,6 +1649,7 @@ export class EventRoom extends DurableObject<Env> {
         await this.ctx.storage.put('state', state);
         if (ticked.phase === 'open' && byTable(rp.kind)) this.shakingOf(state, rp);
         await this.broadcastParty(state);
+        if (ticked.phase === 'open' && rp.song && state.scene !== 'party') this.ctx.waitUntil(this.pauseSong().catch((e) => this.logQuiz('party_pause_failed', e)));
         return;
       }
       const due = partyDueAt(rp.flow);

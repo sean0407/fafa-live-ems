@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellOrder, cellsFor, leastCells, photoProblem, PHOTO_LIMITS, PHOTO_SHAPES, placePhotos, shapeMask, toPhotoSetup, wallGrid } from '../src/photo-wall.js';
+import { cellOrder, cellsFor, fillCells, leastCells, PHOTO_COPIES, photoProblem, PHOTO_LIMITS, PHOTO_SHAPES, placePhotos, shapeMask, toPhotoSetup, wallGrid } from '../src/photo-wall.js';
 
 const jpeg = (w: number, h: number, extra: number[] = [], pad = 0) => new Uint8Array([0xff, 0xd8, ...extra, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2, 0, 0, ...new Array<number>(pad).fill(0)]);
 
@@ -44,5 +44,22 @@ describe('照片牆：能不能收（AC-GAM-15）', () => {
     expect(toPhotoSetup(ok)).toEqual({ ...ok, words: '春酒 2027' });
     for (const bad of [{ words: '' }, { words: '一二三四五六七八九' }, { per: 0 }, { per: 11 }, { shape: 'cat' }, { review: 1 }, { open: undefined }]) expect(toPhotoSetup({ ...ok, ...bad })).toBeNull();
     for (const shape of PHOTO_SHAPES) expect(toPhotoSetup({ ...ok, shape })).not.toBeNull();
+  });
+  it('照片不夠時重複補滿：平均分、每張有上限、補好的不動、拿掉的一起換掉', () => {
+    const free = cellOrder(60), a = fillCells(new Map(), free, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(a.size).toBe(60);
+    const times = (m: Map<number, string>) => [...new Set(m.values())].map((id) => [...m.values()].filter((x) => x === id).length);
+    expect(Math.max(...times(a)) - Math.min(...times(a))).toBeLessThanOrEqual(1);
+    expect(fillCells(new Map(), free, ['a']).size).toBe(PHOTO_COPIES);
+    expect(fillCells(new Map(), free, []).size).toBe(0);
+    const b = fillCells(a, free.slice(1), ['a', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(b.size).toBe(59);
+    expect([...b.values()]).not.toContain('b');
+    for (const [c, id] of a) if (c !== free[0] && id !== 'b') expect(b.get(c)).toBe(id);
+  });
+  it('先後順序打散：正方形不會排成直條', () => {
+    const seen = cellOrder(400).slice(0, 200).map((c) => c % 20), per = Array.from({ length: 20 }, (_, x) => seen.filter((v) => v === x).length);
+    expect(Math.max(...per)).toBeLessThan(18);
+    expect(Math.min(...per)).toBeGreaterThan(3);
   });
 });

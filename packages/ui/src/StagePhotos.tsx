@@ -1,24 +1,29 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { wallPhotoUrl, type PhotoWall } from '@fafa/protocol';
-import { cellOrder, cellsFor, leastCells, placePhotos, shapeMask, wallGrid, type ShapeMask } from '@fafa/core/photo-wall';
+import { cellOrder, cellsFor, fillCells, leastCells, placePhotos, shapeMask, wallGrid, type ShapeMask } from '@fafa/core/photo-wall';
 import { Qr } from './QrCode';
 import { showsQr, type WelcomeQr } from './StageWelcome';
 import { useReducedMotion } from './motion';
 import './stage-photos.css';
 
-/** 文字排成幾行：4 個字以內一行，再多分兩行 */
-const linesOf = (words: string): string[] => { const c = [...words]; if (c.length <= 4) return [words]; const cut = words.includes(' ') ? [...words.slice(0, words.indexOf(' '))].length : Math.ceil(c.length / 2); return [c.slice(0, cut).join('').trim(), c.slice(cut).join('').trim()].filter(Boolean); };
+/** 文字排成幾行：3 個字以內（英文數字 4 個）一行；再多分兩行，優先從空格、中英文交界斷開 */
+function linesOf(words: string): string[] {
+  const c = [...words], wide = (x: string) => x.charCodeAt(0) > 255;
+  if (c.length < 4 || (c.length === 4 && !c.every(wide))) return [words];
+  const at = c.findIndex((x, i) => i > 0 && (x === ' ' || (c[i - 1] !== ' ' && wide(x) !== wide(c[i - 1]!)))), cut = at > 0 ? at : Math.ceil(c.length / 2);
+  return [c.slice(0, cut).join('').trim(), c.slice(cut).join('').trim()].filter(Boolean);
+}
+/** 中文筆畫多：用電腦內建的黑體、不加粗，切成格子才看得出是什麼字 */
+const PLAIN = '"PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif';
 function wordMask(words: string, family: string): ShapeMask | null {
-  const lines = linesOf(words), px = 120, canvas = document.createElement('canvas');
+  const lines = linesOf(words), px = 160, canvas = document.createElement('canvas');
   const g = canvas.getContext('2d', { willReadFrequently: true });
   if (!g) return null;
-  const font = `900 ${px}px ${family}`;
-  g.font = font;
-  canvas.width = Math.ceil(Math.max(...lines.map((l) => g.measureText(l).width))) + 20;
-  canvas.height = Math.ceil(lines.length * px * 1.1) + 20;
-  g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = px * 0.05;
-  // 筆畫加粗一點：細的筆畫放不下一張照片
-  lines.forEach((l, i) => { const y = 10 + px * 1.1 * (i + 0.5); g.fillText(l, canvas.width / 2, y); g.strokeText(l, canvas.width / 2, y); });
+  const fonts = lines.map((l) => (/[^\u0000-\u00ff]/.test(l) ? `600 ${px}px ${PLAIN}` : `900 ${px}px ${family}`));
+  canvas.width = Math.ceil(Math.max(...lines.map((l, i) => { g.font = fonts[i]!; return g.measureText(l).width; }))) + 20;
+  canvas.height = Math.ceil(lines.length * px * 1.15) + 20;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => { g.font = fonts[i]!; g.fillText(l, canvas.width / 2, 10 + px * 1.15 * (i + 0.5)); });
   return maskOf(g.getImageData(0, 0, canvas.width, canvas.height), (d, i) => d[i + 3]! > 110);
 }
 function maskOf(img: ImageData, inside: (d: Uint8ClampedArray, i: number) => boolean): ShapeMask {
@@ -86,16 +91,18 @@ export function StagePhotos({ wall, eventId, logo, qr, preview = false }: { wall
   const need = cellsFor(wall.list.length, leastCells(wall.shape, wall.words));
   const grid = useMemo(() => wallGrid(mask, need), [mask, need]);
   const order = useMemo(() => cellOrder(grid.cells.length), [grid]);
-  const spots = useRef<{ grid: typeof grid; at: Map<string, number> }>({ grid, at: new Map() });
+  const spots = useRef<{ grid: typeof grid; at: Map<string, number>; copies: Map<number, string> }>({ grid, at: new Map(), copies: new Map() });
   const at = placePhotos(spots.current.grid === grid ? spots.current.at : new Map(), wall.list.map(([id]) => id), order);
-  useLayoutEffect(() => { spots.current = { grid, at }; });
 
   // 第一次看到的都算已經在牆上；之後多出來的才放大
   const [seen, setSeen] = useState(() => new Set(wall.list.map(([id]) => id)));
   const still = preview || reduced;
   const fresh = still ? [] : wall.list.filter(([id]) => !seen.has(id));
-  // 一次來太多（剛按「全部通過」）：只演最後幾張，其他直接進牆
-  const line = fresh.slice(-QUEUE_MAX), hero = line[0];
+  // 一次來太多（剛按「全部通過」）：正在放大的演完，再演最後幾張，其他直接進牆
+  const over = fresh.length > QUEUE_MAX ? fresh.slice(1, 1 - QUEUE_MAX) : [];
+  const line = over.length > 0 ? [fresh[0]!, ...fresh.slice(1 - QUEUE_MAX)] : fresh, hero = line[0];
+  const skip = over.map(([id]) => id).join();
+  useEffect(() => { if (skip) setSeen((s) => new Set([...s, ...skip.split(',')])); }, [skip]);
   const waiting = new Set(line.map(([id]) => id));
   const [fly, setFly] = useState(false);
   const hold = line.length > 3 ? HOLD_MS / 3 : HOLD_MS;
@@ -111,12 +118,16 @@ export function StagePhotos({ wall, eventId, logo, qr, preview = false }: { wall
   const code = wall.open && showsQr(qr);
   const place = (i: number): CSSProperties => { const c = grid.cells[i]!; return { left: `${c.x * 100}%`, top: `${c.y * grid.ratio * 100}%`, width: `${grid.size * 100}%` }; };
   const taken = new Set([...at].filter(([id]) => !waiting.has(id)).map(([, i]) => i));
+  const hashOf = new Map(wall.list.map(([id, hash]) => [id, hash]));
+  const copies = fillCells(spots.current.grid === grid ? spots.current.copies : new Map(), order.filter((i) => !taken.has(i)), wall.list.map(([id]) => id).filter((id) => !waiting.has(id)));
+  useLayoutEffect(() => { spots.current = { grid, at, copies }; });
   const target = heroId !== undefined ? at.get(heroId) : undefined;
   return (
     <div className="stage-panel photo-wall" data-testid="photo-wall" data-shape={wall.shape} data-count={wall.list.length} data-side={code ? '' : undefined}>
       <div className="photo-wall-area" ref={box}>
         <div className="photo-wall-shape" style={{ '--ratio': grid.ratio } as CSSProperties}>
-          {grid.cells.map((_, i) => (taken.has(i) ? null : <i key={i} className="photo-cell" style={place(i)} />))}
+          {grid.cells.map((_, i) => (taken.has(i) || copies.has(i) ? null : <i key={i} className="photo-cell" style={place(i)} />))}
+          {[...copies].map(([i, id]) => <Photo key={`copy-${i}-${id}`} className="photo-copy" style={place(i)} src={wallPhotoUrl(eventId, id, hashOf.get(id)!)} />)}
           {wall.list.map(([id, hash]) => { const i = at.get(id); return i === undefined || waiting.has(id) ? null : <Photo key={id} className="photo-tile" style={place(i)} src={wallPhotoUrl(eventId, id, hash)} />; })}
           {hero && <Photo key={`hero-${heroId}`} className="photo-hero" src={wallPhotoUrl(eventId, hero[0], hero[1])} {...(fly && target !== undefined ? { style: { ...place(target), transform: 'none', height: `${grid.size * grid.ratio * 100}%`, maxHeight: 'none', borderWidth: 0 } } : {})} />}
         </div>

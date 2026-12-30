@@ -38,9 +38,13 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
-  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 名單上的桌次 */ tables?: string[];
+  /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
+
+/** 假照片：每張顏色不同，中間有兩個人 */
+export const photoRows = (n: number, from = 0) => Array.from({ length: n }, (_, k) => { const i = from + k; return { id: `99999999-0000-4000-8000-${String(i).padStart(12, '0')}`, hash: i.toString(16).padStart(16, '0'), wait: false, who: `22222222-0000-4000-8000-${String(i % 40).padStart(12, '0')}`, name: i % 7 ? '林志強' : '亞歷山卓拉小熊維尼', table: String(1 + (i % 30)) }; });
+export const fakePhoto = (path: string) => { const n = parseInt(path.slice(-6), 16), h = (n * 47) % 360, wide = n % 3 === 0; return `<svg xmlns="http://www.w3.org/2000/svg" width="${wide ? 640 : 480}" height="${wide ? 480 : 640}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice"><rect x="-50" y="-50" width="200" height="200" fill="hsl(${h} 55% 62%)"/><circle cx="36" cy="44" r="13" fill="#f1cfae"/><circle cx="66" cy="42" r="13" fill="#d9a67e"/><path d="M14 100c0-30 44-30 44 0zM44 100c0-32 46-32 46 0z" fill="hsl(${(h + 150) % 360} 45% 35%)"/></svg>`; };
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
 export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; room: { bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
@@ -55,6 +59,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let seq = 0;
   let draw: Record<string, unknown> | null = null;
   let quiz: Record<string, unknown> | null = null;
+  const photo = { setup: { shape: 'heart', words: '', per: 5, review: false, open: (o.photos ?? 0) > 0, ...o.photoSetup }, rows: photoRows(o.photos ?? 0), blocked: [] as string[] };
+  const sendPhotos = () => { const on = photo.rows.filter((r) => !photo.blocked.includes(r.who)); send({ t: 'photos', v: { ...photo.setup, wait: on.filter((r) => r.wait).length, list: on.filter((r) => !r.wait).map((r) => [r.id, r.hash]) } }); };
   let party: Record<string, unknown> | null = null, partyKind = 'rps', partyOpts: { keep: number; tie: boolean; range: number; lines?: number } = { keep: 1, tie: false, range: 0 };
   /** 不用手機的遊戲（支援前線）：真的用同一套計分流程 */
   const TASKS = o.long ? ['三樣有公司 Logo 的東西（不能是識別證）', 'Alexandria 名片五張不同的', '兩副眼鏡'] : ['一支口紅', '三樣有公司 Logo 的東西', '兩副眼鏡'];
@@ -105,7 +111,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   await page.addInitScript(({ session }) => { localStorage.setItem('sb-127-auth-token', JSON.stringify(session)); }, {
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
-  const welcome = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
+  const welcome = () => { sayHello(); if (photo.rows.length > 0 || photo.setup.open) sendPhotos(); };
+  const sayHello = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
   // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
   await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let cut = false;
@@ -199,6 +206,17 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { view: draw, stage: true, revealed: true };
       }
       case 'draw/cancel': draw = null; send({ t: 'draw', d: null, last: seq }); return { view: null, stage: true, base: seq };
+      case 'photos/board': return { ...photo.setup, epoch, status: 'checkin_open', on: true, photos: photo.rows.filter((r) => !photo.blocked.includes(r.who)).slice().reverse(), blocked: photo.rows.filter((r, i, l) => photo.blocked.includes(r.who) && l.findIndex((x) => x.who === r.who) === i).map(({ who, name, table }) => ({ who, name, table })) };
+      case 'photos/set': photo.setup = body.setup as typeof photo.setup; sendPhotos(); return { ok: true };
+      case 'photos/act': {
+        const { act, id } = body as { act: string; id: string | null };
+        if (act === 'ok') for (const r of photo.rows) { if (!id || r.id === id) r.wait = false; }
+        if (act === 'off') photo.rows = photo.rows.filter((r) => r.id !== id);
+        if (act === 'block') photo.blocked.push(id!);
+        if (act === 'unblock') photo.blocked = photo.blocked.filter((b) => b !== id);
+        sendPhotos();
+        return { ok: true };
+      }
       case 'party/board': return { epoch, status: 'checkin', on: true, here: 120, total: 200, tables: TABLES.length, banks: [{ id: TASK_BANK, game: 'supply', name: '支援前線', count: TASKS.length }] };
       case 'party/start': partyOpts = body.options as typeof partyOpts; partyKind = body.kind as string; toScene('party'); showParty({ step: 1, phase: 'lobby', round: 0, no: 0, left: null }); return { game: 'p1' };
       case 'party/command': {
@@ -267,6 +285,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     const json = (v: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
     if (path.endsWith('/room-token')) return json({ token: `${b64({ x: Math.floor(Date.now() / 1000) + 600 })}.sig` });
+    if (path.startsWith('/api/look/') && path.includes('/photo-')) return route.fulfill({ contentType: 'image/svg+xml', body: fakePhoto(path) });
     if (path.startsWith('/api/look/')) return json({ name, look });
     if (path.endsWith('/checkin/board')) return json({ total: people, checkedIn: Math.round(people * 0.8), missingTotal: 57, departments: [...new Set(['業務部', '研發一處', '財務部', person(0).d])].map((d) => ({ name: d, total: 60, checkedIn: 41 })), missing: Array.from({ length: 57 }, (_, i) => ({ name: person(i).n, employeeNo: `A${1000 + i}`, department: person(i).d, table: `第 ${(i % 24) + 1} 桌` })) });
     // 控台當場新增、修改出場頁：存進清單，房間通知大家重新讀
@@ -326,5 +345,5 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const say = (m: unknown) => { const v = m as { t: string; s: string; i?: string }; if (v.t === 'scene') { scene = v.s; image = v.i; } send(m); };
   /** 網路回來：下次重連就連得上 */
   const back = () => { cut = false; };
-  return { welcome, drop, back, say, heard, gears, lastMusic, introForms, shown, songs, room };
+  return { photo, sendPhotos, welcome, drop, back, say, heard, gears, lastMusic, introForms, shown, songs, room };
 }

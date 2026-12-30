@@ -15,6 +15,7 @@ import { prizeSource } from '@fafa/core/winner';
 import { retryDelayMs } from './retry';
 import { tableUnits } from './fit';
 import { PartyCard } from './party';
+import { PARTY_NAMES } from '@fafa/core/party';
 import { SongCard } from './song';
 import { PhotoCard } from './photo';
 import { BingoCard } from './bingo';
@@ -262,6 +263,7 @@ const SCENE_TEXT: Record<Scene, string> = {
   draw: '抽獎進行中，請看大螢幕。',
   quiz: '問答準備中，請看大螢幕。',
   party: '遊戲進行中，請看大螢幕。',
+  photos: '請看大螢幕上的照片牆。',
   rules: '請看大螢幕上的抽獎規則。',
   winners: '請看大螢幕上的得獎名單。',
   image: '請看大螢幕。',
@@ -693,7 +695,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
       {quiz && (scene === 'quiz' || ['ready', 'open', 'closing', 'closed', 'reveal'].includes(quiz.phase)) && (
         <QuizCard theme={theme} ground={session.look?.bgSmall ? null : ground} onPad={setPad} key={who} who={who} view={quiz} result={quizResult} ack={ack} restored={restored} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} />
       )}
-      {party && !offline && (scene === 'party' || ['ready', 'open', 'closing', 'closed', 'reveal'].includes(party.phase)) && (
+      {party && party.kind in PARTY_NAMES && !offline && (scene === 'party' || ['ready', 'open', 'closing', 'closed', 'reveal'].includes(party.phase)) && (
         party.kind === 'song' ? <SongCard key={`party-${who}`} view={party} checked={checkedIn} offset={clock.offset} online={status === 'online'} send={sendRef.current} onPad={setPad} /> : party.kind === 'bingo' ? <BingoCard view={party} checked={checkedIn} /> : party.kind === 'shake' ? <ShakeCard key={`party-${who}`} view={party} checked={checkedIn} table={session.you.table} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} onPad={setPad} />
           : <PartyCard key={`party-${who}`} view={party} checked={checkedIn} ack={ack} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} onPad={setPad} />
       )}

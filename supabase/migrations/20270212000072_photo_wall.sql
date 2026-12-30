@@ -183,7 +183,7 @@ begin
   else raise exception 'fafa:bad_option'; end if;
   if p_act <> 'ok' then
     insert into public.audit_log (org_id, event_id, actor_user_id, action, detail)
-      values (v_org, p_event, p_user, 'photo.' || p_act, jsonb_build_object('id', p_id));
+      values (v_org, p_event, p_user, case p_act when 'off' then 'photo.off' when 'block' then 'photo.block' else 'photo.unblock' end, jsonb_build_object('id', p_id));
   end if;
 end $$;
 

@@ -38,8 +38,8 @@ function useNow(active: boolean): number {
  * 控台的團康遊戲（AC-GAM-02～04、08）：選一個遊戲、看預覽、投放大螢幕；之後每一步都是右邊那一顆大按鈕。
  * 系統的拳（號碼）在按下公布的那一刻才由伺服器產生，這裡也看不到，更沒有地方可以指定。
  */
-export function PartyConsole({ show: shown, eventId, online, songs, view, wall, logo, team, skew, drawing, quizOn, getToken }: {
-  show: boolean; eventId: string; online: boolean; /** 舞台電腦上自己的音樂 */ songs: OwnSong[]; view: PartyView | null; wall: PhotoWall | null; logo: boolean; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
+export function PartyConsole({ show: shown, eventId, online, songs, view, wall, logo, oldStage, onWall, team, skew, drawing, quizOn, getToken }: {
+  show: boolean; eventId: string; online: boolean; /** 舞台電腦上自己的音樂 */ songs: OwnSong[]; view: PartyView | null; wall: PhotoWall | null; logo: boolean; /** 有一台舞台開著的是更新前的畫面，不認得照片牆 */ oldStage: boolean; /** 大螢幕現在放照片牆 */ onWall: boolean; /** 不用手機的遊戲（用舞台模式問答的流程） */ team: TeamView | null; skew: number;
   /** drawing：有抽獎還沒揭曉；quizOn：問答還在進行 */ drawing: boolean; quizOn: boolean; getToken: () => Promise<string>;
 }) {
   const desk = useDesk();
@@ -47,6 +47,8 @@ export function PartyConsole({ show: shown, eventId, online, songs, view, wall, 
   const [kind, setKind] = useState<PartyKind>('rps');
   const [game, setGame] = useState<TeamGame | null>(null);
   const [photo, setPhoto] = useState(false);
+  // 重新整理或別台正在放照片牆：直接停在照片牆
+  useEffect(() => { if (onWall) setPhoto(true); }, [onWall]);
   const photos = usePhotoDesk(eventId, online, wall, photo || !!wall, getToken);
   // 玩別的遊戲時也看得到照片：來賓還是可以傳，要能馬上拿掉
   const photoList = wall && <PhotoList eventId={eventId} desk={photos} online={online} />;
@@ -206,7 +208,7 @@ export function PartyConsole({ show: shown, eventId, online, songs, view, wall, 
   if (photo && !teamOn) {
     return (
       <WorkPanel show={shown} label={LABEL} testid="party-console">
-        <PhotoConsole eventId={eventId} online={online} wall={wall} state={photos} picker={picker} logo={logo} why={quizOn ? '問答還在進行，結束後才能開始' : drawing ? '等抽獎揭曉再播出' : null} />
+        <PhotoConsole eventId={eventId} online={online} wall={wall} state={photos} picker={picker} logo={logo} why={oldStage ? '舞台那台是更新前的畫面，請到舞台視窗重新整理' : quizOn ? '問答還在進行，結束後才能開始' : drawing ? '等抽獎揭曉再播出' : null} />
       </WorkPanel>
     );
   }

@@ -5,7 +5,7 @@ import { tableText } from '@fafa/core/seats';
 import { CueSlot, useDesk } from './Desk';
 import { livePost } from './token';
 
-const SHAPES: Record<PhotoShape, string> = { heart: '愛心', square: '正方形', circle: '圓形', star: '星星', text: '文字', logo: '公司 Logo' };
+const SHAPES: Record<PhotoShape, string> = { heart: '愛心', square: '正方形', circle: '圓形', star: '星星', text: '文字', logo: 'Logo' };
 interface Row { id: string; hash: string; wait: boolean; who: string; name: string; table: string | null }
 interface Board extends PhotoSetup { epoch: number; status: string; on: boolean; photos: Row[]; blocked: { who: string; name: string; table: string | null }[] }
 const START: PhotoSetup = { shape: 'heart', words: '', per: 5, review: false, open: false };

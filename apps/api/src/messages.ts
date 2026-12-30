@@ -7,7 +7,7 @@ import { CONTACT } from './site/contact.js';
 export const NO_EVENT = '找不到這場活動。請重新整理，或確認網址。';
 
 /** 資料庫函式用「fafa:代碼」回報的規則錯誤，對應成中文訊息與狀態碼。 */
-export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 429]> = {
+export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 413 | 429]> = {
   not_signed_in: ['還沒登入，或登入已經過期。請重新登入。', 401],
   not_member: ['你不是這個組織的成員。請切換到其他組織，或請擁有者邀請你。', 403],
   not_owner: ['只有組織的擁有者可以做這件事，請找擁有者操作。', 403],
@@ -146,6 +146,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 
   table_clash: ['名單上有桌次轉成桌名後重複（例如「5」和「第 5 桌」）或超過 20 字，排不出各桌平均。請先到名單把桌次統一。', 409],
   party_live: ['已經有一場團康遊戲在進行，請先結束它。', 409],
   party_no_tables: ['已經報到的人都沒有桌次，沒辦法分桌比賽。請先到名單補上桌次，或換一個遊戲。', 409],
+  party_old_stage: ['舞台那台電腦開著的是更新前的畫面。請到舞台那個視窗重新整理，再開始這個遊戲。', 409],
   party_songs: ['選好的歌有的不在舞台那台電腦上。請到控台「音樂」確認「自己的音樂」，再重新選歌。', 409],
   party_license: ['請先勾選「已取得播放授權」再開始。', 409],
   party_nobody: ['還沒有人報到，沒有人可以玩。請等來賓報到後再開始。', 409],

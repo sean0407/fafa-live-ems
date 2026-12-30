@@ -64,7 +64,7 @@ export interface WallGrid { /** 外框的寬高比 */ ratio: number; size: numbe
 
 /** 至少要幾格才認得出是什麼 */
 export const leastCells = (shape: PhotoShape, words: string): number =>
-  shape === 'square' ? 16 : shape === 'circle' ? 44 : shape === 'text' ? Math.max(1, [...words].filter((c) => c !== ' ').length) * 60 : shape === 'logo' ? 160 : 60;
+  shape === 'square' ? 16 : shape === 'circle' ? 44 : shape === 'text' ? Math.min(Math.max(60, [...words].reduce((n, c) => n + (c === ' ' ? 0 : c.charCodeAt(0) < 256 ? 50 : 210), 0)), 1000) : shape === 'logo' ? 160 : 60;
 /** 照片變多時一段一段加格子：不會每多一張就整面重排 */
 export function cellsFor(photos: number, least: number): number {
   let n = least;
@@ -96,9 +96,33 @@ export function wallGrid(mask: ShapeMask, need: number): WallGrid {
   }
   return best;
 }
-/** 先放哪幾格：平均散開，照片少的時候也看得出整個圖案 */
+/** 打散用：同一個號碼每次都一樣 */
+const mix = (n: number): number => { let x = Math.imul(n + 1, 0x9e3779b1); x = Math.imul(x ^ (x >>> 15), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return (x ^ (x >>> 16)) >>> 0; };
+/** 先放哪幾格：打散，照片少的時候也看得出整個圖案，也不會排成一條一條 */
 export function cellOrder(count: number): number[] {
-  return Array.from({ length: count }, (_, i) => i).sort((a, b) => ((a * 0.6180339887) % 1) - ((b * 0.6180339887) % 1));
+  return Array.from({ length: count }, (_, i) => i).sort((a, b) => mix(a) - mix(b) || a - b);
+}
+/** 一張照片最多重複幾次 */
+export const PHOTO_COPIES = 12;
+/**
+ * 照片不夠時，剩下的空格用牆上的照片重複補滿，圖案才完整。已經補好的不動；照片拿掉了，它補的格子也一起換掉。
+ * free：還空著的格子（照先後順序）。
+ */
+export function fillCells(was: ReadonlyMap<number, string>, free: readonly number[], ids: readonly string[]): Map<number, string> {
+  const next = new Map<number, string>(), used = new Map(ids.map((id) => [id, 0]));
+  for (const c of free) { const id = was.get(c), n = id === undefined ? undefined : used.get(id); if (n !== undefined && n < PHOTO_COPIES) { next.set(c, id!); used.set(id!, n + 1); } }
+  // 重複得最少的先補；一樣少的照打散後的順序
+  const line = [...used].sort((a, b) => a[1] - b[1]);
+  let k = 0;
+  for (const c of free) {
+    if (next.has(c) || line.length === 0) continue;
+    if (k >= line.length) { k = 0; line.sort((a, b) => a[1] - b[1]); }
+    if (line[k]![1] > line[0]![1]) k = 0;
+    const p = line[k++]!;
+    if (p[1] >= PHOTO_COPIES) break;
+    p[1] += 1; next.set(c, p[0]);
+  }
+  return next;
 }
 /** 每張照片放哪一格：已經有位置的不動，新的放進空格；格子換了（was 是空的）就全部重排。 */
 export function placePhotos(was: ReadonlyMap<string, number>, ids: readonly string[], order: readonly number[]): Map<string, number> {

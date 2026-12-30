@@ -157,6 +157,7 @@ export function musicSpot({ scene, intro }: MusicAt): MusicSpot | null {
   if (scene === 'intro') return intro?.kind ?? 'host';
   if (scene === 'rules') return 'draw';
   if (scene === 'party') return 'quiz';
+  if (scene === 'photos') return 'welcome';
   return (MUSIC_SPOTS as readonly string[]).includes(scene) ? (scene as MusicSpot) : null;
 }
 /** 在控台換首時記在哪一個鍵 */

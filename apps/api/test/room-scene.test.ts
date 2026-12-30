@@ -245,7 +245,7 @@ describe('房間：有人連上時，現在顯示的圖片已經被刪掉了（�
     const r = makeRoom({ scene: 'image', image: REF });
     auto(() => false);
     const ws = await r.join('stage');
-    expect(ws.sent.filter((m) => m.t !== 'checkin.count').map((m) => m.t)).toEqual(['welcome', 'images', 'scene']);
+    expect(ws.sent.filter((m) => m.t !== 'checkin.count' && m.t !== 'photos').map((m) => m.t)).toEqual(['welcome', 'images', 'scene']);
     expect(ws.sent[0]).toMatchObject({ scene: 'image', i: REF });
     expect(r.scenes(ws)).toEqual(['standby']);
     expect(r.scenes(r.holder)).toEqual(['standby']);

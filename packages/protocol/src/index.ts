@@ -37,7 +37,9 @@ export interface IntroLast { id: string; at: number }
 /** 一台舞台現在真的在放什麼。i：自訂圖片是哪一張、出場頁是哪一頁；flat：這台是平面版；video：正在播的救場影片有多大（位元組，用來認是不是同一支）；
  * held：有人在這台按了救場時，正在轉動的那一輪（抽獎編號） */
 /** snd：這台舞台有沒有聲音（wait 是瀏覽器還在等人點一下）；bgm：正在放的背景音樂。沒有 snd 的是舊版 */
-export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string; snd?: 'on' | 'off' | 'wait'; bgm?: string; /** 這台的音量（0～100）；沒有的是舊版 */ vol?: number; /** 這台有沒有開立體場景；主辦選平面版時沒有這一項 */ solid?: boolean }
+export interface StageShown { s: Scene; i?: string; flat?: true; video?: number; held?: string; snd?: 'on' | 'off' | 'wait'; bgm?: string; /** 這台的音量（0～100）；沒有的是舊版 */ vol?: number; /** 這台有沒有開立體場景；主辦選平面版時沒有這一項 */ solid?: boolean; /** 這台的畫面認得到第幾批團康遊戲（STAGE_PARTY）；沒有的是舊版 */ p?: number }
+/** 舞台認得的團康遊戲：1 有前奏搶答、2 有照片牆。更新前就開著的舞台頁沒有回報，玩新遊戲前要先重新整理 */
+export const STAGE_PARTY = 2;
 
 const isVol = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100;
 /** 控台遙控舞台：聲音整組送，立體場景分開送 */
@@ -360,7 +362,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     const v = o.on as Record<string, unknown>;
     const i = pickedOf(v.s, v.i);
     if (!isScene(v.s) || (v.i !== undefined && !i)) return null;
-    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}), ...(v.snd === 'on' || v.snd === 'off' || v.snd === 'wait' ? { snd: v.snd } : {}), ...(isTrackId(v.bgm) ? { bgm: v.bgm } : {}), ...(isVol(v.vol) ? { vol: v.vol } : {}), ...(typeof v.solid === 'boolean' ? { solid: v.solid } : {}) } };
+    return { t: 'shown', on: { s: v.s, ...(i ? { i } : {}), ...(v.flat === true ? { flat: true } : {}), ...(Number.isSafeInteger(v.p) && (v.p as number) > 0 && (v.p as number) < 100 ? { p: v.p as number } : {}), ...(Number.isSafeInteger(v.video) && (v.video as number) > 0 ? { video: v.video as number } : {}), ...(typeof v.held === 'string' && v.held.length > 0 && v.held.length <= 40 ? { held: v.held } : {}), ...(v.snd === 'on' || v.snd === 'off' || v.snd === 'wait' ? { snd: v.snd } : {}), ...(isTrackId(v.bgm) ? { bgm: v.bgm } : {}), ...(isVol(v.vol) ? { vol: v.vol } : {}), ...(typeof v.solid === 'boolean' ? { solid: v.solid } : {}) } };
   }
   if (o.t === 'music') {
     const v = toMusicState(o.v);
