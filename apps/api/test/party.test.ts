@@ -24,7 +24,7 @@ async function makeEvent(names: string[] = [], open = true) {
     expect((await api('POST', `/api/events/${ev.id}/attendees`, { name: n, table: '3' })).status).toBeLessThan(300);
     ids.push((await admin<{ id: string }>('select id from attendees where event_id = $1 and name = $2', [ev.id, n]))[0]!.id);
   }
-  if (open) await admin("update events set status = 'checkin' where id = $1", [ev.id]);
+  if (open) await admin("update events set status = 'checkin_open' where id = $1", [ev.id]);
   return { ...ev, ids };
 }
 const path = (id: string) => `/api/events/${id}/party`;
@@ -51,7 +51,7 @@ describe('團康遊戲', () => {
     const clone = (await admin<{ id: string }>('select id from events where rehearsal_of = $1', [ev.id]))[0]!.id;
     expect((await api('GET', path(clone))).json).toEqual({ on: true, locked: true });
     expect(await api('PUT', path(clone), { on: false })).toMatchObject({ status: 409, json: { code: 'party_in_rehearsal' } });
-    await admin("update events set status = 'checkin' where id = $1", [clone]);
+    await admin("update events set status = 'checkin_open' where id = $1", [clone]);
     const g = await start(clone);
     expect(await api('PUT', path(ev.id), { on: false })).toMatchObject({ status: 409, json: { code: 'party_running' } });
     await room('app.party_end($1, $2)', [clone, g.game]);
@@ -63,7 +63,7 @@ describe('團康遊戲', () => {
     const ev = await makeEvent([], false);
     await api('PUT', path(ev.id), { on: true });
     await expect(start(ev.id)).rejects.toThrow('fafa:party_not_open');
-    await admin("update events set status = 'checkin' where id = $1", [ev.id]);
+    await admin("update events set status = 'checkin_open' where id = $1", [ev.id]);
     await expect(start(ev.id, { epoch: 7 })).rejects.toThrow('fafa:control_lost');
     const request = crypto.randomUUID();
     const first = await start(ev.id, { request });
@@ -81,7 +81,7 @@ describe('團康遊戲', () => {
     await api('PUT', path(ev.id), { on: true });
     expect((await api('POST', `/api/events/${ev.id}/rehearsal`)).status).toBeLessThan(300);
     const clone = (await admin<{ id: string }>('select id from events where rehearsal_of = $1', [ev.id]))[0]!.id;
-    await admin("update events set status = 'checkin' where id = $1", [clone]);
+    await admin("update events set status = 'checkin_open' where id = $1", [clone]);
     for (let i = 0; i < 4; i++) {
       await api('PUT', path(ev.id), { on: true });
       await Promise.allSettled([start(clone), api('PUT', path(ev.id), { on: false })]);
@@ -97,7 +97,7 @@ describe('團康遊戲', () => {
     await api('PUT', path(ev.id), { on: true });
     await admin("insert into checkin_events (id, org_id, event_id, attendee_id, kind, method, source, occurred_at) values (gen_random_uuid(), $1, $2, $3, 'checkin', 'walk_in', 'station', now())", [orgId, ev.id, ev.ids[1]]);
     expect(await room('app.party_here($1, $2::uuid[])', [ev.id, [...ev.ids, ...elsewhere.ids]])).toEqual([ev.ids[1]]);
-    expect(await room('app.live_party($1, $2)', [ev.id, owner.id])).toMatchObject({ on: true, here: 1, total: 2, status: 'checkin' });
+    expect(await room('app.live_party($1, $2)', [ev.id, owner.id])).toMatchObject({ on: true, here: 1, total: 2, status: 'checkin_open' });
     const g = await start(ev.id);
     expect(g.here).toBe(1);
     const round = (data: object, winners: string[] = []) => room('app.party_round($1, $2, 1, $3::jsonb, $4::uuid[])', [ev.id, g.game, JSON.stringify(data), winners]);
