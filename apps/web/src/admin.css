@@ -306,7 +306,8 @@ button.google svg { flex: none; }
 .music-what { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 名單：寬螢幕是表格；手機一人一張卡片，不用左右捲，部門也不會被擠成一行兩個字 */
-@media (min-width: 700px) { .roster-table { min-width: 860px; } }
+@media (min-width: 700px) { .roster-table { min-width: 920px; } }
+.roster-table .act { white-space: nowrap; }
 @media (max-width: 699px) {
   .roster-table, .roster-table tbody { display: block; }
   .roster-table thead { display: none; }

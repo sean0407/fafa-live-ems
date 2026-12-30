@@ -236,7 +236,7 @@ const REALTIME: Record<string, string> = {
   'GET /ws/a/:eventId/:shard': '參加者只能連憑證指定的分片',
 };
 // 路徑參數要填甲公司的哪一筆資料。出現沒列過的參數名稱時測試會失敗，逼新路徑補上。
-const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, kind: 'logo', view: 'draw', introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
+const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, attendee: a.attendeeId, kind: 'logo', view: 'draw', introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
 const paramOverride = (): Record<string, Record<string, string>> => ({
   'DELETE /api/invites/:id': { id: a.inviteId },
   'POST /api/invites/:id/accept': { id: a.inviteId },

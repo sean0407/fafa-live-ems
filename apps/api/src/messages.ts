@@ -61,6 +61,7 @@ export const RULE_ERRORS: Record<string, [string, 400 | 401 | 403 | 404 | 409 | 
   reconcile_decided: ['這一筆已經有人決定過了，請重新整理看結果。', 409],
   sync_limit: ['這台報到站補傳的筆數超過上限。請匯出同步檔交給主辦。', 409],
   checkin_not_open: ['活動還沒開放報到，請等主辦開放後再試。', 409],
+  attendee_has_prize: ['他已經得獎，不能從名單刪除。要刪除的話，請先到控台作廢他的得獎。', 409],
   attendee_not_found: ['找不到這位參加者，名單可能剛被修改，請重新搜尋。', 404],
   bad_checkin_id: ['這筆資料的編號不正確，請重新操作一次。', 400],
   not_checked_in: ['這位參加者目前沒有報到，不用取消。請重新搜尋看最新的狀態。', 409],

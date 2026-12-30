@@ -26,6 +26,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'stage_image.order': '調整舞台圖片順序',
   'stage_image.delete': '刪除舞台圖片',
   'attendee.add': '新增參加者',
+  'attendee.remove': '刪除參加者',
   'roster.import': '匯入名單',
   'roster.import_undo': '復原匯入',
   'roster.export_links': '匯出個人連結',

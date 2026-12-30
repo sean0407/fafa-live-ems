@@ -66,6 +66,8 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   /** 要過哪些資料（測「沒去過的頁不載入」） */
   const asked: string[] = [];
   const people = o.people ?? 0;
+  /** 從名單刪掉的人；a1 當作已經報到過，刪不掉 */
+  const removed = new Set<string>();
   const LONG = '歐陽國際整合行銷活動策劃股份有限公司';
   const name = o.name ?? '2027 春酒晚會';
   const date = new Date(Date.now() + 8 * 3600_000 + 30 * 86_400_000).toISOString().slice(0, 10);
@@ -87,7 +89,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
   let flow: unknown[] | null = null;
   const answers: Record<string, () => unknown> = {
     '': () => ({
-      event, usage: { trial: true, limit: 20, roster: people, total: people }, lastImport: null, search: '', look, rehearsal: o.rehearsing ? '99999999-2222-4333-8444-555555555555' : null,
+      event, usage: { trial: true, limit: 20, roster: people - removed.size, total: people - removed.size }, lastImport: null, search: '', look, rehearsal: o.rehearsing ? '99999999-2222-4333-8444-555555555555' : null,
       attendees: Array.from({ length: Math.min(people, 200) }, (_, i) => ({ id: `a${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', table: `${i % 20}`, category: 'employee', source: 'import', hasVerifyCode: false, link: `https://example.test/a/ABCD2345#t=${i}` })),
     }),
     '/ready': () => ({
@@ -158,7 +160,13 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;
     if (at !== null) asked.push(at + url.search);
     if (at === '/reconcile' && o.slowReconcile) await new Promise((r) => setTimeout(r, o.slowReconcile));
-    if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? v.attendees : [] }); }
+    if (at === '') { const first = !asked.slice(0, -1).some((x) => x === '' || x === '?roster=0'); const v = answers['']!() as { event: object; attendees: unknown[] }; return json({ ...v, event: { ...v.event, status: first && o.staleStatus ? o.staleStatus : status }, listed: url.search === '', attendees: url.search === '' ? (v.attendees as { id: string }[]).filter((x) => !removed.has(x.id)) : [] }); }
+    if (at?.startsWith('/attendees/') && route.request().method() === 'DELETE') {
+      const who = at.slice('/attendees/'.length);
+      if (who === 'a1') return json({ error: '他已經報到過了，不能從名單刪除。', code: 'checked_in' }, 409);
+      removed.add(who);
+      return json({ ok: true });
+    }
     // 符合人數：勾越多條件越少（只求看得到數字跟著變）
     if (at === '/prizes/eligible' && o.slowEligible) await new Promise((r) => setTimeout(r, o.slowEligible));
     if (at === '/prizes/eligible') { const { rules } = route.request().postDataJSON() as { rules: { categories: string[]; departments: string[] } }; return json({ pending: false, eligible: rules.categories.length + rules.departments.length > 0 ? 2 : people }); }

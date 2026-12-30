@@ -2662,6 +2662,23 @@ orgScoped.post('/events/:id/attendees', async (c) => {
   }
 });
 
+/** 從名單刪除一位。已經報到或得獎的人不能刪。 */
+orgScoped.delete('/events/:id/attendees/:attendee', async (c) => {
+  const id = c.req.param('id');
+  const attendee = c.req.param('attendee');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  if (!UUID.test(attendee)) return err(RULE_ERRORS.attendee_not_found![0], 404, 'attendee_not_found');
+  try {
+    await withTx(c.env, dbCtx(c), (q) => q('select app.remove_attendee($1, $2)', [id, attendee]));
+  } catch (e) {
+    const known = checkedInError(e, '他已經報到過了，不能從名單刪除。');
+    if (known) return known;
+    throw e;
+  }
+  checkinChanged(c, id);   // 名單人數變了：歡迎牆與控台的總人數跟著更新
+  return c.json({ ok: true });
+});
+
 /**
  * 開放報到。這時候把分片數固定下來（design.md 5.2）：用「人數上限加上現場新增的額度」來算，
  * 之後名單再增加也在這個範圍內，同一個人整場都落在同一個分片。

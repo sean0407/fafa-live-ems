@@ -1,5 +1,5 @@
 import { taipeiToday } from './dates';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
 import { api } from './supabase';
 import { forgetLocalEvent } from './local-data';
@@ -61,6 +61,8 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
 }) {
   const [data, setData] = useState<Detail | null>(null);
   const [notice, setNotice] = useState('');
+  /** 名單上正要刪除、等著確認的那一位 */
+  const [removing, setRemoving] = useState<string | null>(null);
   // 匯入控台備份檔之後重讀對帳
   const [imported, setImported] = useState(0);
   /** 個資刪除後加一：拿著名單、得獎者的卡片整個重新載入，不留舊的姓名在畫面上 */
@@ -326,14 +328,18 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
             <div className="table-wrap">
               {/* 手機上一人一張卡片（admin.css），欄位名稱寫在 data-label；寬螢幕是一般的表格 */}
               <table className="roster-table">
-                <thead style={{ whiteSpace: 'nowrap' }}><tr><th style={{ minWidth: 120 }}>姓名</th><th style={{ minWidth: 110 }}>員工編號</th><th style={{ minWidth: 110 }}>部門</th><th style={{ minWidth: 110 }}>桌次</th><th>身分</th><th>驗證碼</th><th>個人連結</th></tr></thead>
+                <thead style={{ whiteSpace: 'nowrap' }}><tr><th style={{ minWidth: 120 }}>姓名</th><th style={{ minWidth: 110 }}>員工編號</th><th style={{ minWidth: 110 }}>部門</th><th style={{ minWidth: 110 }}>桌次</th><th>身分</th><th>驗證碼</th><th>個人連結</th>{!closed && <th><span className="sr-only">刪除</span></th>}</tr></thead>
                 <tbody>
                   {data.attendees.map((a) => (
-                    <tr key={a.id} data-testid="attendee-row">
+                    <Fragment key={a.id}>
+                    <tr data-testid="attendee-row">
                       <td>{a.name}{SOURCE_LABELS[a.source] && <span className="tag">{SOURCE_LABELS[a.source]}</span>}</td>
                       <td data-label="員工編號">{a.employeeNo ?? '—'}</td><td data-label="部門">{a.department ?? '—'}</td><td data-label="桌次">{a.table ?? '—'}</td><td data-label="身分">{CATEGORY_LABELS[a.category] ?? a.category}</td><td data-label="驗證碼">{a.hasVerifyCode ? '有' : '—'}</td>
                       <td className="link" data-label="個人連結"><a href={a.link} data-testid="personal-link">{a.link}</a></td>
+                      {!closed && <td className="act"><button type="button" className="quiet" aria-label={`刪除 ${a.name}`} aria-expanded={removing === a.id} onClick={() => setRemoving(removing === a.id ? null : a.id)}>刪除</button></td>}
                     </tr>
+                    {removing === a.id && !closed && <RemoveAttendee eventId={id} who={a} onCancel={() => setRemoving(null)} onRemoved={() => { setRemoving(null); setNotice(`已刪除 ${a.name}。`); void load(query); }} />}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -532,6 +538,24 @@ function EventForm({ title, submit, hint, askBefore, initial, withTime, busy, on
         </div>
       )}
     </form>
+  );
+}
+
+function RemoveAttendee({ eventId, who, onCancel, onRemoved }: { eventId: string; who: Attendee; onCancel: () => void; onRemoved: () => void }) {
+  const { error, busy, run } = useAsync();
+  return (
+    <tr data-testid="remove-attendee">
+      <td colSpan={8} className="link">
+        <div className="warn stack" role="alertdialog" aria-label={`確認刪除 ${who.name}`}>
+          <span>把 {who.name} 從名單刪除？刪除後不能復原，他的個人 QR 也會失效。</span>
+          <div className="row">
+            <button type="button" className="danger" disabled={busy} onClick={() => void run(async () => { await api(`/events/${eventId}/attendees/${who.id}`, { method: 'DELETE' }); onRemoved(); })}>確定刪除</button>
+            <button type="button" autoFocus disabled={busy} onClick={onCancel}>先不要</button>
+          </div>
+          {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
+        </div>
+      </td>
+    </tr>
   );
 }
 

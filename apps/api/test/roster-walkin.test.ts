@@ -191,3 +191,55 @@ describe('重新匯入要移除的人裡有得獎者', () => {
     expect(await previewWithout(ev.id)).toMatchObject({ removable: 1, removableWinners: 0 });
   });
 });
+
+describe('後台從名單刪除一位', () => {
+  const remove = (ev: { id: string }, who: string) => api('DELETE', `/api/events/${ev.id}/attendees/${who}`);
+  const version = async (ev: { id: string }) => (await admin<{ v: number }>('select roster_version as v from events where id = $1', [ev.id]))[0]!.v;
+
+  it('刪掉那一位、名單版本加一、舊連結失效，操作紀錄不寫姓名；再刪一次說找不到', async () => {
+    const ev = await makeEvent([{ name: '甲', employee_no: 'E1', verify_code: 'AB1234' }, { name: '乙' }]);
+    const before = await version(ev);
+    notified.length = 0;
+    const res = await remove(ev, ev.ids[0]!);
+    expect(res.status, res.text).toBe(200);
+    expect(notified.length).toBeGreaterThan(0);
+    expect(await admin<{ name: string }>('select name from attendees where event_id = $1', [ev.id])).toEqual([{ name: '乙' }]);
+    expect(await version(ev)).toBe(before + 1);
+    const [log] = await admin<{ detail: unknown }>("select detail from audit_log where event_id = $1 and action = 'attendee.remove'", [ev.id]);
+    expect(log!.detail).toEqual({ shortId: expect.any(Number) });
+    expect((await remove(ev, ev.ids[0]!)).json.code).toBe('attendee_not_found');
+    expect((await remove(ev, 'x')).status).toBe(404);
+    // 同一個員工編號可以再加回來
+    expect((await api('POST', `/api/events/${ev.id}/attendees`, { name: '甲', employeeNo: 'E1' })).status).toBe(201);
+  });
+
+  it('報到過的（取消了也算）、別場活動的人、活動結束後都不能刪', async () => {
+    const other = await makeEvent([{ name: '別場的人' }]);
+    const ev = await makeEvent([{ name: '甲' }, { name: '乙' }]);
+    const st = await openStation(ev);
+    await st('POST', '/checkin', { id: uuid(), attendee: ev.ids[0] });
+    const blocked = await remove(ev, ev.ids[0]!);
+    expect([blocked.status, blocked.json]).toEqual([409, { error: '他已經報到過了，不能從名單刪除。', code: 'checked_in' }]);
+    expect((await st('POST', '/cancel', { id: uuid(), attendee: ev.ids[0] })).status).toBe(200);
+    expect((await remove(ev, ev.ids[0]!)).status).toBe(409);
+    expect((await remove(ev, other.ids[0]!)).status).toBe(404);
+    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    expect((await remove(ev, ev.ids[1]!)).json.code).toBe('event_closed');
+    expect([await total(ev), await total(other)]).toEqual([2, 1]);
+  });
+
+  it('沒報到但被指定頒獎的人不能刪，作廢之後才可以', async () => {
+    const ev = await makeEvent([{ name: '甲' }]);
+    await holdControl(ev.id);
+    const x = Math.floor(Date.now() / 1000) + 600;
+    const token = await signRoomToken(SECRET, { e: ev.id, r: 'console', u: owner.id, i: x - 600, x, d: TEST_DEVICE });
+    const post = (path: string, body: unknown) => call('POST', `/api/live/${ev.id}/${path}`, { headers: { authorization: `Room ${token}` }, body });
+    const given = await post('award/assign', { epoch: 0, request: uuid(), name: '特別獎', attendee: ev.ids[0] });
+    expect(given.status, given.text).toBe(200);
+    const blocked = await remove(ev, ev.ids[0]!);
+    expect([blocked.status, blocked.json.code]).toEqual([409, 'attendee_has_prize']);
+    const [w] = await admin<{ id: string }>('select id from winners where event_id = $1', [ev.id]);
+    expect((await post('draw/void', { winner: w!.id, epoch: 0, reason: 'absent', returnToPool: false })).status).toBe(200);
+    expect((await remove(ev, ev.ids[0]!)).status).toBe(200);
+  });
+});
