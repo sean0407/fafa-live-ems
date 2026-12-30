@@ -3,7 +3,7 @@
 //   npm run seed:rehearsal -- --owner <登入的 Email> --date 2027-01-05 [--target local|staging] [--size 30] [--out <資料夾>]
 //
 // * 第一場「實機彩排」：假名單（員工編號、5 桌、每人一組驗證碼）、三種動畫的獎項各一個（名額加起來剛好每人中一次）、
-//   一個斷網時抽的獎（可以重複中）、10 題題庫（2 題有圖）、2 張舞台圖片（橫式、直式）、3 頁出場。
+//   一個斷網時抽的獎（可以重複中）、10 題題庫（2 題有圖）、2 張全螢幕圖片（橫式、直式）、3 頁出場。
 // * 第二場「50 人揭曉測試」：60 個假名與一次抽 50 位的獎，不必報到就能抽，用來看動畫順不順。
 // * 每人的驗證碼只在這時看得到（資料庫只存雜湊）：另存一份 CSV，彩排時發給要用驗證碼報到的人。
 // * 只接受本機與測試環境，連線目的地的檢查和 seed-demo 同一套。
@@ -151,7 +151,7 @@ async function main() {
     const path = join(dir, `驗證碼-${args.date}-${made.main.code}.csv`);
     writeFileSync(path, codesCsv(made.people), { mode: 0o600 });
     await client.query('commit');
-    console.log(`已建立「實機彩排」（${args.size} 人、4 個獎項、${QUESTIONS.length} 題、${STAGE_IMAGES.length} 張舞台圖片、${INTROS.length} 頁出場）：/app/events/${made.main.id}`);
+    console.log(`已建立「實機彩排」（${args.size} 人、4 個獎項、${QUESTIONS.length} 題、${STAGE_IMAGES.length} 張全螢幕圖片、${INTROS.length} 頁出場）：/app/events/${made.main.id}`);
     console.log(`已建立「50 人揭曉測試」（60 人）：/app/events/${made.many.id}`);
     console.log(`每人的驗證碼：${path}`);
   } catch (e) {

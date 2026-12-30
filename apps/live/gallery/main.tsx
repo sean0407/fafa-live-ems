@@ -71,7 +71,7 @@ const team = (over: Partial<TeamView>, teams = 4): TeamView => ({
 });
 const FAR = Date.now() + 14_000;
 
-/** 舞台圖片的樣張：四個角都有色塊、外框貼著邊，被裁掉或變形一眼看得出來（中間是正圓）。 */
+/** 全螢幕圖片的樣張：四個角都有色塊、外框貼著邊，被裁掉或變形一眼看得出來（中間是正圓）。 */
 const picture = (w: number, h: number, text: string) => {
   const s = Math.min(w, h);
   const corner = (x: number, y: number, c: string) => `<rect x="${x}" y="${y}" width="${s * 0.12}" height="${s * 0.12}" fill="${c}"/>`;
@@ -258,7 +258,7 @@ export const STATES: Record<string, Shot> = {
   'team-answer': t(team({ phase: 'answer', answer: 2 })),
   'team-scores': t(team({ phase: 'scores', gained: TEAMS.map((_, i) => (i % 3 === 0 ? 20 : 0)) }, 14)),
   'team-final': t(team({ phase: 'final' }, 6)),
-  // 舞台圖片（AC-LIV-01）：滿版橫式、直式菜單、超寬的贊助商橫幅
+  // 全螢幕圖片（AC-LIV-01）：滿版橫式、直式菜單、超寬的贊助商橫幅
   'image-wide': pic(1920, 1080, '節目表'),
   'image-portrait': pic(1080, 1920, '菜單'),
   'image-banner': pic(1920, 320, '贊助商'),

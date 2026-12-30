@@ -361,7 +361,7 @@ describe('尾牙指南', () => {
       expect((await Promise.all(ARTICLES.map((a) => read1(a.path)))).join(' '), b).toContain(`「${b}」`);
       expect(src, b).toContain(b);
     }
-    for (const name of new Set(RUN_SHEET.flatMap((r) => r.screen.split('、')))) if (!name.startsWith('舞台圖片')) expect(src, name).toContain(`'${name}'`);
+    for (const name of new Set(RUN_SHEET.flatMap((r) => r.screen.split('、')))) if (!name.startsWith('全螢幕圖片')) expect(src, name).toContain(`'${name}'`);
   });
 
   it('不寫查不到來源的話：沒有客戶評價、使用場次、排名、百分比', async () => {

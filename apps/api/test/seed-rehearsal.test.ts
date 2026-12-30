@@ -25,7 +25,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('實機彩排的假資料', () => {
-  it('兩場活動：名單、桌次、獎項、題庫、舞台圖片都在，後台讀得到；使用期限照一般規則', async () => {
+  it('兩場活動：名單、桌次、獎項、題庫、全螢幕圖片都在，後台讀得到；使用期限照一般規則', async () => {
     const page = (await api('GET', `/api/events/${made.main.id}`)).json as { event: { trial: boolean }; usage: { roster: number } };
     expect(page.event.trial).toBe(false);
     expect(page.usage.roster).toBe(30);

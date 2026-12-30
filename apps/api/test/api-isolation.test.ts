@@ -52,7 +52,7 @@ beforeAll(async () => {
   // 主視覺：別的組織改不了、刪不掉
   expect((await call('PUT', `/api/events/${event.id}/look`, { user: orgA.owner, org: orgA.orgId, body: { primary: '#008040' } })).status).toBe(200);
   expect((await call('PUT', `/api/events/${event.id}/assets/logo`, { user: orgA.owner, org: orgA.orgId, raw: solidPng([9, 9, 9]) })).status).toBe(200);
-  // 一張舞台圖片
+  // 一張全螢幕圖片
   const picture = new FormData();
   picture.set('name', `${MARK}菜單`);
   picture.set('image', new Blob([solidPng([8, 8, 8])]), 'menu.png');

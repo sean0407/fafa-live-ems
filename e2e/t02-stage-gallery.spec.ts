@@ -153,7 +153,7 @@ const pictureBox = (page: Page) => page.getByTestId('stage-picture').evaluate((e
 });
 
 for (const theme of THEMES) {
-  test(`舞台樣張・${theme}：舞台圖片整張看得到、不裁切不變形，四周是主題底色（有背景圖也一樣），標示都在畫框裡（AC-LIV-01）`, async ({ page }) => {
+  test(`舞台樣張・${theme}：全螢幕圖片整張看得到、不裁切不變形，四周是主題底色（有背景圖也一樣），標示都在畫框裡（AC-LIV-01）`, async ({ page }) => {
     for (const size of SIZES) {
       await page.setViewportSize(size);
       for (const state of ['image-wide', 'image-portrait', 'image-banner']) {

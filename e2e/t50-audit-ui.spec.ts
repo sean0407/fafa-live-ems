@@ -158,7 +158,7 @@ async function openConsole(page: Page, o: FakeOptions = {}) {
   await expect(page.getByTestId('console-status')).toHaveText('已連線');
 }
 
-test('ui-12、16 控台：放 10 張舞台圖片，筆電整頁不用捲；手機的圖片區自己捲，不把抽獎推到很下面', async ({ page }) => {
+test('ui-12、16 控台：放 10 張全螢幕圖片，筆電整頁不用捲；手機的圖片區自己捲，不把抽獎推到很下面', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await openConsole(page, { images: 10 });
   await expect(page.getByTestId('scene-image')).toHaveCount(10);

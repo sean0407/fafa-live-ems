@@ -77,7 +77,7 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     await one(a.ctx, `select app.add_attendee($1, '{"name": "有驗證碼的人", "verify_code": "TREE88"}', 'manual')`, [eventOfA]);
     // 主視覺的圖
     await one(a.ctx, "select app.set_event_asset($1, 'logo', 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA]);
-    // 一張舞台圖片
+    // 一張全螢幕圖片
     await one(a.ctx, "select app.stage_image_add($1, '菜單', 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA]);
     // 報到站連結、登入的報到站、一筆報到紀錄
     const link = await one<{ key: string; pin: string }>(a.ctx, "select key, pin from app.create_staff_link($1, '入口')", [eventOfA]);

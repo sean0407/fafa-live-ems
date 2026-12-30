@@ -29,8 +29,9 @@ const SEATS: Record<ReadyItem['key'], { name: string; act: string; done: (f: Rea
 };
 const SPOKEN = { done: '已經好了', todo: '還沒好', extra: '可有可無' } as const;
 
-/** 主辦有沒有換過外觀：換了主題、主色、logo、背景，或關掉立體場景都算。 */
-export const lookChanged = (look: Look): boolean => look.theme !== DEFAULT_THEME || look.flat || look.custom || look.logo !== null || look.bg !== null;
+/** 主辦有沒有換過外觀：換了主題、主色、logo、背景，關掉立體場景，或自己改過字、字體、位置都算。 */
+export const lookChanged = (look: Look): boolean => look.theme !== DEFAULT_THEME || look.flat || look.custom || look.logo !== null || look.bg !== null || look.font !== null
+  || [look.bgs, look.texts, look.layout].some((v) => Object.keys(v).length > 0);
 
 const STEP_NAMES: Record<StepKey, string> = { prepare: '準備', rehearse: '彩排', live: '正式開場' };
 const STEP_SPOKEN = { done: '做完了', now: '現在', todo: '還沒' } as const;

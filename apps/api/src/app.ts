@@ -365,7 +365,7 @@ function prizeChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: s
   later(c, stub.prizeChanged(eventId, who));
 }
 
-/** 舞台圖片的清單變了：請開著的控台與舞台重讀。gone 是剛刪掉的那一張，舞台正在顯示它就回到待機。 */
+/** 全螢幕圖片的清單變了：請開著的控台與舞台重讀。gone 是剛刪掉的那一張，舞台正在顯示它就回到待機。 */
 function imagesChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, gone?: string, twin?: Twin): void {
   const tell = (id: string, item?: string) => c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).imagesChanged(id, item);
   later(c, tell(eventId, gone));
@@ -595,7 +595,7 @@ type StageImageRow = { id: string; name: string; hash: string };
 const stageImages = (eventId: string, rows: StageImageRow[]): StageImage[] =>
   rows.map((r) => ({ id: r.id, name: r.name, ref: `${r.id}-${r.hash}`, image: stageImageUrl(eventId, `${r.id}-${r.hash}`) }));
 
-/** 這場活動的舞台圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕，舞台先載入好，切換時不會閃白。 */
+/** 這場活動的全螢幕圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕，舞台先載入好，切換時不會閃白。 */
 app.post('/api/live/:eventId/stage/images', async (c) => {
   const eventId = c.req.param('eventId');
   const who = await stageReader(c);
@@ -783,7 +783,7 @@ app.post('/api/live/:eventId/offline/pack', async (c) => {
   // 同步金鑰：離線時驗證報到站交過來的同步碼與同步檔用（只有主控拿得到）
   // synced：這台控台的離線紀錄已經入帳到第幾筆（已經算在這份資料裡，控台重算時要跳過，不然會算兩次）
   // controlKey：控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開）。同時記下這台在這個世代當過主控（之後才能上傳離線紀錄）
-  // images、intros、music：舞台圖片與出場頁的清單、背景音樂的設定，沒有網路時控台也能切
+  // images、intros、music：全螢幕圖片與出場頁的清單、背景音樂的設定，沒有網路時控台也能切
   const v = await liveCall<PackRow>(c, "select app.offline_pack($1, $2, $3) || app.control_pack_extra($1, $2, $3) || jsonb_build_object('images', coalesce(app.live_stage_images($1, $2, null), '[]'::jsonb), 'intros', coalesce(app.live_intros($1, $2, null), '[]'::jsonb), 'music', app.live_music($1, $2, null), 'flow', app.live_flow($1, $2)) as v", [eventId, t.user, t.device]);
   if (v instanceof Response) return v;
   return noStore(c.json({
@@ -1387,7 +1387,7 @@ app.get('/api/look/:eventId/:file', async (c) => {
     headers: {
       'content-type': hit.type,
       'content-length': String(hit.bytes.byteLength),
-      // 座位圖可能印著姓名、舞台圖片與出場頁有人像：刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
+      // 座位圖可能印著姓名、全螢幕圖片與出場頁有人像：刪除後瀏覽器最多再留 1 小時；其他圖片網址帶指紋，可以長期快取
       'cache-control': /\/(seatmap|stage|intro)-/.test(c.req.path) ? 'public, max-age=3600' : 'public, max-age=31536000, immutable',
       'content-disposition': 'inline',
     },
@@ -2484,7 +2484,7 @@ orgScoped.get('/events/:id/font/:hash', async (c) => {
   return fontResponse(async (part) => (await withTx(c.env, ctx, (q) => q<FontPart>('select * from app.org_font_part($1, $2, $3)', [id, hash, part])))[0]);
 });
 
-// 舞台圖片（AC-LIV-01）----------------------------------------------------------
+// 全螢幕圖片（AC-LIV-01）----------------------------------------------------------
 async function stageImageList(q: Query, eventId: string) {
   const [row] = await q<{ v: StageImageRow[] }>('select app.stage_image_list($1) as v', [eventId]);
   return { images: stageImages(eventId, row!.v) };
@@ -2504,7 +2504,7 @@ orgScoped.get('/events/:id/stage-images', async (c) => {
   return noStore(c.json(await withTx(c.env, dbCtx(c), (q) => stageImageList(q, id))));
 });
 
-/** 新增一張舞台圖片：名稱（name）與圖片（image）放在同一個表單；瀏覽器已經先縮到上限以內。 */
+/** 新增一張全螢幕圖片：名稱（name）與圖片（image）放在同一個表單；瀏覽器已經先縮到上限以內。 */
 orgScoped.post('/events/:id/stage-images', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);

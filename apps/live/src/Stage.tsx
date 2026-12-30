@@ -73,9 +73,9 @@ export function Stage({ eventId }: { eventId: string }) {
   const [session, setSession] = useState(0);
   const onPaired = useRef(() => { setPairing(null); setSession((n) => n + 1); });
   const [scene, setScene] = useState<Scene>('standby');
-  /** 場景是自訂圖片時是哪一張（舞台圖片的代號）、出場頁時是哪一頁 */
+  /** 場景是自訂圖片時是哪一張（全螢幕圖片的代號）、出場頁時是哪一頁 */
   const [image, setImage] = useState<string | null>(null);
-  /** 房間說舞台圖片的清單變了幾次 */
+  /** 房間說全螢幕圖片的清單變了幾次 */
   const [listChanges, setListChanges] = useState(0);
   const [online, setOnline] = useState(false);
   const [feed, setFeed] = useState<CheckinFeed | null>(null);

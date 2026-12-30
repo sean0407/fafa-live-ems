@@ -10,7 +10,7 @@ import { buildLook, publicLook } from '@fafa/core/color';
 export const FAKE_EVENT = '11111111-2222-4333-8444-555555555555';
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
-/** 舞台圖片的代號（格式和真的一樣） */
+/** 全螢幕圖片的代號（格式和真的一樣） */
 export const fakeRef = (i: number) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}-${i.toString(16).padStart(16, '0')}`;
 
 /** 出場頁的編號 */

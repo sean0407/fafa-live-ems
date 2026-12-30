@@ -58,7 +58,7 @@ describe('舞台切到出場頁（AC-ENT-01、02、03）', () => {
     expect(toList({ images: [image('a')] }, 5)).toEqual({ images: [image('a')], intros: [], music: { mode: 'auto', spots: {} }, asked: 5 });
   });
 
-  it('審查回歸：刪掉或換過的照片從這台電腦清掉；別場活動的、還在用的、舞台圖片不動', () => {
+  it('審查回歸：刪掉或換過的照片從這台電腦清掉；別場活動的、還在用的、全螢幕圖片不動', () => {
     const kept = ['/api/look/e/intro-a-1', '/api/look/e/intro-a-2', '/api/look/e/intro-b-1', '/api/look/f/intro-c-1', '/api/look/e/stage-x'];
     expect(oldPhotos('e', kept, [intro('a', '/api/look/e/intro-a-2')])).toEqual(['/api/look/e/intro-a-1', '/api/look/e/intro-b-1']);
   });
@@ -88,7 +88,7 @@ describe('舞台切到出場頁（AC-ENT-01、02、03）', () => {
 
 describe('離線資料的圖片', () => {
   const pack = (images?: StageImage[], intros?: { photo: string | null }[]) => ({ look: { logo: '/api/look/e/logo-1', bg: null, bgSmall: null, seatmap: null }, prizes: [], quizzes: [], ...(images ? { images } : {}), ...(intros ? { intros } : {}) }) as unknown as OfflinePack;
-  it('舞台圖片也要存到這台電腦（沒存好就不算離線就緒）；舊的資料包沒有清單也不會壞', () => {
+  it('全螢幕圖片也要存到這台電腦（沒存好就不算離線就緒）；舊的資料包沒有清單也不會壞', () => {
     expect(mediaUrls(pack([image('a'), image('b')]))).toEqual(['/api/look/e/logo-1', '/api/look/e/stage-a', '/api/look/e/stage-b']);
     expect(mediaUrls(pack())).toEqual(['/api/look/e/logo-1']);
     // 各畫面的背景只有空白主題用得到；換回別的主題就不下載

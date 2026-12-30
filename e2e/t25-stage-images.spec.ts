@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
 import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab, openAdmin, putScene, openImages } from './helpers';
 
-// 舞台圖片（AC-LIV-01）：後台上傳 → 控台一鍵切換 → 舞台 1 秒內顯示；刪掉後舞台回待機；沒有網路時也能切。
+// 全螢幕圖片（AC-LIV-01）：後台上傳 → 控台一鍵切換 → 舞台 1 秒內顯示；刪掉後舞台回待機；沒有網路時也能切。
 // SHOTS=<資料夾> 時存截圖。
 
 const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/t25-${name}.png`, fullPage: true }); };
@@ -13,7 +13,7 @@ const picture = (name: string, w: number, h: number, c: Rgb) => ({
 });
 const upload = async (page: Page, file: ReturnType<typeof picture>, count: number) => {
   await openAdmin(page, 'look');
-  await page.getByTestId('stage-images').getByLabel('新增舞台圖片（PNG、JPEG 或 WebP）').setInputFiles(file);
+  await page.getByTestId('stage-images').getByLabel('新增全螢幕圖片（PNG、JPEG 或 WebP）').setInputFiles(file);
   await expect(page.getByTestId('stage-image-row')).toHaveCount(count);
 };
 const row = (page: Page, name: string) => page.getByTestId('stage-image-row').filter({ hasText: name });
@@ -51,7 +51,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   const organizer = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await organizer.newPage();
   await loginAndCreateOrg(page);
-  const eventName = `舞台圖片 ${Date.now()}`;
+  const eventName = `全螢幕圖片 ${Date.now()}`;
   await createEvent(page, eventName);
   const eventId = (await dbAdmin('select id from events where name = $1', [eventName]))[0]!.id as string;
   await addAttendee(page, { name: '王小明' });
@@ -169,7 +169,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
 
   // 刪掉正在顯示的那一張：舞台回待機，控台也跟著；手機也回待機的說明
   await row(page, '今晚節目').getByRole('button', { name: '刪除 今晚節目' }).click();
-  const confirm = page.getByRole('alertdialog', { name: '確認刪除舞台圖片' });
+  const confirm = page.getByRole('alertdialog', { name: '確認刪除全螢幕圖片' });
   await openAdmin(page, 'look');
   await expect(confirm).toContainText('舞台正在顯示它的話會回到待機');
   await confirm.getByRole('button', { name: '確定刪除' }).click();

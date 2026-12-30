@@ -131,7 +131,7 @@ export const INTRO_PHOTO_MAX_SIDE = 2560;
 /** 每種圖片最長邊的上限（像素）。 */
 export const ASSET_MAX_SIDE: Record<AssetKind, number> = { logo: 1024, bg: 3840, bg_small: 1024, seatmap: 2560 };
 
-/** 舞台圖片（贊助商、菜單、節目表）：每場最多幾張、名稱最多幾個字。大小與尺寸的上限和背景圖一樣。 */
+/** 全螢幕圖片（贊助商、菜單、節目表）：每場最多幾張、名稱最多幾個字。大小與尺寸的上限和背景圖一樣。 */
 export const STAGE_IMAGE_LIMIT = 10;
 export const STAGE_IMAGE_NAME_MAX = 40;
 

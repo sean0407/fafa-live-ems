@@ -31,7 +31,7 @@ const QUIZ_DB_TIMEOUT_MS = 8_000;
 /** 已作答人數最多多久更新一次給控台與舞台。 */
 const COUNT_EVERY_MS = 500;
 const QUIZ_ROLES: RoomRole[] = ['console', 'stage'];
-/** 現在顯示的舞台圖片還在不在：多久內共用同一個結果（很多人同時重連時不必一直問） */
+/** 現在顯示的全螢幕圖片還在不在：多久內共用同一個結果（很多人同時重連時不必一直問） */
 const IMAGE_CHECK_MS = 10_000;
 
 const sha256Hex = async (text: string): Promise<string> =>
@@ -47,7 +47,7 @@ interface RoomState {
   eventId: string;
   seq: number;
   scene: Scene;
-  /** 場景是自訂圖片時是哪一張（舞台圖片的代號：編號-指紋） */
+  /** 場景是自訂圖片時是哪一張（全螢幕圖片的代號：編號-指紋） */
   image?: string;
   /** 最後放過的那一頁出場（控台的「下一位」接在它後面） */
   introLast?: IntroLast;
@@ -140,7 +140,7 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 控台第幾次換舞台的排行：連按時先按的那次讀得比較慢，也不會蓋掉後按的 */
   private showTurn = 0;
-  /** 正在確認、準備切過去的舞台圖片。確認的同時被刪掉會標成 gone，就不切過去；切完就拿掉 */
+  /** 正在確認、準備切過去的全螢幕圖片。確認的同時被刪掉會標成 gone，就不切過去；切完就拿掉 */
   private checking = new Set<{ id: string; gone: boolean }>();
   /** 最近一次確認「現在顯示的這張圖還在不在」 */
   private imageCheck: { ref: string; at: number; there: Promise<boolean> } | null = null;
@@ -409,7 +409,7 @@ export class EventRoom extends DurableObject<Env> {
     await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene }, false);
   }
 
-  /** 這張舞台圖片（編號-指紋）或這一頁出場（只有編號）還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
+  /** 這張全螢幕圖片（編號-指紋）或這一頁出場（只有編號）還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
   private async pickThere(eventId: string, ref: string): Promise<boolean> {
     try {
       if (ref.length === 36) return (await this.db<boolean>('select app.intro_exists($1, $2) as v', [eventId, ref])) === true;
@@ -421,7 +421,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /**
-   * 現在顯示的舞台圖片（或出場頁）還在不在：刪除的通知可能沒送到，有人連上與定期檢查時確認。確定已經刪掉就回到待機。
+   * 現在顯示的全螢幕圖片（或出場頁）還在不在：刪除的通知可能沒送到，有人連上與定期檢查時確認。確定已經刪掉就回到待機。
    * 資料庫暫時問不到就不動；IMAGE_CHECK_MS 內共用同一個結果。
    */
   private async recheckImage(state: RoomState): Promise<void> {
@@ -437,7 +437,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /**
-   * 舞台圖片或出場頁的清單變了（API 在資料庫寫好之後呼叫）：請控台與舞台重讀。
+   * 全螢幕圖片或出場頁的清單變了（API 在資料庫寫好之後呼叫）：請控台與舞台重讀。
    * gone 是剛刪掉的那一張（那一頁）：舞台正在顯示它就回到待機。
    */
   async imagesChanged(eventId: string, gone?: string): Promise<void> {

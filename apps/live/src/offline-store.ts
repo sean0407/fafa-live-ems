@@ -35,7 +35,7 @@ export interface OfflinePack {
   /** 還沒揭曉的那一輪（得獎者不在裡面：揭曉前只有伺服器知道） */
   pendingDraw?: BasePending | null;
   quizzes: { id: string; name: string; version: number; questions: { id: string; image: string | null }[] }[];
-  /** 舞台圖片的清單（AC-LIV-01）。舊版的資料包沒有 */
+  /** 全螢幕圖片的清單（AC-LIV-01）。舊版的資料包沒有 */
   images?: StageImage[];
   /** 出場頁，照順序 */
   intros?: StageIntro[];
@@ -163,7 +163,7 @@ export async function updateLocal(eventId: string, change: (prev: LocalEvent | n
   }
 }
 
-/** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖、舞台圖片）。 */
+/** 這一份資料用到的圖片網址（主視覺、獎項圖、題目圖、全螢幕圖片）。 */
 export function mediaUrls(pack: OfflinePack): string[] {
   const look = pack.look;
   const urls = [look.logo, look.bg, look.bgSmall, ...(look.theme === 'blank' ? Object.values(look.bgs ?? {}) : []), look.seatmap, ...pack.prizes.map((p) => p.image), ...pack.quizzes.flatMap((z) => z.questions.map((q) => q.image)), ...(pack.images ?? []).map((i) => i.image), ...(pack.intros ?? []).map((i) => i.photo)];

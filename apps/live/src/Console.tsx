@@ -91,9 +91,9 @@ export function Console({ eventId }: { eventId: string }) {
   /** 接手的確認框：開著的時候記著當時看到的世代編號（確認的是「從那一台接手」） */
   const [takeover, setTakeover] = useState<number | null>(null);
   const [scene, setScene] = useState<Scene | null>(null);
-  /** 場景是自訂圖片時是哪一張（舞台圖片的代號） */
+  /** 場景是自訂圖片時是哪一張（全螢幕圖片的代號） */
   const [image, setImage] = useState<string | null>(null);
-  /** 房間說舞台圖片的清單變了幾次（變了就重讀） */
+  /** 房間說全螢幕圖片的清單變了幾次（變了就重讀） */
   const [listChanges, setListChanges] = useState(0);
   /** 目前連著的手機數（連線正常時每 30 秒問一次；問不到就不顯示舊的數字） */
   const [phones, setPhones] = useState<{ attendees: number; partial: boolean } | null>(null);
@@ -353,7 +353,7 @@ export function Console({ eventId }: { eventId: string }) {
           if (m.no && pick?.rescue && (pick.scene === 'image' || pick.scene === 'intro')) client.current?.send({ t: 'scene', s: 'standby' });
           if (pick && (m.no || (pick.scene === m.s && pick.image === (m.i ?? null)))) forgetUnsent.current(!m.no);
         }
-        // 後台改了舞台圖片或出場頁：重讀清單；主控的這台也馬上更新離線資料，新的圖才會存到這台電腦
+        // 後台改了全螢幕圖片或出場頁：重讀清單；主控的這台也馬上更新離線資料，新的圖才會存到這台電腦
         if (m.t === 'images') { setListChanges((n) => n + 1); if (live.current.holder) void off.current.refresh(); }
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
@@ -610,7 +610,7 @@ export function Console({ eventId }: { eventId: string }) {
     };
     return () => { channel.current = null; ch.close(); };
   }, [eventId]);
-  // 舞台圖片（AC-LIV-01）：連著線就問伺服器；沒讀到過（沒有網路時重開）用離線資料裡的那一份
+  // 全螢幕圖片（AC-LIV-01）：連著線就問伺服器；沒讀到過（沒有網路時重開）用離線資料裡的那一份
   const listed = useStageImages(eventId, status === 'online', getToken.current, listChanges);
   const images = listed?.images ?? data.local?.pack.images ?? [];
   const shownImage = scene === 'image' ? images.find((i) => i.ref === image) ?? null : null;
@@ -933,7 +933,7 @@ export function Console({ eventId }: { eventId: string }) {
           {images.length > 0 && <button data-testid="scene-images-open" aria-expanded={showImages} aria-pressed={scene === 'image'} disabled={!canPut} onClick={() => setShowImages((v) => !v)}>圖片</button>}
           <button data-testid="scene-back" disabled={!canPut || !back || scene === 'hold'} onClick={() => back && askScene(back.scene, back.image)}>回上一個</button>
         </div>
-        {/* 主辦上傳的舞台圖片，一張一個按鈕 */}
+        {/* 主辦上傳的全螢幕圖片，一張一個按鈕 */}
         {images.length > 0 && (
           <div className="scenes scene-images" hidden={!showImages}>
             {images.map((i) => (

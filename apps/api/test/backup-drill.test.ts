@@ -146,7 +146,7 @@ async function seed(q: Query): Promise<void> {
     values ($1, $2, 't100', 100, 100, 1, 100, 0, 100, 'reported', '12345', $3)`, [orgId, ids.j, owner]);
   await q(`insert into public.event_assets (event_id, org_id, kind, content_type, bytes, hash)
     select $1, $2, 'bg', 'image/png', decode('89504e470d0a1a0a' || string_agg(lpad(to_hex(n % 256), 2, '0'), ''), 'hex'), repeat('a', 64) from generate_series(1, 299992) n`, [ids.a, orgId]);
-  // 出場頁與舞台圖片：備份之後各刪一個，另一個要留著
+  // 出場頁與全螢幕圖片：備份之後各刪一個，另一個要留著
   const png = "decode('89504e470d0a1a0a', 'hex')";
   for (const [key, name] of [['introGone', '假名主持人'], ['introKept', '假名表演者']] as const) {
     ids[key] = (await q<{ id: string }>(`insert into public.intros (org_id, event_id, kind, name, content_type, bytes, hash) values ($1, $2, 'host', $3, 'image/png', ${png}, repeat('a', 64)) returning id`, [orgId, ids.a, name]))[0]!.id;
@@ -231,7 +231,7 @@ describe('備份與還原演練', () => {
       expect(await count(q, 'attendees', ids.a!)).toBe(120);
       expect(await q('select name, table_label from public.attendees where event_id = $1 and short_id <= 2 order by short_id', [ids.a])).toEqual([{ name: TRICKY, table_label: null }, { name: '假名2', table_label: 'null' }]);
       expect((await q<{ n: number }>('select length(bytes) as n from public.event_assets where event_id = $1', [ids.a]))[0]!.n).toBe(300_000);
-      // 備份之後刪掉的出場頁（姓名、照片）與舞台圖片沒有活過來，沒刪的還在
+      // 備份之後刪掉的出場頁（姓名、照片）與全螢幕圖片沒有活過來，沒刪的還在
       expect((await q<{ id: string }>('select id from public.intros union all select id from public.stage_images')).map((x) => x.id).sort()).toEqual([ids.introKept, ids.imageKept].sort());
       expect(await q("select total, status from public.orders where event_id = $1", [ids.a])).toEqual([{ total: 100, status: 'paid' }]);
       // 到期的、備份後刪的，都沒有活過來；付過款的、改過日期的還在，建立時間沒有被改掉
@@ -310,7 +310,7 @@ describe('備份與還原演練', () => {
     expect(r.retention).toMatchObject({ trials: 0, events: 0, winners: 0 });
     expect(r.detail).toMatchObject({ trials: [ids.d, ids.e, ids.f, ids.i, ids.j].sort(), expired: [ids.e, ids.f, ids.i].sort(), undated: [ids.b, ids.h].sort(), moved: [] });
     expect(r.todo[0]).toContain('沒有刪除清單');
-    expect(r.todo.join('\n')).toMatch(/刪掉的出場頁與舞台圖片.*回來/);
+    expect(r.todo.join('\n')).toMatch(/刪掉的出場頁與全螢幕圖片.*回來/);
     expect(r.todo.join('\n')).toMatch(/2 場活動已經到期、或 30 天內會到期/);
     await on(target, async (q) => {
       for (const [key, n] of [['b', 120], ['h', 120], ['e', 10], ['i', 10], ['g', 0]] as const) expect(await count(q, 'attendees', ids[key]!), key).toBe(n);

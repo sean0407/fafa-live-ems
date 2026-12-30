@@ -5,7 +5,7 @@ import { call, holdControl, imaged, room, TEST_DEVICE } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { solidPng } from './png';
 
-// 舞台圖片（AC-LIV-01）：後台上傳、改名、排序、刪除；控台與舞台讀清單；公開讀圖；複製、彩排、離線資料包、整場刪除。需要本機 Supabase。
+// 全螢幕圖片（AC-LIV-01）：後台上傳、改名、排序、刪除；控台與舞台讀清單；公開讀圖；複製、彩排、離線資料包、整場刪除。需要本機 Supabase。
 // 切換場景在房間物件裡，由流程測試（e2e/t25-stage-images.spec.ts）負責。
 
 const SECRET = secretFromString('test-room-secret-test-room-secret');
@@ -17,7 +17,7 @@ const api = (method: string, path: string, opts: { body?: unknown; form?: FormDa
 
 beforeAll(async () => {
   owner = await createUser('images');
-  orgId = (await asApp({ userId: owner.id }, async (c) => (await c.query('select app.create_org($1) as id', ['舞台圖片公司'])).rows[0] as { id: string })).id;
+  orgId = (await asApp({ userId: owner.id }, async (c) => (await c.query('select app.create_org($1) as id', ['全螢幕圖片公司'])).rows[0] as { id: string })).id;
   const user = await createUser('images-other');
   other = { user, orgId: (await asApp({ userId: user.id }, async (c) => (await c.query('select app.create_org($1) as id', ['別家公司'])).rows[0] as { id: string })).id };
 }, 60_000);
@@ -33,7 +33,7 @@ const formOf = (name: string | null, image: Uint8Array | null) => {
   if (image) form.set('image', new Blob([image]), 'image');
   return form;
 };
-async function makeEvent(name = '舞台圖片測試'): Promise<{ id: string }> {
+async function makeEvent(name = '全螢幕圖片測試'): Promise<{ id: string }> {
   return (await api('POST', '/api/events', { body: { name, date: '2027-01-22' } })).json.event as { id: string };
 }
 const add = (eventId: string, name: string, image: Uint8Array = RED) => api('POST', `/api/events/${eventId}/stage-images`, { form: formOf(name, image) });
@@ -47,7 +47,7 @@ async function token(eventId: string, claims: Record<string, unknown> = { r: 'co
 const live = async (eventId: string, path: string, tk?: string, body: unknown = {}) =>
   call('POST', `/api/live/${eventId}/${path}`, { body, headers: { authorization: `Room ${tk ?? (await token(eventId))}` } });
 
-describe('後台：舞台圖片', () => {
+describe('後台：全螢幕圖片', () => {
   it('上傳、改名、排順序、刪除；每一步都通知房間，也都留操作紀錄', async () => {
     const ev = await makeEvent();
     expect((await api('GET', `/api/events/${ev.id}/stage-images`)).json).toEqual({ images: [] });
@@ -82,7 +82,7 @@ describe('後台：舞台圖片', () => {
     expect(log.map((r) => r.action)).toEqual(['stage_image.add', 'stage_image.add', 'stage_image.add', 'stage_image.rename', 'stage_image.order', 'stage_image.delete', 'stage_image.add']);
     expect(log[5]!.detail).toEqual({ image: ids[0] });
     const labels = ((await api('GET', `/api/audit?event=${ev.id}`)).json.entries as { label: string }[]).map((e) => e.label);
-    expect(labels).toEqual(expect.arrayContaining(['新增舞台圖片', '修改舞台圖片名稱', '調整舞台圖片順序', '刪除舞台圖片']));
+    expect(labels).toEqual(expect.arrayContaining(['新增全螢幕圖片', '修改全螢幕圖片名稱', '調整全螢幕圖片順序', '刪除全螢幕圖片']));
   });
 
   it('房間沒有回應時照樣存得進去、刪得掉', async () => {
@@ -101,7 +101,7 @@ describe('後台：舞台圖片', () => {
     expect(race.map((r) => r.status).sort()).toEqual([200, 409, 409]);
     const over = await add(ev.id, '第十一張');
     expect(over.status).toBe(409);
-    expect(over.json).toMatchObject({ code: 'too_many_stage_images', error: '一場活動最多 10 張舞台圖片，請先刪除不用的。' });
+    expect(over.json).toMatchObject({ code: 'too_many_stage_images', error: '一場活動最多 10 張全螢幕圖片，請先刪除不用的。' });
     expect(await stored(ev.id)).toHaveLength(STAGE_IMAGE_LIMIT);
   });
 
@@ -207,7 +207,7 @@ describe('後台：舞台圖片', () => {
   });
 });
 
-describe('現場讀舞台圖片', () => {
+describe('現場讀全螢幕圖片', () => {
   it('圖片用網址就能讀；可能有人像，瀏覽器最多留 1 小時（和座位圖一樣）；指紋不對、別場活動、刪掉之後都讀不到', async () => {
     const ev = await makeEvent();
     const elsewhere = await makeEvent();
@@ -219,7 +219,7 @@ describe('現場讀舞台圖片', () => {
     expect(got.headers.get('cache-control')).toBe('public, max-age=3600');
     expect((await call('GET', i!.image.replace(/[0-9a-f]{16}$/, '0000000000000000'))).status).toBe(404);
     expect((await call('GET', i!.image.replace(ev.id, elsewhere.id))).status).toBe(404);
-    // 主視覺的公開資料不列出舞台圖片（名稱只給控台與舞台）
+    // 主視覺的公開資料不列出全螢幕圖片（名稱只給控台與舞台）
     expect((await call('GET', `/api/look/${ev.id}`)).text).not.toContain('菜單');
     await api('DELETE', `/api/events/${ev.id}/stage-images/${i!.id}`);
     expect((await call('GET', i!.image)).status, '剛剛才讀過，刪掉後也讀不到').toBe(404);

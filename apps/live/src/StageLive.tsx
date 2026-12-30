@@ -21,7 +21,7 @@ import { useReducedMotion } from '@fafa/ui/motion';
  */
 export function StageLive({ cue = false, eventId, look, scene, image, intro, offline, online, feed, draw, quiz, team, board, skew, flat, clip, onGone, getToken }: {
   /** 這是預覽（還沒播出）：名額還不知道有幾個人符合 */ cue?: boolean;
-  eventId: string; look: EventLook; scene: Scene | null; /** 已經載好的舞台圖片網址；沒有就停在待機 */ image: string | null; /** 場景是出場頁時的那一頁 */ intro: Intro | null;
+  eventId: string; look: EventLook; scene: Scene | null; /** 已經載好的全螢幕圖片網址；沒有就停在待機 */ image: string | null; /** 場景是出場頁時的那一頁 */ intro: Intro | null;
   /** offline：這台正在離線進行（內容由這台算，不向伺服器讀） */
   offline: boolean; online: boolean; feed: CheckinFeed | null; draw: DrawView | null; quiz: QuizView | null; team: TeamView | null; board: StageBoard | null; skew: number;
   /** 舞台是平面版 */ flat: boolean; /** 舞台正在播的救場影片（這台也有同一支才有） */ clip: string | null; /** 這台演不動立體場景 */ onGone: (gone: boolean) => void;

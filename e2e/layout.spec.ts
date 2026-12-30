@@ -109,12 +109,12 @@ for (const width of [320, 375]) {
     await expect(page.getByAltText('目前的背景圖')).toBeVisible();
     await page.getByTestId('look-editor').scrollIntoViewIfNeeded();
     await expectMobileLayoutOk(page);
-    // 舞台圖片（AC-LIV-01）：滿 10 張、名稱塞到 40 個字；刪除確認與改名表單
+    // 全螢幕圖片（AC-LIV-01）：滿 10 張、名稱塞到 40 個字；刪除確認與改名表單
     const pictures = page.getByTestId('stage-images');
     for (let i = 0; i < 10; i++) {
       const [w, h] = ([[320, 180], [180, 320], [640, 80]] as const)[i % 3]!;
       await openAdmin(page, 'look');
-      await pictures.getByLabel('新增舞台圖片（PNG、JPEG 或 WebP）').setInputFiles({ name: `第${i + 1}張 贊助商感謝名單暨晚宴菜單與節目流程總表最終確認版請勿再更改謝謝大家的配合辛苦了.png`, mimeType: 'image/png', buffer: Buffer.from(makePng(w, h, (x, y) => [x % 256, y % 256, i * 20])) });
+      await pictures.getByLabel('新增全螢幕圖片（PNG、JPEG 或 WebP）').setInputFiles({ name: `第${i + 1}張 贊助商感謝名單暨晚宴菜單與節目流程總表最終確認版請勿再更改謝謝大家的配合辛苦了.png`, mimeType: 'image/png', buffer: Buffer.from(makePng(w, h, (x, y) => [x % 256, y % 256, i * 20])) });
       await expect(pictures.getByTestId('stage-image-row')).toHaveCount(i + 1);
     }
     await openAdmin(page, 'look');
@@ -157,7 +157,7 @@ for (const width of [320, 375]) {
     const [stagePage] = await Promise.all([ctx.waitForEvent('page'), consolePage.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
     await expect(stagePage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
     await expectMobileLayoutOk(stagePage);
-    // 切到舞台圖片：控台的小預覽（縮圖加長名稱）與舞台都不超出畫面
+    // 切到全螢幕圖片：控台的小預覽（縮圖加長名稱）與舞台都不超出畫面
     await openImages(consolePage);
     await consolePage.getByTestId('scene-image').nth(1).click();
     await expect(stagePage.getByTestId('stage-picture')).toBeVisible();

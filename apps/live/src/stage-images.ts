@@ -3,7 +3,7 @@ import { toMusicSettings, type MusicSettings } from '@fafa/core/music';
 import { MEDIA } from './offline-store';
 import type { Scene, StageImage, StageIntro } from '@fafa/protocol';
 
-// 舞台圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕、舞台切換時顯示。
+// 全螢幕圖片（AC-LIV-01）與出場頁（AC-ENT-01）：控台列成按鈕、舞台切換時顯示。
 
 /** 清單多久保底重讀一次（後台有變時房間會通知，平常不必等這個）。 */
 const LIST_REFRESH_MS = 60_000;
@@ -33,7 +33,7 @@ async function dropPhotos(eventId: string, intros: StageIntro[]): Promise<void> 
 }
 
 /**
- * 讀這場活動的舞台圖片與出場頁清單。active 是 false（沒連著線）時不讀，留著上一次的。
+ * 讀這場活動的全螢幕圖片與出場頁清單。active 是 false（沒連著線）時不讀，留著上一次的。
  * nudge 換了就馬上重讀（房間說清單變了、舞台換了一張圖）。
  */
 export function useStageImages(eventId: string, active: boolean, token: () => Promise<string>, nudge: unknown): ImageList | null {

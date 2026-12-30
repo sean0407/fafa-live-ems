@@ -56,7 +56,7 @@ export const roomDevices = new Map<string, RoomDevice[]>();
 export const wiped: { eventId: string; shards: number }[] = [];
 /** 房間收到的「切換離線／回到線上」通知 */
 export const offlineSets: { eventId: string; offline: unknown }[] = [];
-/** 房間收到的「舞台圖片的清單變了」通知；gone 是剛刪掉的那一張 */
+/** 房間收到的「全螢幕圖片的清單變了」通知；gone 是剛刪掉的那一張 */
 export const imaged: { eventId: string; gone?: string }[] = [];
 /** 房間收到的「解除舞台配對」通知 */
 export const unpaired: { eventId: string; pairing: string }[] = [];

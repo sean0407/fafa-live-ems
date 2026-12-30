@@ -7,7 +7,7 @@ import { isSfx, isTrackId, toMusicState, toOwnSongs, type MusicState, type OwnSo
 
 export const PROTOCOL_VERSION = 1;
 
-/** image：自訂圖片（主辦在後台上傳的舞台圖片）、intro：出場頁（AC-ENT-01），是哪一張、哪一頁另外帶在 i。hold：救場畫面（AC-RES-01）。 */
+/** image：自訂圖片（主辦在後台上傳的全螢幕圖片）、intro：出場頁（AC-ENT-01），是哪一張、哪一頁另外帶在 i。hold：救場畫面（AC-RES-01）。 */
 export const SCENES = ['standby', 'welcome', 'draw', 'quiz', 'rules', 'winners', 'image', 'intro', 'blackout', 'hold'] as const;
 export type Scene = (typeof SCENES)[number];
 
@@ -15,7 +15,7 @@ export function isScene(v: unknown): v is Scene {
   return typeof v === 'string' && (SCENES as readonly string[]).includes(v);
 }
 
-/** 舞台圖片的代號：圖片編號-指紋（就是網址裡的那一段；換了內容就是另一個代號）。 */
+/** 全螢幕圖片的代號：圖片編號-指紋（就是網址裡的那一段；換了內容就是另一個代號）。 */
 const STAGE_IMAGE_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9a-f]{16}$/;
 export function isStageImageRef(v: unknown): v is string {
   return typeof v === 'string' && STAGE_IMAGE_REF.test(v);
@@ -25,7 +25,7 @@ const INTRO_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 export const pickedOf = (scene: unknown, i: unknown): string | null =>
   (scene === 'image' && isStageImageRef(i)) || (scene === 'intro' && typeof i === 'string' && INTRO_ID.test(i)) ? (i as string) : null;
 export const stageImageUrl = (eventId: string, ref: string): string => `/api/look/${eventId}/stage-${ref}`;
-/** 控台與舞台拿到的舞台圖片（照後台排的順序）。 */
+/** 控台與舞台拿到的全螢幕圖片（照後台排的順序）。 */
 export interface StageImage { id: string; name: string; ref: string; image: string }
 /** 一頁出場（主持人、表演團體、貴賓）。title 是職稱或單位、line 是一句介紹，沒填是空字串；photo 是照片網址，沒有是 null。 */
 export interface StageIntro { id: string; kind: 'host' | 'show' | 'guest'; name: string; title: string; line: string; photo: string | null; /** 後台另外指定的背景音樂；沒有就照這一類的 */ music?: string }
@@ -49,7 +49,7 @@ export type ClientMessage =
    * 同一人在別支手機的連線要讓出來。自動重連不帶 take，別支手機已在用時這一條讓出（AC-QUZ-05）。
    */
   | { t: 'hello'; v: number; tk: string; seq?: number; d?: string; take?: boolean }
-  /** i：切到自訂圖片時是哪一張（舞台圖片的代號）、切到出場頁時是哪一頁 */
+  /** i：切到自訂圖片時是哪一張（全螢幕圖片的代號）、切到出場頁時是哪一頁 */
   | { t: 'scene'; s: Scene; i?: string }
   /** 舞台換了畫面：回報現在真的在放什麼，給控台的縮圖用。welcome 帶 report 的房間才收 */
   | { t: 'shown'; on: StageShown }
@@ -230,7 +230,7 @@ export type ServerMessage =
    * no：你剛剛要求的切換沒有成立（不是主控、圖片或那一頁已經刪掉），s 是現在的場景；只回給送出要求的那台控台。
    */
   | { t: 'scene'; seq: number; s: Scene; i?: string; no?: true }
-  /** 舞台圖片或出場頁的清單變了（新增、修改、排序、刪除；只給控台與舞台）：不帶內容，自己來重讀 */
+  /** 全螢幕圖片或出場頁的清單變了（新增、修改、排序、刪除；只給控台與舞台）：不帶內容，自己來重讀 */
   | { t: 'images' }
   /** 現場切到離線進行或回到線上。手機顯示「請看大螢幕」；控台與舞台標示離線 */
   | { t: 'offline'; seq: number; on: boolean; source?: OfflineSource }

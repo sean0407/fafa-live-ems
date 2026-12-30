@@ -1,4 +1,4 @@
-// 刪除清單：從原本的資料庫匯出「刪過哪些活動、出場頁與舞台圖片，哪些活動還在，哪些操作要由人補」，還原舊備份時用（scripts/ops/restore.mjs）。
+// 刪除清單：從原本的資料庫匯出「刪過哪些活動、出場頁與全螢幕圖片，哪些活動還在，哪些操作要由人補」，還原舊備份時用（scripts/ops/restore.mjs）。
 // 只有編號、日期、時間與角色，沒有姓名、Email、名稱、連結內容或 PIN。
 //
 // 這份清單決定還原後刪掉哪些活動與洽詢，所以讀進來時一筆一筆核對；有任何看不懂、互相矛盾、和備份對不起來的地方就整份不用。
@@ -167,7 +167,7 @@ export async function replayDeletions(query, list) {
     if ((d.kind === 'event_data' || d.kind === 'host_purge') && !e.purged) { await query('select app.purge_event($1, $2, null)', [e.id, d.kind]); personal += 1; }
     if ((d.kind === 'winners' || d.kind === 'host_purge') && !e.winners_purged) { await query('select app.purge_winners($1, $2, null)', [e.id, d.kind]); winners += 1; }
   }
-  // 出場頁與舞台圖片：照編號刪。備份裡沒有的（備份之前就刪掉、或備份之後才新增又刪掉）就是零筆
+  // 出場頁與全螢幕圖片：照編號刪。備份裡沒有的（備份之前就刪掉、或備份之後才新增又刪掉）就是零筆
   for (const [kind, { table }] of Object.entries(ITEMS)) {
     items += (await query(`delete from ${table} where id = any($1::uuid[]) returning id`, [(list?.items ?? []).filter((x) => x.kind === kind).map((x) => x.item)])).length;
   }

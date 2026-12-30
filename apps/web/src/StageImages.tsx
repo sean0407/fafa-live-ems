@@ -11,7 +11,7 @@ interface ImageList { images: StageImage[] }
 /** 上傳時先用檔名當名稱（去掉副檔名），之後可以改。 */
 const nameFromFile = (file: File): string => [...file.name.replace(/\.[^.]*$/, '').trim()].slice(0, STAGE_IMAGE_NAME_MAX).join('').trim() || '圖片';
 
-/** 舞台圖片（AC-LIV-01）：上傳、改名、排順序、刪除。活動當天在控台一鍵切到舞台。 */
+/** 全螢幕圖片（AC-LIV-01）：上傳、改名、排順序、刪除。活動當天在控台一鍵切到舞台。 */
 export function StageImagesPanel({ eventId, closed }: { eventId: string; closed: boolean }) {
   const [images, setImages] = useState<StageImage[] | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -48,7 +48,7 @@ export function StageImagesPanel({ eventId, closed }: { eventId: string; closed:
   const list = images ?? [];
   return (
     <section className="card stack" data-testid="stage-images">
-      <h2 style={{ margin: 0 }}>舞台圖片（{list.length}／{STAGE_IMAGE_LIMIT}） <Help label="舞台圖片說明">贊助商、菜單、節目表這類圖片。活動當天在控台的「大螢幕放」按一下就會放上大螢幕，整張都看得到，不會裁切。賓客的手機不會顯示。</Help></h2>
+      <h2 style={{ margin: 0 }}>全螢幕圖片（{list.length}／{STAGE_IMAGE_LIMIT}） <Help label="全螢幕圖片說明">贊助商、菜單、節目表這類圖片。活動當天在控台的「大螢幕放」按一下就會放上大螢幕，整張都看得到，不會裁切。賓客的手機不會顯示。</Help></h2>
       {images && list.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有圖片。</p>}
       {list.length > 0 && (
         <ul className="prize-list" data-testid="stage-image-list">
@@ -59,7 +59,7 @@ export function StageImagesPanel({ eventId, closed }: { eventId: string; closed:
                 <div className="prize-text"><strong>{i.name}</strong></div>
               </div>
               {!closed && (removing === i.id ? (
-                <div className="warn stack" role="alertdialog" aria-label="確認刪除舞台圖片">
+                <div className="warn stack" role="alertdialog" aria-label="確認刪除全螢幕圖片">
                   <span>確定刪除「{i.name}」？舞台正在顯示它的話會回到待機。</span>
                   <div className="row">
                     <button className="danger" disabled={busy} onClick={() => void save(`/${i.id}`, { method: 'DELETE' })}>確定刪除</button>
@@ -88,7 +88,7 @@ export function StageImagesPanel({ eventId, closed }: { eventId: string; closed:
       )}
       {!closed && images && (list.length < STAGE_IMAGE_LIMIT
         ? (
-          <label>新增舞台圖片（PNG、JPEG 或 WebP）
+          <label>新增全螢幕圖片（PNG、JPEG 或 WebP）
             <input ref={input} type="file" accept={IMAGE_ACCEPT} disabled={busy} aria-describedby="stage-image-note" onChange={(e) => add(e.target.files?.[0])} />
           </label>
         )
