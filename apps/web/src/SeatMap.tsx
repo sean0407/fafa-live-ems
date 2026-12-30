@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
-import { autoSeats, SEAT_MARK_SIZE, SEAT_MARKS, SEAT_MARKS_MAX, SEAT_NAME_MAX, SEAT_TABLES_MAX, SEAT_W, seatGaps, seatKey, seatNames, seatOf, seatOverlaps, toSeatMap, type SeatLabel, type SeatMap, type SeatMarkKind } from '@fafa/core/seats';
+import { SEAT_AISLES, SEAT_COLS_MAX, SEAT_LAYOUTS, SEAT_MARK_SIZE, SEAT_MARKS, SEAT_MARKS_MAX, SEAT_NAME_MAX, SEAT_TABLES_MAX, SEAT_W, seatGaps, seatKey, seatNames, seatOf, seatOverlaps, toSeatMap, type SeatLabel, type SeatLayout, type SeatMap, type SeatMarkKind } from '@fafa/core/seats';
+import { addTables, autoSeats, blockCell, cellToward, closeGaps, dropAt, dropTable, hasGaps, insertAt, loosen, moveMark, moveTo, nudge, seatCells, seatSpots, setFree, setHead, setLayout, setRow, swapHeads, tidy, type SeatDrop } from '@fafa/core/seat-plan';
 import { seatMapWith } from '@fafa/ui/seat-map';
 import '@fafa/ui/seat-map.css';
 import { api } from './supabase';
@@ -13,7 +14,7 @@ const STEPS: Record<string, [number, number]> = { ArrowLeft: [-10, 0], ArrowRigh
 const ARROWS: [string, string, string][] = [['ArrowLeft', '←', '往左'], ['ArrowUp', '↑', '往上'], ['ArrowDown', '↓', '往下'], ['ArrowRight', '→', '往右']];
 const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
 
-/** 座位圖（AC-SEA-01、02）：填桌數自動排好，再拖到對的地方；對不上的桌次列出來。 */
+/** 座位圖（AC-SEA-01、02、13～17）：填桌數自動排好；拖一桌是互換或插隊，放手就對齊，不會亂。墊著平面圖時才自己擺。 */
 export function SeatMapCard({ eventId, total, image, closed }: { eventId: string; /** 名單人數：變了就重讀桌次 */ total: number; /** 上傳的平面圖 */ image: string | null; closed: boolean }) {
   const [data, setData] = useState<Seats | null>(null);
   const [map, setMap] = useState<SeatMap | null>(null);
@@ -26,6 +27,9 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
   const [undos, setUndos] = useState(0);
   const tag = useRef<string | null>(null);
   const drag = useRef<{ id: string; x: number; y: number; at: { x: number; y: number }; moved: boolean } | null>(null);
+  /** 正拖著的那一個在哪裡、放手會到哪裡（有排法時，放手才算數） */
+  const [live, setLive] = useState<{ id: string; x: number; y: number; drop: SeatDrop | null } | null>(null);
+  const [note, setNote] = useState('');
   const canvas = useRef<HTMLDivElement>(null);
   const { error, busy, run } = useAsync();
 
@@ -55,10 +59,10 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
   const change = (next: SeatMap | null, what: string | null = null) => {
     if (what === null || what !== tag.current) { past.current = [...past.current.slice(-49), map]; setUndos(past.current.length); }
     tag.current = what;
-    setSaved(false);
+    setSaved(false); setNote('');
     setMap(next);
   };
-  const undo = () => { const was = past.current.pop(); setUndos(past.current.length); tag.current = null; setSaved(false); if (was !== undefined) { setMap(was); setPicked(null); } };
+  const undo = () => { const was = past.current.pop(); setUndos(past.current.length); tag.current = null; setSaved(false); setNote(''); if (was !== undefined) { setMap(was); setPicked(null); } };
   const known = new Set(data.labels.filter((l) => l.t.trim()).map((l) => seatKey(l.t))).size;
   const n = Number(count || known || 10);
   const okCount = Number.isInteger(n) && n >= 1 && n <= SEAT_TABLES_MAX;
@@ -70,6 +74,18 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
   const table = picked?.[0] === 't' ? map?.tables[i] : undefined;
   const mark = picked?.[0] === 'm' ? map?.marks[i] : undefined;
   const spot = table ?? mark;
+  const plan = map?.plan;
+  const at = map && plan ? seatCells(map) : [];
+  const spots = map && plan ? seatSpots(map) : [];
+  const cell = picked?.[0] === 'c' ? i : -1;
+  const mine = table ? at.indexOf(i) : -1;
+  const cellName = (c: number) => `第 ${spots[c]!.row + 1} 排第 ${c - spots.findIndex((s) => s.row === spots[c]!.row) + 1} 格`;
+  /** 照排法動一下；選著的那一桌跟著走。做不到就說原因，不改 */
+  const apply = (next: SeatMap | null, why = '排不下了，桌子會小到看不清楚。', what: string | null = null) => {
+    if (!next) { setNote(why); return; }
+    change(next, what);
+    if (table) { const j = next.tables.findIndex((t) => t.n === table.n); setPicked(j < 0 ? null : `t${j}`); } else if (picked?.[0] === 'c') setPicked(null);
+  };
   const twice = table && map ? map.tables.some((t, j) => j !== i && seatKey(t.n) === seatKey(table.n)) : false;
   const valid = map === null || toSeatMap(map) !== null;
 
@@ -81,7 +97,19 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     const [w, h] = SEAT_MARK_SIZE[map.marks[k]!.k];
     change({ ...map, marks: map.marks.map((m, j) => (j === k ? { ...m, x: clamp(x, w / 2, SEAT_W - w / 2), y: clamp(y, h / 2, map.h - h / 2) } : m)) }, what);
   };
-  const step = (key: string) => { const d = STEPS[key]; if (d && spot && picked) place(picked, spot.x + d[0], spot.y + d[1], `step:${picked}`); };
+  const step = (key: string) => {
+    const d = STEPS[key];
+    if (d && map && plan && spot && picked) {
+      const [dx, dy] = d;
+      if (mark) { change(moveMark(map, i, mark.x + dx * 5, dy ? (dy < 0 ? 0 : map.h) : mark.y), `step:${picked}`); return; }
+      if (plan.free) { apply(nudge(map, i, spot.x + dx / 2, spot.y + dy / 2), '', `step:${picked}`); return; }
+      if (table?.head) { const next = swapHeads(map, i, i + (Math.sign(dx + dy))); if (next) apply(next); return; }
+      const to = cellToward(map, mine, Math.sign(dx), Math.sign(dy)), next = to < 0 ? null : moveTo(map, i, to);
+      if (next) apply(next);
+      return;
+    }
+    if (d && spot && picked) place(picked, spot.x + d[0], spot.y + d[1], `step:${picked}`);
+  };
   /** 靠近別桌的同一排、同一列就對齊；不然對到 10 的倍數 */
   const snap = (v: number, id: string, axis: 'x' | 'y') => {
     const near = map!.tables.filter((_, j) => `t${j}` !== id).map((t) => t[axis]).sort((a, b) => Math.abs(a - v) - Math.abs(b - v))[0];
@@ -91,7 +119,7 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     const id = (e.target as Element).closest<SVGGElement>('[data-seat]')?.dataset.seat ?? null;
     if (off || busy || e.button !== 0) return;
     setPicked(id);
-    const at = id && map ? (id[0] === 't' ? map.tables[Number(id.slice(1))] : map.marks[Number(id.slice(1))]) : null;
+    const at = id && map && id[0] !== 'c' ? (id[0] === 't' ? map.tables[Number(id.slice(1))] : map.marks[Number(id.slice(1))]) : null;
     if (!id || !at) return;
     drag.current = { id, x: e.clientX, y: e.clientY, at: { x: at.x, y: at.y }, moved: false };
     tag.current = null;
@@ -103,14 +131,34 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
     d.moved = true;
     const k = SEAT_W / svg.getBoundingClientRect().width;
+    if (map.plan) {
+      const x = d.at.x + (e.clientX - d.x) * k, y = d.at.y + (e.clientY - d.y) * k, t = d.id[0] === 't' ? map.tables[Number(d.id.slice(1))] : undefined;
+      setLive({ id: d.id, x, y, drop: t && !t.head && !tiny(map, d.id, x, y) ? dropAt(map, x, y) : null });
+      return;
+    }
     place(d.id, snap(d.at.x + (e.clientX - d.x) * k, d.id, 'x'), snap(d.at.y + (e.clientY - d.y) * k, d.id, 'y'), `drag:${d.id}`);
   };
-  const up = () => { drag.current = null; tag.current = null; };
+  /** 自由微調時只挪一點點：不算換位子 */
+  const tiny = (m: SeatMap, id: string, x: number, y: number) => { const home = m.plan?.free ? seatSpots(m)[seatCells(m).indexOf(Number(id.slice(1)))] : undefined; return !!home && Math.hypot(home.x - x, home.y - y) <= m.r * 1.1; };
+  const cancel = () => { drag.current = null; tag.current = null; setLive(null); };
+  const up = () => {
+    const l = live;
+    cancel();
+    if (!l || !map?.plan) return;
+    const k = Number(l.id.slice(1));
+    if (l.id[0] === 'm') { change(moveMark(map, k, l.x, l.y)); return; }
+    const t = map.tables[k];
+    if (!t) return;
+    const over = t.head ? map.tables.findIndex((o, j) => j !== k && !!o.head && Math.hypot(o.x - l.x, o.y - l.y) <= map.r * 1.2) : -1;
+    const next = over >= 0 ? swapHeads(map, k, over) : l.drop ? (l.drop.insert ? insertAt(map, k, l.drop.cell) : moveTo(map, k, l.drop.cell)) : t.head || tiny(map, l.id, l.x, l.y) ? nudge(map, k, l.x, l.y) : null;
+    if (next) apply(next);
+  };
   const keys = (e: KeyboardEvent<HTMLDivElement>) => { if (!off && !busy && spot && STEPS[e.key]) { e.preventDefault(); step(e.key); } };
 
   /** 新的一桌放在不會壓到別桌的地方；真的沒位子就放中間 */
   const addTable = (name: string) => {
     if (!map) return;
+    if (map.plan) { const next = addTables(map, [name.slice(0, SEAT_NAME_MAX)]); if (!next) { setNote('排不下了，桌子會小到看不清楚。'); return; } change(next); setPicked(`t${next.tables.length - 1}`); return; }
     let at = { x: SEAT_W / 2, y: Math.round(map.h / 2) };
     find: for (let y = map.h - map.r - 10; y >= map.r; y -= map.r) for (let x = map.r + 10; x <= SEAT_W - map.r; x += map.r) {
       if (map.tables.every((t) => Math.hypot(t.x - x, t.y - y) >= map.r * 2.2) && map.marks.every((m) => Math.abs(m.x - x) > SEAT_MARK_SIZE[m.k][0] / 2 + map.r || Math.abs(m.y - y) > SEAT_MARK_SIZE[m.k][1] / 2 + map.r)) { at = { x: Math.round(x), y: Math.round(y) }; break find; }
@@ -119,9 +167,10 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     setPicked(`t${map.tables.length}`);
   };
   const nextName = () => { for (let k = 1; ; k++) if (map && seatOf(map, String(k)) < 0) return String(k); };
-  const addMark = (k: SeatMarkKind) => { if (map) { change({ ...map, marks: [...map.marks, { k, x: SEAT_W / 2, y: Math.round(map.h / 2) }] }); setPicked(`m${map.marks.length}`); } };
+  const addMark = (k: SeatMarkKind) => { if (map) { const next = { ...map, marks: [...map.marks, { k, x: SEAT_W / 2, y: Math.round(map.h / 2) }] }; change(plan ? moveMark(next, map.marks.length, SEAT_W / 2, k === 'stage' ? 0 : map.h) : next); setPicked(`m${map.marks.length}`); } };
   const addMissing = () => {
     if (!map || !gaps) return;
+    if (map.plan) { apply(addTables(map, gaps.missing.map((m) => m.t).slice(0, SEAT_TABLES_MAX - map.tables.length))); return; }
     // 一次補好幾桌：在下面多開幾排
     const names = gaps.missing.map((m) => m.t).slice(0, SEAT_TABLES_MAX - map.tables.length), gap = map.r * 2.5, cols = Math.floor(SEAT_W / gap), rows = Math.ceil(names.length / cols);
     const h = Math.min(2000, Math.round(map.h + rows * gap));
@@ -129,6 +178,7 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
   };
   const remove = () => {
     if (!map || !spot) return;
+    if (table && plan) { const next = dropTable(map, i); if (next) { change(next); setPicked(null); } return; }
     change(table ? { ...map, tables: map.tables.filter((_, j) => j !== i) } : { ...map, marks: map.marks.filter((_, j) => j !== i) });
     setPicked(null);
   };
@@ -137,11 +187,12 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
   const underlay = (on: boolean) => {
     if (!map) return;
     const { bg: _, ...rest } = map;
-    if (!on || !image) { change(rest); return; }
+    // 收起平面圖：照現在的位置整理成一排一排
+    if (!on || !image) { apply(tidy(rest)); return; }
     const pic = new Image();
     pic.onload = () => {
       const h = clamp((SEAT_W * pic.naturalHeight) / pic.naturalWidth, 400, 2000), k = h / map.h;
-      change({ ...rest, bg: true, h, tables: map.tables.map((t) => ({ ...t, y: clamp(t.y * k, 0, h) })), marks: map.marks.map((m) => ({ ...m, y: clamp(m.y * k, 0, h) })) });
+      change({ ...loosen(rest), bg: true, h, tables: map.tables.map((t) => ({ ...t, y: clamp(t.y * k, 0, h) })), marks: map.marks.map((m) => ({ ...m, y: clamp(m.y * k, 0, h) })) });
     };
     pic.src = image;
   };
@@ -149,6 +200,9 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     take(await api<Seats>(`/events/${eventId}/seats`, { method: 'PUT', body: JSON.stringify({ map: next, was: data.map }) }));
     setPicked(null); setRemoving(false); setSaved(true);
   });
+
+  // 拖的時候畫在手指下面，放手才真的換
+  const shown = map && live ? { ...map, tables: map.tables.map((t, j) => (live.id === `t${j}` ? { ...t, x: Math.round(live.x), y: Math.round(live.y) } : t)), marks: map.marks.map((m, j) => (live.id === `m${j}` ? { ...m, x: Math.round(live.x), y: Math.round(live.y) } : m)) } : map;
 
   const form = (
     <form className="row" onSubmit={(e) => { e.preventDefault(); if (okCount) arrange(); }}>
@@ -161,14 +215,41 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
   );
   return (
     <section className="card stack" data-testid="seat-card" data-dirty={dirty || undefined}>
-      <h2 style={{ margin: 0 }}>座位圖 <Help label="座位圖說明">填桌數先自動排好，再拖到對的位置。賓客報到後，手機上會亮起自己那一桌；看不到別人坐哪裡。桌名要和名單的「桌次」一樣，「3」和「第 3 桌」算同一桌。</Help></h2>
+      <h2 style={{ margin: 0 }}>座位圖 <Help label="座位圖說明">填桌數先自動排好。把一桌拖到另一桌上會互換，拖到兩桌中間會插進去，放手就對齊。賓客報到後，手機上會亮起自己那一桌；看不到別人坐哪裡。桌名要和名單的「桌次」一樣，「3」和「第 3 桌」算同一桌。</Help></h2>
       {data.locked && <p className="muted" style={{ margin: 0 }}>彩排用的是正式活動的座位圖，請回到正式活動修改。</p>}
       {!map && (off ? <p className="muted" style={{ margin: 0 }}>沒有排座位圖。</p> : form)}
       {map && (
         <div className="seat-edit">
-          <div ref={canvas} className="seat-canvas" tabIndex={off ? -1 : 0} role="group" aria-label="座位圖，選一個之後用方向鍵移動" data-testid="seat-canvas" data-off={off || undefined}
-            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys}>
-            <View map={map} image={image} label={`會場座位圖，${map.tables.length} 桌`} picked={picked} bad={bad.flat()} />
+          <div className="stack seat-board">
+          <div ref={canvas} className="seat-canvas" tabIndex={off ? -1 : 0} role="group" aria-label="座位圖，選一個之後用方向鍵移動" data-plan={plan?.k} data-testid="seat-canvas" data-off={off || undefined}
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={keys}>
+            <View map={shown!} image={image} label={`會場座位圖，${map.tables.length} 桌`} picked={picked} bad={live ? [] : bad.flat()} drop={live?.drop ?? null}
+              slots={off ? [] : spots.flatMap((s, c) => (at[c] === -1 ? [{ i: c, x: s.x, y: s.y, off: plan!.cells[c] === 'x' }] : []))} />
+          </div>
+          {plan && !off && (
+            <div className="stack" role="group" aria-label="排法" data-testid="seat-plan">
+              <div className="seat-choice"><span>排法</span>{(Object.keys(SEAT_LAYOUTS) as SeatLayout[]).map((k) => <button key={k} type="button" aria-pressed={plan.k === k} disabled={busy} onClick={() => plan.k !== k && apply(setLayout(map, { k }))} data-testid={`seat-layout-${k}`}>{SEAT_LAYOUTS[k]}</button>)}</div>
+              <div className="seat-choice"><span>走道</span>{SEAT_AISLES.map((name, a) => <button key={name} type="button" aria-pressed={plan.a === a} disabled={busy} onClick={() => plan.a !== a && apply(setLayout(map, { a: a as 0 | 1 | 2 }))} data-testid={`seat-aisle-${a}`}>{name}</button>)}</div>
+              <details>
+                <summary>每排幾桌</summary>
+                <ol className="seat-rows">
+                  {plan.rows.map((n, r) => (
+                    <li key={r}><span>第 {r + 1} 排</span>
+                      <button type="button" aria-label={`第 ${r + 1} 排少一桌`} disabled={busy || n <= 1} onClick={() => apply(setRow(map, r, n - 1), undefined, `row:${r}`)} data-testid={`seat-row-less-${r}`}>−</button>
+                      <output>{n}</output>
+                      <button type="button" aria-label={`第 ${r + 1} 排多一桌`} disabled={busy || n >= SEAT_COLS_MAX} onClick={() => apply(setRow(map, r, n + 1), undefined, `row:${r}`)} data-testid={`seat-row-more-${r}`}>＋</button>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+              <div className="row">
+                <label className="check"><input type="checkbox" checked={!!plan.free} disabled={busy} onChange={(e) => apply(setFree(map, e.target.checked))} data-testid="seat-free" />自由微調</label>
+                {plan.free && <button type="button" disabled={busy} onClick={() => apply(tidy(map))} data-testid="seat-tidy">整理對齊</button>}
+                {hasGaps(map) && <button type="button" disabled={busy} onClick={() => apply(closeGaps(map))} data-testid="seat-close">補滿空格</button>}
+              </div>
+            </div>
+          )}
+          {note && <p className="error" role="alert" style={{ margin: 0 }} data-testid="seat-note">{note}</p>}
           </div>
           <div className="stack seat-side">
             {gaps!.missing.length > 0 && (
@@ -184,26 +265,42 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
                 <select value={picked ?? ''} disabled={busy} onChange={(e) => setPicked(e.target.value || null)} data-testid="seat-pick">
                   <option value="">點圖上的桌子，或在這裡選</option>
                   {map.tables.map((t, j) => <option key={`t${j}`} value={`t${j}`}>{t.n || '（沒有名字）'}</option>)}
+                  {spots.flatMap((_, c) => (at[c] === -1 ? [<option key={`c${c}`} value={`c${c}`}>{cellName(c)}（{plan!.cells[c] === 'x' ? '不放桌子' : '空著'}）</option>] : []))}
                   {map.marks.map((m, j) => <option key={`m${j}`} value={`m${j}`}>{SEAT_MARKS[m.k]}</option>)}
                 </select>
               </label>
+              {cell >= 0 && spots[cell] && (
+                <div className="stack seat-picked" data-testid="seat-cell">
+                  {plan!.cells[cell] !== 'x' && <label>{cellName(cell)}，把哪一桌移過來<select value="" disabled={busy} onChange={(e) => apply(moveTo(map, Number(e.target.value), cell))} data-testid="seat-fill"><option value="">選一桌</option>{at.filter((t) => t >= 0).map((t) => <option key={t} value={t}>{map.tables[t]!.n}</option>)}</select></label>}
+                  <label className="check"><input type="checkbox" checked={plan!.cells[cell] === 'x'} disabled={busy} onChange={(e) => { const next = blockCell(map, cell, e.target.checked); if (next) { change(next); if (cell >= next.plan!.cells.length) setPicked(null); } }} data-testid="seat-block" />這格不放桌子</label>
+                </div>
+              )}
               {spot && (
                 <div className="stack seat-picked" data-testid="seat-picked">
                   {table && <label>桌名<input value={table.n} maxLength={SEAT_NAME_MAX} disabled={busy} aria-invalid={twice || !table.n.trim()} onChange={(e) => edit({ n: e.target.value })} data-testid="seat-name" /></label>}
                   {twice && <p className="error" role="alert" style={{ margin: 0 }}>已經有這一桌了，請換一個名字。</p>}
                   {table && !table.n.trim() && <p className="error" role="alert" style={{ margin: 0 }}>桌名不能空白。</p>}
                   <div className="row">
-                    {table && <label className="check"><input type="checkbox" checked={!!table.head} disabled={busy} onChange={(e) => edit({ head: e.target.checked })} data-testid="seat-head" />主桌</label>}
+                    {table && <label className="check"><input type="checkbox" checked={!!table.head} disabled={busy} onChange={(e) => (plan ? apply(setHead(map, i, e.target.checked)) : edit({ head: e.target.checked }))} data-testid="seat-head" />主桌</label>}
                     {ARROWS.map(([k, sign, name]) => <button key={k} type="button" className="arrow" aria-label={`${name}移`} disabled={busy} onClick={() => step(k)}>{sign}</button>)}
                     {(!table || map.tables.length > 1) && <button type="button" disabled={busy} onClick={remove} data-testid="seat-remove">拿掉</button>}
                   </div>
+                  {plan && table && (() => {
+                    const others = map.tables.flatMap((t, j) => (j !== i && !!t.head === !!table.head ? [j] : []));
+                    return (
+                      <div className="row">
+                        {others.length > 0 && <label style={{ flex: '1 1 150px' }}>和哪一桌互換<select value="" disabled={busy} onChange={(e) => { const j = Number(e.target.value); apply(table.head ? swapHeads(map, i, j) : moveTo(map, i, at.indexOf(j))); }} data-testid="seat-swap"><option value="">選一桌</option>{others.map((j) => <option key={j} value={j}>{map.tables[j]!.n}</option>)}</select></label>}
+                        {mine >= 0 && <button type="button" disabled={busy} onClick={() => apply(blockCell(map, mine, true))} data-testid="seat-block-here">這格不放桌子</button>}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
               <div className="chips" role="group" aria-label="加到圖上">
                 <button type="button" disabled={busy || map.tables.length >= SEAT_TABLES_MAX} onClick={() => addTable(nextName())} data-testid="seat-add">＋ 一桌</button>
                 {(Object.keys(SEAT_MARKS) as SeatMarkKind[]).map((k) => <button key={k} type="button" disabled={busy || map.marks.length >= SEAT_MARKS_MAX} onClick={() => addMark(k)} data-testid={`seat-mark-${k}`}>＋ {SEAT_MARKS[k]}</button>)}
               </div>
-              <label>桌子大小<input type="range" min={20} max={80} value={Math.min(80, map.r)} disabled={busy} onChange={(e) => change({ ...map, r: Number(e.target.value) }, 'size')} data-testid="seat-size" /></label>
+              {!plan && <label>桌子大小<input type="range" min={20} max={80} value={Math.min(80, map.r)} disabled={busy} onChange={(e) => change({ ...map, r: Number(e.target.value) }, 'size')} data-testid="seat-size" /></label>}
               {(image || map.bg) && <label className="check"><input type="checkbox" checked={!!map.bg && !!image} disabled={busy || !image} onChange={(e) => underlay(e.target.checked)} data-testid="seat-bg" />用會場平面圖墊在下面</label>}
               <label className="check"><input type="checkbox" checked={!!map.on} disabled={busy || (!map.on && gaps!.missing.length > 0)} onChange={(e) => { const { on: _, ...rest } = map; change(e.target.checked ? { ...rest, on: true } : rest); }} data-testid="seat-on" />排好了，給賓客看</label>
               {fresh ? form : (

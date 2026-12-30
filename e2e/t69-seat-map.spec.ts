@@ -3,12 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import preact from '@preact/preset-vite';
 import { resolve } from 'node:path';
-import { autoSeats, seatNames, type SeatMap } from '../packages/core/src/seats';
+import { seatNames, type SeatMap } from '../packages/core/src/seats';
+import { autoSeats, loosen } from '../packages/core/src/seat-plan';
 import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { expectMobileLayoutOk, openAdmin } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
-// 座位圖（AC-SEA-01～04、12）：後台填桌數自動排、拖拉、對不上的桌次；手機亮起自己那一桌。伺服器是假的。設 SHOTS=資料夾 會存截圖。
+// 座位圖（AC-SEA-01～04、12～17）：後台填桌數自動排、互換與插隊、排法、對不上的桌次；手機亮起自己那一桌。伺服器是假的。設 SHOTS=資料夾 會存截圖。
 
 const SHOTS = process.env.SHOTS;
 let admin: { server: ViteDevServer; base: string };
@@ -35,6 +36,14 @@ async function open(page: Page, o: FakeAdminOptions = {}, width = 1366): Promise
   await expect(page.getByTestId('seat-card')).not.toContainText('載入中');
 }
 const seat = (page: Page, i: number) => page.locator(`[data-seat="t${i}"]`);
+async function dragSeat(page: Page, a: number, b: number): Promise<void> {
+  await page.getByTestId('seat-canvas').scrollIntoViewIfNeeded();
+  const p = (await seat(page, a).boundingBox())!, q = (await seat(page, b).boundingBox())!;
+  await page.mouse.move(p.x + p.width / 2, p.y + p.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(q.x + q.width / 2, q.y + q.height / 2, { steps: 6 });
+  await page.mouse.up();
+}
 const saved = (page: Page) => page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/seats'));
 
 test('AC-SEA-01 填桌數就排好，拖一桌、改名、上一步，存起來給賓客看', async ({ page }) => {
@@ -43,25 +52,21 @@ test('AC-SEA-01 填桌數就排好，拖一桌、改名、上一步，存起來�
   await page.getByTestId('seat-auto').click();
   await expect(page.locator('.seat-canvas .seat')).toHaveCount(10);
   await expect(page.getByTestId('seat-missing')).toHaveCount(0);
-  await page.getByTestId('seat-canvas').scrollIntoViewIfNeeded();
-  const box = (await seat(page, 3).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 90, { steps: 6 });
-  await page.mouse.up();
-  const after = (await seat(page, 3).boundingBox())!;
-  expect(Math.abs(after.x - box.x - 60)).toBeLessThan(12);
-  expect(Math.abs(after.y - box.y - 90)).toBeLessThan(12);
-  // 一次拖拉是一步
+  // 拖到另一桌上：兩桌互換，放手就對齊；一次拖拉是一步
+  const names = () => page.locator('.seat-canvas .seat text').allTextContents();
+  const before = await names();
+  await dragSeat(page, 3, 7);
+  const swapped = [...before]; [swapped[3], swapped[7]] = [before[7]!, before[3]!];
+  expect(await names()).toEqual(swapped);
   await page.getByTestId('seat-undo').click();
-  expect(Math.abs((await seat(page, 3).boundingBox())!.x - box.x)).toBeLessThan(2);
-  // 鍵盤也能移
+  expect(await names()).toEqual(before);
+  // 鍵盤也能移：和旁邊那桌互換
   await page.getByTestId('seat-pick').selectOption('t3');
-  const x0 = (await seat(page, 3).boundingBox())!.x;
   await page.getByTestId('seat-canvas').focus();
   await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  expect((await seat(page, 3).boundingBox())!.x).toBeGreaterThan(x0 + 5);
+  const next = [...before]; [next[3], next[4]] = [before[4]!, before[3]!];
+  expect(await names()).toEqual(next);
+  await expect(page.getByTestId('seat-pick')).toHaveValue('t4');
   await page.getByTestId('seat-on').check();
   await shot(page, 'admin-1366');
   const put = saved(page);
@@ -74,7 +79,8 @@ test('AC-SEA-01 填桌數就排好，拖一桌、改名、上一步，存起來�
 });
 
 test('AC-SEA-02 名單有、圖上沒有的列出來並附人數，補上之後才能給賓客看；疊到的會提醒；桌名不能重複', async ({ page }) => {
-  await open(page, { tables: [{ t: '1', n: 10 }, { t: '21', n: 8 }, { t: '第 21 桌', n: 1 }, { t: '貴賓桌', n: 6 }, { t: '', n: 3 }], seats: autoSeats(['1', '2', '3']) });
+  await page.route('**/seats.png', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(makePng(800, 700, () => [220, 220, 220])) }));
+  await open(page, { seatmap: '/seats.png', tables: [{ t: '1', n: 10 }, { t: '21', n: 8 }, { t: '第 21 桌', n: 1 }, { t: '貴賓桌', n: 6 }, { t: '', n: 3 }], seats: autoSeats(['1', '2', '3']) });
   await expect(page.getByTestId('seat-missing')).toContainText('21（9 人）、貴賓桌（6 人）');
   await expect(page.getByTestId('seat-none')).toContainText('3 人還沒填桌次');
   await expect(page.getByTestId('seat-on')).toBeDisabled();
@@ -88,15 +94,103 @@ test('AC-SEA-02 名單有、圖上沒有的列出來並附人數，補上之後�
   await expect(page.getByText('已經有這一桌了，請換一個名字。')).toBeVisible();
   await expect(page.getByTestId('seat-save')).toBeDisabled();
   await page.getByTestId('seat-name').fill('1');
-  // 把一桌拖到另一桌上面
-  await page.getByTestId('seat-canvas').scrollIntoViewIfNeeded();
-  const a = (await seat(page, 1).boundingBox())!, b = (await seat(page, 2).boundingBox())!;
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 });
-  await page.mouse.up();
+  // 墊著平面圖是自己擺的：把一桌拖到另一桌上面會提醒；收起平面圖就整齊了
+  await page.getByTestId('seat-bg').click(); // 圖讀完才會勾起來
+  await expect(page.getByTestId('seat-bg')).toBeChecked();
+  await expect(page.getByTestId('seat-canvas')).not.toHaveAttribute('data-plan');
+  await dragSeat(page, 1, 2);
   await expect(page.getByTestId('seat-overlap')).toContainText('疊在一起了');
+  await page.getByTestId('seat-bg').uncheck();
+  await expect(page.getByTestId('seat-canvas')).toHaveAttribute('data-plan', 'grid');
+  await expect(page.getByTestId('seat-overlap')).toHaveCount(0);
 });
+
+test('AC-SEA-13～16 排法、走道、每排幾桌、不放桌子的格子、插隊、自由微調，都能上一步', async ({ page }) => {
+  await open(page, { tables: Array.from({ length: 26 }, (_, i) => ({ t: String(i + 1), n: 10 })) });
+  await page.getByTestId('seat-auto').click();
+  const canvas = page.getByTestId('seat-canvas');
+  const names = () => page.locator('.seat-canvas .seat text').allTextContents();
+  await expect(canvas).toHaveAttribute('data-plan', 'grid');
+  await expect(page.getByTestId('seat-layout-grid')).toHaveAttribute('aria-pressed', 'true');
+  const all = await names();
+  const places = () => page.locator('.seat-canvas .seat').evaluateAll((g) => g.map((e) => e.getAttribute('transform')));
+  const home = await places();
+  for (const k of ['stagger', 'fan', 'grid']) for (const a of [1, 2, 0]) {
+    await page.getByTestId(`seat-layout-${k}`).click();
+    await page.getByTestId(`seat-aisle-${a}`).click();
+    await expect(page.getByTestId('seat-overlap')).toHaveCount(0);
+    expect(await names()).toEqual(all);
+    if (a === 1 || k !== 'grid') await shot(page, `plan-${k}-${a}`);
+  }
+  expect(await places()).toEqual(home);
+  // 每排幾桌：少一桌，後面遞補
+  await page.getByText('每排幾桌').click();
+  await page.getByTestId('seat-row-less-0').click();
+  await page.getByTestId('seat-row-less-0').click();
+  expect(await names()).toEqual(all);
+  await expect(page.locator('.seat-canvas .seat')).toHaveCount(26);
+  // 這格不放：桌子往後讓，格子打叉
+  await page.getByTestId('seat-pick').selectOption('t2');
+  await page.getByTestId('seat-block-here').click();
+  await expect(page.locator('.seat-slot[data-off]')).toHaveCount(1);
+  expect(await names()).toEqual(all);
+  await shot(page, 'plan-block');
+  // 點那一格可以改回來，再把一桌移進去
+  await page.locator('.seat-slot[data-off]').click();
+  await page.getByTestId('seat-block').uncheck();
+  await page.getByTestId('seat-fill').selectOption({ label: '20' });
+  expect((await names()).indexOf('20')).toBeLessThan(5);
+  await expect(page.getByTestId('seat-close')).toBeVisible();
+  await page.getByTestId('seat-close').click();
+  await expect(page.getByTestId('seat-close')).toHaveCount(0);
+  // 拖到兩桌中間：插進去；拖的時候看得到會放在哪裡
+  await page.getByTestId('seat-canvas').scrollIntoViewIfNeeded();
+  const was = await names();
+  const c = async (i: number) => { const b = (await seat(page, i).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const from = await c(12), l = await c(7), r = await c(8);
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move((l.x + r.x) / 2, l.y, { steps: 6 });
+  await expect(page.locator('.seat-drop')).toHaveCount(1);
+  await shot(page, 'plan-drag', false);
+  await page.mouse.up();
+  await expect(page.locator('.seat-drop')).toHaveCount(0);
+  const moved = [...was]; const [one] = moved.splice(12, 1); moved.splice(8, 0, one!);
+  expect(await names()).toEqual(moved);
+  // 拖到舞台上：不動
+  const a = await c(5);
+  await page.mouse.move(a.x, a.y); await page.mouse.down();
+  const stage = (await page.locator('[data-kind="stage"]').boundingBox())!;
+  await page.mouse.move(stage.x + 20, stage.y + 5, { steps: 6 }); await page.mouse.up();
+  expect(await names()).toEqual(moved);
+  // 自由微調：挪一點點，整理對齊就歸位
+  const tidyPlaces = await places();
+  await page.getByTestId('seat-free').check();
+  await page.getByTestId('seat-canvas').scrollIntoViewIfNeeded();
+  await seat(page, 9).scrollIntoViewIfNeeded();
+  const f = await c(9);
+  await page.mouse.move(f.x, f.y); await page.mouse.down(); await page.mouse.move(f.x + 9, f.y + 7, { steps: 4 }); await page.mouse.up();
+  expect(await names()).toEqual(moved);
+  expect(await places()).not.toEqual(tidyPlaces);
+  await page.getByTestId('seat-tidy').click();
+  expect(await places()).toEqual(tidyPlaces);
+  // 一路上一步回到剛排好的樣子
+  while (await page.getByTestId('seat-undo').isEnabled() && JSON.stringify(await places()) !== JSON.stringify(home)) await page.getByTestId('seat-undo').click();
+  expect(await names()).toEqual(all);
+  expect(await places()).toEqual(home);
+});
+
+for (const width of [320, 375]) test(`AC-SEA-17 ${width}：手機用點選也能互換、改每排桌數，不超出畫面`, async ({ page }) => {
+  await open(page, { tables: Array.from({ length: 26 }, (_, i) => ({ t: String(i + 1), n: 10 })) }, width);
+  await page.getByTestId('seat-auto').click();
+  await page.getByText('每排幾桌').click();
+  await page.getByTestId('seat-row-less-1').click();
+  await seat(page, 4).click();
+  await page.getByTestId('seat-swap').selectOption({ label: '20' });
+  expect((await page.locator('.seat-canvas .seat text').allTextContents())[4]).toBe('20');
+  await expectMobileLayoutOk(page);
+  if (SHOTS) await page.getByTestId('seat-card').screenshot({ path: `${SHOTS}/t69-plan-${width}.png` });
+});
+
 
 test('別人剛改過就不蓋掉；移除要再確認一次；彩排裡只能看', async ({ page }) => {
   const seats = { ...autoSeats(['1', '2']), on: true as const };
@@ -112,7 +206,7 @@ for (const width of [320, 375]) {
   test(`後台 ${width}：50 桌、長桌名、平面圖墊底，不超出畫面`, async ({ page }) => {
     const names = seatNames([{ t: '亞太區企業客戶事業群貴賓桌', n: 10 }], 50);
     await page.route('**/seats.png', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(makePng(800, 700, (x, y) => [x % 256, y % 256, 200])) }));
-    await open(page, { long: true, seatmap: '/seats.png', seats: { ...autoSeats(names), bg: true }, tables: Array.from({ length: 20 }, (_, i) => ({ t: `國際行銷活動第${i + 60}桌`, n: 12 })) }, width);
+    await open(page, { long: true, seatmap: '/seats.png', seats: { ...loosen(autoSeats(names)), bg: true }, tables: Array.from({ length: 20 }, (_, i) => ({ t: `國際行銷活動第${i + 60}桌`, n: 12 })) }, width);
     await page.getByTestId('seat-pick').selectOption('t0');
     await expectMobileLayoutOk(page);
     await page.getByTestId('seat-card').scrollIntoViewIfNeeded();

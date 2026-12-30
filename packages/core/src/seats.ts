@@ -13,8 +13,22 @@ export interface SeatTable { n: string; x: number; y: number; /** 主桌：畫�
 export interface SeatMark { k: SeatMarkKind; x: number; y: number }
 export interface SeatMap {
   h: number; /** 一般桌子的半徑 */ r: number; tables: SeatTable[]; marks: SeatMark[];
+  /** 排法：有的話，桌子都在格子上（座標照它算出來）；沒有就是墊著平面圖自己擺的 */ plan?: SeatPlan;
   /** 用上傳的座位圖墊在下面 */ bg?: true;
   /** 排好了，給賓客看 */ on?: true;
+}
+/** 棋盤：直橫對齊；交錯：隔排錯半格；扇形：兩側往舞台靠 */
+export const SEAT_LAYOUTS = { grid: '棋盤', stagger: '交錯', fan: '扇形' } as const;
+export type SeatLayout = keyof typeof SEAT_LAYOUTS;
+export const SEAT_AISLES = ['無', '中間', '左右'] as const;
+/** 一排最多幾格、最多幾排：再多桌子會小到看不清楚 */
+export const SEAT_COLS_MAX = 14;
+export const SEAT_ROWS_MAX = 40;
+export interface SeatPlan {
+  k: SeatLayout; /** 走道：0 無、1 中間、2 左右 */ a: 0 | 1 | 2;
+  /** 每一排幾格（主桌另外排在最前面，不算在內） */ rows: number[];
+  /** 每一格一個字，照排接著寫：t 有桌子、. 空著、x 這格不放。第幾個 t 就是第幾張一般桌（照 tables 的順序） */ cells: string;
+  /** 自由微調：桌子可以離開格子一點點 */ free?: true;
 }
 /** 名單上的一個桌次：寫法與人數 */
 export interface SeatLabel { t: string; n: number }
@@ -40,7 +54,7 @@ export function seatOf(map: Pick<SeatMap, 'tables'>, table: string | null | unde
   const k = seatKey(table);
   return map.tables.findIndex((t) => seatKey(t.n) === k);
 }
-const isHead = (n: string) => /主桌|貴賓|vip/i.test(n.normalize('NFKC'));
+export const isHead = (n: string) => /主桌|貴賓|vip/i.test(n.normalize('NFKC'));
 
 /** 名單上的桌次排成一份桌名：主桌在前，再照數字、文字；同一桌的不同寫法算一個。不夠 total 桌的補上數字。 */
 export function seatNames(labels: readonly SeatLabel[], total: number): string[] {
@@ -50,27 +64,6 @@ export function seatNames(labels: readonly SeatLabel[], total: number): string[]
   for (let i = 1; names.length < total; i++) if (!seen.has(String(i))) names.push(String(i));
   return names.slice(0, Math.max(0, total));
 }
-/** 半徑照桌與桌的距離算；太小在手機上看不清楚，太大會碰在一起 */
-const radius = (gap: number) => Math.round(Math.min(70, Math.max(20, gap * 0.4)));
-
-/** 自動排好：舞台在上面正中，主桌一排在前，其他一排一排往後，最後一排置中，入口在最下面。 */
-export function autoSeats(names: readonly string[]): SeatMap {
-  const list = names.slice(0, SEAT_TABLES_MAX);
-  const heads = list.filter(isHead);
-  // 沒有叫主桌的：第一桌當主桌
-  const front = heads.length ? heads : list.slice(0, 1);
-  const rest = list.filter((n) => !front.includes(n));
-  const cols = Math.min(14, Math.max(3, Math.ceil(Math.sqrt(list.length * 1.1))));
-  const gap = SEAT_W / (cols + 0.4);
-  const rows: { n: string; head?: true }[][] = [];
-  for (let i = 0; i < front.length; i += cols) rows.push(front.slice(i, i + cols).map((n) => ({ n, head: true })));
-  for (let i = 0; i < rest.length; i += cols) rows.push(rest.slice(i, i + cols).map((n) => ({ n })));
-  const top = 130 + gap * 0.6;
-  const tables = rows.flatMap((row, y) => row.map((t, x) => ({ ...t, x: Math.round(SEAT_W / 2 + (x - (row.length - 1) / 2) * gap), y: Math.round(top + y * gap) })));
-  const h = Math.min(2000, Math.max(400, Math.round(top + (rows.length - 1) * gap + gap * 0.6 + 90)));
-  return { h, r: radius(gap), tables: tables.map((t) => ({ ...t, y: Math.min(t.y, h - 60) })), marks: [{ k: 'stage', x: SEAT_W / 2, y: 60 }, { k: 'door', x: SEAT_W / 2, y: h - 45 }] };
-}
-
 /** 名單和圖對不上的：圖上沒有的桌次（附人數）、還沒填桌次的人數、圖上有但名單沒人的桌 */
 export function seatGaps(map: Pick<SeatMap, 'tables'>, labels: readonly SeatLabel[]): { missing: SeatLabel[]; none: number; empty: string[] } {
   const on = new Set(map.tables.map((t) => seatKey(t.n)));
@@ -95,6 +88,12 @@ export function seatOverlaps(map: SeatMap): [number, number][] {
   return out;
 }
 
+function toPlan(v: unknown, seats: number): SeatPlan | null {
+  const p = v as Partial<SeatPlan> | null;
+  if (!p || typeof p !== 'object' || typeof p.k !== 'string' || !Object.hasOwn(SEAT_LAYOUTS, p.k) || !int(p.a, 0, 2) || !Array.isArray(p.rows) || p.rows.length > SEAT_ROWS_MAX || !p.rows.every((n) => int(n, 1, SEAT_COLS_MAX))) return null;
+  if (typeof p.cells !== 'string' || !/^[t.x]*$/.test(p.cells) || p.cells.length !== p.rows.reduce((a, b) => a + b, 0) || p.cells.split('t').length - 1 !== seats) return null;
+  return { k: p.k, a: p.a as 0 | 1 | 2, rows: [...p.rows], cells: p.cells, ...(p.free === true ? { free: true } : {}) };
+}
 const int = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 /** 送來的座位圖對不對；不對回 null。只留認得的欄位 */
 export function toSeatMap(v: unknown): SeatMap | null {
@@ -112,5 +111,8 @@ export function toSeatMap(v: unknown): SeatMap | null {
     if (!k || typeof k.k !== 'string' || !Object.hasOwn(SEAT_MARKS, k.k) || !int(k.x, 0, SEAT_W) || !int(k.y, 0, m.h)) return null;
     marks.push({ k: k.k, x: k.x, y: k.y });
   }
-  return { h: m.h, r: m.r, tables, marks, ...(m.bg === true ? { bg: true } : {}), ...(m.on === true ? { on: true } : {}) };
+  // 墊著平面圖的是自己擺的，沒有排法
+  const plan = m.plan === undefined || m.bg === true ? undefined : toPlan(m.plan, tables.filter((t) => !t.head).length);
+  if (plan === null) return null;
+  return { h: m.h, r: m.r, tables, marks, ...(plan ? { plan } : {}), ...(m.bg === true ? { bg: true } : {}), ...(m.on === true ? { on: true } : {}) };
 }

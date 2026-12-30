@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { autoSeats, seatGaps, seatKey, seatNames, seatOf, seatOverlaps, seatShort, toSeatMap, SEAT_W } from '../src/seats';
+import { seatGaps, seatKey, seatNames, seatOf, seatOverlaps, seatShort, toSeatMap, SEAT_W } from '../src/seats';
+import { autoSeats } from '../src/seat-plan';
 
 describe('座位圖', () => {
   it('同一桌的不同寫法認得出來，不同桌不會混在一起', () => {

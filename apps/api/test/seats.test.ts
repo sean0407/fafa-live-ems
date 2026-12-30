@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { autoSeats, seatNames, type SeatMap } from '@fafa/core/seats';
+import { seatNames, type SeatMap } from '@fafa/core/seats';
+import { autoSeats } from '@fafa/core/seat-plan';
 import { call } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 

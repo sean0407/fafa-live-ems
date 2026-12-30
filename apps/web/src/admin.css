@@ -349,4 +349,16 @@ button.google svg { flex: none; }
 .seat-canvas .seat-map [data-seat][data-picked] :is(circle, rect) { stroke: var(--primary); stroke-width: 10; }
 .seat-canvas .seat-map .seat[data-bad] circle { fill: #ffd9d6; }
 .seat-canvas .seat-map .seat[data-bad] text { fill: #1b1a17; }
+.seat-canvas .seat-map .seat-slot[data-picked] circle { opacity: 1; stroke-dasharray: none; }
+.seat-canvas .seat-map .seat[data-dragging] { opacity: .85; }
+.seat-board { min-width: 0; }
+.seat-rows { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin: 0; padding: 0; list-style: none; }
+.seat-rows li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.seat-rows li > span:first-child { flex: 1 1 auto; }
+.seat-rows output { min-width: 1.6em; text-align: center; font-weight: 700; }
+[data-mode] .adm .seat-rows button { min-width: 44px; padding-inline: 0; }
+.seat-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seat-choice > span { flex: 0 0 3em; }
+@media (max-width: 480px) { .seat-choice > span { flex-basis: 100%; } }
+[data-mode] .adm .seat-choice button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
 .seat-picked { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }

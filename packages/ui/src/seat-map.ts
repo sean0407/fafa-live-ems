@@ -9,13 +9,15 @@ export interface SeatMapProps {
   /** 墊在下面的平面圖 */ image?: string | null;
   /** 給看不到畫面的人聽的說明 */ label: string;
   /** 正在調整的那一個，與疊到的桌子（後台） */ picked?: string | null; bad?: readonly number[];
+  /** 空著或不放桌子的格子（後台） */ slots?: readonly { i: number; x: number; y: number; off: boolean }[];
+  /** 放手會到哪裡：一格上面，或兩格中間（後台） */ drop?: { x: number; y: number; insert: boolean } | null;
 }
 /** 短名越長字越小，圓圈裡才放得下 */
 const fontSize = (text: string, r: number) => Math.round(Math.min(r * 1.05, (r * 1.6) / Math.max(1, [...text].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.62 : 1), 0))));
 const TAG_W = 230, TAG_H = 66;
 
 type Node = unknown;
-export const seatMapWith = <N>(h: (type: string, props: Record<string, unknown> | null, ...children: Node[]) => N) => function SeatMapView({ map, mine = -1, image, label, picked, bad = [] }: SeatMapProps): N {
+export const seatMapWith = <N>(h: (type: string, props: Record<string, unknown> | null, ...children: Node[]) => N) => function SeatMapView({ map, mine = -1, image, label, picked, bad = [], slots = [], drop }: SeatMapProps): N {
   const rOf = (i: number) => Math.round(map.r * (i === mine ? 1.3 : map.tables[i]!.head ? 1.15 : 1));
   const table = (i: number) => {
     const t = map.tables[i]!, r = rOf(i), text = seatShort(t.n);
@@ -30,12 +32,15 @@ export const seatMapWith = <N>(h: (type: string, props: Record<string, unknown> 
   const tagY = me ? (above ? me.y - rOf(mine) - TAG_H / 2 - 14 : me.y + rOf(mine) + TAG_H / 2 + 14) : 0;
   return h('svg', { className: 'seat-map', viewBox: `0 0 ${SEAT_W} ${map.h}`, role: 'img', 'aria-label': label },
     map.bg && image ? h('image', { key: 'bg', href: image, x: 0, y: 0, width: SEAT_W, height: map.h, preserveAspectRatio: 'none' }) : null,
+    ...slots.map((s) => h('g', { key: `c-${s.i}`, className: 'seat-slot', transform: `translate(${s.x} ${s.y})`, 'data-seat': `c${s.i}`, ...(s.off ? { 'data-off': '' } : {}), ...(picked === `c${s.i}` ? { 'data-picked': '' } : {}) },
+      h('circle', { key: 'c', r: map.r }), s.off ? h('path', { key: 'x', d: `M${-map.r * 0.4} ${-map.r * 0.4}L${map.r * 0.4} ${map.r * 0.4}M${map.r * 0.4} ${-map.r * 0.4}L${-map.r * 0.4} ${map.r * 0.4}` }) : null)),
     ...map.marks.map((m, i) => {
       const [w, k] = SEAT_MARK_SIZE[m.k];
       return h('g', { key: `m-${i}`, className: 'seat-mark', transform: `translate(${m.x} ${m.y})`, 'data-seat': `m${i}`, 'data-kind': m.k, ...(picked === `m${i}` ? { 'data-picked': '' } : {}) },
         h('rect', { key: 'r', x: -w / 2, y: -k / 2, width: w, height: k, rx: 10 }), h('text', { key: 'n', dy: '.35em' }, SEAT_MARKS[m.k]));
     }),
     ...map.tables.map((_, i) => (i === mine ? null : table(i))),
+    drop ? (drop.insert ? h('rect', { key: 'drop', className: 'seat-drop', x: drop.x - 6, y: drop.y - map.r * 1.2, width: 12, height: map.r * 2.4, rx: 6 }) : h('circle', { key: 'drop', className: 'seat-drop', 'data-ring': '', cx: drop.x, cy: drop.y, r: map.r * 1.15 })) : null,
     // 自己那桌最後畫，不會被旁邊的蓋住
     me ? table(mine) : null,
     me ? h('g', { key: 'tag', className: 'seat-tag', transform: `translate(${tagX} ${tagY})` },
