@@ -9,7 +9,7 @@
 @font-face { font-family: "FaFa Condensed"; src: url("/fonts/fafa-condensed-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; unicode-range: U+0020-007E; }
 @font-face { font-family: "FaFa Slab"; src: url("/fonts/fafa-slab-800.woff2") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; unicode-range: U+0020-007E; }
 
-/* 主辦自己選的字體（AC-CUS-03）。圓體、楷體、手寫只有細的：標成 400，瀏覽器在大字上會自動加粗，遠處才看得清楚 */
+/* 主辦自己選的字體（AC-CUS-03）。圓體、楷體、手寫最粗的一套還是偏細（楷體是 700 的檔）：都標成 400，瀏覽器在大字上會再加粗，遠處才看得清楚 */
 @font-face { font-family: "FaFa Round"; src: url("/fonts/fafa-round-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "FaFa Kai"; src: url("/fonts/fafa-kai-700.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "FaFa Hand"; src: url("/fonts/fafa-hand-400.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
@@ -35,6 +35,8 @@
 [data-theme="ticket"][data-fonts="system"] { --f-num: var(--f-slab); }
 .stage-frame[data-theme="ticket"][data-fonts="system"] { --f-head: var(--f-heix); }
 
+/* 圓桌、宴會廳、LED 牆的數字原本和大標同一套：跟著換，不然只為了數字又多下載一套中文 */
+.stage-frame[data-font][data-fonts="web"]:is([data-theme="roundtable"], [data-theme="hall"], [data-theme="wall"]) { --f-num: var(--f-head); }
 /* 主辦選了字體：大螢幕的大字都用它，蓋過主題與立體場景自己的；字型沒有的字用系統黑體 */
 .stage-frame[data-font][data-font="sans"][data-fonts="web"] { --f-head: "FaFa Sans", var(--f-heix); --f-ming: var(--f-head); }
 .stage-frame[data-font][data-font="serif"][data-fonts="web"] { --f-head: "FaFa Serif", var(--f-heix); --f-ming: var(--f-head); }
