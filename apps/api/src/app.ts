@@ -365,9 +365,20 @@ function prizeChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: s
 }
 
 /** 舞台圖片的清單變了：請開著的控台與舞台重讀。gone 是剛刪掉的那一張，舞台正在顯示它就回到待機。 */
-function imagesChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, gone?: string): void {
-  const stub = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
-  later(c, stub.imagesChanged(eventId, gone));
+function imagesChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string, gone?: string, twin?: Twin): void {
+  const tell = (id: string, item?: string) => c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).imagesChanged(id, item);
+  later(c, tell(eventId, gone));
+  // 彩排開著：資料庫已經把這次的修改帶到分身，叫分身的控台與舞台也重讀
+  later(c, (async () => {
+    const t = twin !== undefined ? twin : await withTx(c.env, dbCtx(c), (q) => twinOf(q, eventId));
+    if (t) await tell(t.event, t.item ?? undefined);
+  })());
+}
+/** 這場活動現在的彩排分身，與分身裡對應的那一張（刪除前要先問，刪掉就查不到了） */
+type Twin = { event: string; item: string | null } | null;
+async function twinOf(q: Query, eventId: string, item: string | null = null): Promise<Twin> {
+  const [row] = await q<{ v: Twin }>('select app.rehearsal_twin($1, $2) as v', [eventId, item]);
+  return row?.v ?? null;
 }
 
 /** 這一輪抽獎的得獎者有變（揭曉、作廢、指定頒獎、問答頒獎）：通知這一輪每位得獎者的手機。 */
@@ -2307,7 +2318,11 @@ orgScoped.put('/events/:id/look', async (c) => {
     return lookOf(q, id);
   });
   // 舞台可能正顯示著得獎者：照新的設定重送（送不到的話，舞台下次連上時房間會重新問）
-  if (setWinner) later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).maskChanged(id, w.mask as boolean));
+  if (setWinner) {
+    const tell = (to: string) => c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(to), { locationHint: 'apac' }).maskChanged(to, w.mask as boolean);
+    later(c, tell(id));
+    later(c, (async () => { const t = await withTx(c.env, dbCtx(c), (q) => twinOf(q, id)); if (t) await tell(t.event); })());
+  }
   return c.json({ look });
 });
 
@@ -2477,12 +2492,13 @@ orgScoped.delete('/events/:id/stage-images/:imageId', async (c) => {
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(imageId)) return err(RULE_ERRORS.stage_image_not_found![0], 404, 'stage_image_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
+    const twin = await twinOf(q, id, imageId);
     await q('select app.stage_image_delete($1, $2)', [id, imageId]);
-    return stageImageList(q, id);
+    return { list: await stageImageList(q, id), twin };
   });
   assetCache.purge(`${id}/stage-${imageId}-`);
-  imagesChanged(c, id, imageId);
-  return c.json(out);
+  imagesChanged(c, id, imageId, out.twin);
+  return c.json(out.list);
 });
 
 // 出場頁（AC-ENT）--------------------------------------------------------------
@@ -2595,12 +2611,14 @@ orgScoped.delete('/events/:id/intros/:introId', async (c) => {
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   if (!UUID.test(introId)) return err(RULE_ERRORS.intro_not_found![0], 404, 'intro_not_found');
   const out = await withTx(c.env, dbCtx(c), async (q) => {
+    const twin = await twinOf(q, id, introId);
     await q('select app.intro_delete($1, $2)', [id, introId]);
-    return introList(q, id);
+    return { list: await introList(q, id), twin };
   });
   assetCache.purge(`${id}/intro-${introId}-`);
-  imagesChanged(c, id, introId);
-  return noStore(c.json(out));
+  if (out.twin?.item) assetCache.purge(`${out.twin.event}/intro-${out.twin.item}-`);
+  imagesChanged(c, id, introId, out.twin);
+  return noStore(c.json(out.list));
 });
 
 // 背景音樂（AC-BGM-02）-----------------------------------------------------------
