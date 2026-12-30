@@ -1,3 +1,4 @@
+import { cheerParts } from '@fafa/core/stage-custom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DrawView, DrawWinner } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
@@ -46,7 +47,7 @@ export const wallColumns = (n: number): number => (n <= 3 ? n : n <= 8 ? 4 : n <
 const revealedIdOf = (d: DrawView): string | null => (d.phase === 'revealed' ? d.id : null);
 
 /** display：舞台上得獎者怎麼顯示（活動設定；遮名、部門、員工編號末三碼）。 */
-export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { draw: DrawView; display?: WinnerDisplay; /** 符合資格的人數改寫成這個（後台預覽還不知道幾個人時） */ pool?: string }) {
+export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool, cheer }: { /** 主辦自己改的恭喜句 */ cheer?: string | undefined; draw: DrawView; display?: WinnerDisplay; /** 符合資格的人數改寫成這個（後台預覽還不知道幾個人時） */ pool?: string }) {
   const reduced = useReducedMotion();
   // 揭曉的訊息不帶動畫用的名字：留著轉動時那一批，讓還沒停的格子繼續轉
   const sample = useRef<string[]>([]);
@@ -116,7 +117,7 @@ export function StageDraw({ draw, display = DEFAULT_WINNER_DISPLAY, pool }: { dr
         <p className="stage-sub">
           {live === 0 ? (assigned ? '這次頒獎已作廢' : '這一輪的得獎者都已作廢')
             : assigned ? <>恭喜獲獎{provider ? <>・由 <strong className="stage-who">{provider}</strong> 頒發</> : null}</>
-              : <>{redraw ? '重抽・' : draw.round > 1 ? `第 ${draw.round} 輪・` : ''}恭喜 <strong>{live}</strong> 位得獎者</>}
+              : <>{redraw ? '重抽・' : draw.round > 1 && !cheer ? `第 ${draw.round} 輪・` : ''}{cheerParts(cheer).map((s, i) => (s === null ? <strong key={i}>{live}</strong> : s))}</>}
           {pages > 1 && <span data-testid="draw-page">（第 {page + 1}／{pages} 頁）</span>}
         </p>
       );

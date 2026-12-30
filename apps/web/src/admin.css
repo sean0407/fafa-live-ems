@@ -56,7 +56,7 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
   .flow-name { flex: 1 0 calc(100% - 3.2em - 12px); flex-direction: column; }
   .flow-rows .grip { margin-left: auto; }
 }
-@media (max-width: 480px) { [data-mode] .adm .seg button { flex: 1 1 auto; min-width: 0; padding-inline: 8px; } }
+@media (max-width: 480px) { .seg { flex-wrap: wrap; } [data-mode] .adm .seg button { flex: 1 1 auto; min-width: 0; padding-inline: 8px; white-space: nowrap; } }
 [data-mode] .adm .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
 
 /* ===== 總覽的圓桌 ===== */

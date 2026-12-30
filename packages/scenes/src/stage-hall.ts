@@ -17,7 +17,7 @@ const LONG = 7;
 export async function start(setup: StageSetup): Promise<StageShow> {
   const { host, frame } = setup;
   let show = setup.show;
-  await document.fonts.load(`900 80px ${FONT}`, '歡迎光臨已報到共位0123456789').catch(() => undefined);
+  await document.fonts.load(`900 80px ${FONT}`, `${show.hello}已報到共位0123456789`).catch(() => undefined);
   if (setup.gone()) throw new Error('gone');
   const el = canvas(host);
   let hall: Hall;
@@ -65,7 +65,7 @@ export async function start(setup: StageSetup): Promise<StageShow> {
   const says = () => {
     if (front()) hall.text('', '');
     else if (show.view === 'welcome' && show.total > 0) hall.text(String(show.n), `已報到，共 ${show.total} 位`);
-    else hall.text('歡迎光臨', '');
+    else hall.text(show.hello, '');
   };
   const apply = (first: boolean) => {
     const { chairs, taken } = seats();

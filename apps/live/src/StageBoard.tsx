@@ -1,3 +1,4 @@
+import { STAGE_TEXTS } from '@fafa/core/stage-custom';
 import { useEffect, useState } from 'react';
 import type { StageBoard } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
@@ -63,7 +64,7 @@ export function winnersPages(board: StageBoard): WinnersPage[] {
 }
 
 /** 得獎者總覽：依獎項列出已揭曉、沒作廢的得獎者，超過一頁自動輪播。顯示格式（遮名、部門、末三碼）跟揭曉畫面一樣。 */
-export function StageWinners({ board, display }: { board: StageBoard | null; display: WinnerDisplay }) {
+export function StageWinners({ board, display, title = STAGE_TEXTS.winners.was }: { /** 主辦自己改的標題 */ title?: string | undefined; board: StageBoard | null; display: WinnerDisplay }) {
   const pages = board ? winnersPages(board) : [];
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -105,7 +106,7 @@ export function StageWinners({ board, display }: { board: StageBoard | null; dis
           </>
         ) : (
           <div className="card-body">
-            <p className="stage-title" data-size="m">得獎者總覽</p>
+            <p className="stage-title" data-size="m">{title}</p>
             <p className="stage-sub" data-testid="winners-empty">{board ? '還沒有揭曉的得獎者' : '\u00a0'}</p>
           </div>
         )}

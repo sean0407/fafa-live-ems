@@ -21,7 +21,7 @@ import { quizExportTable, type ExportData } from './quiz-export.js';
 import { stageImageUrl, VOID_REASONS, type StageImage, type StageIntro } from '@fafa/protocol';
 import { isBuiltIn, MUSIC_SPOTS, toMusicSettings } from '@fafa/core';
 import type { AssetKind, EventSummary, RosterRow, RulePrize } from '@fafa/core';
-import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, normalizeDrawRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, autoRevealOf, autoRevealSeconds, DRAW_RULES_MAX_CHARS, DRAW_RULES_MAX_LINES, drawRulesLines, normalizeClaimNote, parseStageTexts, normalizeDrawRules } from '@fafa/core';
 import { AssetCache } from './asset-cache.js';
 import type { Env } from './env.js';
 import { DEMO_PICTURES } from './demo-pictures.js';
@@ -2257,7 +2257,7 @@ async function lookOf(q: Query, eventId: string) {
 orgScoped.put('/events/:id/look', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
-  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown };
+  const body = (await jsonBody(c)) as { primary?: unknown; theme?: unknown; flat?: unknown; shade?: unknown; winner?: unknown; rules?: unknown; claim?: unknown; texts?: unknown };
   const setTheme = body.theme !== undefined;
   const setFlat = body.flat !== undefined;
   if (setFlat && typeof body.flat !== 'boolean') return err(RULE_ERRORS.bad_scene![0], 400, 'bad_scene');
@@ -2267,7 +2267,11 @@ orgScoped.put('/events/:id/look', async (c) => {
   const setWinner = body.winner !== undefined;
   const setRules = body.rules !== undefined;
   const setClaim = body.claim !== undefined;
-  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setShade && !setWinner && !setRules && !setClaim);
+  // 大螢幕的標題文字：整份一起送，沒寫的那幾項用預設
+  const setTexts = body.texts !== undefined;
+  const texts = setTexts ? parseStageTexts(body.texts) : undefined;
+  if (setTexts && !texts) return err(RULE_ERRORS.bad_stage_texts![0], 400, 'bad_stage_texts');
+  const setColor = body.primary !== undefined || (!setTheme && !setFlat && !setShade && !setWinner && !setRules && !setClaim && !setTexts);
   // 抽獎規則：null 或空白表示改回自動產生
   const rules = setRules ? normalizeDrawRules(body.rules) : null;
   if (setRules && rules === undefined) return err(RULE_ERRORS.bad_draw_rules![0], 400, 'bad_draw_rules');
@@ -2289,6 +2293,7 @@ orgScoped.put('/events/:id/look', async (c) => {
     if (setWinner) await q('select app.set_winner_display($1, $2, $3)', [id, show, w.mask]);
     if (setRules) await q('select app.set_draw_rules($1, $2)', [id, rules]);
     if (setClaim) await q('select app.set_claim_note($1, $2)', [id, claim]);
+    if (setTexts) await q('select app.set_stage_texts($1, $2::jsonb)', [id, JSON.stringify(texts)]);
     return lookOf(q, id);
   });
   // 舞台可能正顯示著得獎者：照新的設定重送（送不到的話，舞台下次連上時房間會重新問）

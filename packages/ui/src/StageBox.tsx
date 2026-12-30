@@ -3,6 +3,7 @@ import { photoStyle, showVars } from '@fafa/core/theme';
 import { claimWebFont } from '@fafa/core/theme-apply';
 import type { Look } from '@fafa/core/color';
 import { titleSize } from '@fafa/core/color';
+import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
 import { StageHall } from './StageHall';
 
 /** 預覽要用到的那幾項外觀 */
@@ -36,7 +37,7 @@ export function StageBox({ look, eventName, tab, view, label, seated = 0.7, asid
 }
 
 /** 待機畫面的那張紙：活動名稱與 logo。 */
-export function StandbySheet({ name, logo, hall, testid, scene }: { name: string; /** 立體場景的畫布（後台的大預覽） */ scene?: ReactNode; logo?: string | null; /** 圓桌主題的宴會廳 */ hall: boolean; testid?: string }) {
+export function StandbySheet({ name, logo, hall, testid, scene, texts = {} }: { name: string; /** 主辦自己改的標題 */ texts?: StageTexts; /** 立體場景的畫布（後台的大預覽） */ scene?: ReactNode; logo?: string | null; /** 圓桌主題的宴會廳 */ hall: boolean; testid?: string }) {
   return (
     <span className="stage-sheet">
       {scene}
@@ -46,9 +47,9 @@ export function StandbySheet({ name, logo, hall, testid, scene }: { name: string
         <span className="stage-card" data-band="預告">
           <span className="card-stub" data-backdrop="--stub-bg">
             {logo && <img className="logo-chip" src={logo} alt="" />}
-            <span className="stage-sub">活動即將開始</span>
+            <span className="stage-sub">{texts.sub ?? STAGE_TEXTS.sub.was}</span>
           </span>
-          <span className="card-body"><span className="stage-title" data-size={titleSize(name)}>{name}</span></span>
+          <span className="card-body"><span className="stage-title" data-size={titleSize(texts.title ?? name)}>{texts.title ?? name}</span></span>
         </span>
       </span>
     </span>

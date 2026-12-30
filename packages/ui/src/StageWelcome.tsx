@@ -1,4 +1,5 @@
 import type { CheckinFeed } from '@fafa/protocol';
+import { STAGE_TEXTS } from '@fafa/core/stage-custom';
 import { Qr } from './QrCode';
 
 export interface WelcomeQr { url: string | null; checkin: 'before' | 'open' | 'closed' }
@@ -7,7 +8,7 @@ export interface WelcomeQr { url: string | null; checkin: 'before' | 'open' | 'c
 export const showsQr = (qr: WelcomeQr | null) => !!qr?.url && qr.checkin === 'open';
 
 /** 歡迎牆：活動 QR（開放自助報到時）、已報到人數、剛報到的人。 */
-export function StageWelcome({ qr, feed, online }: { qr: WelcomeQr | null; feed: CheckinFeed | null; online: boolean }) {
+export function StageWelcome({ qr, feed, online, title = STAGE_TEXTS.welcome.was }: { /** 主辦自己改的標題 */ title?: string | undefined; qr: WelcomeQr | null; feed: CheckinFeed | null; online: boolean }) {
   const showQr = showsQr(qr);
   return (
     <div className="stage-panel welcome" data-testid="stage-panel" data-qr={showQr ? 'on' : 'off'}>
@@ -19,7 +20,7 @@ export function StageWelcome({ qr, feed, online }: { qr: WelcomeQr | null; feed:
           </div>
         )}
         <div className="card-body welcome-main">
-          <p className="stage-title" data-size="m">歡迎光臨</p>
+          <p className="stage-title" data-size="m">{title}</p>
           {/* 有 QR 時旁邊已經寫「手機掃這裡報到」，不重複；還不知道能不能自助報到之前先不說話，免得閃一下錯的說明 */}
           {!showQr && <p className="stage-sub">
             {!qr ? '\u00a0' : qr.checkin === 'before' ? '報到即將開始' : '請到報到站出示座位卡上的 QR'}

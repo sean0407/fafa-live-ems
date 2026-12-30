@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { claimWebFont, defaultPrimary, lookColors, normalizeHex, photoStyle, popColor, scenePhoto, SCENE_LABELS, SCENE_OF, showVars, THEME_LABELS, THEMES, titleSize, type Look, type Theme } from '@fafa/core';
+import { claimWebFont, defaultPrimary, lookColors, normalizeHex, photoStyle, popColor, scenePhoto, SCENE_LABELS, SCENE_OF, showVars, STAGE_TEXTS, THEME_LABELS, THEMES, titleSize, type StageTextKey, type Look, type Theme } from '@fafa/core';
 import { upload, api } from './supabase';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
@@ -11,14 +11,16 @@ import { PhoneBand, PhonePass } from '@fafa/ui/phone';
 import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageScene, toShow } from '@fafa/ui/stage-scene';
 import { useReducedMotion } from '@fafa/ui/motion';
-import { StageRules } from '@fafa/ui/stage-rules';
+import { StageRules, topName } from '@fafa/ui/stage-rules';
+import { StageWelcome } from '@fafa/ui/stage-welcome';
+import { StageTextsEditor } from './StageTexts';
 import hallThumb from './stage-style/hall.webp';
 import boxThumb from './stage-style/box.webp';
 import wallThumb from './stage-style/wall.webp';
 import { ClaimNoteEditor, DrawRulesEditor, WinnerDisplayEditor } from './WinnerDisplay';
 
-export type LookPart = 'main' | 'winner' | 'rules';
-const PARTS: Record<LookPart, string> = { main: '主視覺', winner: '得獎者', rules: '規則與領獎' };
+export type LookPart = 'main' | 'texts' | 'winner' | 'rules';
+const PARTS: Record<LookPart, string> = { main: '主視覺', texts: '文字', winner: '得獎者', rules: '規則與領獎' };
 /** 預覽用的得獎者：虛構的，跟名單無關。 */
 const SAMPLE = { id: 'sample', n: '歐陽志強', d: '業務部', e: '123' };
 /** 選單上三種立體場景的小圖（樣張頁拍的，見 design/ASSETS.md） */
@@ -30,6 +32,11 @@ const SAMPLE_DRAW = { phase: 'revealed' as const, prize: SAMPLE_PRIZE, count: 1,
  * 外觀設定（AC-PLT-09、AC-DRW-12、AC-DRW-13）：一個大預覽，點哪一塊就改哪一塊。還沒儲存的也看得到。
  * 預覽用的元件與樣式和舞台、參加者頁是同一套。
  */
+/** 改哪一處文字，預覽就放哪一個畫面 */
+const TEXT_VIEW: Record<StageTextKey, 'standby' | 'welcome' | 'rules' | 'winners' | 'draw'> = { title: 'standby', sub: 'standby', welcome: 'welcome', rules: 'rules', winners: 'winners', cheer: 'draw' };
+const TABS = { welcome: '報到', rules: '規則', winners: '得獎', draw: '抽獎' } as const;
+const SAMPLE_FEED = { n: 168, total: 240, recent: [] as string[] };
+
 export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part, onPart, active }: {
   eventId: string; eventName: string; look: Look; readOnly: boolean; onChanged: (look: Look) => void;
   part: LookPart; onPart: (p: LookPart) => void; /** 正在看外觀這一頁 */ active: boolean;
@@ -37,6 +44,10 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const [winner, setWinner] = useState(look.winner);
   const [claim, setClaim] = useState(look.claim);
   const [rules, setRules] = useState<string[] | null>(null);
+  /** 大螢幕的標題文字（還沒存的也算）；正在改哪一處 */
+  const [texts, setTexts] = useState(look.texts);
+  const [spot, setSpot] = useState<StageTextKey>('title');
+  const view = part === 'main' ? 'standby' : part === 'winner' ? 'draw' : part === 'rules' ? 'rules' : TEXT_VIEW[spot];
   /** 規則是自己寫的（照畫面上現在選的，不是照存起來的） */
   const [ownRules, setOwnRules] = useState(look.rules !== null);
   const root = useRef<HTMLElement>(null);
@@ -139,7 +150,8 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   function jump(e: MouseEvent<HTMLElement>) {
     if (readOnly) return;
     const el = e.target as Element;
-    const at = part === 'winner' ? '[data-testid="winner-show"]'
+    const at = part === 'texts' ? `[data-testid="text-${view === 'standby' && el.closest('.card-stub') ? 'sub' : spot === 'sub' ? 'title' : spot}"]`
+      : part === 'winner' ? '[data-testid="winner-show"]'
       : part === 'rules' ? (el.closest('[data-edit="claim"]') || (!ownRules && el.closest('.rules-list > li:last-child')) ? '[data-testid="claim-text"]' : ownRules ? '[data-testid="rules-text"]' : '[data-testid="rules-editor"] input:checked')
         : el.closest('.logo-chip') ? '[data-edit-logo]'
           : look.bg && (el.classList.contains('stage-frame') || el.classList.contains('look-phone')) ? '[data-edit-bg]' : '[data-testid="theme-picker"] input:checked';
@@ -147,24 +159,28 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   }
   // 大預覽演的和舞台是同一個場景；只在看這一頁時才演
   const show = kind && active ? toShow({
-    view: part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules', name: eventName, brand: shown.primary, feed: { n: 168, total: 240 }, recent: [], qr: false,
-    draw: part === 'winner' ? SAMPLE_DRAW : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
+    view, hello: texts.welcome, name: texts.title ?? eventName, brand: shown.primary, feed: SAMPLE_FEED, recent: [], qr: false,
+    draw: view === 'draw' ? SAMPLE_DRAW : null, photo: scenePhoto({ theme, primary: shown.primary, bg: look.bg, shade }), display: winner, reduced,
   }) : null;
   const canvas = kind && show ? <StageScene kind={kind} show={show} onLive={setPainted} /> : null;
   const live = canvas && painted ? kind : null;
-  const sheet: ReactNode = part === 'main'
-    ? <StandbySheet name={eventName} logo={look.logo} hall={theme === 'roundtable' && !live} scene={canvas} testid="preview-panel" />
+  const sheet: ReactNode = view === 'standby'
+    ? <StandbySheet name={eventName} texts={texts} logo={look.logo} hall={theme === 'roundtable' && !live} scene={canvas} testid="preview-panel" />
     : (
       <div className="stage-sheet">
         {canvas}
         {theme === 'roundtable' && !live && <StageHall seated={0.7} />}
         <div className="stage-top">
-          <div className="stage-top-left"><span className="stage-tab">{part === 'winner' ? '抽獎' : '規則'}</span><span className="stage-ev">{eventName}</span></div>
+          <div className="stage-top-left"><span className="stage-tab">{TABS[view]}</span><span className="stage-ev">{topName(view, eventName, texts, rules)}</span></div>
           {look.logo && <div className="stage-meta"><img className="logo-chip" src={look.logo} alt="" /></div>}
         </div>
-        {part === 'winner'
-          ? <StageDraw draw={SAMPLE_DRAW} display={winner} />
-          : <StageRules lines={rules} />}
+        {view === 'draw' ? <StageDraw draw={SAMPLE_DRAW} display={winner} cheer={texts.cheer} />
+          : view === 'welcome' ? <StageWelcome qr={{ url: null, checkin: 'open' }} feed={SAMPLE_FEED} online title={texts.welcome} />
+            : view === 'winners' ? (
+              <div className="stage-panel draw board-winners" data-phase="revealed">
+                <div className="stage-card" data-band="得獎" data-stub="none"><div className="card-body"><p className="stage-title" data-size="m">{texts.winners ?? STAGE_TEXTS.winners.was}</p></div></div>
+              </div>
+            ) : <StageRules lines={rules} title={texts.rules} />}
       </div>
     );
   const phoneStyle = { ...frame(theme, 'system').style, ...(look.bgSmall ? { backgroundImage: `url("${look.bgSmall}")` } : {}) };
@@ -178,13 +194,13 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       <div className="studio" data-single={readOnly && part === 'main' ? '' : undefined}>
         {/* 點預覽只是捷徑：同樣的欄位在旁邊都有，鍵盤與報讀軟體不必經過這裡 */}
         <div className="look-preview" data-testid="look-preview" data-theme={theme} data-fonts="system" data-part={part} data-click={readOnly ? undefined : ''} role="group" aria-label="外觀預覽" onClick={jump}>
-          <div className="stage-frame" data-testid="preview-stage" data-view={part === 'main' ? 'standby' : part === 'winner' ? 'draw' : 'rules'} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
+          <div className="stage-frame" data-testid="preview-stage" data-view={view} data-bg={look.bg ? '' : undefined} {...frame(theme, fonts)} {...(live && live !== 'box' ? { 'data-theme': live } : {})} data-live={live ?? undefined}
             style={{ ...frame(theme, fonts).style, ...photoStyle({ theme, primary: shown.primary, bg: look.bg, shade }, kind !== null) }}>
             <span className="stage-marks">{look.trial && <span className="trial-mark">試用</span>}</span>
             {sheet}
           </div>
           {fonts === 'system' && <p className="muted" style={{ margin: 0, fontSize: 15 }} data-testid="preview-font-note">舞台會換成主題自己的字型。</p>}
-          {part !== 'winner' && (
+          {(part === 'main' || part === 'rules') && (
             // 和參加者手機頁同一份樣式（packages/ui 的 phone.css）
             <div className="look-phone att" data-testid="preview-phone" data-theme={theme} data-fonts="system" style={phoneStyle}>
               {part === 'main' ? (
@@ -282,6 +298,7 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
       )}
 
       </div>
+      <div hidden={part !== 'texts'}><StageTextsEditor eventId={eventId} eventName={eventName} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setTexts} onSpot={setSpot} /></div>
       <div hidden={part !== 'winner'}><WinnerDisplayEditor eventId={eventId} look={look} readOnly={readOnly} onChanged={onChanged} onDraft={setWinner} /></div>
       <div className="stack" hidden={part !== 'rules'}>
         <DrawRulesEditor eventId={eventId} look={look} claim={claim} active={active && part === 'rules'} readOnly={readOnly} onChanged={onChanged} onDraft={(lines, own) => { if (lines) setRules(lines); setOwnRules(own); }} />

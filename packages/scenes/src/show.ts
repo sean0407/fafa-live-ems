@@ -27,6 +27,8 @@ export interface Show {
   /** standby 待機、welcome 歡迎牆、draw 抽獎、board 規則與得獎名單、intro 出場、rest 場景休息（問答、圖片、全黑） */
   view: 'standby' | 'welcome' | 'draw' | 'board' | 'intro' | 'rest';
   title: string;
+  /** 宴會廳場內那面螢幕上的招呼 */
+  hello: string;
   /** 已報到與名單人數；名單還是空的時 total 是 0 */
   n: number;
   total: number;

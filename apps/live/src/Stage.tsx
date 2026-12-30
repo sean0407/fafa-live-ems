@@ -1,3 +1,5 @@
+import { topName } from '@fafa/ui/stage-rules';
+import { STAGE_TEXTS, type StageTexts } from '@fafa/core/stage-custom';
 import { HOLD, RescueControls, RescuePlayer } from './Rescue';
 import { scenePhoto } from '@fafa/core/theme';
 import { ClipControls, ClipPlayer } from './Clips';
@@ -309,28 +311,30 @@ export function Stage({ eventId }: { eventId: string }) {
   const songList = songs.items && JSON.stringify(songs.items.filter((s) => !badSongs.includes(s.id)).map((s) => [s.id, ownName(s.name)]));
   useEffect(() => { if (online && songAsks > 0 && songList) client.current?.send({ t: 'songs', v: JSON.parse(songList) as [string, string][] }); }, [online, songAsks, songList]);
   if (pairing) return <StagePairing eventId={eventId} revoked={pairing === 'revoked'} onPaired={onPaired.current} />;
+  // 舊的離線資料包沒有 texts
+  const texts = look.texts ?? {};
   const view: StageViewName = dark ? 'blackout' : drawing ? 'draw' : quizzing ? 'quiz' : welcome ? 'welcome' : now.intro ? 'intro' : now.image ? 'image' : boardScene ? (shown as 'rules' | 'winners') : 'standby';
   // 立體場景（這台電腦關掉、或主辦選平面版時是 null）
-  const show = look.scene && solid.on ? toShow({ view: covered || clipOn ? 'rest' : view, name: holding ? HOLD.title : name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, intro: now.intro ? { ...now.intro, photo: now.photo ?? null } : null, photo: scenePhoto(look), display: normalizeWinnerDisplay(look.winner), reduced }) : null;
+  const show = look.scene && solid.on ? toShow({ view: covered || clipOn ? 'rest' : view, hello: texts.welcome, name: holding ? HOLD.title : name, brand: look.primary, feed, recent: online && feed ? feed.recent : [], qr: view === 'welcome' && showsQr(qr), draw: drawing ? shownDraw : null, intro: now.intro ? { ...now.intro, photo: now.photo ?? null } : null, photo: scenePhoto(look), display: normalizeWinnerDisplay(look.winner), reduced }) : null;
   return (
     <div className="stage">
       {outdated && <MustUpdate />}
-      <StageView look={look} name={name} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={(view === 'welcome' || (view === 'quiz' && !teaming && quiz?.phase === 'lobby')) && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
+      <StageView look={look} name={topName(view, name, texts, shownBoard?.rules ?? null)} settled={settled} loaded={loaded} scene={shown} view={view} offline={offline} show={show} flat={!solid.on} onGone={setTooSlow} seated={feed && feed.total > 0 ? feed.n / feed.total : 0} aside={(view === 'welcome' || (view === 'quiz' && !teaming && quiz?.phase === 'lobby')) && showsQr(qr)} attrs={{ 'data-online': online, 'data-cut': cut }} cover={<>
         <RescuePlayer url={rescue.url} on={holding} onCover={setCovered} />
         {readyClips.map((c) => <ClipPlayer key={`${c.id}:${c.at}`} clip={c} on={now.intro?.id === c.id} cue={cue.current === c.id}
           onState={(state) => setClipAt((was) => (state ? { id: c.id, state } : was?.id === c.id ? null : was))} />)}
       </>}>
         {/* 換一輪（或換獎項）就整個重來：頁碼、動畫用的名字都不沿用上一輪的 */}
-        {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} />}
+        {drawing && shownDraw && <StageDraw key={shownDraw.phase === 'ready' ? `ready:${shownDraw.prize.id}` : shownDraw.id} draw={shownDraw} display={normalizeWinnerDisplay(look.winner)} cheer={texts.cheer} />}
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} qr={qr} />}
-        {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} />}
-        {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} />}
+        {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} texts={texts} />}
+        {view === 'welcome' && <StageWelcome qr={qr} feed={feed} online={online} title={texts.welcome} />}
         {view === 'image' && now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
         {/* 換一頁就整個重來，進場動畫才會再演；影片播完也演一次 */}
         {view === 'intro' && now.intro && <StageIntro key={`${now.intro.id}${clip ? ':under' : ''}`} intro={now.intro} photo={now.photo ?? null} />}
-        {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} />}
-        {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} />}
+        {view === 'rules' && <StageRules lines={shownBoard?.rules ?? null} title={texts.rules} />}
+        {view === 'winners' && <StageWinners board={shownBoard} display={normalizeWinnerDisplay(look.winner)} title={texts.winners} />}
       </StageView>
       {/* 音效只在這台舞台響（AC-LIV-05）；畫面沒在顯示的抽獎、問答不出聲 */}
       <StageSound draw={drawing ? shownDraw : null} quiz={quizzing && !teaming ? quiz : null} team={teaming ? shownTeam : null} skew={skew} solid={look.scene ? solid : null} prep={idle && !following}>
@@ -391,17 +395,19 @@ export function StageView({ look: chosen, name, settled, loaded, scene, view, of
   );
 }
 
-const STANDBY_SUB = { before: '活動即將開始', hold: HOLD.sub, wait: '請稍候' };
+const STANDBY_SUB = { before: STAGE_TEXTS.sub.was, hold: HOLD.sub, wait: '請稍候' };
 /** 待機：活動名稱是大標。救場畫面（hold）也是這個版面，大標換成「稍候片刻」、後面有三個一直跳的點。 */
-export function StageStandby({ name, logo, state }: { name: string; logo: string | null; /** before 開場前、hold 救場、wait 斷線時在這台把救場收起來 */ state: keyof typeof STANDBY_SUB }) {
+export function StageStandby({ name, logo, state, texts = {} }: { /** 主辦自己改的標題（救場與斷線時不用） */ texts?: StageTexts; name: string; logo: string | null; /** before 開場前、hold 救場、wait 斷線時在這台把救場收起來 */ state: keyof typeof STANDBY_SUB }) {
+  const own = state === 'before' ? texts : {};
+  const title = own.title ?? (name || '發發互動');
   return (
     <div className="stage-panel standby" data-testid="stage-panel" data-state={state}>
       <div className="stage-card" data-band={state === 'before' ? '預告' : '待續'}>
         <div className="card-stub" data-backdrop="--stub-bg">
           {logo && <img className="logo-chip" src={logo} alt="" data-testid="stage-logo" />}
-          <p className="stage-sub" data-testid="stage-sub">{STANDBY_SUB[state]}{state === 'hold' && <span className="hold-dots" aria-hidden="true"><i /><i /><i /></span>}</p>
+          <p className="stage-sub" data-testid="stage-sub">{own.sub ?? STANDBY_SUB[state]}{state === 'hold' && <span className="hold-dots" aria-hidden="true"><i /><i /><i /></span>}</p>
         </div>
-        <div className="card-body"><p className="stage-title" data-size={titleSize(name)}>{name || '發發互動'}</p></div>
+        <div className="card-body"><p className="stage-title" data-size={titleSize(title)}>{title}</p></div>
       </div>
     </div>
   );

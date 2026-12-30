@@ -13,6 +13,7 @@ import { measure } from './stage-measure';
 const THEMES = ['roundtable', 'newspaper', 'broadcast', 'ticket'] as const;
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }] as const;
 const STATES = [
+  'own-standby', 'own-welcome', 'own-welcome-qr', 'own-rules', 'own-winners', 'own-cheer', 'own-cheer-1', 'own-cheer-redraw',
   'standby', 'standby-long', 'hold', 'welcome-qr', 'welcome-noqr',
   'draw-ready', 'draw-ready-bonus', 'draw-spin-1', 'draw-spin-10', 'draw-one', 'draw-one-four', 'draw-one-long', 'draw-one-void',
   'draw-3', 'draw-5', 'draw-10', 'draw-20', 'draw-50',
@@ -26,7 +27,7 @@ const STATES = [
 /** 又長又像的名字：顏色和上面的一樣，只量版面（換主色的那一條不用再跑一次） */
 const LONG_STATES = ['long-10', 'long-20', 'long-20-no', 'long-25', 'long-50', 'winners-long', 'quiz-podium-mask', 'quiz-podium-long', 'quiz-podium-long-tie', 'quiz-podium-long-5', 'quiz-podium-long-12', 'quiz-board-long'];
 /** 這些畫面的字數是一般情況：名字、獎項、題目、選項一個字都不能被截掉（其他是故意塞到上限的，可以用刪節號） */
-const NO_ELLIPSIS = ['intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare', 'x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'quiz-ended-person', 'draw-contest-3', 'team-question', 'team-answer', 'team-final', 'quiz-progress', 'quiz-progress-full', 'rules-claim'];
+const NO_ELLIPSIS = ['own-standby', 'own-welcome', 'own-welcome-qr', 'own-rules', 'own-winners', 'own-cheer', 'own-cheer-1', 'own-cheer-redraw', 'intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare', 'x-reveal-40', 'x-reveal-40-image', 'x-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'standby', 'welcome-qr', 'welcome-noqr', 'draw-ready', 'draw-spin-1', 'draw-one', 'draw-one-void', 'draw-10', 'draw-50', 'quiz-lobby', 'quiz-open', 'quiz-open-mid', 'quiz-closed', 'quiz-reveal', 'quiz-board', 'quiz-podium', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'quiz-ended-person', 'draw-contest-3', 'team-question', 'team-answer', 'team-final', 'quiz-progress', 'quiz-progress-full', 'rules-claim'];
 /** 存原尺寸截圖的重點畫面 */
 const KEY_SHOTS = ['quiz-lobby-qr', 'quiz-lobby-qr-long', 'intro-portrait', 'intro-landscape', 'intro-text', 'intro-name', 'intro-long-photo', 'intro-long', 'intro-full', 'intro-rare', 'standby', 'hold', 'welcome-qr', 'welcome-long', 'draw-ready', 'x-ready-50', 'x-ready-60', 'x-ready-60-plain', 'quiz-reveal-long', 'x-reveal-40', 'x-reveal-40-image', 'draw-one', 'draw-10', 'draw-50', 'quiz-open', 'quiz-reveal', 'quiz-board-15', 'quiz-tables', 'quiz-tables-10', 'quiz-tables-15', 'quiz-tables-more', 'x-depts-more', 'x-depts-10', 'quiz-tables-empty', 'quiz-ended-person', 'draw-contest-3', 'image-wide', 'image-portrait', 'image-banner', 'quiz-progress', 'quiz-progress-full', 'quiz-progress-3000', 'rules-claim'];
 const SHOTS = process.env.SHOTS;

@@ -24,6 +24,7 @@ import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from '../src/StageTeam';
 
 const EVENT = '2027 春酒晚會';
+const OWN = { title: '感謝每一位夥伴把今年最難的事都做完了今晚請放心吃喝玩樂抽大獎明年我們再一起出發喔', sub: '晚宴六點半準時開始請先入座囉喔喔', welcome: '歡迎回家辛苦了今晚好好放鬆一下吧', rules: '今晚怎麼抽請大家先看清楚這幾條喔', winners: '今晚的幸運兒都在這裡恭喜大家得獎', cheer: '恭喜 {人數} 位幸運夥伴請上台領獎' };
 const LONG_EVENT = '長'.repeat(100);
 const SURNAMES = '王林陳張李黃吳劉蔡楊許鄭謝郭洪曾邱廖賴周';
 const GIVEN = ['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑', '怡君', '建宏', '佩珊', '柏翰', '詩涵', '宗翰', '欣怡', '冠宇', '雅筑', '承恩', '子晴', '宥廷', '品妍'];
@@ -108,6 +109,15 @@ const FEED = { n: 128, total: 300, recent: people(9).map((p) => p.n.replace(/^(.
 
 export const STATES: Record<string, Shot> = {
   'standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} state="before" /> },
+  // 主辦自己改的標題，每一處都寫到上限（AC-CUS-01）
+  'own-standby': { view: 'standby', node: (look) => <StageStandby name={EVENT} logo={look.logo} state="before" texts={OWN} /> },
+  'own-welcome': { view: 'welcome', node: () => <StageWelcome qr={{ url: null, checkin: 'open' }} feed={FEED} online title={OWN.welcome} /> },
+  'own-welcome-qr': { view: 'welcome', node: () => <StageWelcome qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} feed={FEED} online title={OWN.welcome} /> },
+  'own-rules': { view: 'rules', node: () => <StageRules lines={autoDrawRules([{ name: '頭獎', here: true, once: true }, { name: '二獎', here: true, once: true }])} title={OWN.rules} /> },
+  'own-winners': { view: 'winners', node: () => <StageWinners board={{ rules: [], winners: [] }} display={{ show: 'name_dept', mask: false }} title={OWN.winners} /> },
+  'own-cheer': { view: 'draw', node: () => <StageDraw draw={revealed(people(10))} cheer={OWN.cheer} /> },
+  'own-cheer-redraw': { view: 'draw', node: () => <StageDraw draw={revealed(people(10), {}, { redraw: true })} cheer={OWN.cheer} /> },
+  'own-cheer-1': { view: 'draw', node: () => <StageDraw draw={revealed(people(1))} cheer={OWN.cheer} /> },
   'hold': { view: 'standby', name: HOLD.title, node: (look) => <StageStandby name={HOLD.title} logo={look.logo} state="hold" /> },
   'standby-long': { view: 'standby', name: LONG_EVENT, node: (look) => <StageStandby name={LONG_EVENT} logo={look.logo} state="wait" /> },
   'welcome-qr': { view: 'welcome', node: () => <StageWelcome qr={{ url: 'https://example.test/a/ABCD2345', checkin: 'open' }} feed={FEED} online /> },
