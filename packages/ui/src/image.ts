@@ -11,13 +11,16 @@ export const IMAGE_ACCEPT = ACCEPTED.join(',');
 
 export class ImageError extends Error {}
 
-async function load(file: File): Promise<ImageBitmap> {
+/** 來賓的手機照片：放寬到 4,800 萬像素的手機也能傳 */
+const PHONE_PIXELS = 51_000_000;
+
+async function load(file: File, pixels = MAX_PIXELS): Promise<ImageBitmap> {
   if (!ACCEPTED.includes(file.type)) throw new ImageError('請選 PNG、JPEG 或 WebP 圖片。');
   if (file.size > MAX_SOURCE_BYTES) throw new ImageError('這張圖太大了（上限 20 MB）。');
   // 解圖之前先從檔頭看尺寸：檔案不大但像素非常多的圖，一解開就會把瀏覽器的記憶體用光
   const size = imageSize(new Uint8Array(await file.arrayBuffer()));
   if (!size) throw new ImageError('這張圖打不開，請換一張。');
-  if (size.width * size.height > MAX_PIXELS || Math.max(size.width, size.height) > 16_000) throw new ImageError('這張圖的尺寸太大了，請先縮小再上傳。');
+  if (size.width * size.height > pixels || Math.max(size.width, size.height) > 16_000) throw new ImageError('這張圖的尺寸太大了，請先縮小再上傳。');
   try {
     return await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
@@ -69,7 +72,7 @@ export async function makeBackground(file: File): Promise<{ bg: Blob; small: Blo
 
 /** 來賓傳到照片牆的照片：最長邊 640、80 KB 以內。 */
 export async function makeWallPhoto(file: File): Promise<Blob> {
-  const source = await load(file);
+  const source = await load(file, PHONE_PIXELS);
   try { return await jpegUnder(source, PHOTO_LIMITS.side, PHOTO_LIMITS.bytes - 2 * 1024); } finally { source.close(); }
 }
 

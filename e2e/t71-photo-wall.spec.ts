@@ -190,8 +190,13 @@ function png(w: number, h: number): Buffer {
 async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; on?: boolean; review?: boolean; party?: object }, width: number) {
   const room: { ws: WebSocketRoute | null } = { ws: null };
   const wall = { per: 3, used: 0, blocked: false, open: o.on ?? true, photos: [] as { id: string; hash: string; wait: boolean }[] };
-  const sent: Buffer[] = [], fail: { next: { status: number; error: string } | null } = { next: null };
+  const sent: string[] = [], fail: { next: { status: number; error: string } | null } = { next: null };
   await page.setViewportSize({ width, height: 568 });
+  // 實際送出去的檔案：在頁面裡留一份（WebKit 的測試工具讀不到上傳的內容）
+  await page.addInitScript(() => {
+    const real = window.fetch; const w = window as unknown as { put: number[][] }; w.put = [];
+    window.fetch = async (u, o) => { if (o?.method === 'PUT' && o.body instanceof Blob) w.put.push([...new Uint8Array(await o.body.arrayBuffer())]); return real(u, o); };
+  });
   await page.route('**/api/a/abcd2345/session', (route) => route.fulfill({ json: {
     token: `${b64({ a: 'a1', x: Math.floor(Date.now() / 1000) + 600 })}.sig`, eventId: '00000000-0000-4000-8000-000000000001', shard: 0, eventName: '2027 春酒晚會', you: { name: '林志強', table: '第 3 桌' }, seats: null,
     look: { theme: o.theme ?? 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: false, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null },
@@ -201,7 +206,7 @@ async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; on?:
   await page.route(/\/api\/a\/photos(\/drop)?$/, (route) => {
     const r = route.request();
     if (fail.next) { const f = fail.next; fail.next = null; return route.fulfill({ status: f.status, json: { error: f.error } }); }
-    if (r.method() === 'PUT') { const [row] = photoRows(1, sent.length + 1); sent.push(r.postDataBuffer()!); wall.used += 1; wall.photos.unshift({ id: row!.id, hash: row!.hash, wait: !!o.review }); }
+    if (r.method() === 'PUT') { const [row] = photoRows(1, sent.length + 1); sent.push(r.headers()['content-type'] ?? ''); wall.used += 1; wall.photos.unshift({ id: row!.id, hash: row!.hash, wait: !!o.review }); }
     if (r.url().endsWith('/drop')) { const id = (r.postDataJSON() as { id: string }).id; wall.photos = wall.photos.filter((p) => p.id !== id); wall.used -= 1; }
     return route.fulfill({ json: wall });
   });
@@ -232,9 +237,10 @@ for (const width of [320, 375]) for (const theme of THEMES) {
     await shot(page, `phone-${theme}-${width}-1`);
     await page.getByTestId('photo-send').click();
     await expect(page.getByTestId('photo-note')).toHaveText('傳好了，請看大螢幕！');
-    const jpg = p.sent[0]!;
+    expect(p.sent).toEqual(['image/jpeg']);
+    const jpg = await page.evaluate(() => (window as unknown as { put: number[][] }).put[0]!);
     expect([jpg[0], jpg[1], jpg.length <= 80 * 1024]).toEqual([0xff, 0xd8, true]);
-    const size = await page.evaluate(async (b) => { const m = await createImageBitmap(new Blob([Uint8Array.from(b)], { type: 'image/jpeg' })); return [m.width, m.height]; }, [...jpg]);
+    const size = await page.evaluate(async (b) => { const m = await createImageBitmap(new Blob([Uint8Array.from(b)], { type: 'image/jpeg' })); return [m.width, m.height]; }, jpg);
     expect(size).toEqual([640, 480]);
     await choose(page); await page.getByTestId('photo-send').click();
     await expect(page.getByTestId('photo-mine').locator('li')).toHaveCount(2);
