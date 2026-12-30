@@ -28,6 +28,7 @@ import { StageDraw } from '@fafa/ui/stage-draw';
 import { StageDefs } from '@fafa/ui/stage-defs';
 import { showsQr, StageWelcome } from '@fafa/ui/stage-welcome';
 import { StageSeats } from '@fafa/ui/stage-seats';
+import { WELCOME_IDLE } from '@fafa/core/seat-welcome';
 import { StageHall } from '@fafa/ui/stage-hall';
 import { StageQuiz } from '@fafa/ui/stage-quiz';
 import { StageTeam } from './StageTeam';
@@ -95,6 +96,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const [local, setLocal] = useState<{ rescue: 'on' | 'off' | null; scene: Scene | null; image: string | null; intro: Intro | null; music: { state: MusicState; settings: MusicSettings } | null; offline: boolean; draw: DrawView | null; team: TeamView | null; board: StageBoard | null } | null>(null);
   /** 最近有沒有收到同一台電腦控台視窗的消息 */
   const heard = useRef(0);
+  const welcomed = useRef(WELCOME_IDLE);
   const [heardLately, setHeardLately] = useState(false);
   /** 控台視窗上一次說的場景 */
   const lastLocal = useRef<string | null>(null);
@@ -340,7 +342,7 @@ export function Stage({ eventId }: { eventId: string }) {
         {teaming && shownTeam && <StageTeam view={shownTeam} theme={look.theme} />}
         {quizzing && !teaming && quiz && <StageQuiz view={quiz} skew={skew} theme={look.theme} qr={qr} />}
         {view === 'standby' && <StageStandby name={holding ? HOLD.title : name} logo={look.logo} state={holding ? 'hold' : cut ? 'wait' : 'before'} texts={texts} place={layout.standby} />}
-        {view === 'welcome' && seats && <StageSeats map={seats} image={look.seatmap ?? null} feed={feed} online={online} skew={skew} qr={qr} title={texts.welcome} logo={look.logo} />}
+        {view === 'welcome' && seats && <StageSeats map={seats} image={look.seatmap ?? null} feed={feed} online={online} skew={skew} qr={qr} title={texts.welcome} logo={look.logo} run={welcomed} />}
         {view === 'welcome' && !seats && <StageWelcome qr={qr} feed={feed} online={online} title={texts.welcome} place={layout.welcome} logo={look.logo} />}
         {view === 'image' && now.image && <StagePicture src={stageImageUrl(eventId, now.image)} />}
         {/* 換一頁就整個重來，進場動畫才會再演；影片播完也演一次 */}

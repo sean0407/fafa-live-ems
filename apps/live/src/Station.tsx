@@ -463,6 +463,14 @@ function Desk({ door, setDoor, token, eventCode, onRevoked, onLogout, onStored, 
   } : null);
   const seatMap = view?.seats ?? null, seatImage = view?.look.seatmap ?? null;
   const seats = useMemo(() => (seatMap ? { map: seatMap, image: seatImage } : null), [seatMap, seatImage]);
+  // 主辦改了座位圖（或收回）：這台存的離線名單也換成新的，不然斷網重開會看到舊圖。同一份只試一次
+  const seatsNow = state ? JSON.stringify(state.seats ?? null) : null, seatsKept = off.local ? JSON.stringify(off.local.pack.seats ?? null) : null;
+  const seatsAsked = useRef<string | null>(null);
+  useEffect(() => {
+    if (seatsNow === null || seatsKept === null || seatsNow === seatsKept || seatsAsked.current === seatsNow || off.net !== 'online' || !off.usable) return;
+    seatsAsked.current = seatsNow;
+    void off.download();
+  }, [seatsNow, seatsKept, off.net, off.usable, off.download]);
   // 離線備援面板：平常收起來；有上傳問題或錯誤時自動打開
   // 有要注意的事（新的上傳問題、錯誤、名單過期、瀏覽器不保證保存）就自動打開一次；之後操作者可以自己收起來
   const [offOpen, setOffOpen] = useState(false);

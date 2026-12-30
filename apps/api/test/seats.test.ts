@@ -161,6 +161,19 @@ describe('座位圖', () => {
     expect((await api('PUT', `/api/events/${ev.id}/seats`, { map: { ...map, show: { s: 2, h: 12 } }, was: map })).status).toBe(400);
   });
 
+  it('部署前就開著的頁面匯入（沒帶新欄位）：名單上有填座位號時不收，沒填過的照收', async () => {
+    const ev = await makeEvent(['1']);
+    const put = async () => {
+      const batch = (await api('POST', `/api/events/${ev.id}/imports`, { fileName: 'x.csv', rows: 1 })).json.batch as string;
+      return api('PUT', `/api/events/${ev.id}/imports/${batch}/rows`, { rows: [{ row_no: 1, name: '甲', category: 'employee', lottery_eligible: true, tags: [] }] });
+    };
+    expect((await put()).status).toBe(200);
+    await asAdmin((c) => c.query("update attendees set seat_no = '3' where event_id = $1", [ev.id]));
+    const r = await put();
+    expect(r.status).toBe(409);
+    expect(r.json.code).toBe('page_outdated');
+  });
+
   it('上線前匯入的名單（指紋沒有新欄位）照樣可以復原', async () => {
     const ev = await makeEvent(['1']);
     const [row] = (await asAdmin((c) => c.query(`select app.roster_hash(a) as h, md5(jsonb_build_array(a.employee_no, a.name, a.department, a.table_label, a.category, a.lottery_eligible, a.hire_date, a.diet, a.tags, a.note)::text) as old from attendees a where a.event_id = $1`, [ev.id]))).rows as { h: string; old: string }[];

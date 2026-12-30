@@ -19,7 +19,7 @@
 .seat-map .seat-drop { fill: var(--lit); pointer-events: none; }
 .seat-map .seat-drop[data-ring] { fill: none; stroke: var(--lit); stroke-width: 10; }
 @media (prefers-reduced-motion: no-preference) {
-  .seat-map .seat-pulse { animation: seat-pulse 1.6s ease-out infinite; }
+  .seat-map .seat-pulse { animation: seat-pulse 1.6s ease-out 3 both; }
   /* 大螢幕：閃三下就停，每秒不到兩下 */
   .seat-map .seat[data-lit] .seat-pulse { animation: seat-pulse .6s ease-out 3 both; }
   @keyframes seat-pulse { from { transform: scale(1); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }

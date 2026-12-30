@@ -80,8 +80,8 @@ export function seatSpots(map: SeatMap): SeatSpot[] {
 /** 全部歸位之後的樣子（自由微調時拿來比） */
 const neat = (map: SeatMap) => (map.plan ? settle(map, map.plan) : null);
 const near = (v: number, at: number, most: number) => Math.round(Math.min(at + most, Math.max(at - most, v)));
-/** 自由微調：最多離開原位這麼遠，再遠就會壓到旁邊那一桌 */
-const slack = (r: number) => Math.floor(r * 0.6);
+/** 自由微調：最多離開原位這麼遠；相鄰兩桌各往對方挪到底也不會疊到 */
+const slack = (r: number) => Math.floor(r * 0.4);
 
 /** 換成新的排法；自由微調過的，挪開的距離留著 */
 function next(map: SeatMap, plan: SeatPlan, tables = map.tables): Drawn | null {
@@ -109,10 +109,11 @@ function trim(plan: SeatPlan): SeatPlan {
   while (rows.length && !cells.slice(-rows[rows.length - 1]!).includes('t')) cells = cells.slice(0, cells.length - rows.pop()!);
   return { ...plan, rows, cells };
 }
-/** 桌子照順序一格一格放，跳過不放的格子；不夠就先加長最後一排，再往後開新的一排。fixed 是剛指定桌數的那一排，不加長 */
-function pour(count: number, rows: number[], cells: string, fixed = -1): Pick<SeatPlan, 'rows' | 'cells'> {
+/** 桌子照順序一格一格放，跳過不放的格子；不夠就先加長最後一排，再往後開新的一排。fixed 是剛指定桌數的那一排，不加長；keep 是中間留的空格不補 */
+function pour(count: number, rows: number[], cells: string, fixed = -1, keep = false): Pick<SeatPlan, 'rows' | 'cells'> {
   let left = count, out = '';
-  for (const c of cells) { if (c === 'x') out += 'x'; else if (left > 0) { out += 't'; left--; } else out += '.'; }
+  const end = keep ? cells.lastIndexOf('t') : -1;
+  for (const [i, c] of [...cells].entries()) { if (c === 'x') out += 'x'; else if (left > 0 && (c === 't' || i > end)) { out += 't'; left--; } else out += '.'; }
   const more = [...rows], wide = Math.max(3, ...rows);
   const last = more.length - 1;
   if (left > 0 && last >= 0 && last !== fixed) { const n = Math.min(left, wide - more[last]!); more[last]! += n; out += 't'.repeat(n); left -= n; }
@@ -125,12 +126,16 @@ export function autoSeats(names: readonly string[]): SeatMap {
   const list = names.slice(0, SEAT_TABLES_MAX);
   const heads = list.filter(isHead);
   // 沒有叫主桌的：第一桌當主桌
-  const front = heads.length ? heads : list.slice(0, 1);
+  return seatsWith(list, heads.length ? heads : list.slice(0, 1))
+    // 叫主桌、VIP 的多到前面排不下：前幾桌當主桌，其他照一般的排
+    ?? seatsWith(list, heads.slice(0, 5)) ?? seatsWith(list, heads.slice(0, 1))!;
+}
+function seatsWith(list: readonly string[], front: readonly string[]): SeatMap | null {
   const rest = list.filter((n) => !front.includes(n));
   const wide = Math.min(SEAT_COLS_MAX, Math.max(3, Math.ceil(Math.sqrt(list.length * 1.1))));
   const tables: SeatTable[] = [...front.map((n) => ({ n, x: 0, y: 0, head: true as const })), ...rest.map((n) => ({ n, x: 0, y: 0 }))];
   const rows = Array.from({ length: Math.ceil(rest.length / wide) }, (_, i) => Math.min(wide, rest.length - i * wide));
-  return settle({ h: 1000, r: 20, tables, marks: [{ k: 'stage', x: SEAT_W / 2, y: 0 }, { k: 'door', x: SEAT_W / 2, y: 999 }] }, { k: 'grid', a: 0, rows, cells: 't'.repeat(rest.length) })!;
+  return settle({ h: 1000, r: 20, tables, marks: [{ k: 'stage', x: SEAT_W / 2, y: 0 }, { k: 'door', x: SEAT_W / 2, y: 999 }] }, { k: 'grid', a: 0, rows, cells: 't'.repeat(rest.length) });
 }
 
 /** 換排法、走道，或開關自由微調；桌子的前後順序不變 */
@@ -164,9 +169,10 @@ export function setRow(map: SeatMap, row: number, n: number): SeatMap | null {
   const p = map.plan;
   if (!p || p.rows[row] === undefined || n < 1 || n > SEAT_COLS_MAX) return null;
   const from = sum(p.rows.slice(0, row)), had = p.rows[row]!;
-  const mine = p.cells.slice(from, from + had).padEnd(n, '.').slice(0, n);
+  // 前面幾排與刻意留的空格都不動：加寬的格子由後面的桌子依序遞補，縮短時多出來的接到最後面
+  const mine = p.cells.slice(from, from + had).padEnd(n, 't').slice(0, n);
   const rows = p.rows.map((v, i) => (i === row ? n : v));
-  const out = trim({ ...p, ...pour(seatsOf(map).length, rows, p.cells.slice(0, from) + mine + p.cells.slice(from + had), row) });
+  const out = trim({ ...p, ...pour(seatsOf(map).length, rows, p.cells.slice(0, from) + mine + p.cells.slice(from + had), row, true) });
   // 後面因為遞補空出來的收掉，最後一排才會置中；自己加寬的那一排不收
   const last = out.rows.length - 1;
   if (last > row) { const extra = /\.*$/.exec(out.cells)![0].length; out.rows[last]! -= extra; out.cells = out.cells.slice(0, out.cells.length - extra); }

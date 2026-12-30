@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { topName } from '@fafa/ui/stage-rules';
 import type { CheckinFeed, DrawView, QuizView, Scene, StageBoard, StageIntro as Intro, TeamView } from '@fafa/protocol';
 import { scenePhoto } from '@fafa/core/theme';
@@ -6,6 +7,7 @@ import type { EventLook } from './look';
 import { HOLD } from './Rescue';
 import type { SeatMap } from '@fafa/core/seats';
 import { StageSeats } from '@fafa/ui/stage-seats';
+import { WELCOME_IDLE } from '@fafa/core/seat-welcome';
 import { StagePicture, StageStandby, StageView, showsQr, StageWelcome, type StageViewName } from './Stage';
 import { askAsRoom, useSelfQr } from './self-qr';
 import { StageIntro } from '@fafa/ui/stage-intro';
@@ -42,6 +44,7 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
   const fontReady = useLiveFont(eventId, look.look, getToken);
   const welcome = view === 'welcome';
   const map = welcome ? seats : null;
+  const welcomed = useRef(WELCOME_IDLE);
   const show = look.look.scene && !flat ? toShow({ view: clip || map ? 'rest' : view, own: scene === 'hold' ? null : look.look, name: scene === 'hold' ? HOLD.title : look.name, brand: look.look.primary, font: look.look.font, fontReady, feed, recent: online && feed ? feed.recent : [], qr: welcome && showsQr(qr), draw: view === 'draw' ? draw : null, intro, photo: scenePhoto(look.look), display, reduced }) : null;
   return (
     <div className="stage-live" aria-hidden="true" data-testid={cue ? 'stage-cue' : 'stage-live'}>
@@ -49,7 +52,7 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
         {view === 'draw' && draw && <StageDraw key={draw.phase === 'ready' ? `ready:${draw.prize.id}` : draw.id} draw={draw} display={display} cheer={texts.cheer} plain={look.look.theme === 'blank'} {...(cue ? { pool: '⋯' } : {})} />}
         {view === 'quiz' && (team ? <StageTeam view={team} theme={look.look.theme} /> : quiz && <StageQuiz view={quiz} skew={skew} theme={look.look.theme} qr={qr} />)}
         {view === 'standby' && <StageStandby name={scene === 'hold' ? HOLD.title : look.name} logo={look.look.logo} state={scene === 'hold' ? 'hold' : 'before'} texts={texts} place={layout.standby} />}
-        {map && <StageSeats map={map} image={look.look.seatmap ?? null} feed={feed} online={online} skew={skew} qr={qr} title={texts.welcome} logo={look.look.logo} />}
+        {map && <StageSeats map={map} image={look.look.seatmap ?? null} feed={feed} online={online} skew={skew} qr={qr} title={texts.welcome} logo={look.look.logo} run={welcomed} />}
         {view === 'welcome' && !map && <StageWelcome qr={qr} feed={feed} online={online} title={texts.welcome} place={layout.welcome} logo={look.look.logo} />}
         {view === 'image' && image && <StagePicture src={image} />}
         {view === 'intro' && intro && <StageIntro key={intro.id} intro={intro} photo={intro.photo} place={layout.intro} logo={look.look.logo} />}

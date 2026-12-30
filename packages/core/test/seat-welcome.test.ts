@@ -59,6 +59,11 @@ describe('大螢幕歡迎排隊', () => {
     const late = stepWelcome(WELCOME_IDLE, [g(1, 0, HEAD)], { ...map, show: { s: 5, h: 60 } }, 30_000);
     expect(who(stepWelcome(late, [], { ...map, show: { s: 5, h: 60 } }, 80_000))).toEqual([1]);
   });
+  it('等超過五位時主桌先，同一輪的空位由其他人補滿', () => {
+    const r = stepWelcome(WELCOME_IDLE, [g(1, 0), g(2, 1), g(3, 2), g(4, 3), g(5, 4), g(6, 5, HEAD)], map, 10);
+    expect(who(r)).toEqual([6, 1, 2]);
+    expect(r.now!.until).toBe(10 + 12_000);
+  });
   it('AC-SEA-10 等超過 60 秒的不補播（斷線一陣子再連回來）', () => {
     expect(who(stepWelcome(WELCOME_IDLE, [g(1, 0), g(2, 50_000)], map, 61_000))).toEqual([2]);
   });
@@ -69,6 +74,7 @@ describe('大螢幕上怎麼稱呼', () => {
     expect(['off', 'nick', 'masked', 'full', 'x'].map((m) => welcomeName(m, '李小哲', '阿哲'))).toEqual(['', '阿哲', '李○哲', '李小哲', '']);
     expect(welcomeName('nick', '李小哲', null)).toBe('李○哲');
     expect(welcomeName('nick', '李小哲', '  ')).toBe('李○哲');
+    for (const nick of ['李小哲', '李 小哲', '業務部李小哲']) expect(welcomeName('nick', '李小哲', nick), '暱稱欄填本名照樣遮').toBe('李○哲');
   });
 });
 

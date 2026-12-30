@@ -110,7 +110,7 @@ export function CheckinPreview({ look, eventName, link, mode, names, counts, sea
   const recent = GUESTS.map(([n, nick]) => welcomeName(names, n, nick)).filter(Boolean);
   return (
     <div className="pv-pair" data-testid="checkin-preview">
-      <StageBox className="pv-stage" look={look} eventName={topName('welcome', eventName, look.texts, null, qr)(null)} bare={!!look.layout.welcome} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
+      <StageBox className="pv-stage" look={look} eventName={topName('welcome', eventName, look.texts, null, qr)(null)} bare={!!look.layout.welcome} tab="報到" view="welcome" seated={counts.total > 0 ? n / counts.total : 0} aside={qr} label={`大螢幕的歡迎牆：${qr ? '有報到用的 QR' : '沒有 QR'}，${names === 'off' ? '只顯示人數' : names === 'nick' ? '顯示暱稱，沒有的顯示遮起來的姓名' : names === 'masked' ? '顯示遮起來的姓名' : '顯示全名'}`}>
         <StageWelcome qr={{ url: qr ? link : null, checkin: closed ? 'closed' : 'open' }} feed={{ n, total: counts.total, recent }} online title={look.texts.welcome} place={look.layout.welcome} logo={look.logo} />
       </StageBox>
       <PhoneBox look={look} testid="checkin-phone" data={{ 'data-mode': mode }}

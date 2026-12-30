@@ -5,7 +5,7 @@
 .seat-print-list ul { list-style: none; margin: 0; padding: 0; columns: 3 220px; column-gap: 20px; }
 .seat-print-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; break-inside: avoid; padding: 5px 0; border-bottom: 1px solid #ccc; font-size: 15px; }
 .seat-print-list li > * { min-width: 0; overflow-wrap: anywhere; }
-.seat-print-list li > b { flex: 0 1 auto; max-width: 50%; text-align: right; }
+.seat-print-list li > b { flex: none; max-width: 50%; text-align: right; }
 .seat-print-list small { display: block; font-size: 11px; font-weight: 400; color: #444; }
 @media print {
   @page { size: A4; margin: 10mm; }

@@ -17,7 +17,7 @@ const ARROWS: [string, string, string][] = [['ArrowLeft', '←', '往左'], ['Ar
 const clamp = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
 
 /** 座位圖（AC-SEA-01、02、13～17）：填桌數自動排好；拖一桌是互換或插隊，放手就對齊，不會亂。墊著平面圖時才自己擺。 */
-export function SeatMapCard({ eventId, total, image, closed }: { eventId: string; /** 名單人數：變了就重讀桌次 */ total: number; /** 上傳的平面圖 */ image: string | null; closed: boolean }) {
+export function SeatMapCard({ eventId, total, turn, image, closed }: { eventId: string; /** 名單改過幾次：人數沒變、只換桌次也要重讀 */ turn: number; /** 名單人數：變了就重讀桌次 */ total: number; /** 上傳的平面圖 */ image: string | null; closed: boolean }) {
   const [data, setData] = useState<Seats | null>(null);
   const [map, setMap] = useState<SeatMap | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
     // 正在排的時候只更新名單上的桌次，不蓋掉還沒存的
     if (editing.current) setData((was) => (was ? { ...was, labels: d.labels } : d)); else take(d);
   }), [eventId, run, take]);
-  useEffect(() => { void load(); }, [load, total]);
+  useEffect(() => { void load(); }, [load, total, turn]);
   const off = closed || !!data?.locked;
   useUnsaved('座位圖', dirty && !off);
 
@@ -230,6 +230,8 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
             <View map={shown!} image={image} label={`會場座位圖，${map.tables.length} 桌`} picked={picked} bad={live ? [] : bad.flat()} drop={live?.drop ?? null}
               slots={off ? [] : spots.flatMap((s, c) => (at[c] === -1 ? [{ i: c, x: s.x, y: s.y, off: plan!.cells[c] === 'x' }] : []))} />
           </div>
+          {/* 用鍵盤移桌的人看不到圖：唸出現在在第幾排第幾格 */}
+          <p className="sr-only" role="status" data-testid="seat-said">{table && mine >= 0 && spots[mine] ? `${table.n}，${cellName(mine)}` : ''}</p>
           {plan && !off && (
             <div className="stack" role="group" aria-label="排法" data-testid="seat-plan">
               <div className="seat-choice"><span>排法</span>{(Object.keys(SEAT_LAYOUTS) as SeatLayout[]).map((k) => <button key={k} type="button" aria-pressed={plan.k === k} disabled={busy} onClick={() => plan.k !== k && apply(setLayout(map, { k }))} data-testid={`seat-layout-${k}`}>{SEAT_LAYOUTS[k]}</button>)}</div>
@@ -305,7 +307,7 @@ export function SeatMapCard({ eventId, total, image, closed }: { eventId: string
                 {(Object.keys(SEAT_MARKS) as SeatMarkKind[]).map((k) => <button key={k} type="button" disabled={busy || map.marks.length >= SEAT_MARKS_MAX} onClick={() => addMark(k)} data-testid={`seat-mark-${k}`}>＋ {SEAT_MARKS[k]}</button>)}
               </div>
               {!plan && <label>桌子大小<input type="range" min={20} max={80} value={Math.min(80, map.r)} disabled={busy} onChange={(e) => change({ ...map, r: Number(e.target.value) }, 'size')} data-testid="seat-size" /></label>}
-              {(image || map.bg) && <label className="check"><input type="checkbox" checked={!!map.bg && !!image} disabled={busy || !image} onChange={(e) => underlay(e.target.checked)} data-testid="seat-bg" />用會場平面圖墊在下面</label>}
+              {(image || map.bg) && <label className="check"><input type="checkbox" checked={!!map.bg} disabled={busy || (!image && !map.bg)} onChange={(e) => underlay(e.target.checked)} data-testid="seat-bg" />用會場平面圖墊在下面</label>}
               <label className="check"><input type="checkbox" checked={!!map.on} disabled={busy || (!map.on && gaps!.missing.length > 0)} onChange={(e) => { const { on: _, ...rest } = map; change(e.target.checked ? { ...rest, on: true } : rest); }} data-testid="seat-on" />排好了，給賓客看</label>
               <fieldset className="seat-picked stack" disabled={busy} data-testid="seat-show">
                 <legend>大螢幕歡迎 <Help label="大螢幕歡迎說明">勾了「給賓客看」之後，大螢幕的歡迎牆會換成整張座位圖：剛報到的人名字放大，那一桌亮起來。主桌排到下一位、停久一點。名字怎麼寫在「自助報到與歡迎牆」選；名單的「上大螢幕」填否的人不會播。</Help></legend>

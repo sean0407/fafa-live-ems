@@ -7,9 +7,12 @@ import { maskName } from './text.js';
  */
 export const WELCOME_NAMES = ['off', 'nick', 'masked', 'full'] as const;
 export type WelcomeNames = (typeof WELCOME_NAMES)[number];
+const bare = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+/** 暱稱欄填的就是本名（或包著本名）：不算暱稱，照樣遮 */
+const holdsName = (nick: string, name: string) => bare(name) !== '' && bare(nick).includes(bare(name));
 /** 大螢幕上怎麼稱呼：nick 是有暱稱用暱稱、沒有就遮名；不顯示是空字串。看不懂的設定當成不顯示 */
 export const welcomeName = (mode: string, name: string | null | undefined, nick?: string | null): string =>
-  !name ? '' : mode === 'full' ? name : mode === 'nick' ? nick?.trim() || maskName(name) : mode === 'masked' ? maskName(name) : '';
+  !name ? '' : mode === 'full' ? name : mode === 'nick' ? (nick?.trim() && !holdsName(nick, name) ? nick.trim() : maskName(name)) : mode === 'masked' ? maskName(name) : '';
 
 /** k 是報到紀錄的序號（認得出是不是同一次報到，不是參加者編號）；at 是報到的時間（毫秒，伺服器的時鐘） */
 export interface Guest { k: number; n: string; t: string | null; at: number }
@@ -46,8 +49,7 @@ export function stepWelcome(run: WelcomeRun, guests: readonly Guest[], map: Seat
   const line = waiting(guests, run.seen, now);
   // 主桌排到下一位；人多時主桌也一起播
   const heads = line.filter((g) => headOf(map, g));
-  const from = heads.length ? heads : line;
-  const next = from.slice(0, line.length > CROWD ? TOGETHER : 1);
+  const next = [...heads, ...line.filter((g) => !heads.includes(g))].slice(0, line.length > CROWD ? TOGETHER : 1);
   if (next.length === 0) return run.now ? { ...run, now: null } : run;
   const { s, h } = map.show ?? WELCOME_TIMES;
   // 播過的只記還會再出現在名單上的，整晚下來不會越記越多

@@ -275,8 +275,8 @@ const PEOPLE = [
   { id: 'p3', name: '林雅婷', table: '99', seat: null }, { id: 'p4', name: '林小明', table: null, seat: null },
 ].map((p) => ({ ...p, eventId: FAKE_EVENT, employeeNo: null, department: '業務部', diet: null, note: null, category: 'employee', source: 'import' }));
 /** 假的報到站伺服器；down 打開就像斷網 */
-async function station(page: Page, seats: SeatMap | null, width: number): Promise<{ down: boolean }> {
-  const net = { down: false };
+async function station(page: Page, seats: SeatMap | null, width: number): Promise<{ down: boolean; seats: SeatMap | null }> {
+  const net = { down: false, seats };
   const look = publicLook(buildLook(FAKE_EVENT, { primary: '#d9232e', theme: 'roundtable', trial: false }));
   const event = { id: FAKE_EVENT, code: 'ABCD2345', name: '2027 春酒晚會', status: 'open', opensAt: null };
   const here = new Map<string, string>();
@@ -286,12 +286,12 @@ async function station(page: Page, seats: SeatMap | null, width: number): Promis
     const at = new URL(route.request().url()).pathname.replace('/api/station', '');
     const body = (route.request().postDataJSON() ?? {}) as { attendee?: string; q?: string };
     if (at.endsWith('/login')) return route.fulfill({ json: { token: 'fake-token' } });
-    if (at === '/state') return route.fulfill({ json: { station: { id: 's1', name: 'iPad', label: '一樓入口' }, event, counts: { checkedIn: here.size, total: PEOPLE.length }, look, seats } });
+    if (at === '/state') return route.fulfill({ json: { station: { id: 's1', name: 'iPad', label: '一樓入口' }, event, counts: { checkedIn: here.size, total: PEOPLE.length }, look, seats: net.seats } });
     if (at === '/search') return route.fulfill({ json: { rows: PEOPLE.filter((p) => p.name.includes(body.q ?? '')).map((p) => ({ ...p, checkedInAt: here.get(p.id) ?? null })), more: false } });
     if (at === '/checkin') { const p = PEOPLE.find((x) => x.id === body.attendee)!, t = new Date().toISOString(); here.set(p.id, t); return route.fulfill({ json: { result: 'ok', attendee: p, at: t, station: '一樓入口' } }); }
-    if (at === '/pack') return route.fulfill({ json: { v: 1, at: new Date().toISOString(), event: { ...event, date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), rosterVersion: 1, codeFloor: 1 }, station: { id: 's1', label: '一樓入口' }, look, syncKey: 'a'.repeat(43), here: [], seats,
+    if (at === '/pack') return route.fulfill({ json: { v: 1, at: new Date().toISOString(), event: { ...event, date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), rosterVersion: 1, codeFloor: 1 }, station: { id: 's1', label: '一樓入口' }, look, syncKey: 'a'.repeat(43), here: [], seats: net.seats,
       roster: PEOPLE.map((p, i) => ({ i: p.id, s: i + 1, n: p.name, e: null, d: p.department, t: p.table, f: null, h: 'x'.repeat(22), ...(p.seat ? { q: p.seat } : {}) })) } });
-    return route.fulfill({ json: { here: [], status: 'open', opensAt: null } });
+    return route.fulfill({ json: { here: [], status: 'open', opensAt: null, rosterVersion: 1, codeFloor: 1, now: new Date().toISOString() } });
   });
   await page.goto(`${live.base}/live/station/abcd2345#k=fake-link-key-0123456789`);
   await page.getByLabel('PIN（6 位數字）').fill('123456');
@@ -340,6 +340,26 @@ test('AC-SEA-10 報到站下載過名單，斷網後報到一樣亮起那一桌�
   await shot(page, 'station-offline');
 });
 
+test('下載過名單之後主辦才排好座位圖：連線時自動換新，斷網重開看得到新的', async ({ page }) => {
+  const net = await station(page, null, 375);
+  await page.getByTestId('station-offline-toggle').click();
+  await page.getByTestId('station-download').click();
+  await page.getByTestId('station-download-confirm').click();
+  await expect(page.getByTestId('station-offline')).toHaveAttribute('data-ready', 'true');
+  net.seats = autoSeats(seatNames([], 50));
+  const again = page.waitForResponse('**/api/station/pack');
+  await page.reload();
+  const unlock = async () => { await page.getByLabel('PIN（6 位數字）').fill('123456'); await page.getByRole('button', { name: '解鎖' }).click(); };
+  await unlock();
+  await again;
+  await page.waitForTimeout(500);
+  net.down = true;
+  await page.reload();
+  await unlock();
+  await checkIn(page, '林志強');
+  await expect(page.getByTestId('result-map').locator('[data-mine] text')).toHaveText('37');
+});
+
 test('AC-SEA-12 報到站沒有座位圖：只顯示桌次', async ({ page }) => {
   await station(page, null, 375);
   await checkIn(page, '林志強');
@@ -358,6 +378,9 @@ for (const width of [320, 1024]) test(`列印入口座位圖 ${width}：整張�
   await expect(page.getByTestId('print-names')).toContainText('請洽報到台');
   await expect(page.getByTestId('print-names')).toContainText('事業群');
   await expectMobileLayoutOk(page);
+  // 桌號不能被長姓名擠成直排
+  const tall = await page.getByTestId('print-names').locator('li > b').evaluateAll((bs) => bs.filter((b) => { const s = b.querySelector('small'); return !b.textContent!.includes('請洽') && b.getBoundingClientRect().height - (s ? s.getBoundingClientRect().height : 0) > parseFloat(getComputedStyle(b).fontSize) * 2; }).map((b) => b.textContent));
+  expect(tall).toEqual([]);
   await shot(page, `print-${width}`);
   await page.getByLabel('名單印出部門（同名的人才分得出來）').uncheck();
   await expect(page.getByTestId('print-names')).not.toContainText('事業群');
@@ -418,11 +441,26 @@ test('AC-SEA-06、09、10 大螢幕：一位一位亮那一桌，主桌排到下
   await expect(wall).toHaveAttribute('data-guests', '0');
 });
 
+test('歡迎過的人不重播：切到別的畫面再切回來', async ({ page }) => {
+  const { fake, come } = await stage(page, { seats: { ...hall(20), show: { s: 3, h: 3 } } });
+  const wall = page.getByTestId('seat-wall');
+  come(['李○哲', '7']);
+  await expect(page.getByTestId('seat-guests')).toContainText('李○哲');
+  await expect(wall).toHaveAttribute('data-guests', '0', { timeout: 6_000 });
+  fake.say({ t: 'scene', s: 'standby' });
+  await expect(wall).toHaveCount(0);
+  fake.say({ t: 'scene', s: 'welcome' });
+  await expect(wall).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(wall).toHaveAttribute('data-guests', '0');
+});
+
 test('AC-SEA-07 一下子來很多人：一次三位，字不疊、不超出', async ({ page }) => {
   const { come } = await stage(page, { seats: hall(50) });
   come(['Alexandria Montgomery-Wellington', '國際業務一部貴賓'], ['歐陽志強', '12'], ['司徒美玲', null], ['王○明', '9'], ['林○強', '10'], ['陳○', '11']);
   await expect(page.getByTestId('seat-guests').locator('li')).toHaveCount(3);
   await expect(page.getByTestId('seat-guests')).toContainText('請洽報到台');
+  await page.waitForTimeout(500); // 等淡入結束
   await shot(page, 'stage-three', false);
   await inside(page);
 });

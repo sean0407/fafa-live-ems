@@ -1,4 +1,4 @@
-import { createElement, useEffect, useReducer, useRef, type ReactElement } from 'react';
+import { createElement, useEffect, useReducer, useRef, type MutableRefObject, type ReactElement } from 'react';
 import type { CheckinFeed } from '@fafa/protocol';
 import { SEAT_W, seatOf, type SeatMap } from '@fafa/core/seats';
 import { stepWelcome, WELCOME_IDLE, type Guest, type WelcomeRun } from '@fafa/core/seat-welcome';
@@ -13,8 +13,9 @@ const View = seatMapWith(createElement as unknown as (type: string, props: Recor
 const NOBODY: Guest[] = [];
 
 /** 現在歡迎誰。連不上時誰都不播（停在整張圖）；連回來也只播一分鐘內到的。 */
-export function useWelcomeRun(map: SeatMap | null, feed: CheckinFeed | null, on: boolean, skew: number): Guest[] {
-  const run = useRef<WelcomeRun>(WELCOME_IDLE);
+export function useWelcomeRun(map: SeatMap | null, feed: CheckinFeed | null, on: boolean, skew: number, kept?: MutableRefObject<WelcomeRun>): Guest[] {
+  const own = useRef<WelcomeRun>(WELCOME_IDLE);
+  const run = kept ?? own;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const guests = on && feed?.guests ? feed.guests : NOBODY;
   useEffect(() => {
@@ -37,10 +38,11 @@ const size = (name: string) => { const n = [...name].reduce((w, c) => w + (c.cha
 const tableText = (t: string) => (/桌$/.test(t.trim()) || !/^\d+$/.test(t.trim()) ? t.trim() : `第 ${t.trim()} 桌`);
 
 /** 有座位圖的歡迎牆：整張圖一直在，剛報到的人名字放大、那一桌亮起來（AC-SEA-06～10）。 */
-export function StageSeats({ map, image, feed, online, skew, qr, title = STAGE_TEXTS.welcome.was, logo }: {
+export function StageSeats({ map, image, feed, online, skew, qr, title = STAGE_TEXTS.welcome.was, logo, run }: {
   map: SeatMap; /** 上傳的平面圖 */ image: string | null; feed: CheckinFeed | null; online: boolean; skew: number; qr: WelcomeQr | null; title?: string | undefined; logo: string | null;
+  /** 歡迎過誰：放在外層，切到別的畫面再回來才不會重播 */ run?: MutableRefObject<WelcomeRun>;
 }) {
-  const guests = useWelcomeRun(map, feed, online, skew);
+  const guests = useWelcomeRun(map, feed, online, skew, run);
   const lit = guests.map((g) => seatOf(map, g.t)).filter((i) => i >= 0);
   const many = guests.length > 1;
   const code = showsQr(qr);

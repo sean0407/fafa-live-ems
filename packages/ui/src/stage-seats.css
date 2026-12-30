@@ -20,7 +20,7 @@
 .seat-guests[data-many] li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1cqw; }
 .seat-guests[data-many] .seat-guest { font-size: 3.6cqw; }
 .seat-guests[data-many] .seat-guest:is([data-size="l"], [data-size="xl"]) { font-size: 2.2cqw; }
-.seat-guests[data-many] .seat-guest-table { margin: 0; font-size: 2.4cqw; max-width: 15.5cqw; text-wrap: balance; }
+.seat-guests[data-many] .seat-guest-table { margin: 0; font-size: 2.4cqw; max-width: 17cqw; text-wrap: balance; }
 .seat-wall-foot { flex: none; display: flex; align-items: center; gap: 1.6cqw; }
 .seat-wall-qr { flex: none; text-align: center; font-size: 1.5cqw; font-weight: 800; }
 .seat-wall-code { display: block; width: 13cqw; height: 13cqw; box-sizing: border-box; background: #fff; padding: .7cqw; border-radius: .6cqw; margin: 0 auto .4cqw; }

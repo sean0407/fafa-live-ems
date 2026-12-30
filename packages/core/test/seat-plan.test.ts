@@ -135,6 +135,28 @@ describe('排桌不會亂', () => {
     expect(cellToward(m, 0, 1, 0)).toBe(2); expect(cellToward(m, 0, -1, 0)).toBe(-1);
     expect(cellToward(m, 0, 0, 1)).toBe(m.plan!.rows[0]); expect(cellToward(m, 0, 0, -1)).toBe(-1);
   });
+  it('改一排的桌數：別排刻意留的空格不動，前面幾排也不動', () => {
+    const base = make(26), w = base.plan!.rows[0]!, last = base.plan!.cells.length;
+    // 第一排拿掉一桌留空，再改第三排
+    const hole = fine(moveTo({ ...base }, seatCells(base)[1]!, last) ?? dropTable(base, seatCells(base)[1]!), '留空');
+    expect(hole.plan!.cells[1]).toBe('.');
+    for (const n of [w - 1, w - 2]) {
+      const m = fine(setRow(hole, 2, n), `第三排 ${n}`);
+      expect(m.plan!.cells.slice(0, w * 2)).toBe(hole.plan!.cells.slice(0, w * 2));
+      expect(names(m)).toEqual(names(hole));
+    }
+  });
+  it('每一桌都叫 VIP 也排得出來', () => {
+    for (const n of [70, 100, 200]) { const m = fine(autoSeats(Array.from({ length: n }, (_, i) => `VIP ${i + 1}`)), `${n} 桌`); expect(m.tables).toHaveLength(n); }
+  });
+  it('自由微調：相鄰兩桌各往對方挪到底也不疊', () => {
+    for (const n of [6, 26, 100, 200]) for (const k of KINDS) {
+      let m = setFree(setLayout(make(n), { k })!, true)!;
+      const at = seatCells(m), a = at[0]!, b = at[1]!;
+      for (const [t, dx] of [[a, 1], [b, -1]] as const) m = nudge(m, t, m.tables[t]!.x + dx * 500, m.tables[t]!.y) ?? m;
+      expect(seatOverlaps(m), `${n} ${k}`).toEqual([]);
+    }
+  });
   it('排法寫錯的不收', () => {
     const m = make(6), bad = (plan: unknown) => toSeatMap({ ...m, plan });
     for (const p of [null, 5, { ...m.plan, k: 'x' }, { ...m.plan, a: 3 }, { ...m.plan, rows: [99] }, { ...m.plan, cells: 't' }, { ...m.plan, cells: m.plan!.cells.replace('t', '.') }, { ...m.plan, cells: m.plan!.cells.replace('t', '王') }]) expect(bad(p), JSON.stringify(p)).toBeNull();

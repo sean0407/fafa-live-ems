@@ -407,7 +407,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
             )}
             <CheckinPanel key={`checkin-${purges}`} eventId={id} status={event.status} eventName={event.name} total={usage.total} closed={closed} look={data.look}
               onLookChanged={(look) => { lookEdits.current += 1; setData((d) => (d ? { ...d, look } : d)); }} onStatusChanged={reload} />
-            <SeatMapCard key={`seats-${purges}`} eventId={id} total={usage.total} image={data.look.seatmap} closed={closed} />
+            <SeatMapCard key={`seats-${purges}`} eventId={id} total={usage.total} turn={loads} image={data.look.seatmap} closed={closed} />
           </>}</div>
           <div hidden={livePart !== 'rehearsal'}>
             {has('rehearsal') && canRehearse && (

@@ -3496,6 +3496,8 @@ orgScoped.put('/events/:id/imports/:batch/rows', async (c) => {
     return err('匯入的資料格式不正確，請重新選擇檔案。', 400, 'import_bad_rows');
   }
   const clean: RosterRow[] = [];
+  // 部署前就開著的頁面不會帶座位號、暱稱、上大螢幕這三欄：名單上已經有填的話不收，免得整批清掉
+  const old = body.rows.some((r) => typeof r === 'object' && r !== null && !('stage_ok' in r));
   const problems: { rowNo: number; message: string }[] = [];
   const seen = new Set<number>();
   for (const raw of body.rows) {
@@ -3510,10 +3512,15 @@ orgScoped.put('/events/:id/imports/:batch/rows', async (c) => {
   try {
     const staged = await withTx(c.env, dbCtx(c), async (q) => {
       if (!(await draftBelongs(q, batch, id))) return null;
+      if (old) {
+        const [has] = await q<{ v: boolean }>('select exists(select 1 from attendees where event_id = $1 and (seat_no is not null or nickname is not null or not stage_ok)) as v', [id]);
+        if (has!.v) return 'old' as const;
+      }
       const [row] = await q<{ n: number }>('select app.import_add_rows($1, $2::jsonb) as n', [batch, JSON.stringify(clean)]);
       return row!.n;
     });
     if (staged === null) return err('這次匯入已經失效，請重新選擇檔案。', 404, 'import_not_found');
+    if (staged === 'old') return err('這一頁是舊版，匯入會清掉名單上的座位號與暱稱。請重新整理頁面再匯入。', 409, 'page_outdated');
     return c.json({ staged });
   } catch (e) {
     const known = dataError(e, '檔案裡有重複的資料列，請重新選擇檔案。');
