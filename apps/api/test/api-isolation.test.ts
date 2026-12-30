@@ -105,7 +105,7 @@ beforeAll(async () => {
   // 一張還沒付款的訂單（直接寫進資料庫：級距的開放狀態是平台共用的，不在這裡動）
   const orderId = (await asAdmin(async (c) => (await c.query(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, created_by)
     values ($1, $2, 't100', 100, 6800, 1, 6800, 0, 6800, $3) returning id`, [orgA.orgId, event.id, orgA.owner.id])).rows))[0].id as string;
-  a = { ...orgA, member, imageId, introId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
+  a = { ...orgA, member, imageId, fontHash, introId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
   b = await makeOrg('乙公司');
 }, 60_000);
 
