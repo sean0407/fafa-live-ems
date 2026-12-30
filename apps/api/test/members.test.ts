@@ -111,6 +111,9 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
     await one(a.ctx, "select app.set_question_image($1, $2, 'image/png', '\\x89504e470d0a1a0a00'::bytea)", [eventOfA, question]);
     const game = (await one<{ v: { game: string } }>({}, "select app.quiz_game_start($1, $2, $3, 0, gen_random_uuid(), 'solo', null, 5) as v", [eventOfA, a.owner.id, quiz])).v.game;
     await one({}, `select app.quiz_record($3, $1, 0, jsonb_build_array(jsonb_build_object('a', $2::uuid, 'c', 0, 't', 100, 'r', 100, 'o', 100, 'ok', true, 'p', 1000)))`, [game, guest, eventOfA]);
+    // 團康遊戲：打開、開一場（規則由 party.test.ts 測）
+    await one(a.ctx, 'select app.party_set($1, true)', [eventOfA]);
+    await one({}, "select app.party_start($1, $2, 'rps', 0, gen_random_uuid(), '{}'::jsonb)", [eventOfA, a.owner.id]);
     // 離線補傳：當過主控的控台、一筆補傳的紀錄、一筆對帳（內容由 control-sync.test.ts 測；這裡只要有甲公司的資料）
     await asAdmin(async (c) => {
       await c.query("insert into control_holders (event_id, org_id, device, epoch) values ($1, $2, 'c-' || repeat('a', 40), 0)", [eventOfA, a.orgId]);

@@ -933,7 +933,7 @@ export function Console({ eventId }: { eventId: string }) {
           <div className="air-back row" data-testid="air-back-note"><span>大螢幕現在放的是「{scene ? nameOf(scene, image) : '—'}」</span><button data-testid="air-back" disabled={!canPut} onClick={() => askScene(owner)}>換回{SCENE_LABELS[owner]}</button></div>
         )}
         {owner === 'draw' && playing && draw?.phase !== 'spinning' && needs.draw !== 'must' && (
-          <div className="air-back row" data-testid="air-quiz-note"><span>{SCENE_LABELS[playing]}還在進行</span><button data-testid="air-quiz-back" disabled={!canPut} onClick={() => askScene(playing)}>換回{SCENE_LABELS[playing]}</button></div>
+          <div className="air-back row" data-testid="air-quiz-note"><span>{SCENE_LABELS[playing]}還在進行</span><button data-testid="air-quiz-back" disabled={!canPut} onClick={() => askScene(playing)}>{playing === 'party' ? '換回遊戲' : '換回問答'}</button></div>
         )}
         <div className="air-slot" ref={setAirBox} />
         {!owner && <p className="muted air-idle">先在「預覽」準備好，再按預覽旁邊的大按鈕播出。</p>}

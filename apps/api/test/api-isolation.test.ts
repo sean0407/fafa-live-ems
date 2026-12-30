@@ -142,6 +142,7 @@ async function fingerprintOfA(): Promise<string> {
       await q('select * from questions where org_id = $1 order by id'),
       await q('select question_id, hash, updated_at from question_images where org_id = $1 order by question_id'),
       await q('select * from quiz_games where org_id = $1 order by id'),
+      await q('select * from party_games where org_id = $1 order by id'),
       await q('select * from quiz_answers where org_id = $1 order by game_id, idx, attendee_id'),
       await q('select * from orders where org_id = $1 order by id'),
       await q('select * from support_grants where org_id = $1 order by id'),
@@ -220,6 +221,9 @@ const PUBLIC: Record<string, string> = {
   'POST /api/live/:eventId/award/quiz': '控台的連線憑證，而且要是主控（別場活動的場次、舞台與別家公司的憑證都擋下，quiz-awards.test.ts）',
   'POST /api/live/:eventId/quiz/board': '控台的連線憑證（別家公司的憑證、沒有憑證都擋下，quiz.test.ts）',
   'POST /api/live/:eventId/quiz/start': '控台的連線憑證（quiz.test.ts）',
+  'POST /api/live/:eventId/party/board': '控台的連線憑證（別家公司的憑證、舞台、沒有憑證都擋下，party.test.ts）',
+  'POST /api/live/:eventId/party/start': '控台的連線憑證（開關、活動狀態、主控權都在資料庫確認，party.test.ts）',
+  'POST /api/live/:eventId/party/command': '控台的連線憑證（party.test.ts）',
   'POST /api/live/:eventId/quiz/command': '控台的連線憑證（主控權、活動狀態都在資料庫確認，quiz.test.ts）',
   'POST /api/live/:eventId/quiz/questions': '控台的連線憑證，而且要是主控（舞台與別家公司的憑證都擋下，quiz.test.ts）',
   'POST /api/live/:eventId/quiz/edit': '控台的連線憑證，而且要是主控（舞台與別家公司的憑證都擋下，quiz.test.ts）',
@@ -310,6 +314,7 @@ const payload = (key: string) => {
     return { form };
   }
   if (key === 'PUT /api/events/:id/music') return { body: { intro: a.introId, track: 'starlight' } };
+  if (key === 'PUT /api/events/:id/party') return { body: { on: true } };
   if (key === 'PUT /api/events/:id/seats') return { body: { map: { h: 600, r: 40, tables: [{ n: '1', x: 500, y: 200 }], marks: [] }, was: null } };
   if (key === 'PUT /api/events/:id/flow') return { body: { items: [{ id: 'welcome', k: 'welcome' }], was: null } };
   if (key === 'PUT /api/events/:id/intros/order') return { body: { ids: [a.introId] } };

@@ -67,6 +67,8 @@ async function fullEvent(name: string, date: string): Promise<{ id: string; atte
     ), qa as (
       insert into quiz_answers (game_id, org_id, event_id, idx, attendee_id, choice, time_ms, observed_ms, correct, points)
         select g.id, $1, $2, 0, $4, 1, 100, 100, true, 10 from g
+    ), pg as (
+      insert into party_games (org_id, event_id, kind, options, request_id, control_epoch, rounds, winners) values ($1, $2, 'rps', '{}', gen_random_uuid(), 0, jsonb_build_object('1', jsonb_build_object('kept', jsonb_build_array($4::uuid))), array[$4::uuid])
     ), ib as (
       insert into import_batches (org_id, event_id, created_by, expected_rows, status, before) values ($1, $2, $3, 1, 'applied', '{"names":["王小明"]}') returning id
     )
@@ -95,6 +97,7 @@ const LEFT: Record<string, string> = {
   checkin_events: 'select count(*)::int as n from checkin_events where event_id = $1',
   checkin_replays: 'select count(*)::int as n from checkin_replays where event_id = $1',
   quiz_answers: 'select count(*)::int as n from quiz_answers where event_id = $1',
+  party_games: 'select count(*)::int as n from party_games where event_id = $1',
   stations: 'select count(*)::int as n from stations where event_id = $1',
   import_batches: 'select count(*)::int as n from import_batches where event_id = $1',
   control_records: "select count(*)::int as n from control_records where event_id = $1 and data <> '{}'::jsonb",
