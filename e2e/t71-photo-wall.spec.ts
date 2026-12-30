@@ -194,7 +194,7 @@ function png(w: number, h: number): Buffer {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * (w * 3 + 1) + 1 + x * 3; raw[i] = (x * 255) / w; raw[i + 1] = (y * 255) / h; raw[i + 2] = 140; }
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', deflateSync(raw)), part('IEND', Buffer.alloc(0))]);
 }
-async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; on?: boolean; review?: boolean; party?: object }, width: number) {
+async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; on?: boolean; review?: boolean; party?: object; prizes?: object[] }, width: number) {
   const room: { ws: WebSocketRoute | null } = { ws: null };
   const wall = { per: 3, used: 0, blocked: false, open: o.on ?? true, photos: [] as { id: string; hash: string; wait: boolean }[] };
   const sent: string[] = [], fail: { next: { status: number; error: string } | null } = { next: null };
@@ -207,8 +207,8 @@ async function attend(page: Page, o: { theme?: string; checkedIn?: boolean; on?:
   await page.route('**/api/a/abcd2345/session', (route) => route.fulfill({ json: {
     token: `${b64({ a: 'a1', x: Math.floor(Date.now() / 1000) + 600 })}.sig`, eventId: '00000000-0000-4000-8000-000000000001', shard: 0, eventName: '2027 春酒晚會', you: { name: '林志強', table: '第 3 桌' }, seats: null,
     look: { theme: o.theme ?? 'roundtable', primary: '#d9232e', onPrimary: '#ffffff', trial: false, rehearsal: false, logo: null, bg: null, bgSmall: null, seatmap: null },
-    checkedIn: o.checkedIn ?? true, selfCheckin: 'static', checkin: 'open', prizes: [] } }));
-  await page.route('**/api/a/prizes', (route) => route.fulfill({ json: { prizes: [] } }));
+    checkedIn: o.checkedIn ?? true, selfCheckin: 'static', checkin: 'open', prizes: o.prizes ?? [] } }));
+  await page.route('**/api/a/prizes', (route) => route.fulfill({ json: { prizes: o.prizes ?? [] } }));
   await page.route(/\/api\/look\/.*photo-/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: fakePhoto(new URL(route.request().url()).pathname) }));
   await page.route(/\/api\/a\/photos(\/drop)?$/, (route) => {
     const r = route.request();
@@ -293,4 +293,18 @@ test('AC-GAM-15 手機：還沒報到不能傳', async ({ page }) => {
   await attend(page, { checkedIn: false }, 375);
   await page.waitForTimeout(400);
   await expect(page.getByTestId('photo-card')).toHaveCount(0);
+});
+
+for (const width of [320, 375]) test(`審查回歸：手機 ${width} 還沒領的獎排在傳照片前面，領完就讓到後面`, async ({ page, context }) => {
+  const prize = { id: 'w1', prize: '全員猜拳大會冠軍獎', kind: 'assigned', state: 'won', claimedAt: null, code: 'ABCD-EFGH' };
+  const order = async (p: Page) => (await p.getByTestId('attendee-prize').boundingBox())!.y - (await p.getByTestId('photo-choose').boundingBox())!.y;
+  await attend(page, { prizes: [prize] }, width);
+  await expect(page.getByTestId('photo-choose')).toBeVisible();
+  expect(await order(page)).toBeLessThan(0);
+  await expect(page.getByText('恭喜中獎')).toBeInViewport();
+  await shot(page, `phone-prize-${width}`);
+  const later = await context.newPage();
+  await attend(later, { prizes: [{ ...prize, state: 'claimed', claimedAt: '2027-01-20T12:00:00Z', code: null }] }, width);
+  await expect(later.getByTestId('photo-choose')).toBeVisible();
+  expect(await order(later)).toBeGreaterThan(0);
 });

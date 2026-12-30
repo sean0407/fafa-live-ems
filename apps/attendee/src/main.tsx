@@ -476,6 +476,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
   const pendingId = useRef<string | null>(null);
   // 我得的獎：換身分的回應會帶；房間通知有變時再單獨重讀。比較晚送出的請求才算數，晚回來的舊回應不能蓋掉新的
   const [prizes, setPrizes] = useState<Prize[]>([]);
+  const toClaim = prizes.some((p) => p.state === 'won');
   /** 主辦自訂的領獎說明；null 是沒寫 */
   const [claim, setClaim] = useState<string | null>(null);
   const tokenRef = useRef('');
@@ -699,8 +700,10 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
         party.kind === 'song' ? <SongCard key={`party-${who}`} view={party} checked={checkedIn} offset={clock.offset} online={status === 'online'} send={sendRef.current} onPad={setPad} /> : party.kind === 'bingo' ? <BingoCard view={party} checked={checkedIn} /> : party.kind === 'shake' ? <ShakeCard key={`party-${who}`} view={party} checked={checkedIn} table={session.you.table} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} onPad={setPad} />
           : <PartyCard key={`party-${who}`} view={party} checked={checkedIn} ack={ack} restored={picked} offset={clock.offset} online={status === 'online'} send={sendRef.current} newId={newId} onPad={setPad} />
       )}
+      {/* 還沒領的獎排在傳照片前面：兌獎碼一打開就要看得到；領完就讓到後面 */}
+      {!pad && toClaim && <Prizes key="to-claim" list={prizes} claim={claim} compact={false} />}
       {!pad && checkedIn && !offline && photoPer !== null && <PhotoCard key={`photo-${who}`} eventId={session.eventId} per={photoPer} online={status === 'online'} token={session.token} renew={() => refresh.current()} />}
-      {!pad && <Prizes list={prizes} claim={claim} compact={false} />}
+      {!pad && !toClaim && <Prizes list={prizes} claim={claim} compact={false} />}
       {prizeNote && !pad && (
         <p class="card muted" role="status" data-testid="prize-stale">
           暫時讀不到最新的領獎狀態，會自動再試。 <button type="button" onClick={() => void reloadPrizes.current().catch(() => undefined)}>重新讀取</button>
