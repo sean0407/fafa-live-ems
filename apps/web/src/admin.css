@@ -338,3 +338,4 @@ button.google svg { flex: none; }
 .font-option:has(:checked) { outline: 2px solid var(--primary); outline-offset: -1px; }
 .font-sample { grid-column: 1 / -1; font-size: 24px; font-weight: 900; line-height: 1.2; white-space: nowrap; }
 .company-font { margin-top: 12px; }
+.font-name { min-width: 0; overflow-wrap: anywhere; }

@@ -19,6 +19,7 @@ import { fetchRoomToken } from './token';
 import { loadPair, NeedPairingError, pairedToken, StagePairing } from './pairing';
 import { flatLook, titleSize, type PublicLook } from '@fafa/core/color';
 import { lookStyle, themeAttrs, useEventLook } from './look';
+import { dropOwnFont } from '@fafa/ui/company-font';
 import { useLiveFont } from './own-font';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
 import { Qr } from './Qr';
@@ -70,6 +71,8 @@ const LOCAL_SILENT_MS = 30_000;
 export function Stage({ eventId }: { eventId: string }) {
   // 要不要顯示配對畫面：none 是這台還沒配對，revoked 是配對被解除（停止顯示）
   const [pairing, setPairing] = useState<'none' | 'revoked' | null>(null);
+  // 配對被解除：公司字型不留在這台電腦
+  useEffect(() => { if (pairing === 'revoked') void dropOwnFont(eventId); }, [pairing, eventId]);
   const [session, setSession] = useState(0);
   const onPaired = useRef(() => { setPairing(null); setSession((n) => n + 1); });
   const [scene, setScene] = useState<Scene>('standby');
