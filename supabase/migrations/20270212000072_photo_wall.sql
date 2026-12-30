@@ -9,7 +9,7 @@
 --   drop trigger event_photos_purged on public.events; drop table public.wall_photos, public.photo_walls;
 --   delete from public.data_registry where table_name in ('photo_walls', 'wall_photos');
 --   drop function app.drop_purged_photos(), app.photo_mine(uuid, uuid, integer), app.photo_add(uuid, uuid, integer, bytea, text), app.photo_drop(uuid, uuid, integer, uuid),
---     app.photo_wall(uuid), app.live_photos(uuid, uuid), app.photo_set(uuid, uuid, integer, jsonb), app.photo_act(uuid, uuid, text, uuid), app.photo_image(uuid, uuid, text);
+--     app.photo_wall(uuid), app.live_photos(uuid, uuid), app.photo_set(uuid, uuid, integer, jsonb), app.photo_act(uuid, uuid, text, uuid[]), app.photo_image(uuid, uuid, text);
 
 do $$ begin perform set_config('lock_timeout', '15s', true); end $$;
 
@@ -82,15 +82,17 @@ declare
   w public.photo_walls;
   v_status text;
 begin
-  select e.org_id, e.status into v_org, v_status from public.attendees a join public.events e on e.id = a.event_id
-    where a.id = p_attendee and a.event_id = p_event and a.code_version = p_version;
-  if v_org is null then return null; end if;
+  -- 上鎖的先後和 photo_set、photo_act 一樣（活動、照片牆），不會互相卡住；鎖著的時候活動不會結束、個人碼不會換
+  select e.org_id, e.status into v_org, v_status from public.events e where e.id = p_event for share;
+  perform 1 from public.attendees a where a.id = p_attendee and a.event_id = p_event and a.code_version = p_version for share;
+  if not found then return null; end if;
   -- 同一場排隊：張數上限不會因為同時上傳而超過
   select * into w from public.photo_walls x where x.event_id = p_event for update;
   if not found or not w.open or not app.party_is_on(p_event) or v_status not in ('checkin_open', 'live') then raise exception 'fafa:photo_closed'; end if;
   if p_attendee = any(w.blocked) then raise exception 'fafa:photo_blocked'; end if;
   if not exists (select 1 from app.event_checkins(p_event) c where c.attendee_id = p_attendee) then raise exception 'fafa:photo_checkin'; end if;
   -- 同一張再送一次（沒收到回應）：算成功，不會變成兩張
+  if exists (select 1 from public.wall_photos p where p.event_id = p_event and p.attendee_id = p_attendee and p.hash = p_hash and p.status = 'off') then raise exception 'fafa:photo_removed'; end if;
   if not exists (select 1 from public.wall_photos p where p.event_id = p_event and p.attendee_id = p_attendee and p.hash = p_hash) then
     if (select count(*) from public.wall_photos p where p.event_id = p_event and p.attendee_id = p_attendee) >= w.per then raise exception 'fafa:photo_limit'; end if;
     if (select count(*) from public.wall_photos p where p.event_id = p_event and p.status <> 'off') >= 500 then raise exception 'fafa:photo_full'; end if;
@@ -103,7 +105,9 @@ end $$;
 create function app.photo_drop(p_event uuid, p_attendee uuid, p_version integer, p_photo uuid) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if app.photo_mine(p_event, p_attendee, p_version) is null then return null; end if;
+  perform 1 from public.events e where e.id = p_event for share;
+  perform 1 from public.attendees a where a.id = p_attendee and a.event_id = p_event and a.code_version = p_version for share;
+  if not found then return null; end if;
   -- 主辦拿掉的那一筆留著：不能刪掉再傳一次
   delete from public.wall_photos p where p.id = p_photo and p.event_id = p_event and p.attendee_id = p_attendee and p.status <> 'off';
   return app.photo_mine(p_event, p_attendee, p_version);
@@ -125,7 +129,7 @@ language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   perform app.live_org(p_event, p_user);
   return (select jsonb_build_object('epoch', e.control_epoch, 'status', e.status, 'on', app.party_is_on(e.id),
-    'shape', coalesce(w.shape, 'heart'), 'words', coalesce(w.words, ''), 'per', coalesce(w.per, 5), 'review', coalesce(w.review, false), 'open', coalesce(w.open, false),
+    'shape', coalesce(w.shape, 'heart'), 'words', coalesce(w.words, ''), 'per', coalesce(w.per, 5), 'review', coalesce(w.review, false), 'open', coalesce(w.open and app.party_is_on(e.id) and e.status in ('checkin_open', 'live'), false),
     'photos', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'hash', p.hash, 'wait', p.status = 'wait', 'who', p.attendee_id, 'name', a.name, 'table', a.table_label)
         order by (p.status = 'wait') desc, p.seq desc)
       from public.wall_photos p join public.attendees a on a.id = p.attendee_id where p.event_id = e.id and p.status <> 'off'), '[]'::jsonb),
@@ -161,16 +165,18 @@ begin
 end $$;
 
 -- 拿掉、通過、停止某個人上傳：這場活動的任何一台控台都可以（要拿掉的照片等不了換主控）
-create function app.photo_act(p_event uuid, p_user uuid, p_act text, p_id uuid) returns void
+create function app.photo_act(p_event uuid, p_user uuid, p_act text, p_ids uuid[]) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_org uuid := app.live_org(p_event, p_user);
+  p_id uuid := case when cardinality(p_ids) = 1 then p_ids[1] end;
 begin
+  perform 1 from public.events e where e.id = p_event for share;
   perform 1 from public.photo_walls where event_id = p_event for update;
   if not found then raise exception 'fafa:photo_gone'; end if;
   if p_act = 'ok' then
-    -- 沒指定哪一張：等著看的全部通過
-    update public.wall_photos set status = 'on' where event_id = p_event and status = 'wait' and (p_id is null or id = p_id);
+    -- 只通過操作的人看到的那幾張：剛傳進來、他還沒看過的不算
+    update public.wall_photos set status = 'on' where event_id = p_event and status = 'wait' and id = any(p_ids);
   elsif p_act = 'off' and p_id is not null then
     update public.wall_photos set status = 'off', bytes = null where event_id = p_event and id = p_id and status <> 'off';
   elsif p_act = 'block' and p_id is not null then
@@ -193,6 +199,6 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 
 revoke all on function app.drop_purged_photos(), app.photo_mine(uuid, uuid, integer), app.photo_add(uuid, uuid, integer, bytea, text), app.photo_drop(uuid, uuid, integer, uuid),
-  app.photo_wall(uuid), app.live_photos(uuid, uuid), app.photo_set(uuid, uuid, integer, jsonb), app.photo_act(uuid, uuid, text, uuid), app.photo_image(uuid, uuid, text) from public, anon, authenticated;
+  app.photo_wall(uuid), app.live_photos(uuid, uuid), app.photo_set(uuid, uuid, integer, jsonb), app.photo_act(uuid, uuid, text, uuid[]), app.photo_image(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function app.photo_mine(uuid, uuid, integer), app.photo_add(uuid, uuid, integer, bytea, text), app.photo_drop(uuid, uuid, integer, uuid),
-  app.photo_wall(uuid), app.live_photos(uuid, uuid), app.photo_set(uuid, uuid, integer, jsonb), app.photo_act(uuid, uuid, text, uuid), app.photo_image(uuid, uuid, text) to fafa_app;
+  app.photo_wall(uuid), app.live_photos(uuid, uuid), app.photo_set(uuid, uuid, integer, jsonb), app.photo_act(uuid, uuid, text, uuid[]), app.photo_image(uuid, uuid, text) to fafa_app;

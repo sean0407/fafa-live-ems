@@ -1,5 +1,5 @@
 import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, imageSize, INTRO_PHOTO_MAX_BYTES, PRIZE_IMAGE_MAX_BYTES } from '@fafa/core';
-import { PHOTO_LIMITS } from '@fafa/core/photo-wall';
+import { cleanJpeg, PHOTO_LIMITS } from '@fafa/core/photo-wall';
 
 // 上傳前在瀏覽器把圖片縮小、重新存檔：檔案變小，也順便去掉照片裡夾帶的拍攝地點等資訊。
 
@@ -73,7 +73,10 @@ export async function makeBackground(file: File): Promise<{ bg: Blob; small: Blo
 /** 來賓傳到照片牆的照片：最長邊 640、80 KB 以內。 */
 export async function makeWallPhoto(file: File): Promise<Blob> {
   const source = await load(file, PHONE_PIXELS);
-  try { return await jpegUnder(source, PHOTO_LIMITS.side, PHOTO_LIMITS.bytes - 2 * 1024); } finally { source.close(); }
+  try {
+    const blob = await jpegUnder(source, PHOTO_LIMITS.side, PHOTO_LIMITS.bytes - 2 * 1024);
+    return new Blob([cleanJpeg(new Uint8Array(await blob.arrayBuffer())) as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
+  } finally { source.close(); }
 }
 
 /** 全螢幕圖片、空白主題各畫面的背景：和背景圖的大圖一樣（最長邊 3840、存成 JPEG，壓到上限以內；透明的地方是白底）。 */

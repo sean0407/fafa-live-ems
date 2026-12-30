@@ -24,7 +24,17 @@ export function usePhotoDesk(eventId: string, online: boolean, wall: PhotoWall |
     const n = ++turn.current;
     try { const b = await livePost<Board>(eventId, 'photos/board', {}, getToken()); if (alive.current && n === turn.current) setBoard(b); } catch (e) { if (alive.current && n === turn.current) setError((e as Error).message); }
   }, [eventId, getToken]);
-  const mark = wall ? `${wall.wait}:${wall.open}:${wall.shape}:${wall.words}:${wall.list.length}:${wall.list.at(-1)?.[0] ?? ''}` : '';
+  // 主控換手、開放報到、別台恢復了某個人：牆本身沒變，定時重讀才會知道
+  useEffect(() => { if (!online || !active) return; const t = setInterval(() => void load(), 15_000); return () => clearInterval(t); }, [online, active, load]);
+  // 大螢幕上的和資料庫對不上（通知沒送到）：等一下還是一樣就請房間重讀，拿掉的照片不能留著
+  useEffect(() => {
+    if (!online || !active || !board) return;
+    const on = board.photos.filter((p) => !p.wait), has = new Set(wall?.list.map(([id]) => id));
+    if (on.length === has.size && on.every((p) => has.has(p.id)) && board.open === !!wall?.open) return;
+    const t = setTimeout(() => void livePost(eventId, 'photos/board', { again: true }, getToken()).catch(() => undefined), 5_000);
+    return () => clearTimeout(t);
+  }, [online, active, board, wall, eventId, getToken]);
+  const mark = wall ? `${wall.per}:${wall.review}:${wall.wait}:${wall.open}:${wall.shape}:${wall.words}:${wall.list.length}:${wall.list.at(-1)?.[0] ?? ''}` : '';
   useEffect(() => { if (online && active) void load(); }, [online, active, load, mark]);
   /** 回傳有沒有成功 */
   const send = async (path: string, body: Record<string, unknown>): Promise<boolean> => {
@@ -46,11 +56,11 @@ export function PhotoList({ eventId, desk, online }: { eventId: string; desk: Ph
   if (!board || (board.photos.length === 0 && board.blocked.length === 0)) return null;
   const wait = board.photos.filter((p) => p.wait), row = board.photos.find((p) => p.id === picked) ?? null, off = !online || busy;
   const who = (p: { name: string; table: string | null }) => `${p.table ? `${tableText(p.table)} ` : ''}${p.name}`;
-  const act = (a: string, id: string | null) => { setPicked(null); void send('act', { act: a, id }); };
+  const act = (a: string, ...ids: string[]) => { setPicked(null); void send('act', { act: a, ids }); };
   return (
     <section className="stack photo-list" aria-label="照片">
       <div className="row"><strong>{board.photos.length} 張照片</strong>
-        {wait.length > 0 && <><span className="tag" data-testid="photo-wait">等你看 {wait.length} 張</span><button type="button" disabled={off} onClick={() => act('ok', null)} data-testid="photo-ok-all">全部放上牆</button></>}
+        {wait.length > 0 && <><span className="tag" data-testid="photo-wait">等你看 {wait.length} 張</span><button type="button" disabled={off} onClick={() => act('ok', ...wait.map((p) => p.id))} data-testid="photo-ok-all">全部放上牆</button></>}
       </div>
       {row && (
         <div className="photo-pick" data-testid="photo-pick">

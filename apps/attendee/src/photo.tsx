@@ -7,9 +7,10 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
 
 /**
  * 傳照片到大螢幕（AC-GAM-15）：選好先看一眼再送。照片在手機裡縮小、重存，拍攝地點等資訊不會送出去。
- * open：主持人現在有沒有在收。沒在收但傳過照片的人，還是可以刪自己的。
+ * per：現在每人可以傳幾張，0 是沒在收。沒在收但傳過照片的人，還是可以刪自己的。
  */
-export function PhotoCard({ eventId, open, online, token, renew }: { eventId: string; open: boolean; online: boolean; token: string; /** 憑證過期：重新換一張 */ renew: () => Promise<{ token: string }> }) {
+export function PhotoCard({ eventId, per, online, token, renew }: { eventId: string; per: number; online: boolean; token: string; /** 憑證過期：重新換一張 */ renew: () => Promise<{ token: string }> }) {
+  const open = per > 0;
   const [mine, setMine] = useState<Mine | null>(null);
   const [pick, setPick] = useState<{ blob: Blob; url: string } | null>(null);
   const [busy, setBusy] = useState('');
@@ -32,7 +33,10 @@ export function PhotoCard({ eventId, open, online, token, renew }: { eventId: st
     return json;
   };
   const load = () => void call('POST', '').then(setMine, () => undefined);
-  useEffect(() => { if (online) load(); }, [online, open]);
+  useEffect(() => { if (online) load(); }, [online, per]);
+  // 有照片在等主辦看：看著這一頁的時候偶爾問一次
+  const waiting = !!mine?.photos.some((p) => p.wait) || !!mine?.blocked;
+  useEffect(() => { if (!online || !waiting) return; const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000); return () => clearInterval(t); }, [online, waiting]);
   // 看回這一頁時更新：照片可能剛通過或被拿掉
   useEffect(() => { const on = () => { if (document.visibilityState === 'visible') load(); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); }, []);
   useEffect(() => () => { if (pick) URL.revokeObjectURL(pick.url); }, [pick]);
@@ -69,7 +73,7 @@ export function PhotoCard({ eventId, open, online, token, renew }: { eventId: st
           <p style="margin:0">照片會出現在大螢幕，全場都看得到。</p>
           <input ref={file} class="sr" type="file" accept={ACCEPT} tabIndex={-1} aria-hidden="true" onChange={(e) => void choose(e.currentTarget.files?.[0])} data-testid="photo-file" />
           <button class="primary" style="min-height:56px" disabled={off || left === 0} onClick={() => file.current?.click()} data-testid="photo-choose">{busy || (left === 0 ? '張數用完了' : '拍照或選照片')}</button>
-          {left !== null && <p class="muted" style="margin:0" data-testid="photo-left">{left === 0 ? `每人最多 ${mine!.per} 張。想換一張，先刪掉自己傳過的。` : `還可以傳 ${left} 張`}</p>}
+          {left !== null && <p class="muted" style="margin:0" data-testid="photo-left">{left === 0 ? `每人最多 ${mine!.per} 張。${mine!.photos.length ? '想換一張，先刪掉自己傳過的。' : '謝謝你的照片。'}` : `還可以傳 ${left} 張`}</p>}
         </>
       ))}
       {!online && <p class="muted" role="status" style="margin:0">連線中斷，恢復後就能傳。</p>}

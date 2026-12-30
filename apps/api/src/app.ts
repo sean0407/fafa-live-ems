@@ -319,7 +319,13 @@ async function photoCall(c: Context<{ Bindings: Env; Variables: Vars }>, token: 
   return noStore(c.json(v));
 }
 function photosChanged(c: Context<{ Bindings: Env; Variables: Vars }>, eventId: string): void {
-  later(c, roomCall(c, eventId, (room) => room.photosChanged(eventId) as Promise<void>));
+  // 拿掉的照片不能留在大螢幕：房間沒回應就再試（還是沒有的話，開著的控台會發現對不上再通知一次）
+  later(c, (async () => {
+    for (let i = 0; ; i++) {
+      try { await roomCall(c, eventId, (room) => room.photosChanged(eventId) as Promise<void>, 10_000); return; } catch (e) { if (i >= 2) throw e; }
+      await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    }
+  })());
 }
 /** 我傳過的照片、還能傳幾張 */
 app.post('/api/a/photos', async (c) => {
@@ -342,7 +348,9 @@ app.post('/api/a/photos/drop', async (c) => {
   if (!token) return NO_TOKEN();
   const body = await jsonBody(c, 1024);
   if (typeof body.id !== 'string' || !UUID.test(body.id)) return err(RULE_ERRORS.photo_gone![0], 404, 'photo_gone');
-  return photoCall(c, token, 'select app.photo_drop($1, $2, $3, $4) as v', [body.id], true);
+  const res = await photoCall(c, token, 'select app.photo_drop($1, $2, $3, $4) as v', [body.id], true);
+  assetCache.purge(`${token.e}/photo-${body.id}`);
+  return res;
 });
 
 // ---------------------------------------------------------------- 自助報到（AC-CHK-04）
@@ -1284,7 +1292,10 @@ app.post('/api/live/:eventId/party/command', async (c) => {
 app.post('/api/live/:eventId/photos/board', async (c) => {
   const user = await consoleUser(c);
   if (user instanceof Response) return user;
+  // again：控台發現大螢幕上的和資料庫對不上，請房間重讀一次
+  const { again } = await jsonBody(c, 1024);
   const v = await liveCall<Record<string, unknown>>(c, 'select app.live_photos($1, $2) as v', [c.req.param('eventId'), user]);
+  if (again === true && !(v instanceof Response)) photosChanged(c, c.req.param('eventId'));
   return v instanceof Response ? v : noStore(c.json(v));
 });
 /** 圖案、每人幾張、先看過再上牆、收不收：只有主控 */
@@ -1305,10 +1316,10 @@ app.post('/api/live/:eventId/photos/set', async (c) => {
 app.post('/api/live/:eventId/photos/act', async (c) => {
   const user = await consoleUser(c);
   if (user instanceof Response) return user;
-  const body = await jsonBody(c, 1024);
-  if (!['ok', 'off', 'block', 'unblock'].includes(body.act as string) || !(body.id === null || (typeof body.id === 'string' && UUID.test(body.id)))) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const body = await jsonBody(c, 32 * 1024);
+  if (!['ok', 'off', 'block', 'unblock'].includes(body.act as string) || !Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > PHOTO_LIMITS.total || !body.ids.every((x) => typeof x === 'string' && UUID.test(x))) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const eventId = c.req.param('eventId');
-  const v = await liveCall<unknown>(c, 'select app.photo_act($1, $2, $3, $4) as v', [eventId, user, body.act, body.id]);
+  const v = await liveCall<unknown>(c, 'select app.photo_act($1, $2, $3, $4::uuid[]) as v', [eventId, user, body.act, body.ids]);
   if (v instanceof Response) return v;
   // 拿掉的照片，這裡留著的那一份也不要了
   assetCache.purge(`${eventId}/photo-`);

@@ -169,7 +169,7 @@ export class RoomShard extends DurableObject<Env> {
       this.rememberQuiz();
       if (first) this.connectionsChanged(eventId, shard);
       const view = (snap.view as QuizView | null | undefined) ?? null;
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.party ? { party: this.partyFor(snap.party, token.a) } : {}), ...(snap.offline ? { offline: {} } : {}), ...(snap.open ? { open: true } : {}), ...(snap.photo ? { photo: true } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: snap.seq, scene: snap.scene, quiz: view, ...(snap.party ? { party: this.partyFor(snap.party, token.a) } : {}), ...(snap.offline ? { offline: {} } : {}), ...(snap.open ? { open: true } : {}), ...(snap.photo !== undefined ? { photo: snap.photo } : {}) });
       // 重新連上（重新整理、鎖屏回來、換手機）：補上自己在這一題選了什麼，與最後一題的結果和分數
       if (first && view) await this.catchUp(ws, eventId, shard, token.a, view)
         .catch((e: unknown) => console.error(JSON.stringify({ at: 'quiz_catch_up_failed', message: String((e as Error)?.message ?? e).slice(0, 200) })));
@@ -399,9 +399,12 @@ export class RoomShard extends DurableObject<Env> {
   async deliver(eventId: string, shard: number, message: ServerMessage, snap: RoomSnapshot): Promise<number> {
     const round = snap.quiz?.round ?? -1;
     // 開放報到的通知晚到（後面的切場景先到了）也要轉發：手機只會從「還沒開放」換成「開放」，重複沒有關係
-    if (!this.coreFor(eventId, shard).apply(snap) && message.t !== 'checkin.open') return this.waiting(round);
+    const core = this.coreFor(eventId, shard), photo = core.latestSnap()?.photo;
+    if (!core.apply(snap) && message.t !== 'checkin.open') return this.waiting(round);
     this.rememberQuiz();
     const data = JSON.stringify(message);
+    // 照片開關的通知比後面的切場景晚到會被當成舊的略過：這一份快照裡變了就一起告訴手機
+    const now = core.latestSnap()?.photo, also = message.t !== 'photo' && now !== photo ? JSON.stringify({ t: 'photo', n: now ?? 0 }) : null;
     const nowSec = Math.floor(Date.now() / 1000);
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as Attachment | null;
@@ -412,6 +415,7 @@ export class RoomShard extends DurableObject<Env> {
       }
       try {
         ws.send(message.t === 'party' && message.v && att.attendeeId ? JSON.stringify({ ...message, v: this.partyFor(message.v, att.attendeeId) }) : data);
+        if (also) ws.send(also);
       } catch {
         // 斷掉的連線由平台清理
       }
