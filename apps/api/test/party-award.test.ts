@@ -53,15 +53,18 @@ describe('遊戲贏家頒獎', () => {
     const [a, b] = ev.ids as [string, string];
     const game = await play(ev, [a, b]);
     expect((await games(ev)).map((g) => [g.id, g.kind, g.rows.map((r) => r.id).sort()])).toEqual([[game, 'rps', [a, b].sort()]]);
-    const pool = async () => (await admin<{ n: number }>('select count(*)::int as n from attendees where event_id = $1 and eligible', [ev.id]))[0]!.n;
-    const before = await pool(), request = crypto.randomUUID();
+    const rules = JSON.stringify({ requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true });
+    const pool = async () => (await admin<{ x: string }>('select x from app.prize_pool($1, $2::jsonb, null) x order by x', [ev.id, rules])).map((r) => r.x);
+    const before = await pool();
+    expect(before).toHaveLength(3);
+    const request = crypto.randomUUID();
     const one = await give(ev, game, [a, b], { request });
     expect(one.status, one.text).toBe(200);
     expect(one.json).toMatchObject({ view: { phase: 'revealed', prize: { name: '猜拳王獎', kind: 'assigned' } } });
     expect((await give(ev, game, [a, b], { request })).status).toBe(200);
     expect(await admin("select d.kind, d.rng, d.rules->'party' as party, p.kind as prize, count(*)::int as n from draws d join prizes p on p.id = d.prize_id join winners w on w.draw_id = d.id where d.event_id = $1 group by 1,2,3,4", [ev.id]))
       .toEqual([{ kind: 'assigned', rng: 'none (assigned)', party: { game, kind: 'rps' }, prize: 'assigned', n: 2 }]);
-    expect(await pool()).toBe(before);
+    expect(await pool()).toEqual(before);
     expect(code(await give(ev, game, [a, b], { request, name: '別的獎' }))).toEqual([409, 'request_conflict']);
     expect(code(await give(ev, game, [a, b]))).toEqual([409, 'party_award_dup']);
     expect((await give(ev, game, [b], { exclude: [a], name: '加碼獎' })).status).toBe(200);

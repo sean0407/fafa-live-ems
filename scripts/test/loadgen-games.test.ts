@@ -12,7 +12,7 @@ describe('遊戲壓測的對帳規則', () => {
     expect([stays('number', 3, 3), stays('number', 2, 3), stays('rps', undefined, 0)]).toEqual([true, false, false]);
     for (let i = 0; i < 50; i++) {
       const card = bingoCard('g', `p${i}`), called = Array.from({ length: 75 }, (_, n) => n + 1).filter((n) => (n * 7 + i) % 3 !== 0);
-      expect(linesOf(card, called)).toBe(bingoLines(bingoMarks(card, called)));
+      expect(linesOf(card, called)).toBe(bingoLines(bingoMarks(card, new Set(called))));
     }
   });
   it('假照片過得了伺服器的檢查，而且每張不同', () => {
