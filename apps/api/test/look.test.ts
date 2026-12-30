@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ASSET_MAX_BYTES, ASSET_MAX_SIDE, signPersonalCode } from '@fafa/core';
 import { solidPng } from './png';
@@ -699,5 +700,16 @@ describe('背景圖上的遮罩（AC-CON-10）', () => {
     expect((await lookOf(ev.id)).look).toMatchObject({ shade: 0 });
     expect(await admin("select settings->'shade' as s from events where id = $1", [ev.id])).toEqual([{ s: 0 }]);
     expect(await admin("select detail from audit_log where event_id = $1 and detail->>'item' = 'shade' order by id", [ev.id])).toEqual([{ detail: { item: 'shade', value: 45 } }, { detail: { item: 'shade', value: 0 } }]);
+  });
+
+  it('審查回歸：以前拉到 0 的活動（沒存值）補回 0；沒調過的、存著別的值的都不動', async () => {
+    const [zero, never, kept] = [await makeEvent('以前拉到最淡'), await makeEvent('沒調過'), await makeEvent('調過')];
+    for (const shade of [45, 0]) await api('PUT', `/api/events/${zero.id}/look`, { body: { shade } });
+    for (const shade of [0, 45]) await api('PUT', `/api/events/${kept.id}/look`, { body: { shade } });
+    // 舊版存 0 是把這一欄拿掉
+    await admin("update events set settings = settings - 'shade' where id = $1", [zero.id]);
+    const sql = readFileSync(new URL('../../../supabase/migrations/20270128000057_shade_default.sql', import.meta.url), 'utf8');
+    await admin(/^with last as[\s\S]*?;$/m.exec(sql)![0]);
+    expect(await Promise.all([zero, never, kept].map(async (ev) => ((await lookOf(ev.id)).look as { shade?: number }).shade))).toEqual([0, 60, 45]);
   });
 });

@@ -6,6 +6,13 @@
 -- 上線順序：先套用這個 migration，再部署 API。舊版 API 遇到 null 會當成 0，照常能用。
 -- 退回：先退回舊版 API，再把兩支函式換回 20270125000054 的版本。
 
+-- 以前拉到 0 只是把 shade 拿掉：最後一次是拉到 0 的，從操作紀錄補回來，不會突然變濃
+with last as (
+  select distinct on (event_id) event_id, detail->'value' as value from public.audit_log
+    where action = 'event.branding' and detail->>'item' = 'shade' order by event_id, id desc)
+update public.events e set settings = jsonb_set(e.settings, '{shade}', '0'::jsonb)
+  from last where last.event_id = e.id and last.value = '0'::jsonb and not e.settings ? 'shade';
+
 -- 其餘同 20270125000054
 create or replace function app.look_json(p_event uuid) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
