@@ -8,13 +8,10 @@ import { okToLeave } from './unsaved';
 import { clearRosters, heldEvents, type HeldEvent } from './local-data';
 import { forgetPlace, rememberedPlace } from './after-login';
 import './admin.css';
-import { Members } from './Members';
-import { AuditLog } from './AuditLog';
 import { STATUS_LABELS, type EventRow } from './event-row';
 import { later } from './later';
 import { taipeiToday } from './dates';
-import { trialDeleteText } from './DataPanel';
-import { trialDeleteSoon } from './trial';
+import { trialDeleteSoon, trialDeleteText } from './trial';
 import { adminHash, adminPlace, daysUntil, type AdminPlace, type AdminTab } from '@fafa/core';
 
 interface Org { id: string; name: string; role: 'owner' | 'member' }
@@ -23,6 +20,9 @@ interface Me { org: Org | null; orgs: Org[]; invites: PendingInvite[]; platformA
 type Tab = 'events' | 'members' | 'audit';
 const TABS: Record<Tab, string> = { events: '活動', members: '成員', audit: '操作紀錄' };
 
+// 第一次打開只下載活動清單要用的；其他分頁讀到身分之後在背景拿好
+const Members = later(() => import('./Members').then((m) => m.Members));
+const AuditLog = later(() => import('./AuditLog').then((m) => m.AuditLog));
 const EventDetail = later(() => import('./EventDetail').then((m) => m.EventDetail));
 
 export function Dashboard({ email }: { email: string }) {
@@ -77,7 +77,7 @@ export function Dashboard({ email }: { email: string }) {
   }), [run]);
   useEffect(() => { void load(); }, [load]);
   // 列表出來、瀏覽器有空時先把活動頁的程式拿好：點進活動不用再等下載
-  useEffect(() => { if (me) EventDetail.preload(); }, [me]);
+  useEffect(() => { if (me) { EventDetail.preload(); Members.preload(); AuditLog.preload(); } }, [me]);
 
   // 被移除或離開之後，伺服器會回「不是成員」：回到最上層重新讀取自己的身分。
   useEffect(() => {
