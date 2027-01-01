@@ -2,16 +2,22 @@
 --
 -- * 抽過第一輪之後：名稱、提供者、抽獎資格、圖片不能再改，數量只能加不能減。整輪取消、作廢的也算抽過（大螢幕上公布過了）。
 -- * 還能改的：每次抽幾位、舞台動畫、揭曉方式（演出的節奏），價值、類型、依據（事後補清冊用）。
+-- * 離線進行時全部獎項都先鎖住，回到線上、補傳完才看得出哪些抽過。
+-- * 播出出場頁時，房間要記下當時的內容（app.intro_page）：後來改的要再按一次才上大螢幕。
 -- * 彩排的分身不受限制：那裡的紀錄本來就會清掉。
 --
 -- 上線順序：先套用這個檔，再部署同一個 commit 的 Worker。舊的 Worker 照常能用（改到鎖住的欄位時只會顯示一般的錯誤訊息）。
 -- 回滾：先回滾 Worker，再把 app.prize_save 還原成 20261215000011 的版本，app.set_prize_image、app.delete_prize_image 還原成 20261215000010 的版本，
---   最後刪掉 app.prize_locked。沒有改資料表。
+--   最後刪掉 app.prize_locked、app.intro_page。沒有改資料表。
 
-create function app.prize_locked(p_event uuid, p_prize uuid) returns boolean
+-- 為什麼不能改；null 是可以改。離線進行時，結果還在現場那台電腦，伺服器不知道哪些抽過了：先全部當成不能改（和刪除獎項一樣）。
+create function app.prize_locked(p_event uuid, p_prize uuid) returns text
 language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from public.draws d join public.events e on e.id = d.event_id
-                 where d.event_id = p_event and d.prize_id = p_prize and e.rehearsal_of is null)
+  select case
+    when e.rehearsal_of is not null then null
+    when exists (select 1 from public.draws d where d.event_id = p_event and d.prize_id = p_prize) then 'prize_locked'
+    when e.offline_since is not null then 'prize_locked_offline' end
+  from public.events e where e.id = p_event
 $$;
 revoke all on function app.prize_locked(uuid, uuid) from public, anon, authenticated;
 
@@ -47,10 +53,10 @@ begin
     if p_version is null or p_version <> (select p.version from public.prizes p where p.id = p_id) then raise exception 'fafa:prize_changed'; end if;
     if p_quantity < (select count(*) from app.valid_winners(p_event) v where v.prize_id = p_id) then raise exception 'fafa:prize_quantity_low'; end if;
     -- 抽過了：大螢幕上公布過的內容與資格不能再改，數量只能加。比對的是實際有沒有變，沒動到的照樣可以存
-    if app.prize_locked(p_event, p_id) and exists (
+    if app.prize_locked(p_event, p_id) is not null and exists (
       select 1 from public.prizes p where p.id = p_id
         and (p.name <> v_name or p.provider is distinct from v_provider or p.rules <> p_rules or p_quantity < p.quantity)) then
-      raise exception 'fafa:prize_locked';
+      raise exception 'fafa:%', app.prize_locked(p_event, p_id);
     end if;
     update public.prizes p
       set name = v_name, quantity = p_quantity, per_draw = p_per_draw, provider = v_provider, value = p_value,
@@ -73,7 +79,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('fafa:draw:' || p_event::text, 0));
   if not exists (select 1 from public.prizes p where p.id = p_prize and p.event_id = p_event) then raise exception 'fafa:prize_not_found'; end if;
   if app.prize_busy(p_event, p_prize) then raise exception 'fafa:draw_pending'; end if;
-  if app.prize_locked(p_event, p_prize) then raise exception 'fafa:prize_locked'; end if;
+  if app.prize_locked(p_event, p_prize) is not null then raise exception 'fafa:%', app.prize_locked(p_event, p_prize); end if;
   insert into public.prize_images (prize_id, org_id, event_id, content_type, bytes, hash)
     values (p_prize, v_org, p_event, p_type, p_bytes, v_hash)
   on conflict (prize_id) do update
@@ -87,6 +93,14 @@ declare v_org uuid := app.lock_open_event(p_event);
 begin
   perform pg_advisory_xact_lock(hashtextextended('fafa:draw:' || p_event::text, 0));
   if app.prize_busy(p_event, p_prize) then raise exception 'fafa:draw_pending'; end if;
-  if app.prize_locked(p_event, p_prize) then raise exception 'fafa:prize_locked'; end if;
+  if app.prize_locked(p_event, p_prize) is not null then raise exception 'fafa:%', app.prize_locked(p_event, p_prize); end if;
   delete from public.prize_images i where i.prize_id = p_prize and i.event_id = p_event;
 end $$;
+
+-- 一頁出場現在的內容，格式和 app.intros_json 的每一筆一樣；沒有這一頁是 null。只給房間用：要切過去時才問。
+create function app.intro_page(p_event uuid, p_id uuid) returns jsonb
+language sql stable security definer set search_path = public, pg_temp as $$
+  select x from jsonb_array_elements(app.intros_json(p_event)) x where x->>'id' = p_id::text
+$$;
+revoke all on function app.intro_page(uuid, uuid) from public, anon, authenticated;
+grant execute on function app.intro_page(uuid, uuid) to fafa_app;

@@ -5,7 +5,7 @@ import {
   type PublicLook, type PointMode, type QuestionKind, type QuizImportProblem,
 } from '@fafa/core';
 import { ApiError, api, download, upload } from './supabase';
-import { useAsync } from './hooks';
+import { useAsync, useQuietReload } from './hooks';
 import { useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from '@fafa/ui/image';
 import { readTable } from './RosterImport';
@@ -55,7 +55,7 @@ async function downloadQuizTemplate(): Promise<void> {
  * 問答題庫（AC-QUZ-01）：一場活動可以有好幾份題庫；題目可以一題一題編，也可以用 Excel 範本匯入；可以調整順序、複製題庫。
  * 題目改完要按「儲存題目」才會存；兩個人同時改時，後存的不會蓋掉先存的。
  */
-export function QuizPanel({ eventId, eventName, look, closed, focus }: { eventId: string; eventName: string; look: PublicLook; closed: boolean; /** 控台從流程點過來的那一份：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
+export function QuizPanel({ eventId, eventName, look, closed, focus, refresh }: { refresh?: number; eventId: string; eventName: string; look: PublicLook; closed: boolean; /** 控台從流程點過來的那一份：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
   const [data, setData] = useState<QuizList | null>(null);
   const [newName, setNewName] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -67,13 +67,17 @@ export function QuizPanel({ eventId, eventName, look, closed, focus }: { eventId
   const load = useCallback(() => run(async () => setData(await api<QuizList>(`/events/${eventId}/quizzes`))), [eventId, run]);
   useEffect(() => { void load(); }, [load]);
   const quizzes = data?.quizzes ?? [];
-  const went = useRef(0);
+  // 編輯器開著時不換它手上的那一份（版本要照打開時的）
+  useQuietReload<QuizList | null>(refresh, data, () => api<QuizList>(`/events/${eventId}/quizzes`), setData, editing !== null);
+  const went = useRef(0), asked = useRef(0);
   useEffect(() => {
-    if (!focus || !data || went.current === focus.n) return;
+    if (!focus || !data || busy || went.current === focus.n) return;
+    const there = data.quizzes.some((z) => z.id === focus.id);
+    if (!there && asked.current !== focus.n) { asked.current = focus.n; void load(); return; }
     went.current = focus.n;
-    if (closed || editing === focus.id || !data.quizzes.some((z) => z.id === focus.id) || !leaveOk()) return;
+    if (closed || editing === focus.id || !there || !leaveOk()) return;
     unsaved.current = false; setNotice(''); setEditing(focus.id);
-  }, [focus?.n, data]);
+  }, [focus?.n, data, busy]);
   /** 控台上一次只看一份：編輯器開著時其他的收起來 */
   const alone = focus !== undefined && editing !== null && quizzes.some((z) => z.id === editing);
 
@@ -100,7 +104,7 @@ export function QuizPanel({ eventId, eventName, look, closed, focus }: { eventId
             <li key={z.id} data-testid="quiz-row">
               {editing === z.id
                 ? <QuizEditor eventId={eventId} eventName={eventName} look={look} quiz={z} closed={closed} onData={setData} onDirty={(d) => { unsaved.current = d; }} onClose={() => { unsaved.current = false; setEditing(null); }} />
-                : <QuizSummary eventId={eventId} quiz={z} closed={closed} busy={busy} run={run} onData={setData} onEdit={() => { if (!leaveOk()) return; unsaved.current = false; setNotice(''); setEditing(z.id); }} onNotice={setNotice} />}
+                : <QuizSummary here={focus !== undefined} eventId={eventId} quiz={z} closed={closed} busy={busy} run={run} onData={setData} onEdit={() => { if (!leaveOk()) return; unsaved.current = false; setNotice(''); setEditing(z.id); }} onNotice={setNotice} />}
             </li>
           ))}
         </ul>
@@ -156,8 +160,8 @@ function QuizGames({ eventId }: { eventId: string }) {
   );
 }
 
-function QuizSummary({ eventId, quiz, closed, busy, run, onData, onEdit, onNotice }: {
-  eventId: string; quiz: Quiz; closed: boolean; busy: boolean; run: (fn: () => Promise<void>) => Promise<void>;
+function QuizSummary({ here, eventId, quiz, closed, busy, run, onData, onEdit, onNotice }: {
+  /** 在控台裡：不列別的活動（那裡只知道這一場，一個人有好幾個組織時會列錯） */ here: boolean; eventId: string; quiz: Quiz; closed: boolean; busy: boolean; run: (fn: () => Promise<void>) => Promise<void>;
   onData: (d: QuizList) => void; onEdit: () => void; onNotice: (m: string) => void;
 }) {
   const [removing, setRemoving] = useState(false);
@@ -199,13 +203,13 @@ function QuizSummary({ eventId, quiz, closed, busy, run, onData, onEdit, onNotic
         <div className="row">
           {!closed && <button disabled={busy} onClick={onEdit} aria-label={`編輯題目：${quiz.name}`}>編輯題目</button>}
           {!closed && <button disabled={busy} onClick={() => void run(async () => { onData(await api<QuizList>(`/events/${eventId}/quizzes/${quiz.id}/copy`, { method: 'POST', body: '{}' })); onNotice(`已複製「${quiz.name}」。`); })} aria-label={`複製一份：${quiz.name}`}>複製一份</button>}
-          <button disabled={busy} onClick={() => void run(async () => {
+          {!here && <button disabled={busy} onClick={() => void run(async () => {
             const { events } = await api<{ events: { id: string; name: string; status: string }[] }>('/events');
             const list = events.filter((ev) => ev.id !== eventId && ev.status !== 'ended' && ev.status !== 'readonly');
             if (list.length === 0) { onNotice('沒有其他還沒結束的活動可以複製過去。'); return; }
             setTarget('');
             setCopyTo(list);
-          })} aria-label={`複製到其他活動：${quiz.name}`}>複製到其他活動</button>
+          })} aria-label={`複製到其他活動：${quiz.name}`}>複製到其他活動</button>}
           {!closed && <button disabled={busy} onClick={() => setRemoving(true)} aria-label={`刪除 ${quiz.name}`}>刪除</button>}
         </div>
       )}

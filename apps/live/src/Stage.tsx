@@ -44,7 +44,7 @@ import { useReducedMotion } from '@fafa/ui/motion';
 import type { Show } from '@fafa/scenes/show';
 import { useSolid } from './solid';
 import { boardFromConsole } from './board-source';
-import { introNow, keepAired, type Aired, imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
+import { introNow, introShown, imageGone, sceneToShow, useImageLoad, usePreload, useStageImages, type Shown } from './stage-images';
 import { StageIntro } from '@fafa/ui/stage-intro';
 
 export { showsQr, StageWelcome };
@@ -85,8 +85,8 @@ export function Stage({ eventId }: { eventId: string }) {
   const [image, setImage] = useState<string | null>(null);
   /** 房間說全螢幕圖片的清單變了幾次 */
   const [listChanges, setListChanges] = useState(0);
-  /** 收到幾次換場景：同一頁再播一次也算 */
-  const [airs, setAirs] = useState(0);
+  /** 房間記下的那一頁出場：播出當時的內容 */
+  const [aired, setAired] = useState<import('@fafa/protocol').StageIntro | null>(null);
   const [online, setOnline] = useState(false);
   const [feed, setFeed] = useState<CheckinFeed | null>(null);
   const [draw, setDraw] = useState<DrawView | null>(null);
@@ -205,7 +205,7 @@ export function Stage({ eventId }: { eventId: string }) {
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
         if (m.t === 'sfx') void playSfx(m.k);
-        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setParty(m.party ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(pickedOf(m.scene, m.i)); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
+        if (m.t === 'welcome') { setSkew(m.now - Date.now()); setQuiz(m.quiz ?? null); setParty(m.party ?? null); setTeam(m.team ?? null); setScene(m.scene); setImage(pickedOf(m.scene, m.i)); setAired(m.a ?? null); setFeed(m.checkin ?? null); setDraw(m.draw ?? null);
           lastDraw.current = drawKey(m.draw ?? null);
           // 斷線的時候控台換過畫面了：在這台按的救場收起來；沒換過就留著
           const now = sceneKey(m.scene, pickedOf(m.scene, m.i));
@@ -215,7 +215,7 @@ export function Stage({ eventId }: { eventId: string }) {
         }
         // 控台繼續抽獎（換獎項、開始、揭曉）：場景本來就是抽獎，不會另外通知換場景
         if (m.t === 'draw') { if (m.d !== null && drawKey(m.d) !== lastDraw.current) setByHand(null); lastDraw.current = drawKey(m.d); setDraw(m.d); }
-        if (m.t === 'scene') { setAirs((n) => n + 1); setByHand(null); setScene(m.s); setImage(pickedOf(m.s, m.i)); }
+        if (m.t === 'scene') { setAired(m.a ?? null); setByHand(null); setScene(m.s); setImage(pickedOf(m.s, m.i)); }
         if (m.t === 'images') setListChanges((n) => n + 1);
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
@@ -283,17 +283,15 @@ export function Stage({ eventId }: { eventId: string }) {
   const offline = following ? local.offline : roomOffline;
   // 自訂圖片（AC-LIV-01）、出場頁（AC-ENT-01）：載入好才換上去；載不到或已經被刪掉就顯示待機
   const ref = asked !== 'image' && asked !== 'intro' ? null : picked.image;
-  const want = useRef<{ ref: string; since: number; n: number } | null>(null);
-  if ((want.current?.ref ?? null) !== ref || (ref && want.current?.n !== airs)) want.current = ref ? { ref, since: Date.now(), n: airs } : null;
-  const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}:${asked === 'intro' ? airs : ''}`);
+  const want = useRef<{ ref: string; since: number } | null>(null);
+  if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
+  const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
   // 空白主題每個畫面的背景先抓好，換畫面時不會閃一下
   usePreload(images, look.theme === 'blank' ? [...Object.values(look.bgs), ...(look.bg ? [look.bg] : [])] : []);
   const given = following ? local.intro : null;
   const latestPage = asked === 'intro' ? introNow(want.current, images, given) : undefined;
-  // 後來改的內容不會自己換上去；跟著控台視窗時，控台給的就是要播的那一份
-  const aired = useRef<Aired | null>(null);
-  aired.current = given ? null : keepAired(aired.current, want.current, latestPage, images?.asked ?? null);
-  const page = aired.current?.intro ?? latestPage;
+  // 跟著控台視窗時，控台給的就是要播的那一份
+  const page = given ?? introShown(ref, aired, latestPage);
   const load = useImageLoad(asked === 'intro' ? page?.photo ?? null : ref ? stageImageUrl(eventId, ref) : null, asked === 'intro');
   const last = useRef<Shown>({ scene: 'standby', image: null });
   const now = sceneToShow({ scene: asked, image: ref }, asked === 'image' && imageGone(want.current, images) ? 'failed' : load, last.current, page);

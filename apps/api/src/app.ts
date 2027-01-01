@@ -49,7 +49,7 @@ import { recordError } from './errors.js';
 import { buildWatch, holderState, cleanReport, type RoomDevice, type WatchRow } from './watch.js';
 import { NO_EVENT, RULE_ERRORS } from './messages.js';
 import { routePath } from 'hono/route';
-import { ROOM_TOKEN_SECONDS } from './room-rules.js';
+import { introOf, ROOM_TOKEN_SECONDS, type IntroRow } from './room-rules.js';
 
 interface OrgRef {
   id: string;
@@ -652,9 +652,7 @@ app.post('/api/live/:eventId/stage/board', async (c) => {
   return noStore(c.json(board));
 });
 
-type IntroRow = { id: string; kind: StageIntro['kind']; name: string; title: string; line: string; hash: string | null; music?: string | null };
-const stageIntros = (eventId: string, rows: IntroRow[]): StageIntro[] =>
-  rows.map(({ hash, music, ...r }) => ({ ...r, ...(music ? { music } : {}), photo: hash ? `/api/look/${eventId}/intro-${r.id}-${hash}` : null }));
+const stageIntros = (eventId: string, rows: IntroRow[]): StageIntro[] => rows.map((r) => introOf(eventId, r));
 type StageImageRow = { id: string; name: string; hash: string };
 const stageImages = (eventId: string, rows: StageImageRow[]): StageImage[] =>
   rows.map((r) => ({ id: r.id, name: r.name, ref: `${r.id}-${r.hash}`, image: stageImageUrl(eventId, `${r.id}-${r.hash}`) }));

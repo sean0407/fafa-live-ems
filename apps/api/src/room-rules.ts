@@ -1,5 +1,5 @@
 import { maskName, stampAutoReveal, type RoomRole } from '@fafa/core';
-import type { DrawView, Scene, StageShown } from '@fafa/protocol';
+import type { DrawView, Scene, StageIntro, StageShown } from '@fafa/protocol';
 
 /** 連上後要在這段時間內送出 hello，否則斷線。 */
 export const HELLO_TIMEOUT_MS = 10_000;
@@ -187,8 +187,15 @@ export const seesDraw = (role: RoomRole | null): boolean => role !== null && DRA
 export const drawNeedsScene = (next: DrawView | null, scene: Scene): boolean => next !== null && scene !== 'draw';
 
 /** 場景是自訂圖片時，只有控台與舞台知道是哪一張；其他場景不帶（房間可能還記著上一張）。 */
-export const sceneOf = (state: { scene: Scene; image?: string | null }, role: RoomRole | null): { s: Scene; i?: string } =>
-  (state.scene === 'image' || state.scene === 'intro') && state.image && (role === 'console' || role === 'stage') ? { s: state.scene, i: state.image } : { s: state.scene };
+export const sceneOf = (state: { scene: Scene; image?: string | null; aired?: StageIntro }, role: RoomRole | null): { s: Scene; i?: string; a?: StageIntro } => {
+  if (role !== 'console' && role !== 'stage') return { s: state.scene };
+  return { s: state.scene, ...((state.scene === 'image' || state.scene === 'intro') && state.image ? { i: state.image } : {}), ...(state.aired ? { a: state.aired } : {}) };
+};
+
+export type IntroRow = { id: string; kind: StageIntro['kind']; name: string; title: string; line: string; hash: string | null; music?: string | null };
+/** 資料庫給的一頁出場 → 控台與舞台要的樣子 */
+export const introOf = (eventId: string, { hash, music, ...r }: IntroRow): StageIntro =>
+  ({ ...r, ...(music ? { music } : {}), photo: hash ? `/api/look/${eventId}/intro-${r.id}-${hash}` : null });
 
 /** 房間裡的抽獎畫面最多留多久。活動結束後沒有人按「收起」，得獎者的姓名也不會一直留在房間的儲存裡。 */
 export const DRAW_KEEP_MS = 12 * 60 * 60 * 1000;

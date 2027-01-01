@@ -91,7 +91,12 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let send: (m: unknown) => void = () => undefined;
   const cast = (p: FakePrize) => ({ id: p.id, name: p.name, animation: p.animation, image: null, quantity: p.quantity, left: p.left, kind: p.kind, provider: null });
   const recent = Array.from({ length: 6 }, (_, i) => person(i).n.replace(/^(.).(.*)$/, '$1○$2'));
-  const toScene = (s: string, i?: string) => { scene = s; image = i; send({ t: 'scene', s, ...(i ? { i } : {}) }); };
+  // 和真的房間一樣：記下播出當時的那一頁，救場收起來回到同一版
+  let aired: unknown;
+  const toScene = (s: string, i?: string) => {
+    if (s === 'intro') { if (scene !== 'hold' || (aired as { id: string } | undefined)?.id !== i) aired = structuredClone(intros.find((x) => x.id === i)); } else if (s !== 'hold') aired = undefined;
+    scene = s; image = i; send({ t: 'scene', s, ...(i ? { i } : {}), ...(aired ? { a: aired } : {}) });
+  };
   /** 題庫，和進行中那一場抄下來的題目 */
   const bank: FakeQuestion[] = Array.from({ length: 5 }, (_, i) => ({ id: `55555555-5555-4555-8555-00000000000${i}`, kind: 'single', text: o.long ? `第${i + 1}題 ${'請問公司在亞太區的第一個辦公室位於哪一座城市'.repeat(3)} Alexandria-Montgomery-Wellington` : `第${'一二三四五'[i]}題的題目`, options: ['十年', '十五年', '二十年', '五年'], answer: 1, limit: 20, points: 'standard', image: null }));
   let asked: FakeQuestion[] = [];
@@ -114,7 +119,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
   const welcome = () => { sayHello(); if (photo.rows.length > 0 || photo.setup.open) sendPhotos(); };
-  const sayHello = () => send({ t: 'welcome', ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
+  const sayHello = () => send({ t: 'welcome', ...(aired ? { a: aired } : {}), ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
   // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
   await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let cut = false;
@@ -149,7 +154,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       if (m.t === 'gear') gears.push((m as unknown as { v: unknown }).v);
       if (m.t === 'songs') songs.push((m as unknown as { v: unknown }).v);
       if (m.t === 'shown') shown.push((m as unknown as { on: unknown }).on);
-      if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), no: true }); else toScene(m.s!, m.i); }
+      if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), ...(aired ? { a: aired } : {}), no: true }); else toScene(m.s!, m.i); }
     });
   });
   const pictures = Array.from({ length: o.images ?? 0 }, (_, i) => ({ id: `i${i}`, name: `贊助商感謝頁 ${i + 1}`, ref: fakeRef(i), image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1f6f43"/></svg>')}` }));

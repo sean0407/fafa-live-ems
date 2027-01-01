@@ -13,12 +13,12 @@ export type SetupPart = 'draw' | 'quiz' | 'intro' | 'party' | 'music';
 /** 從流程點過來的那一項；n 每按一次加一，同一項再按一次也算 */
 export interface SetupFocus { n: number; part: SetupPart; id: string }
 
-export function SetupPanels({ eventId, eventName, look, part, focus, closed }: { eventId: string; eventName: string; look: PublicLook; /** 現在看的那一塊；null 是整個藏起來 */ part: SetupPart | null; focus: SetupFocus | null; closed: boolean }) {
+export function SetupPanels({ eventId, eventName, look, part, focus, refresh, closed }: { eventId: string; eventName: string; look: PublicLook; /** 現在看的那一塊；null 是整個藏起來 */ part: SetupPart | null; focus: SetupFocus | null; /** 換了就安靜重讀清單 */ refresh: number; closed: boolean }) {
   // 看過的留著：換去別的環節再回來，填到一半的還在
   const [seen, setSeen] = useState<SetupPart[]>([]);
   if (part && !seen.includes(part)) setSeen([...seen, part]);
   const at = (p: SetupPart) => (focus?.part === p ? focus : null);
-  const common = { eventId, eventName, look, closed };
+  const common = { eventId, eventName, look, closed, refresh };
   const draw = (p: SetupPart) => {
     switch (p) {
       case 'draw': return <PrizesPanel {...common} focus={at(p)} />;

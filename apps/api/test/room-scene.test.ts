@@ -34,6 +34,9 @@ const answer = async (kind: 'live' | 'image', v: unknown) => {
   await settle();
 };
 
+/** 資料庫給的一頁出場 */
+const PAGE = (name: string, hash: string | null = null) => ({ id: A, kind: 'host', name, title: '', line: '', hash, music: null });
+
 function makeRoom(first: object = { scene: 'welcome' }) {
   const store = new Map<string, unknown>([['state', { eventId: EVENT, seq: 0, control: LIVE.control, ...first }]]);
   const holder = socket('console', KEY);
@@ -62,8 +65,8 @@ function makeRoom(first: object = { scene: 'welcome' }) {
 
 beforeEach(() => {
   waiting = [];
-  vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => new Promise((resolve) => {
-    waiting.push({ kind: /stage_image_exists|intro_exists/.test(sql) ? 'image' : 'live', answer: (v) => resolve([{ v }]) });
+  vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => new Promise((resolve, reject) => {
+    waiting.push({ kind: /stage_image_exists|intro_exists|intro_page/.test(sql) ? 'image' : 'live', answer: (v) => (v instanceof Error ? reject(v) : resolve([{ v }])) });
   })) as never);
 });
 
@@ -73,8 +76,8 @@ describe('房間：切到出場頁（AC-ENT-01、03）', () => {
     const work = r.pick(r.holder, 'intro', A);
     await settle();
     await answer('live', LIVE);
-    expect(vi.mocked(queryOnce).mock.calls.at(-1)![1]).toContain('intro_exists');
-    await answer('image', true);
+    expect(vi.mocked(queryOnce).mock.calls.at(-1)![1]).toContain('intro_page');
+    await answer('image', PAGE('王小明'));
     await work;
     expect(r.scenes(r.stage)).toEqual([`intro:${A}`]);
     expect(r.scenes(r.viewer)).toEqual([`intro:${A}`]);
@@ -105,6 +108,50 @@ describe('房間：切到出場頁（AC-ENT-01、03）', () => {
     for (const i of [undefined, 'nope', REF, `${A}x`]) await r.pick(r.holder, 'intro', i);
     expect(r.scenes(r.stage)).toEqual([]);
     expect(r.state().scene).toBe('welcome');
+  });
+});
+
+describe('房間：播出去的那一頁記的是當時的內容（AC-ONE-09）', () => {
+  const put = async (r: ReturnType<typeof makeRoom>, s: string, i?: string, page?: unknown) => {
+    const work = r.pick(r.holder, s, i);
+    await settle();
+    await answer('live', LIVE);
+    if (i) await answer('image', page);
+    await work;
+  };
+  const last = (ws: ReturnType<typeof socket>) => ws.sent.filter((m) => m.t === 'scene').at(-1) as { s: string; a?: { name: string; photo: string | null } };
+  it('控台與舞台收到當時的內容，報到站收不到；同一頁再播一次才換成新的；換到別的畫面就丟掉', async () => {
+    const r = makeRoom();
+    await put(r, 'intro', A, PAGE('舊名字', 'abc'));
+    for (const ws of [r.holder, r.viewer, r.stage]) expect(last(ws).a).toEqual({ id: A, kind: 'host', name: '舊名字', title: '', line: '', photo: `/api/look/${EVENT}/intro-${A}-abc` });
+    expect(last(r.station)).not.toHaveProperty('a');
+    await put(r, 'intro', A, PAGE('新名字'));
+    expect(last(r.stage).a).toMatchObject({ name: '新名字', photo: null });
+    await put(r, 'standby');
+    expect(last(r.stage)).not.toHaveProperty('a');
+    expect(r.state()).not.toHaveProperty('aired');
+  });
+  it('收起救場回到同一版；救場中那一頁被刪掉就不留它的內容；資料庫問不到時照樣切', async () => {
+    const r = makeRoom();
+    await put(r, 'intro', A, PAGE('舊名字'));
+    await put(r, 'hold');
+    await put(r, 'intro', A, PAGE('新名字'));
+    expect(last(r.stage).a).toMatchObject({ name: '舊名字' });
+    await put(r, 'hold');
+    await r.room.imagesChanged(EVENT, A);
+    expect(r.state()).toMatchObject({ scene: 'hold' });
+    expect(r.state()).not.toHaveProperty('aired');
+    await put(r, 'intro', A, (new Error('連不上')));
+    expect(r.scenes(r.stage).at(-1)).toBe(`intro:${A}`);
+    expect(last(r.stage)).not.toHaveProperty('a');
+  });
+  it('重新整理控台、新開舞台：連上就拿到播出當時的那一版', async () => {
+    const r = makeRoom({ scene: 'intro', image: A, aired: { id: A, kind: 'host', name: '舊名字', title: '', line: '', photo: null } });
+    vi.mocked(queryOnce).mockImplementation((async (_env: unknown, sql: string) => (sql.includes('event_members') ? [{ id: USER }] : [{ v: sql.includes('intro_exists') ? true : sql.includes('welcome_feed') ? null : LIVE }])) as never);
+    const hello = async (role: 'console' | 'stage' | 'station') => (await r.join(role)).sent.find((m) => m.t === 'welcome');
+    expect(await hello('console')).toMatchObject({ a: { name: '舊名字' } });
+    expect(await hello('stage')).toMatchObject({ a: { name: '舊名字' } });
+    expect(await hello('station')).not.toHaveProperty('a');
   });
 });
 

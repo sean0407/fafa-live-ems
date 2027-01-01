@@ -85,19 +85,15 @@ export function introNow(want: { ref: string; since: number } | null, list: Imag
   return list?.intros.find((i) => i.id === want.ref) ?? (list && list.asked >= want.since ? null : undefined);
 }
 
-/** 播出去的那一頁。n：第幾次按播出；sure：內容是按了播出之後才問到的，不會再變 */
-export interface Aired { ref: string; n: number; intro: StageIntro; sure: boolean }
 /**
- * 正在播的那一頁出場（AC-ONE-09）：播出去是什麼內容就留著，後來改的不會自己換上去；再按一次播出（n 變了）才用新的。
- * 整頁刪掉了（now 是 null）還是要收掉。asked 是手上那份清單什麼時候問的；沒有網路時是 null，一直照手上的。
+ * 正在播的那一頁出場（AC-ONE-09）：照房間記下的、播出當時的內容（aired）；後來改的要再按一次才換。
+ * 整頁刪掉了（latest 是 null）還是要收掉。房間沒給（離線時在這台換的）就照手上的清單。
  */
-export function keepAired(kept: Aired | null, want: { ref: string; since: number; n: number } | null, now: StageIntro | null | undefined, asked: number | null): Aired | null {
-  if (!want || !now) return null;
-  if (kept?.sure && kept.ref === want.ref && kept.n === want.n) return kept;
-  return { ref: want.ref, n: want.n, intro: now, sure: asked !== null && asked >= want.since };
-}
+export const introShown = (ref: string | null, aired: StageIntro | null, latest: StageIntro | null | undefined): StageIntro | null | undefined =>
+  latest === null ? null : aired && aired.id === ref ? aired : latest;
 /** 播出去的和現在的內容一不一樣 */
-export const airedOld = (a: Aired | null, now: StageIntro | null | undefined): boolean => !!a?.sure && !!now && JSON.stringify(a.intro) !== JSON.stringify(now);
+export const airedOld = (shown: StageIntro | null | undefined, latest: StageIntro | null | undefined): boolean =>
+  !!shown && !!latest && (['kind', 'name', 'title', 'line', 'photo', 'music'] as const).some((k) => (shown[k] ?? null) !== (latest[k] ?? null));
 
 export type ImageLoad = 'loading' | 'ready' | 'failed';
 /** image：自訂圖片是哪一張、出場頁是哪一頁；intro 是出場頁的內容，photo 是載好的照片 */

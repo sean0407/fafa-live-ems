@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, prizeRulesText, VALUE_BASES, type Category, type PublicLook, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
-import { useAsync } from './hooks';
+import { useAsync, useQuietReload } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
 import { IMAGE_ACCEPT, makePrizeImage } from '@fafa/ui/image';
 import { Help } from './Help';
@@ -40,7 +40,9 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
   const [draft, setDraft] = useState<Draft | null>(null);
   /** 表單剛打開時的內容：和現在的比，才知道有沒有改過 */
   const [opened, setOpened] = useState<Draft | null>(null);
-  const begin = (d: Draft) => { setOpened(d); setDraft(d); };
+  /** 存的時候發現別人先改過：要看得到最新的清單 */
+  const [clash, setClash] = useState(false);
+  const begin = (d: Draft) => { setOpened(d); setDraft(d); setClash(false); };
   useUnsaved('獎項', draft !== null && sameText(draft) !== sameText(opened));
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -52,12 +54,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
   const load = useCallback(() => run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes`))), [eventId, run]);
   useEffect(() => { void load(); }, [load]);
   // 名單變了（匯入、復原、改資料）：安靜地重讀一次，符合人數與部門、標籤的選項才會是新的。填到一半的表單不動。
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    const t = setTimeout(() => { void api<PrizeList>(`/events/${eventId}/prizes`).then(setData, () => undefined); }, 800);
-    return () => clearTimeout(t);
-  }, [refresh, eventId]);
+  useQuietReload<PrizeList | null>(refresh, data, () => api<PrizeList>(`/events/${eventId}/prizes`), setData);
   useEffect(() => { if (draft) formRef.current?.scrollIntoView({ block: 'nearest' }); }, [draft?.id, draft === null]);
   // 打開表單：焦點到第一欄，不用 Tab 過其他獎項的按鈕才進得了表單（觸控的不聚焦，免得鍵盤彈出來把畫面推走）
   useEffect(() => { if (draft && !matchMedia('(pointer: coarse)').matches) formRef.current?.querySelector('input')?.focus({ preventScroll: true }); }, [draft?.id, draft === null]);
@@ -72,20 +69,23 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
 
   const edit = (p: Prize) => { if (!okToLeave('獎項')) return; setNotice(''); setRemoving(null); begin({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
   // 流程點了哪一個就打開哪一個：清單讀到之後才開得了；同一下只開一次
-  const went = useRef(0);
+  const went = useRef(0), asked = useRef(0);
   useEffect(() => {
-    if (!focus || !data || went.current === focus.n) return;
-    went.current = focus.n;
+    // 正在存：等存完再開，不然會被存完那一下關掉
+    if (!focus || !data || busy || went.current === focus.n) return;
     const p = data.prizes.find((x) => x.id === focus.id);
+    // 別人剛加的：先重讀一次再找
+    if (!p && asked.current !== focus.n) { asked.current = focus.n; void load(); return; }
+    went.current = focus.n;
     if (p && !closed && draft?.id !== p.id) edit(p);
-  }, [focus?.n, data]);
+  }, [focus?.n, data, busy]);
   const prizes = data?.prizes ?? [];
   /** 抽過的：公布過的內容與資格不能再改（AC-ONE-09）；伺服器也會擋 */
   const fixed = (p: Prize) => p.rounds > 0 && !look.rehearsal;
   const lockedOne = prizes.find((p) => p.id === draft?.id && fixed(p));
   const locked = lockedOne !== undefined;
   /** 控台上一次只看一個：表單開著時清單收起來 */
-  const alone = focus !== undefined && draft !== null;
+  const alone = focus !== undefined && draft !== null && !clash;
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
 
   function save(e: FormEvent) {
@@ -111,6 +111,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
         const now = latest.prizes.find((p) => p.id === draft.id);
         if (!now) { setDraft(null); throw new Error('這個獎項已經被別人刪除了。'); }
         setDraft({ ...draft, version: now.version });
+        setClash(true);
         throw new Error('這個獎項剛剛被別人改過，還沒有儲存。上面的清單已經是最新的內容；確認你填的沒問題後，再按一次「儲存獎項」。');
       }
       setNotice(draft.id ? '已儲存。' : `已新增「${draft.name.trim()}」。`);

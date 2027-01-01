@@ -15,13 +15,13 @@ const Panels = later(async () => {
   const [page, api] = await Promise.all([import('../../web/src/console-setup'), import('../../web/src/supabase')]);
   api.shareLogin(supabase);
   return page.SetupPanels;
-});
+}, '編輯區沒有載入成功。請確認網路；畫面上有「更新」時先按「更新」，沒有就按「重新整理」。控場不受影響。');
 
 /** 改到存成了（任何一種設定）：控台的清單要重讀 */
 const SAVED = 'fafa:saved';
 
 /** 中間的編輯區（AC-ONE-05、16）：沒有連線時不能存，先鎖起來；填到一半的留著。 */
-export function SetupArea({ part, online, saved, ...rest }: { eventId: string; eventName: string; look: PublicLook; part: SetupPart | null; focus: SetupFocus | null; closed: boolean; online: boolean; saved: () => void }) {
+export function SetupArea({ part, online, saved, ...rest }: { eventId: string; eventName: string; look: PublicLook; part: SetupPart | null; focus: SetupFocus | null; refresh: number; closed: boolean; online: boolean; saved: () => void }) {
   // 第一次要用、而且有網路才載入：斷線時按到不會留下一個載入失敗
   const [used, setUsed] = useState(false);
   if (part && online && !used) setUsed(true);

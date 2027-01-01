@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StageImage, StageIntro } from '@fafa/protocol';
 import { mediaUrls, photoExpired, type OfflinePack } from '../src/offline-store';
-import { airedOld, imageGone, introNow, keepAired, oldPhotos, sceneToShow, toList, type Shown } from '../src/stage-images';
+import { airedOld, imageGone, introNow, introShown, oldPhotos, sceneToShow, toList, type Shown } from '../src/stage-images';
 
 const image = (ref: string): StageImage => ({ id: ref, name: ref, ref, image: `/api/look/e/stage-${ref}` });
 
@@ -101,24 +101,18 @@ describe('離線資料的圖片', () => {
 });
 
 describe('正在播的出場頁（AC-ONE-09）', () => {
-  const page = (name: string) => ({ id: 'a', kind: 'host' as const, name, title: '', line: '', photo: null });
-  const want = (n: number, since: number) => ({ ref: 'a', n, since });
-  it('播出之後問到的內容留著，後來改的不換；再播一次才換', () => {
-    const first = keepAired(null, want(1, 1000), page('舊'), 900)!;
-    expect(first).toMatchObject({ sure: false });
-    // 按播出之前問到的清單可能是舊的：還能換成剛問到的
-    const sure = keepAired(first, want(1, 1000), page('剛存的'), 1001)!;
-    expect(sure).toMatchObject({ sure: true, intro: { name: '剛存的' } });
-    const kept = keepAired(sure, want(1, 1000), page('新'), 2000)!;
-    expect(kept).toBe(sure);
-    expect(airedOld(kept, page('新'))).toBe(true);
-    expect(airedOld(kept, page('剛存的'))).toBe(false);
-    expect(keepAired(kept, want(2, 3000), page('新'), 2000)).toMatchObject({ sure: false, intro: { name: '新' } });
+  const page = (name: string, id = 'a') => ({ id, kind: 'host' as const, name, title: '', line: '', photo: null });
+  it('照播出當時的內容；整頁刪掉才收掉；房間沒給時照手上的清單', () => {
+    expect(introShown('a', page('舊'), page('新'))).toMatchObject({ name: '舊' });
+    expect(introShown('a', page('舊'), undefined)).toMatchObject({ name: '舊' });
+    expect(introShown('a', page('舊'), null)).toBeNull();
+    expect(introShown('b', page('舊'), page('別頁', 'b'))).toMatchObject({ name: '別頁' });
+    expect(introShown('a', null, page('新'))).toMatchObject({ name: '新' });
   });
-  it('整頁刪掉就收掉；沒有網路時照手上的', () => {
-    const sure = keepAired(null, want(1, 1000), page('舊'), 1001)!;
-    expect(keepAired(sure, want(1, 1000), null, 2000)).toBeNull();
-    expect(keepAired(sure, null, page('舊'), 2000)).toBeNull();
-    expect(keepAired(null, want(1, 1000), page('舊'), null)).toMatchObject({ sure: false });
+  it('只有內容真的不一樣才說改過了：欄位的先後、有沒有寫音樂都不算', () => {
+    expect(airedOld(page('舊'), page('新'))).toBe(true);
+    expect(airedOld({ ...page('一樣'), music: 'x' }, page('一樣'))).toBe(true);
+    expect(airedOld(page('一樣'), { photo: null, line: '', title: '', name: '一樣', kind: 'host', id: 'a' })).toBe(false);
+    expect(airedOld(null, page('新'))).toBe(false);
   });
 });

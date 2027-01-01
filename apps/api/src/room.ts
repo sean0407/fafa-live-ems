@@ -1,11 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import { quizTakesStage } from '@fafa/core/quiz-look';
 import { teamGameOf, MUSIC_START, OPEN_DELAY_MS, secureRandom, uniformInt, toOwnSongs, applyCommand, applyTeamCommand, closeFlow, flowDueAt, groupBoard, welcomeName, newFlow, newTeamFlow, podiumTiers, secretFromString, tickFlow, verifyRoomToken, TEAM_POINTS, type GroupBoard, type GroupPlayer, type QuizCommand, type RankView, type MusicState, type OwnSong, type Question, type RoomRole, type TeamCommand } from '@fafa/core';
-import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type PartyView, type PhotoWall, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
+import { PROTOCOL_VERSION, drawSeq, parseClientMessage, type CheckinFeed, type DrawView, type IntroLast, type StageIntro, type PartyView, type PhotoWall, type QuizResult, type QuizView, type Scene, type ServerMessage, type StageShown, type TeamView } from '@fafa/protocol';
 import type { Env } from './env.js';
 import {
   canReceive, helloOverdue, HELLO_TIMEOUT_MS, HOST_RECHECK_MS, hostsToClose, hostTokenComplete, isExpired, isRevokedToken, revokeKey,
-  DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, drawOnStage, nextSweepAt, pruneRevoked, sceneOf, stampDraw, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
+  DRAW_KEEP_MS, DRAW_ROLES, drawExpired, drawFor, drawNeedsScene, isHolder, nextControl, nextDraw, stuckSpinning, drawOnStage, nextSweepAt, pruneRevoked, sceneOf, introOf, type IntroRow, stampDraw, seesDraw, sweepFirstPass, SWEEP_INTERVAL_MS,
   type Attachment, type RevokedUsers, type RoomControl,
 } from './room-rules.js';
 import { deviceOs, HOST_QUIET_MS, keepLeft, mergeDevices, roomDevice, type RoomDevice } from './watch.js';
@@ -56,6 +56,8 @@ interface RoomState {
   scene: Scene;
   /** 場景是自訂圖片時是哪一張（全螢幕圖片的代號：編號-指紋） */
   image?: string;
+  /** 正在播的那一頁出場，播出當時的內容（AC-ONE-09）：後來改的要再按一次才換。救場時留著，收起來回到同一版；換到別的畫面就丟掉 */
+  aired?: StageIntro;
   /** 最後放過的那一頁出場（控台的「下一位」接在它後面） */
   introLast?: IntroLast;
   /** 背景音樂（AC-BGM-04）：控台調過才有 */
@@ -390,12 +392,14 @@ export class EventRoom extends DurableObject<Env> {
       }
       const epoch = state.control?.epoch;
       // 自訂圖片、出場頁：確認還在（控台的清單可能是舊的，或離線時選的那張後來被刪了）。確認的同時被刪掉的也算不在。
+      let page: StageIntro | null | undefined;
       const check = msg.i ? { id: msg.i.slice(0, 36), gone: false } : null;
       let there = true;
       if (check) {
         this.checking.add(check);
         try {
-          there = (await this.pickThere(state.eventId, msg.i!)) && !check.gone;
+          if (msg.s === 'intro') page = await this.introPage(state.eventId, msg.i!);
+          there = (msg.s === 'intro' ? page !== null : await this.pickThere(state.eventId, msg.i!)) && !check.gone;
         } finally { this.checking.delete(check); }
       }
       // 從這裡到寫入場景之間不能再有任何等待。
@@ -413,22 +417,36 @@ export class EventRoom extends DurableObject<Env> {
         refuse();
         return;
       }
-      await this.toScene(state, msg.s, msg.i);
+      // 收起救場、回到同一頁：還是剛剛那一版，不趁機換成改過的
+      await this.toScene(state, msg.s, msg.i, state.scene === 'hold' && state.aired?.id === msg.i ? state.aired : page ?? undefined);
     }
   }
 
   /** 換場景並廣播。是哪一張圖、哪一頁只告訴控台與舞台：手機不顯示。 */
-  private async toScene(state: RoomState, scene: Scene, image?: string): Promise<void> {
+  private async toScene(state: RoomState, scene: Scene, image?: string, page?: StageIntro): Promise<void> {
     // 歌只在遊戲畫面放：換走了就先停下來，不會沒聲音還在倒數。排在佇列裡做，不和正在處理的指令打架
     if (scene !== 'party' && state.party?.song && state.party.flow.phase === 'open') this.ctx.waitUntil(this.pauseSong().catch((e) => this.logQuiz('party_pause_failed', e)));
     state.scene = scene;
     if (image) state.image = image;
     else delete state.image;
+    if (scene === 'intro' && page) state.aired = page;
+    else if (scene !== 'hold') delete state.aired;
     if (scene === 'intro' && image) state.introLast = { id: image, at: Date.now() };
     state.seq += 1;
     await this.ctx.storage.put('state', state);
     for (const role of ['console', 'stage', 'station'] as const) this.broadcastLocal({ t: 'scene', seq: state.seq, ...sceneOf(state, role) }, [role]);
     await this.broadcast(state, { t: 'scene', seq: state.seq, s: state.scene }, false);
+  }
+
+  /** 要播的那一頁現在的內容；null 是已經刪掉。資料庫暫時問不到是 undefined：照樣切，內容由舞台用手上的清單 */
+  private async introPage(eventId: string, id: string): Promise<StageIntro | null | undefined> {
+    try {
+      const row = await this.db<IntroRow | null>('select app.intro_page($1, $2) as v', [eventId, id]);
+      return row ? introOf(eventId, row) : null;
+    } catch (e) {
+      this.report('stage_image', e);
+      return undefined;
+    }
   }
 
   /** 這張全螢幕圖片（編號-指紋）或這一頁出場（只有編號）還在不在。資料庫暫時問不到時當作還在（現場不能因此切不了；真的載不到時舞台自己會回待機）。 */
@@ -466,6 +484,8 @@ export class EventRoom extends DurableObject<Env> {
     for (const c of this.checking) if (c.id === gone) c.gone = true;
     const state = await this.load();
     if (!state || state.eventId !== eventId) return;
+    // 救場中刪掉了救場前那一頁：不留著它的內容
+    if (gone && state.scene === 'hold' && state.aired?.id === gone) { delete state.aired; await this.ctx.storage.put('state', state); }
     this.broadcastLocal({ t: 'images' }, ['console', 'stage']);
     if (gone && (state.scene === 'image' || state.scene === 'intro') && state.image?.slice(0, 36) === gone) await this.toScene(state, 'standby');
   }

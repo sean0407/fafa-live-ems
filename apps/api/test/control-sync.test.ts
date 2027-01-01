@@ -756,6 +756,15 @@ describe('離線紀錄和伺服器資料對不起來、對帳之後的收尾（A
     await ok(ev, 'offline/set', { on: true, source: 'synced', epoch });
     const blocked = await api('DELETE', `/api/events/${ev}/prizes/${p}`);
     expect([blocked.status, blocked.json.code]).toEqual([409, 'prize_offline']);
+    // 審查回歸（AC-ONE-09）：結果還在現場那台，伺服器不知道抽過沒有，公布的內容與資格先不能改；只加數量、補價值可以
+    const saved = ((await api('GET', `/api/events/${ev}/prizes`)).json.prizes as Record<string, unknown>[]).find((x) => x.id === p)!;
+    const edit = (body: object) => api('PUT', `/api/events/${ev}/prizes/${p}`, { ...saved, ...body });
+    for (const body of [{ name: '偷改' }, { rules: { requireCheckedIn: false } }]) {
+      const r = await edit(body);
+      expect([r.status, r.json.code], JSON.stringify(body)).toEqual([409, 'prize_locked_offline']);
+    }
+    expect((await api('DELETE', `/api/events/${ev}/prizes/${p}/image`)).json.code).toBe('prize_locked_offline');
+    expect((await edit({ value: 500 })).status).toBe(200);
     await ok(ev, 'offline/set', { on: false, epoch });
     // 那台斷線了、還沒報離線：伺服器不知道，刪得掉
     const { off } = await offlineOf(ev);

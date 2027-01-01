@@ -5,7 +5,7 @@ import { INTRO_LABELS, StageIntro } from '@fafa/ui/stage-intro';
 import { introDraft, IntroForm, NEW_INTRO, type IntroDraft } from '@fafa/ui/intro-form';
 import { StageBox } from '@fafa/ui/stage-box';
 import { api } from './supabase';
-import { useAsync } from './hooks';
+import { useAsync, useQuietReload } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
 import { Help } from './Help';
 import { useReorder } from '@fafa/ui/reorder';
@@ -13,7 +13,7 @@ import { useReorder } from '@fafa/ui/reorder';
 interface IntroList { intros: Intro[] }
 
 /** 出場頁（AC-ENT-01、02）：主持人、表演、貴賓上台時放上大螢幕的介紹。照這裡的順序排在控台上。 */
-export function IntrosPanel({ eventId, eventName, look, closed, focus }: { eventId: string; eventName: string; look: PublicLook; closed: boolean; /** 控台從流程點過來的那一頁：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
+export function IntrosPanel({ eventId, eventName, look, closed, focus, refresh }: { refresh?: number; eventId: string; eventName: string; look: PublicLook; closed: boolean; /** 控台從流程點過來的那一頁：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
   const [intros, setIntros] = useState<Intro[] | null>(null);
   /** 正在填的那一頁；n 每開一次加一，重開同一頁也是新的一份 */
   const [draft, setDraft] = useState<{ n: number; start: IntroDraft } | null>(null);
@@ -28,19 +28,21 @@ export function IntrosPanel({ eventId, eventName, look, closed, focus }: { event
 
   const load = () => run(async () => setIntros((await api<IntroList>(base)).intros));
   useEffect(() => { void load(); }, [eventId]);
+  useQuietReload<Intro[] | null>(refresh, intros, async () => (await api<IntroList>(base)).intros, setIntros);
 
   const begin = (start: IntroDraft) => { if (!okToLeave('出場頁')) return; setRemoving(null); setDraft((d) => ({ n: (d?.n ?? 0) + 1, start })); };
   const save = async (id: string | null, body: FormData) => {
     setIntros((await api<IntroList>(id ? `${base}/${id}` : base, { method: id ? 'PUT' : 'POST', body })).intros);
     setDraft(null);
   };
-  const went = useRef(0);
+  const went = useRef(0), asked = useRef(0);
   useEffect(() => {
-    if (!focus || !intros || went.current === focus.n) return;
-    went.current = focus.n;
+    if (!focus || !intros || busy || went.current === focus.n) return;
     const i = intros.find((x) => x.id === focus.id);
+    if (!i && asked.current !== focus.n) { asked.current = focus.n; void load(); return; }
+    went.current = focus.n;
     if (i && !closed && draft?.start.id !== i.id) begin(introDraft(i));
-  }, [focus?.n, intros]);
+  }, [focus?.n, intros, busy]);
   /** 控台上一次只看一頁：表單開著時清單收起來 */
   const alone = focus !== undefined && draft !== null;
   const reorder = (ids: string[]) => void run(async () => {

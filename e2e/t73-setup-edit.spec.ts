@@ -128,6 +128,16 @@ test('正式進行中：按「修改內容」才換成編輯，抽獎照常在�
   await expect(page.getByTestId('air')).toContainText('主持人');
   await expect(page.getByTestId('air')).not.toContainText('王大明');
   await shot(page, 'edit-live-1440', false);
+  // 審查回歸：重新整理控台、按救場再收起，都還是播出當時的那一版，「更新大螢幕」也還在
+  await page.reload();
+  await expect(page.getByTestId('air-old')).toBeVisible();
+  await expect(page.getByTestId('air')).not.toContainText('王大明');
+  await page.getByTestId('scene-rescue').click();
+  await expect(page.getByTestId('console-scene')).not.toHaveText('王小明');
+  await page.getByTestId('scene-rescue').click();
+  await expect(page.getByTestId('console-scene')).toHaveText('王小明');
+  await openTab(page, 'intro');
+  await page.getByTestId('edit-toggle').click();
   const before = fake.heard.length;
   await page.getByTestId('air-update').click();
   await expect(page.getByTestId('console-scene')).toHaveText('王大明');
@@ -144,14 +154,15 @@ test('大螢幕：正在播的出場頁被改了不會自己換，控台再播�
   await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
   const id = (fake.room as unknown as { intros: { id: string; name: string }[] }).intros[0]!;
   await page.waitForTimeout(800);
-  fake.say({ t: 'scene', seq: 50, s: 'intro', i: id.id });
+  const old = structuredClone(id);
+  fake.say({ t: 'scene', seq: 50, s: 'intro', i: id.id, a: old });
   await expect(page.locator('.stage')).toContainText('王小明');
   await page.waitForTimeout(500);
   id.name = '王大明';
   fake.say({ t: 'images' });
   await page.waitForTimeout(1000);
   await expect(page.locator('.stage')).toContainText('王小明');
-  fake.say({ t: 'scene', seq: 51, s: 'intro', i: id.id });
+  fake.say({ t: 'scene', seq: 51, s: 'intro', i: id.id, a: structuredClone(id) });
   await expect(page.locator('.stage')).toContainText('王大明');
 });
 
@@ -180,3 +191,51 @@ for (const width of [320, 1440]) {
     await expect.poll(() => fake.room.saves.at(-1)).toBe(`prize:${LONG[0]}|5`);
   });
 }
+
+test('審查回歸：開過編輯區再抽獎，回來時已經鎖住；斷線時自動回到控場，連上再回來', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fake = await open(page, { flow: null });
+  await openTab(page, 'draw');
+  await page.getByTestId('edit-toggle').click();
+  const edit = page.getByTestId('edit-draw');
+  await expect(edit.getByRole('button', { name: '刪除 頭獎 旅遊券' })).toBeVisible();
+  await page.getByTestId('edit-toggle').click();
+  await page.getByTestId('draw-next').click();
+  const big = page.locator('.air .next button.primary');
+  await big.click();
+  await big.click();
+  await big.click();
+  await expect.poll(() => fake.room.prizes.some((p) => p.rounds > 0)).toBe(true);
+  const drawn = fake.room.prizes.find((p) => p.rounds > 0)!.name;
+  await page.getByTestId('edit-toggle').click();
+  await expect(edit.getByRole('button', { name: `刪除 ${drawn}` })).toHaveCount(0);
+  await edit.getByRole('button', { name: `修改 ${drawn}` }).click();
+  await expect(edit.getByTestId('prize-locked')).toBeVisible();
+  fake.room.down = true;
+  fake.drop();
+  await expect(page.getByTestId('setup-area')).toBeHidden();
+  await expect(page.getByTestId('edit-toggle')).toBeDisabled();
+  fake.room.down = false;
+  fake.back();
+  await expect(edit.getByTestId('prize-locked')).toBeVisible({ timeout: 20_000 });
+});
+
+test('審查回歸：還沒有人主控時打開大螢幕，收得回來', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'draft', holder: 'none', flow: null });
+  await page.getByTestId('desk-toggle').click();
+  await expect(page.getByTestId('control-bar')).toBeVisible();
+  await shot(page, 'desk-open-free', false);
+  await page.getByTestId('desk-toggle').click();
+  await expect(page.getByTestId('air')).toBeHidden();
+});
+test('審查回歸：手機寬度正式進行中，改內容時從流程點一項就打開它', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await open(page, { flow: null });
+  await openTab(page, 'draw');
+  await page.getByTestId('edit-toggle').click();
+  await openTab(page, 'flow' as never);
+  await expect(page.getByTestId('edit-toggle')).toBeVisible();
+  await page.getByTestId('flow-row').filter({ hasText: '二獎' }).getByRole('button').first().click();
+  await expect(page.getByTestId('prize-form').getByLabel('獎項名稱')).toHaveValue('二獎 雙人來回機票');
+});
