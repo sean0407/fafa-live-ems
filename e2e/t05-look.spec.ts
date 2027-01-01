@@ -276,7 +276,8 @@ test('活動頁載入失敗可以重試或返回；晚回來的名單不會把�
     if (mode === 'fail') return route.abort();
     // 先向伺服器拿到（改主色之前的）回應，再扣住不交給頁面：這樣晚到的才真的是舊資料
     const stale = await route.fetch();
-    held += 1;
+    // 打開名單那一頁自己也會讀一次：等的是搜尋的那一個
+    if (isSearch) held += 1;
     await gate;
     return route.fulfill({ response: stale });
   });
