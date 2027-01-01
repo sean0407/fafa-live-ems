@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type StartKey } from '@fafa/core/readiness';
-import { adminHash, type AdminTab } from '@fafa/core/admin-place';
+import { adminHash, type AdminTab, type DeskPart } from '@fafa/core/admin-place';
 import { twoPages } from '../../web/src/two-pages';
 import { leaveAnyway, okToLeave, unsavedNow } from '../../web/src/unsaved';
 import { SAVED } from './Setup';
@@ -31,6 +31,8 @@ const CHECKS: Record<StartKey, { ok: (f: ReadyFacts) => string; todo: (f: ReadyF
 
 /** 缺的東西裡，可以在控台中間處理的 */
 export type EditKey = Exclude<StartKey, 'screen' | 'rehearsal'>;
+/** 缺的東西在控台的哪一塊 */
+const GO: Record<EditKey, DeskPart> = { roster: 'roster', seats: 'roster', checkin: 'checkin', program: 'draw' };
 const canEdit = (k: StartKey): k is EditKey => k !== 'screen' && k !== 'rehearsal';
 
 /** 開著不動也要更新：在別的視窗放進名單、定時的時間到了、別處先開始了 */
@@ -185,7 +187,7 @@ export function PhaseBar({ readOnly, onChanged, gear, watchOnly, phase, here, re
     try { await work(); } catch (e) { if (alive.current) { setStuck((e as Error).message); setMoving(false); } }
   };
   /** 換過去：這台打開的舞台視窗一起換。彩排一進去就能試抽，所以沒有人主控時順便接手；別台在主控就只是看 */
-  const into = async (to: string, take: boolean, note = '') => {
+  const into = async (to: string, take: boolean, note = '', /** 過去之後直接打開哪一塊 */ go: DeskPart | '' = '') => {
     const moveStage = await prepareLeave(to);
     if (take) {
       try { await livePost(to, 'control/take', {}, fetchRoomToken(to, 'console')); }
@@ -196,7 +198,7 @@ export function PhaseBar({ readOnly, onChanged, gear, watchOnly, phase, here, re
     moveStage();
     leaveAnyway();
     leaveNote(note);
-    location.href = consoleUrl(to);
+    location.href = `${consoleUrl(to)}${go && `#go=${go}`}`;
   };
   const toRehearsal = () => void switching(async () => {
     const r = await hostPost<{ rehearsal: string; stale?: boolean; skipped?: boolean }>(`/events/${real}/rehearsal`, { allHere: true });
@@ -259,7 +261,10 @@ export function PhaseBar({ readOnly, onChanged, gear, watchOnly, phase, here, re
                   <span><b aria-hidden="true">{c.state === 'ok' ? '✓' : '!'}</b><span className="sr-only">{c.state === 'ok' ? '好了：' : '還沒好：'}</span>{c.state === 'ok' ? CHECKS[c.key].ok(facts) : c.key === 'screen' && stray ? `${stray} 個大螢幕不是從這裡打開的，開始後請在那台重新開啟舞台` : CHECKS[c.key].todo(facts)}</span>
                   {c.state !== 'ok' && (c.key === 'screen' ? <button type="button" onClick={openStage}>開啟舞台視窗</button>
                     : canEdit(c.key) && editHere ? <button type="button" onClick={() => { const k = c.key as EditKey; setStarting(false); editHere(k); }}>去處理</button>
-                    : <a className="btn" href={adminUrl(real, CHECKS[c.key].tab)} target="_blank" rel="noopener">去處理</a>)}
+                    : twoPages() ? <a className="btn" href={adminUrl(real, CHECKS[c.key].tab)} target="_blank" rel="noopener">去處理</a>
+                      : c.key === 'rehearsal' ? <button type="button" onClick={() => press(toRehearsal)}>去彩排</button>
+                        // 彩排改的是副本：回到「設定」，直接打開要補的那一塊
+                        : phase === 'rehearsal' && <button type="button" onClick={() => press(() => void switching(() => into(real, false, '', GO[c.key as EditKey])), true)}>去處理</button>)}
                 </li>
               ))}
             </ul>

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
+import { TWO_PAGES } from '../packages/core/src/admin-place';
 import { DEMO_ROSTER } from '../packages/core/src/demo';
 import type { Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
@@ -24,6 +25,7 @@ export async function serveAdmin(): Promise<{ server: ViteDevServer; base: strin
 }
 
 export interface FakeAdminOptions {
+  /** 設定和控場在同一頁（預設的做法）；沒寫就是舊的兩頁 */ onePage?: boolean;
   /** 登入的是成員，而且不能改設定 */ member?: boolean;
   /** 自動開放報到的時間 */ opensAt?: string;
   name?: string; status?: string; people?: number; prizes?: number; intros?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
@@ -68,6 +70,8 @@ export interface FakeAdminOptions {
 }
 
 export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{ asked: string[] }> {
+  // 測的是舊的兩頁做法（第一場辦完前都留著）；一頁式的寫 onePage
+  if (!o.onePage) await page.addInitScript((k) => localStorage.setItem(k, '1'), TWO_PAGES);
   /** 要過哪些資料（測「沒去過的頁不載入」） */
   const asked: string[] = [];
   const people = o.people ?? 0;

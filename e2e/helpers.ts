@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, type Locator, type Page } from '@playwright/test';
 import pg from 'pg';
+import { TWO_PAGES } from '../packages/core/src/admin-place';
 
 /** 本機資料庫的位置。用到時才問：不用後端的測試（假的伺服器）在沒有開資料庫的電腦上也能跑。 */
 let known: { MAILPIT_URL: string; DB_URL: string } | null = null;
@@ -61,8 +62,9 @@ export function uniqueEmail(prefix = 'organizer'): string {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.test`;
 }
 
-/** 用 Email 驗證碼登入後台（不建立組織）。 */
-export async function login(page: Page, email: string): Promise<void> {
+/** 用 Email 驗證碼登入後台（不建立組織）。預設是舊的兩頁做法（第一場辦完前都留著），一頁式的給 onePage。 */
+export async function login(page: Page, email: string, onePage = false): Promise<void> {
+  if (!onePage) await page.addInitScript((k) => localStorage.setItem(k, '1'), TWO_PAGES);
   await page.goto('/app/');
   await page.getByLabel('Email').fill(email);
   const sentAt = Date.now();
@@ -84,8 +86,8 @@ export async function accessToken(page: Page): Promise<string> {
 export const OWN_EVENT = /^管理：(?!尾牙test$)/;
 
 /** 用 Email 驗證碼登入後台，並建立組織。 */
-export async function loginAndCreateOrg(page: Page, email = uniqueEmail()): Promise<string> {
-  await login(page, email);
+export async function loginAndCreateOrg(page: Page, email = uniqueEmail(), onePage = false): Promise<string> {
+  await login(page, email, onePage);
   await page.getByLabel('組織名稱').fill('測試活動公司');
   await page.getByRole('button', { name: '建立', exact: true }).click();
   await expect(page.getByRole('heading', { name: '建立活動' })).toBeVisible();

@@ -30,7 +30,7 @@ const PHASES = [
 ] as const satisfies readonly (readonly [string, FakeOptions, string])[];
 
 for (const [width, height] of [[320, 700], [375, 700], [768, 1024], [1280, 720], [1366, 768], [1440, 900], [1734, 980]] as const) {
-  test(`${width} 寬：一打開就分得出四個階段；還沒正式開始時不說正式、不說播出中；回後台回到原本的活動`, async ({ browser }) => {
+  test(`${width} 寬：一打開就分得出四個階段；還沒正式開始時不說正式、不說播出中；回到活動列表`, async ({ browser }) => {
     const colors = new Set<string>();
     for (const [phase, o, label] of PHASES) {
       const page = await browser.newPage({ viewport: { width, height } });
@@ -58,7 +58,7 @@ for (const [width, height] of [[320, 700], [375, 700], [768, 1024], [1280, 720],
       if (width >= 1280 && phase === 'live') expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/phase-${phase}-${width}.png` });
       await page.getByTestId('console-back').click();
-      await expect(page).toHaveURL(new RegExp(`/app/#event:${phase === 'rehearsal' ? HOME : FAKE_EVENT}$`));
+      await expect(page).toHaveURL(/\/app\/$/);
       await page.close();
     }
     expect(colors.size).toBe(4);
@@ -268,6 +268,8 @@ test('審查回歸：網路還通、但已經切到離線，回後台要先回�
 
 test('審查回歸：彩排控台按了由這台主控，「回後台」還是回到原本的活動；讀不到活動資料時不先寫成正式活動', async ({ browser }) => {
   let page = await browser.newPage();
+  // 改用舊的兩頁做法的電腦
+  await page.addInitScript(() => localStorage.setItem('fafa:two-pages', '1'));
   await open(page, { rehearsal: HOME, holder: 'none' });
   await expect(page.getByTestId('console-back')).toHaveAttribute('href', `/app/#event:${HOME}`);
   // 之後重讀都失敗：只剩接手那一次的回應
