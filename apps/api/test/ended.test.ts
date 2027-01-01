@@ -41,7 +41,7 @@ const start = async (e: { id: string; prize: string }) => {
 
 describe('結束活動、重新打開（AC-ONE-15）', () => {
   beforeAll(async () => {
-    [owner, mate] = [await createUser('end-owner@fafa.test'), await createUser('end-mate@fafa.test')];
+    [owner, mate] = [await createUser('end-owner'), await createUser('end-mate')];
     orgId = (await call('POST', '/api/orgs', { user: owner, body: { name: '結束測試公司' } })).json.org.id as string;
     await admin("insert into org_members (org_id, user_id, role) values ($1, $2, 'member')", [orgId, mate.id]);
   });
