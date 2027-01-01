@@ -2,7 +2,7 @@ import { mkdirSync, statSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, fakeRef, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk } from './helpers';
+import { expectMobileLayoutOk, seePane } from './helpers';
 import { drawAnyway, SCENE_ON } from './scene-on';
 
 // 控台的縮圖＝大螢幕實際的畫面（T40）：同一個立體場景；舞台自己按了救場、用平面版、沒連上，控台都看得到。
@@ -167,6 +167,7 @@ test('審查回歸：名稱很長時紅字提醒還是看得到；舞台還停�
     const { page, fake, odd } = await openConsole(context, { theme: 'newspaper', images: 2, stages: [] }, width);
     fake.say({ t: 'quiz', v: { game: 'g1', name: '公司創立二十週年暨歲末感恩晚會全體同仁一起來挑戰的超級無敵小學堂決賽', total: 5, step: 1, phase: 'lobby', idx: -1, round: 1 } });
     fake.say({ t: 'scene', s: 'quiz' });
+    await seePane(page, 'air');
     await expect(odd).toHaveText('沒有舞台連線，這是預覽');
     const whole = () => odd.evaluate((el) => { const a = el.getBoundingClientRect(), b = el.closest('.stage-mini')!.getBoundingClientRect(); return a.right <= b.right + 1 && a.left >= b.left - 1 && el.scrollWidth <= el.clientWidth + 1 && a.width > 100; });
     expect(await whole(), `${width}`).toBe(true);
@@ -227,6 +228,7 @@ test('審查回歸：縮圖捲出畫面後，場景、彩紙、拋券都停', as
     CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.closest('.stage-live')) w.drawn += 1; real.apply(this, a); };
   });
   const drawn = async () => { await page.evaluate(() => { (window as unknown as { drawn: number }).drawn = 0; }); await page.waitForTimeout(1500); return page.evaluate(() => (window as unknown as { drawn: number }).drawn); };
+  await seePane(page, 'air');
   await page.getByTestId('stage-live').scrollIntoViewIfNeeded();
   expect(await drawn()).toBeGreaterThan(0);
   await page.addStyleTag({ content: 'body { padding-bottom: 3000px; }' });

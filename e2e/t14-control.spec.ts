@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin, openTab, openPrize, putScene } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, login, loginAndCreateOrg, takeControl, talk, openAdmin, openTab, openPrize, putScene, seePane } from './helpers';
 
 // T14：主控權（AC-OFF-07）。兩台電腦（兩個瀏覽器環境）各開一個控台。
 
@@ -50,6 +50,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   await expect(b.getByTestId('control-state')).toHaveAttribute('data-holder', 'other');
   await expect(b.getByTestId('control-state')).toHaveText('只能看');
   await expect(b.getByTestId('control-area')).toHaveJSProperty('disabled', true);
+  await seePane(b, 'air');
   await expect(b.getByRole('button', { name: '待機' })).toBeDisabled();
   await expect(b.getByTestId('console-scene')).toHaveText('歡迎牆');
   await expectMobileLayoutOk(b);
@@ -103,6 +104,7 @@ test('主控權：開場前都不能操作 → 開場 → 第二台只能看 →
   // 重新整理：主控的還是主控，另一台還是只能看
   await b.reload();
   await expect(b.getByTestId('control-state')).toHaveAttribute('data-holder', 'me');
+  await seePane(b, 'air');
   await b.getByRole('button', { name: '待機' }).click();
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-scene', 'standby');
   await a.reload();
