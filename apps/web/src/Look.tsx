@@ -114,20 +114,23 @@ export function LookEditor({ eventId, eventName, look, readOnly, onChanged, part
   const [shade, setShade] = useState(look.shade);
   /** 正在調、還沒放開；等著存的值（上一筆還沒回來時又調了，回來後接著存最後那個） */
   const touching = useRef(false);
+  /** 最後存成的值：存好到畫面更新之間離開滑桿，不會再存一次 */
+  const kept = useRef(look.shade);
+  useEffect(() => { kept.current = look.shade; }, [look.shade]);
   const wanted = useRef<number | null>(null);
   useEffect(() => { if (!touching.current && wanted.current === null) setShade(look.shade); }, [look.shade]);
   const saveShade = (to = shade) => {
     touching.current = false;
     if (wanted.current !== null) { wanted.current = to; return; }
-    if (to === look.shade) return;
+    if (to === kept.current) return;
     wanted.current = to;
-    let stored = look.shade;
+    let stored = kept.current;
     void run(async () => {
       try {
         for (let sent: number | null = null; wanted.current !== sent;) {
           sent = wanted.current;
           const { look: next } = await api<{ look: Look }>(`/events/${eventId}/look`, { method: 'PUT', body: JSON.stringify({ shade: sent }) });
-          stored = next.shade;
+          stored = kept.current = next.shade;
           onChanged(next);
         }
       } catch (e) {
