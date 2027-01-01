@@ -53,6 +53,8 @@ for (const [width, height] of [[320, 700], [375, 700], [768, 1024], [1280, 720],
       }
       await expect(page.getByTestId('phase-start')).toHaveCount(phase === 'setup' || phase === 'rehearsal' ? 1 : 0);
       await expect(place).toBeInViewport();
+      // 審查回歸：窄螢幕上階段按鈕只有 42 寬，手指不好點
+      for (const b of await place.locator('button, a').all()) { const box = (await b.boundingBox())!; expect(Math.min(box.width, box.height), (await b.textContent()) ?? '').toBeGreaterThanOrEqual(43.5); }
       await expectMobileLayoutOk(page);
       // 桌機寬度：多了這一列，抽獎的大按鈕還是不用捲就按得到
       if (width >= 1280 && phase === 'live') expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
