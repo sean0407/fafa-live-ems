@@ -113,6 +113,26 @@
 }
 .con[data-phase="rehearsal"]::before, .con[data-phase="live"]::before { content: ""; position: fixed; inset: 0; z-index: 40; border: 4px solid #ffb300; pointer-events: none; }
 .con[data-phase="live"]::before { border-color: #b8101a; }
+/* 退回並清除：整個畫面變紅，內容太長時自己捲 */
+.retreat-red { box-sizing: border-box; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 24px 16px; border: 0; overflow-y: auto; background: #b8101a; color: #fff; }
+.retreat-red[open] { display: flex; flex-direction: column; align-items: center; justify-content: safe center; }
+.retreat-red form { width: min(620px, 100%); gap: 18px; }
+.retreat-red h2 { margin: 0; font-size: clamp(26px, 6vw, 40px); line-height: 1.25; text-wrap: balance; }
+.retreat-red p { margin: 0; font-size: 17px; line-height: 1.7; }
+.retreat-red ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: clamp(20px, 5vw, 26px); font-weight: 800; }
+.retreat-red label { gap: 8px; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.retreat-red input { width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 14px; border: 2px solid #fff; border-radius: 10px; background: #fff; color: #1d1a18; font-size: 18px; }
+.retreat-red .error { padding: 10px 14px; border-radius: 10px; background: #fff; color: #8a0c14; font-weight: 700; }
+.retreat-red button { min-height: 52px; padding: 0 22px; border: 2px solid #fff; border-radius: 999px; background: #fff; color: #8a0c14; font-size: 17px; font-weight: 800; }
+.retreat-red button.retreat-go { background: transparent; color: #fff; }
+.retreat-red button.retreat-go:disabled { opacity: 1; border-style: dashed; color: #ffd9d9; }
+.retreat-red :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.cleared > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.cleared p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.cleared h3 { margin: 8px 0 4px; font-size: 16px; }
+.cleared-list { max-height: 260px; overflow-y: auto; }
+.cleared-list ul { margin: 0; padding: 0; list-style: none; }
+.cleared-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .start-ask { gap: 14px; }
 .start-ask h2, .start-ask p { margin: 0; }
 .start-checks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }

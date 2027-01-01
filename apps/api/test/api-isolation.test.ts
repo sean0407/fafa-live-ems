@@ -13,7 +13,7 @@ import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 const MARK = `甲方機密${crypto.randomUUID().slice(0, 8)}`;
 
 interface Fixture {
-  owner: TestUser; member: TestUser; orgId: string; eventId: string; fontHash: string; introId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
+  owner: TestUser; member: TestUser; orgId: string; eventId: string; clearedId: string; fontHash: string; introId: string; eventCode: string; inviteId: string; inviteEmail: string; batchId: string; linkId: string; attendeeId: string; prizeId: string; quizId: string; questionId: string; gameId: string; reconcileId: string; orderId: string; imageId: string;
 }
 const ROW = { row_no: 1, employee_no: 'E900', name: '匯入的人', department: null, table_label: null, category: 'employee', lottery_eligible: true, hire_date: null, diet: null, tags: [], note: null, verify_code: 'DRAFT7788' };
 let a: Fixture;
@@ -105,7 +105,9 @@ beforeAll(async () => {
   // 一張還沒付款的訂單（直接寫進資料庫：級距的開放狀態是平台共用的，不在這裡動）
   const orderId = (await asAdmin(async (c) => (await c.query(`insert into orders (org_id, event_id, tier, people, base_price, rate, session_fee, addon_total, total, created_by)
     values ($1, $2, 't100', 100, 6800, 1, 6800, 0, 6800, $3) returning id`, [orgA.orgId, event.id, orgA.owner.id])).rows))[0].id as string;
-  a = { ...orgA, member, imageId, fontHash, introId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
+  const clearedId = await asAdmin(async (c) => (await c.query(`with r as (insert into cleared_rounds (org_id, event_id, round, counts, was, keep_until) values ($1, $2, 0, '{"checkins": 1}', '{"status": "live", "floor": 0}', now() + interval '7 days') returning id)
+    insert into cleared_records (round_id, event_id, tbl, part, rows) select id, $2, 'checkin_events', 0, '[]' from r returning round_id as id`, [orgA.orgId, event.id])).rows[0].id as string);
+  a = { ...orgA, member, clearedId, imageId, fontHash, introId, prizeId, quizId, questionId, gameId: g.game, reconcileId, orderId, eventId: event.id, eventCode: event.code, inviteId: (inv.json.invite as { id: string }).id, inviteEmail, batchId, linkId: made.id, attendeeId: att!.id };
   b = await makeOrg('乙公司');
 }, 60_000);
 
@@ -146,6 +148,8 @@ async function fingerprintOfA(): Promise<string> {
       await q('select * from photo_walls where org_id = $1 order by event_id'),
       await q('select id, status, hash from wall_photos where org_id = $1 order by id'),
       await q('select * from quiz_answers where org_id = $1 order by game_id, idx, attendee_id'),
+      await q('select * from cleared_rounds where org_id = $1 order by id'),
+      await q('select r.* from cleared_records r join cleared_rounds c on c.id = r.round_id where c.org_id = $1 order by r.tbl, r.part'),
       await q('select * from orders where org_id = $1 order by id'),
       await q('select * from support_grants where org_id = $1 order by id'),
       await q('select * from deletion_log where org_id = $1 order by id'),
@@ -256,7 +260,7 @@ const REALTIME: Record<string, string> = {
   'GET /ws/a/:eventId/:shard': '參加者只能連憑證指定的分片',
 };
 // 路徑參數要填甲公司的哪一筆資料。出現沒列過的參數名稱時測試會失敗，逼新路徑補上。
-const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, attendee: a.attendeeId, kind: 'logo', view: 'draw', hash: a.fontHash, introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
+const paramOfA = (): Record<string, string> => ({ id: a.eventId, eventId: a.eventId, userId: a.member.id, batch: a.batchId, attendee: a.attendeeId, round: a.clearedId, kind: 'logo', view: 'draw', hash: a.fontHash, introId: a.introId, link: a.linkId, prizeId: a.prizeId, quizId: a.quizId, item: a.reconcileId, questionId: a.questionId, game: a.gameId, order: a.orderId, imageId: a.imageId, key: 't100' });
 const paramOverride = (): Record<string, Record<string, string>> => ({
   'DELETE /api/invites/:id': { id: a.inviteId },
   'POST /api/invites/:id/accept': { id: a.inviteId },
@@ -266,6 +270,7 @@ const paramOverride = (): Record<string, Record<string, string>> => ({
 const DEFAULT_BODY = { name: '乙方的東西', date: '2027-02-01', email: 'someone@example.test', role: 'member' };
 const BODY: Record<string, unknown> = {
   'POST /api/events/:id/room-token': { role: 'console' },
+  'POST /api/events/:id/retreat': { counts: { checkins: 0, winners: 0, claims: 0, games: 0, photos: 0, any: false }, name: `${MARK}尾牙` },
   'POST /api/events/:id/reconcile/:item': { keep: true },
   'POST /api/events/:id/imports': { fileName: 'x.csv', rows: 1 },
   'PUT /api/events/:id/imports/:batch/rows': { rows: [ROW] },

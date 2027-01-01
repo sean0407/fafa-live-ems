@@ -292,6 +292,20 @@ export class RoomShard extends DurableObject<Env> {
 
   /** 整場活動被刪掉了（結束彩排）：切斷這一片的手機，清掉暫存的作答與狀態。 */
   async wipe(): Promise<void> {
+    await this.empty();
+    // 留下「已刪除」的標記：拿還沒過期的憑證再來連的手機進不來，這一片也不會被重新建起來
+    await this.ctx.storage.put('wiped', true);
+  }
+
+  /** 換了一輪（退回並清除）：清空，但活動還在，手機馬上可以重新連。重新產生過個人 QR 的，舊的照樣不能用 */
+  async reset(): Promise<void> {
+    if (await this.ctx.storage.get<boolean>('wiped')) return;
+    const floor = await this.ctx.storage.get<number>('codeFloor');
+    await this.empty();
+    if (floor !== undefined) await this.ctx.storage.put('codeFloor', floor);
+  }
+
+  private async empty(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.close(1008, 'expired'); } catch { /* 已經關閉 */ }
     }
@@ -305,8 +319,6 @@ export class RoomShard extends DurableObject<Env> {
     this.rates.clear();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    // 留下「已刪除」的標記：拿還沒過期的憑證再來連的手機進不來，這一片也不會被重新建起來
-    await this.ctx.storage.put('wiped', true);
   }
 
   /** 整場重新產生了個人 QR：這一片拿舊版本憑證的手機斷開，也連不回來；已經用新 QR 進來的不動。重複通知沒有影響。回傳斷開幾支。 */

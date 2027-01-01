@@ -26,6 +26,7 @@ type Phase = 'before' | 'open' | 'closed';
 type SelfMode = 'off' | 'static' | 'dynamic';
 interface Session {
   token: string; eventId: string; shard: number; eventName: string; you: { name: string; table: string | null; /** 同一桌的第幾個位子 */ seat?: string }; look?: PublicLook; /** 座位圖；主辦還沒給賓客看就沒有 */ seats?: SeatMap | null;
+  /** 第幾輪：主辦退回並清除後會變 */ round?: number;
   checkedIn?: boolean; selfCheckin?: SelfMode; checkin?: Phase; prizes?: Prize[];
 }
 /** 我得的獎。won：還沒領（code 是兌獎碼）；claimed：已領取；void：主辦作廢了。kind：不是一般抽獎時才有，會標出怎麼得的。 */
@@ -509,10 +510,14 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
     setPrizeNote(true);
   };
   /** 重新問一次這場活動現在的狀態（開放了沒、報到了沒、桌次有沒有改）。 */
+  /** 打開這一頁時是第幾輪 */
+  const round = useRef<number | null>(null);
   const refresh = useRef(async (): Promise<Session> => {
     const seen = version.current;
     const mine = ++prizeSent.current;
     const next = await getSession(code);
+    // 主辦退回並清除了：報到、得獎、答案都不算了，整頁重新來過，不必一樣一樣收
+    if (round.current !== null && round.current !== (next.round ?? 0)) { location.reload(); return new Promise(() => undefined); }
     // 更晚送出的那一次已經回來了（例如斷線前送的這一次卡住）：內容比較舊，只用它的憑證
     if (mine < sessionApplied.current) return next;
     sessionApplied.current = mine;
@@ -554,6 +559,7 @@ function Joined({ code, onInvalid }: { code: string; onInvalid: (message: string
     firstSession(code, setWaiting, () => cancelled).then((s) => {
       if (cancelled) return;
       first = s;
+      round.current = s.round ?? 0;
       setWaiting('');
       setSession(s);
       setChecked(!!s.checkedIn);

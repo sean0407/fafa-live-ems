@@ -69,6 +69,18 @@ export async function hostPost<T>(path: string, body: unknown, method: 'GET' | '
   return json;
 }
 
+/** 下載檔案（匯出）：存到這台電腦。 */
+export async function hostFile(path: string, name: string): Promise<void> {
+  const { data } = await (await supabase()).auth.getSession();
+  if (!data.session) throw new Error('請先在後台登入，再重新整理這一頁。');
+  const res = await netFetch(`/api${path}`, { headers: { authorization: `Bearer ${data.session.access_token}` } });
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? '沒有下載成功，請再試一次。');
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** 用控台的連線憑證呼叫抽獎 API。 */
 /** 抽獎的請求最多等多久。現場網路卡住時不能讓按鈕一直鎖著（那樣連揭曉都按不了）。 */
 export const LIVE_TIMEOUT_MS = 12_000;

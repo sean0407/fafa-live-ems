@@ -31,6 +31,7 @@ export async function runScheduled(env: Env, at: number = Date.now()): Promise<{
     await recordError(env, 'scheduled', 'scheduled/expire', e);
     return [] as { n: number }[];
   });
+  await tidyRounds(env).catch((e: unknown) => recordError(env, 'scheduled', 'scheduled/rounds', e));
   // 失敗不能擋住刪除。房間沒回應不算失敗：資料庫已經開放了，下一分鐘會再通知一次
   const opened = await noticeOpened(env).then((n) => { jobs.open = jobDone(true); return n; }, async (e: unknown) => {
     jobs.open = jobDone(false);
@@ -54,6 +55,18 @@ export async function runScheduled(env: Env, at: number = Date.now()): Promise<{
     await reportJobs(env, jobs);
   }
   return { expired: row?.n ?? 0, opened, retention };
+}
+
+/**
+ * 退回並清除的善後（AC-ONE-11、12）：滿 7 天的備份刪掉；正式那一場有了第一筆紀錄，彩排就清掉；
+ * 剛換過一輪、房間沒清到的再清一次（清過的會略過）。
+ */
+export async function tidyRounds(env: Env): Promise<void> {
+  const [row] = await queryOnce<{ v: { wipe: { id: string; shards: number }[]; reset: { id: string; round: number; shards: number }[] } }>(env, 'select app.rounds_tidy_now() as v', []);
+  const { wipe = [], reset = [] } = row?.v ?? {};
+  if (wipe.length > 0) await wipeRooms(env, wipe);
+  await Promise.allSettled(reset.map((r) =>
+    withTimeout(env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(r.id), { locationHint: 'apac' }).reset(r.id, r.shards, r.round), 8_000, '房間沒有回應')));
 }
 
 /**

@@ -14,12 +14,12 @@ export async function readStationSync(syncKey: string, eventCode: string, text: 
   const key = syncKeyBytes(syncKey);
   if (looksLikeSyncCode(text)) {
     const d = await decodeSyncCode(key, eventCode, text.trim().toUpperCase());
-    if ('error' in d) return { error: d.error === 'mac' ? '這個同步碼不是這場活動的報到站產生的，或內容被改過。' : '同步碼不完整，請重新掃一次或重新貼上。' };
+    if ('error' in d) return { error: d.error === 'mac' ? '這個同步碼不是這場活動的報到站產生的、是主辦退回之前的，或內容被改過。' : '同步碼不完整，請重新掃一次或重新貼上。' };
     return { ...d, via: 'code', walkIns: [] };
   }
   if (text.length > SYNC_FILE_MAX_CHARS) return { error: '這個檔案太大，不是同步檔。' };
   const f = await readSyncFile(key, eventCode, text);
-  if ('error' in f) return { error: f.error === 'event' ? '這個同步檔是別場活動的。' : f.error === 'mac' ? '這個同步檔不是這場活動的報到站產生的，或內容被改過。' : '這不是同步碼，也不是同步檔。' };
+  if ('error' in f) return { error: f.error === 'event' ? '這個同步檔是別場活動的。' : f.error === 'mac' ? '這個同步檔不是這場活動的報到站產生的、是主辦退回之前的，或內容被改過。' : '這不是同步碼，也不是同步檔。' };
   return { device: f.device, name: f.name, n: f.n, at: f.at, rosterVersion: f.rosterVersion, ids: f.ids, gone: f.gone, via: 'file', walkIns: f.walkIns };
 }
 

@@ -119,6 +119,8 @@ describe('組織隔離：資料庫自己確認成員資格', () => {
       await c.query('insert into photo_walls (event_id, org_id) values ($1, $2)', [eventOfA, a.orgId]);
       await c.query("insert into wall_photos (event_id, org_id, attendee_id, status, bytes, hash) values ($1, $2, $3, 'on', '\\xffd8ff00'::bytea, repeat('a', 16))", [eventOfA, a.orgId, guest]);
     });
+    // 退回並清除過一輪（規則由 retreat.test.ts 測）
+    await asAdmin((c) => c.query("insert into cleared_rounds (org_id, event_id, round, counts, was, keep_until) values ($1, $2, 0, '{}', '{}', now() + interval '7 days')", [a.orgId, eventOfA]));
     // 離線補傳：當過主控的控台、一筆補傳的紀錄、一筆對帳（內容由 control-sync.test.ts 測；這裡只要有甲公司的資料）
     await asAdmin(async (c) => {
       await c.query("insert into control_holders (event_id, org_id, device, epoch) values ($1, $2, 'c-' || repeat('a', 40), 0)", [eventOfA, a.orgId]);

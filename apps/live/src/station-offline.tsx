@@ -15,7 +15,7 @@ import {
 import type { Attendee, Result, SearchRow } from './station-types';
 
 type Call = (path: string, body?: unknown) => Promise<Record<string, unknown>>;
-interface HereState { status: string; opensAt: string | null; rosterVersion: number; codeFloor: number; now: string; here: [number, number][] }
+interface HereState { status: string; opensAt: string | null; rosterVersion: number; codeFloor: number; round?: number; now: string; here: [number, number][] }
 
 /** 多久問一次伺服器誰已報到（有名單而且連著線時） */
 const HERE_EVERY_MS = 60_000;
@@ -497,6 +497,7 @@ export function useStationOffline(code: string, call: Call): StationOffline {
 const PROBLEM_LABELS: Record<string, string> = {
   not_found: '名單上已經沒有這個人', conflict: '編號重複，沒有寫入', roster_limit: '名額滿了，沒有新增', bad_row: '姓名或桌次不合規定，沒有新增',
   rejected: '伺服器看不懂這一筆，沒有寫入',
+  late: '主辦退回準備中之前記的，不算進這一輪',
 };
 
 /**

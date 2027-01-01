@@ -88,6 +88,9 @@ async function fullEvent(name: string, date: string): Promise<{ id: string; atte
     values ($1, $2, repeat('d', 16), 1, gen_random_uuid(), 'walk_in', $3, $4, true, 'applied', now())`, [ev.id, orgId, H('0'), H('c')]);
   await admin(`insert into reconcile_items (org_id, event_id, kind, key, detail) values ($1, $2, 'walkin_dup', 'k1', '{"people":[{"name":"王小明"}]}')`, [orgId, ev.id]);
   await admin(`insert into intros (org_id, event_id, kind, name, title) values ($1, $2, 'guest', '林美華', '總經理')`, [orgId, ev.id]);
+  await admin(`with c as (insert into cleared_rounds (org_id, event_id, round, counts, was, keep_until) values ($1, $2, 0, '{}', '{}', now() + interval '7 days') returning id),
+    r as (insert into cleared_records (round_id, event_id, tbl, part, rows) select id, $2, 'winners', 0, '[{"name":"王小明"}]' from c)
+    insert into cleared_photos (round_id, event_id, photo_id, bytes) select id, $2, gen_random_uuid(), '\\xffd8ff00'::bytea from c`, [orgId, ev.id]);
   return { id: ev.id, attendees: ids };
 }
 
@@ -109,6 +112,8 @@ const LEFT: Record<string, string> = {
   control_records: "select count(*)::int as n from control_records where event_id = $1 and data <> '{}'::jsonb",
   reconcile_items: "select count(*)::int as n from reconcile_items where event_id = $1 and detail <> '{}'::jsonb",
   intros: 'select count(*)::int as n from intros where event_id = $1',
+  cleared_records: 'select count(*)::int as n from cleared_records where event_id = $1',
+  cleared_photos: 'select count(*)::int as n from cleared_photos where event_id = $1',
   winners: 'select count(*)::int as n from winners where event_id = $1 and (name is not null or employee_no is not null or department is not null)',
 };
 // inquiries 在 inquiry.test.ts 測

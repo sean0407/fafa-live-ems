@@ -54,6 +54,8 @@ export const room = { down: false, wipeOk: true, hang: false };
 export const roomDevices = new Map<string, RoomDevice[]>();
 /** 房間收到的「整場清掉」通知（結束彩排） */
 export const wiped: { eventId: string; shards: number }[] = [];
+/** 房間收到的「換了一輪，清空」通知（退回並清除、復原） */
+export const resets: { eventId: string; shards: number; round: number }[] = [];
 /** 房間收到的「切換離線／回到線上」通知 */
 export const offlineSets: { eventId: string; offline: unknown }[] = [];
 /** 房間收到的「全螢幕圖片的清單變了」通知；gone 是剛刪掉的那一張 */
@@ -86,6 +88,11 @@ export function env(): Env {
           if (room.down) throw new Error('房間沒有回應');
           if (room.hang) return new Promise(() => {});
           return { hosts: 1, attendees: 3, missing: 0 };
+        },
+        reset: async (eventId: string, shards: number, round: number) => {
+          if (room.down) throw new Error('房間沒有回應');
+          resets.push({ eventId, shards, round });
+          return true;
         },
         wipe: async (eventId: string, shards: number) => {
           if (room.down) throw new Error('房間沒有回應');

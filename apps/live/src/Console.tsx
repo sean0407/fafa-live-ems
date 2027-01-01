@@ -257,6 +257,8 @@ export function Console({ eventId }: { eventId: string }) {
     drawLast.current = drawSeq(view);
     setDraw(view);
   });
+  /** 上次連上時是第幾輪 */
+  const roundSeen = useRef<number | null>(null);
   /** 離線時舞台視窗要顯示的抽獎與問答畫面（同一台電腦的第二個視窗） */
   /** 離線的前奏搶答：在這台算，舞台視窗跟著 */
   const [songHere, setSongHere] = useState<PartyView | null>(null);
@@ -338,6 +340,15 @@ export function Console({ eventId }: { eventId: string }) {
       },
       onMessage: (m) => {
         if (m.t === 'welcome') {
+          // 別台退回並清除了（或復原）：抽獎序號重新算，手上的舊畫面不留，也不把這台斷線時換的畫面送過去
+          if (roundSeen.current !== null && roundSeen.current !== (m.round ?? 0)) {
+            if (!localDraw.current) resetDraw.current(null);
+            stageNow.current = { view: null, last: 0 };
+            setStageDraw(null);
+            if (unsent.current) forgetUnsent.current(false);
+            void off.current.refresh();
+          }
+          roundSeen.current = m.round ?? 0;
           // 沒有網路的這段時間在這台換過場景（sceneDirty）：連上後把這台的送給房間。
           // 沒換過就以房間的為準——這台記的可能是很久以前的，不能拿來蓋掉現在的畫面
           // 先照房間的顯示；要不要把這台的送過去，等伺服器確認這台還是主控再說（見下面的 resend）

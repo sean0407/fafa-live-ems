@@ -38,6 +38,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
+  /** 已經有的正式紀錄；沒寫是一筆都沒有 */ counts?: object; /** 沒有「退回並清除」的權限 */ noUndo?: boolean; /** 第一次按退回時數字剛好變了 */ countsMoved?: object; /** 清掉的紀錄（擁有者才有） */ cleared?: { rounds: object[]; late: object[] };
   /** 活動的狀態；沒寫是已經開始 */ status?: 'draft' | 'checkin' | 'ended'; /** 正式開始前的檢查：改這幾個數字 */ ready?: object; /** 按正式開始時伺服器怎麼回；沒寫是成功 */ startError?: { status: number; code: string; error: string };
   /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 剛結束的那一場有幾位贏家 */ won?: number; /** 第一次頒獎時名單剛好變了 */ wonChanged?: boolean; /** 前幾次讀的時候還沒存好 */ wonSlow?: number; /** 第一次頒獎：頒了，但回應沒收到 */ wonLost?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
   /** 這是彩排的分身：原本活動的 id */
@@ -320,6 +321,18 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     // 設定、彩排之間換（O04）：編號固定，看得出換到哪一場
     if (path.endsWith('/rehearsal')) { room.runs.push(`enter:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_TWIN, created: false, changed: true, ...(room.oldRun ? { stale: true } : {}), ...(room.skipped ? { skipped: true } : {}) }); }
     if (path.endsWith('/rehearsal/restart')) { room.runs.push(`again:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_NEXT, cleared: true }, 201); }
+    if (path.endsWith('/retreat')) {
+      const none = { checkins: 0, winners: 0, claims: 0, games: 0, photos: 0, any: false };
+      if (route.request().method() === 'GET') return json({ name, status: 'checkin_open', counts: o.counts ?? none, may: !o.noUndo });
+      if (o.countsMoved) { o.counts = o.countsMoved; delete o.countsMoved; return json({ error: '紀錄剛剛有變動，請看過新的數字再按一次。', code: 'round_changed' }, 409); }
+      room.runs.push(`retreat:${JSON.stringify(route.request().postDataJSON())}`);
+      status = 'draft'; delete o.counts;
+      return json({ ok: true, kept: true, room: true });
+    }
+    if (path.endsWith('/cleared')) return json(o.cleared ?? { rounds: [], late: [] });
+    if (/\/cleared\/[^/]+\/restore$/.test(path)) { room.runs.push('restore'); status = 'checkin'; o.cleared = { rounds: [], late: [] }; return json({ ok: true, room: true }); }
+    if (/\/cleared\/[^/]+\/export$/.test(path)) return route.fulfill({ contentType: 'text/csv', body: '類別,姓名\n報到,來賓' });
+    if (/\/cleared\/[^/]+$/.test(path)) return json({ checkins: Array.from({ length: 60 }, (_, i) => ({ name: person(i).n, employeeNo: `E${1000 + i}`, at: '2027-01-22T10:05:00Z' })), winners: [{ name: person(1).n, employeeNo: 'E1001', prize: '頭獎：機票兌換券與三天兩夜住宿', at: '2027-01-22T11:05:00Z', state: 'claimed' }, { name: person(2).n, employeeNo: null, prize: '二獎', at: '2027-01-22T11:09:00Z', state: 'void' }] });
     if (path.endsWith('/open-checkin')) { if (o.startError) return json(o.startError, o.startError.status); status = 'checkin'; return json({ ok: true, shards: 1 }); }
     if (path.startsWith('/api/look/') && room.lookFails > 0) { room.lookFails -= 1; return route.abort(); }
     if (path.startsWith('/api/look/')) return json({ name, look, ...(!o.rehearsal && status === 'checkin' ? { running: true } : {}) });

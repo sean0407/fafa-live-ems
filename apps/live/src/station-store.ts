@@ -36,7 +36,7 @@ export interface StationRow {
 export interface StationPack {
   v: number;
   at: string;
-  event: { id: string; code: string; name: string; date: string; status: string; opensAt: string | null; rosterVersion: number; codeFloor: number };
+  event: { id: string; code: string; name: string; date: string; status: string; opensAt: string | null; rosterVersion: number; codeFloor: number; /** 第幾輪；舊的資料包沒有 */ round?: number };
   station: { id: string; label: string };
   look: PublicLook;
   syncKey: string;
@@ -222,7 +222,7 @@ export function appendRecord(code: string, id: string, build: (ctx: { local: Sta
         const body = local && !onlyUnsent(local) ? build({ local, records: all.result, here: hereNow(local, all.result) }) : null;
         if (!body) { done({ record: null, repeat: false }); return; }
         const seq = meta.seq + 1;
-        const record: LoggedRecord = { ...chainRecord(meta.device, meta.head, { ...body, seq, id }), code, sent: false };
+        const record: LoggedRecord = { ...chainRecord(meta.device, meta.head, { ...body, seq, id, ...(roundOf(local!) ? { g: roundOf(local!) } : {}) }), code, sent: false };
         s.log.put(record);
         s.meta.put({ ...meta, seq, head: record.hash });
         done({ record, repeat: false });
@@ -231,7 +231,7 @@ export function appendRecord(code: string, id: string, build: (ctx: { local: Sta
   });
 }
 
-export interface ServerHere { here: [number, number][]; status: string; opensAt: string | null }
+export interface ServerHere { here: [number, number][]; status: string; opensAt: string | null; round?: number }
 
 /**
  * 把伺服器的回應寫進這台：
@@ -253,7 +253,11 @@ export function applySynced(code: string, results: { id: string; result: string;
         const { opened: _opened, ...rest } = prev;
         next = {
           ...(state.status === 'draft' ? rest : prev), hereAt: Date.now(), clock: clock ?? prev.clock, rev: (prev.rev ?? 0) + 1,
-          pack: { ...prev.pack, here: state.here, event: { ...prev.pack.event, status: state.status, opensAt: state.opensAt } },
+          pack: { ...prev.pack, here: state.here, event: {
+            ...prev.pack.event, status: state.status, opensAt: state.opensAt,
+            // 主辦退回並清除過：換成新的一輪，名單與同步金鑰也要重新下載（名單版本對不上就會去拿）
+            ...(state.round !== undefined && state.round !== roundOf(prev) ? { round: state.round, rosterVersion: -1 } : {}),
+          } },
         };
         s.packs.put(next);
       }
@@ -384,11 +388,15 @@ export async function sweepStations(now = Date.now()): Promise<string[]> {
   return gone;
 }
 
+/** 這台手上的名單是第幾輪的（活動退回並清除過就會換一輪）。 */
+const roundOf = (local: StationLocal): number => local.pack.event.round ?? 0;
+
 /** 這一站目前認定誰已報到：伺服器最後回報的，加上這台還沒上傳的紀錄。鍵是短編號，或 w:現場新增紀錄的編號。 */
 export function hereNow(local: StationLocal, records: LoggedRecord[]): Map<string, number> {
   // 現場新增的來賓上傳之後，伺服器的狀態裡用的是短編號：這台還沒上傳、指著那筆新增紀錄的動作（例如取消）要換成短編號才對得上
   const shorts = new Map(records.filter((r) => r.kind === 'walk_in' && r.sent && r.short !== undefined).map((r) => [r.id, r.short!]));
-  const pending = records.filter((r) => !r.sent).map((r) => {
+  // 退回之前記的還沒上傳：上傳之後只列給擁有者看，不算這一輪有報到
+  const pending = records.filter((r) => !r.sent && (r.g ?? 0) === roundOf(local)).map((r) => {
     const short = r.w !== undefined ? shorts.get(r.w) ?? r.short : undefined;
     if (short === undefined) return r;
     const { w: _w, ...rest } = r;

@@ -46,6 +46,8 @@ export interface OfflinePack {
   music?: MusicSettings;
   /** 節目流程；null 是還沒排過，舊版的資料包沒有 */
   flow?: FlowItem[] | null;
+  /** 第幾輪（活動退回並清除過就會換） */
+  round?: number;
   /** 驗證報到站同步碼、同步檔用的金鑰（這場活動專用；和報到站拿到的是同一把） */
   syncKey?: string;
   /** 控台備份檔的檢查碼金鑰（和報到站的同步金鑰分開：報到站做不出控台的備份檔） */

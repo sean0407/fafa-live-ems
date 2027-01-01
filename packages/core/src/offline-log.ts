@@ -25,6 +25,8 @@ export interface StationRecordBody {
   /** 距離最近一次和伺服器對時幾秒；沒對過是 -1 */
   since: number;
   walkIn?: { name: string; category: string; table: string | null };
+  /** 第幾輪（活動退回並清除過就會換）；0 不寫。伺服器靠它分辨退回之前記的 */
+  g?: number;
 }
 
 export interface StationRecord extends StationRecordBody {
@@ -42,6 +44,8 @@ export function recordHash(device: string, prev: string, b: StationRecordBody): 
   return sha256Hex(JSON.stringify([
     device, prev, b.seq, b.id, b.kind, b.s ?? null, b.w ?? null, b.method, b.at, b.since,
     b.walkIn ? [b.walkIn.name, b.walkIn.category, b.walkIn.table] : null,
+    // 沒有退回過的不寫：和舊版算出來的一樣
+    ...(b.g ? [b.g] : []),
   ]));
 }
 
@@ -78,7 +82,8 @@ export function parseStationRecord(x: unknown): StationRecord | null {
   if (typeof r.prev !== 'string' || !HASH.test(r.prev) || typeof r.hash !== 'string' || !HASH.test(r.hash)) return null;
   if (typeof r.at !== 'string' || r.at.length > 40 || Number.isNaN(Date.parse(r.at))) return null;
   if (!INT(r.since, -1, 1_000_000_000)) return null;
-  const base = { seq: r.seq, id: r.id, at: r.at, since: r.since, device: r.device, prev: r.prev, hash: r.hash };
+  if (r.g !== undefined && !INT(r.g, 1, 1_000_000_000)) return null;
+  const base = { seq: r.seq, id: r.id, at: r.at, since: r.since, device: r.device, prev: r.prev, hash: r.hash, ...(r.g !== undefined ? { g: r.g as number } : {}) };
   if (r.kind === 'walk_in') {
     const w = r.walkIn as Record<string, unknown> | undefined;
     if (r.method !== 'walk_in' || r.s !== undefined || r.w !== undefined || !w || typeof w !== 'object') return null;

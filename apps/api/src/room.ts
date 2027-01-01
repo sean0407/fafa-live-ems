@@ -46,6 +46,8 @@ const sha256Hex = async (text: string): Promise<string> =>
 
 interface FeedRow { n: number; total: number; mode: string; recent: string[]; nicks?: (string | null)[] | null; guests?: { k: number; n: string | null; q: string | null; t: string | null; at: number }[]; here: string[] }
 
+/** 房間現在是第幾輪；left 是還沒清到的分片 */
+interface RoundMark { n: number; left: number[] }
 /** 整場活動已刪除的標記：left 是還沒清到的分片 */
 interface WipeMark { eventId: string; left: number[]; tries: number }
 const WIPE_TRIES = 20;
@@ -284,6 +286,7 @@ export class EventRoom extends DurableObject<Env> {
       // 舞台連上時正顯示抽獎：遮名的設定可能在抽完之後改過（通知沒送到），重新問一次；問不到就當作要遮
       const maskTurn = this.maskTurn;
       const asked = next.role === 'stage' && state.draw && state.draw.phase !== 'ready' ? await this.wantsMask(state.eventId) : undefined;
+      const round = (await this.ctx.storage.get<RoundMark>('round'))?.n;
       // 上面等過資料庫與儲存空間，這段時間可能剛好收到移除通知、憑證到期或連線關了：寫入身分之前再確認一次。
       // 從這裡到寫入身分之間不能再有任何等待。
       if (isRevokedToken(this.revoked ?? {}, revokeKey(token), token.i!)) {
@@ -305,7 +308,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const, songs: [], ...(state.control ? {} : { idle: true as const }) } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START, look: state.looks ?? 0 } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null, party: state.party ? this.partyViewOf(state, state.party, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(round !== undefined && seesDraw(next.role) ? { round } : {}), ...(next.role === 'stage' ? { report: true as const, songs: [], ...(state.control ? {} : { idle: true as const }) } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START, look: state.looks ?? 0 } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null, party: state.party ? this.partyViewOf(state, state.party, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -608,6 +611,37 @@ export class EventRoom extends DurableObject<Env> {
     this.wiped = true;
     await this.ctx.storage.put('wiped', { eventId, left: all, tries: 0 } satisfies WipeMark);
     return (await this.wipeShards()) === 0;
+  }
+
+  /**
+   * 退回並清除，或把清掉的放回去（AC-ONE-11、12）：活動還在，只是換了一輪。切斷所有連線、清空這個房間與各分片，
+   * 大家重新連上時照資料庫現在的樣子重新開始。被移除的人、解除的舞台配對照樣連不上。
+   * round 已經清過的不再清：排程、開放報到再通知一次也不會打斷已經開始的現場。回傳是不是全部清好了。
+   */
+  async reset(eventId: string, shards: number, round: number): Promise<boolean> {
+    if (await this.isWiped()) return true;
+    const was = (await this.ctx.storage.get<RoundMark>('round')) ?? { n: 0, left: [] };
+    let left = was.left;
+    if (was.n !== round) {
+      this.wiping = true;
+      await this.leaving;
+      const revoked = await this.loadRevoked();
+      for (const ws of this.ctx.getWebSockets()) this.fail(ws, 'expired');
+      if (this.countTimer) { clearTimeout(this.countTimer); this.countTimer = null; }
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.state = null; this.feed = null; this.collected = null;
+      this.lastStandings = null; this.standingsLoad = null; this.resultsCache = null; this.pendingYou.clear();
+      left = Array.from({ length: Math.min(Math.max(shards, 0), 32) }, (_, i) => i);
+      await this.ctx.storage.put({ revoked, round: { n: round, left } satisfies RoundMark });
+      this.wiping = false;
+    }
+    if (left.length === 0) return true;
+    const done = await Promise.allSettled(left.map((i) =>
+      withTimeout(this.env.ROOM_SHARD.get(this.env.ROOM_SHARD.idFromName(`${eventId}:${i}`), { locationHint: 'apac' }).reset(), 3000, '清除分片逾時')));
+    left = left.filter((_, k) => done[k]!.status === 'rejected');
+    await this.ctx.storage.put('round', { n: round, left } satisfies RoundMark);
+    return left.length === 0;
   }
 
   /** 清掉還沒清到的分片，回傳還剩幾個。還有剩就排下一次再試。 */

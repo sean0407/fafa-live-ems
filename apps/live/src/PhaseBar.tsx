@@ -3,7 +3,9 @@ import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type Sta
 import { adminHash, type AdminTab } from '@fafa/core/admin-place';
 import { leaveAnyway, okToLeave, unsavedNow } from '../../web/src/unsaved';
 import { SAVED } from './Setup';
+import { Cleared } from './Cleared';
 import { clearLocal } from './offline-store';
+import { Retreat } from './Retreat';
 import { fetchRoomToken, hostPost, livePost } from './token';
 
 /** 每個階段：還沒到時寫什麼、正在這個階段時寫什麼、旁邊那一句 */
@@ -138,6 +140,25 @@ export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, 
   /** 設定、彩排之間換：正在換去哪裡；換不成的原因 */
   const [moving, setMoving] = useState(false);
   const [stuck, setStuck] = useState(takeNote);
+  /** 正式進行中要退回去哪裡（AC-ONE-10） */
+  const [back, setBack] = useState<'setup' | 'rehearsal' | null>(null);
+  useEffect(() => { if (phase !== 'live') setBack(null); }, [phase]);
+  /** 這一場的紀錄整份換掉了：這台存的上一輪不能留，整頁重新打開 */
+  const reopen = async (note: string, next: 'setup' | 'rehearsal' | 'live') => {
+    await clearLocal(real).catch(() => undefined);
+    leaveAnyway();
+    try {
+      if (next === 'rehearsal') {
+        const r = await hostPost<{ rehearsal: string }>(`/events/${real}/rehearsal`, { allHere: true });
+        await into(r.rehearsal, true, note);
+      } else await into(real, false, note);
+    } catch {
+      // 已經退回了：舞台沒接上、彩排沒開成，都要離開舊的畫面
+      leaveAnyway();
+      leaveNote(next === 'rehearsal' ? '已經退回，但彩排沒有開成。請再按一次「彩排」。' : note);
+      location.href = consoleUrl(real);
+    }
+  };
   /** 沒有連線：什麼都換不了（轉動中、作答中已經先問過，可以繼續） */
   const cut = why === 'offline' || why === 'net';
   /** 重新彩排的確認；old 是舊版開的那一輪，後來改的設定帶不過去 */
@@ -200,6 +221,7 @@ export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, 
     if (before && p === 'setup') return hop(WORDS[p].name, 'phase-to-setup', () => void switching(() => into(real, false)), true);
     if (before && p === 'rehearsal') return hop(WORDS[p].name, 'phase-to-rehearsal', toRehearsal);
     if (before && p === 'live') return <button type="button" aria-expanded={starting} disabled={sending || moving} onClick={() => { if (watchOnly) { setStuck(WATCH_ONLY); return; } setAsk(null); setRedo(null); setStuck(''); setError(''); setStarting((v) => !v); void load(); }} data-testid="phase-start">{WORDS[p].name}</button>;
+    if (phase === 'live' && (p === 'setup' || p === 'rehearsal')) return <button type="button" aria-expanded={back === p} onClick={() => { if (watchOnly) { setStuck(WATCH_ONLY); return; } if (!okToLeave()) return; setAsk(null); setStuck(''); setBack((v) => (v === p ? null : p)); }} data-testid={`phase-back-${p}`}>{WORDS[p].name}</button>;
     return WORDS[p].name;
   };
   return (
@@ -218,7 +240,7 @@ export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, 
         <div className="card stack start-ask" role="alertdialog" aria-label="正式開始前的檢查" ref={box} data-testid="start-ask">
           <div>
             <h2>{already ? '正式的那一場已經開始了' : '要正式開始嗎？'}</h2>
-            <p>{already ? '按下面的按鈕，這台換到正式的控台。' : <>開始後報到站和來賓手機馬上可以報到，不能再關回準備中。{phase === 'rehearsal' && '彩排的報到和得獎不會帶過去。'}</>}</p>
+            <p>{already ? '按下面的按鈕，這台換到正式的控台。' : <>開始後報到站和來賓手機馬上可以報到，之後要退回，會清掉正式紀錄。{phase === 'rehearsal' && '彩排的報到和得獎不會帶過去。'}</>}</p>
           </div>
           {!facts && !unread && <p className="muted" role="status">檢查中…</p>}
           {facts && !already && (
@@ -246,6 +268,14 @@ export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, 
         </div>
       )}
       {stuck && <p className="error con-alert" role="alert" data-testid="phase-stuck">{stuck}</p>}
+      {back && phase === 'live' && (
+        <Retreat key={back} event={real} to={back} close={() => setBack(null)} done={() => reopen('已經退回，來賓現在不能報到。', back)}
+          stop={offline ? '現在是離線進行，先按「回到線上」，再退回。' : !online ? '現在沒有連線，連上之後才能退回。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪再退回。' : !canStart ? '另一台控台正在主控，請在那一台退回。' : null} />
+      )}
+      {phase && phase !== 'rehearsal' && !watchOnly && (
+        <Cleared key={phase} event={real} online={online} restored={() => reopen('已經復原，回到正式進行中。', 'live')}
+          blocked={offline ? '現在是離線進行，先按「回到線上」。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪。' : !canStart ? '另一台控台正在主控，請在那一台復原。' : null} />
+      )}
       {redo && before && (
         <div className="card stack start-ask" role="alertdialog" aria-label="重新彩排" data-testid="again-ask">
           <div>

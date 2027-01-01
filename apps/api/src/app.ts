@@ -248,9 +248,9 @@ app.post('/api/a/:eventCode/session', async (c) => {
 
   // 簽章在資料庫內驗證（app.attendee_session），活動金鑰不會傳到 Worker。
   // 不需要組織身分，用單一查詢（少三趟來回）。
-  const [found] = await queryOnce<{ event_id: string; event_name: string; attendee_id: string; attendee_name: string; table_label: string | null; roster_size: number; shard_count: number | null; look: LookRow; prizes: unknown[]; cv: number; seats: unknown; seat_no: string | null; checked_in: boolean; self_checkin: string; status: string }>(
+  const [found] = await queryOnce<{ event_id: string; event_name: string; attendee_id: string; attendee_name: string; table_label: string | null; roster_size: number; shard_count: number | null; look: LookRow; prizes: unknown[]; cv: number; seats: unknown; seat_no: string | null; checked_in: boolean; self_checkin: string; status: string; round: number }>(
     c.env,
-    `select s.*, v.cv, app.seats_shown(s.event_id) as seats, app.attendee_seat(s.attendee_id) as seat_no, app.attendee_prizes(s.event_id, s.attendee_id, v.cv) as prizes
+    `select s.*, v.cv, app.event_round(s.event_id) as round, app.seats_shown(s.event_id) as seats, app.attendee_seat(s.attendee_id) as seat_no, app.attendee_prizes(s.event_id, s.attendee_id, v.cv) as prizes
      from app.attendee_session($1, $2, $3) s, lateral (select app.attendee_code_version(s.attendee_id) as cv) v`,
     [eventCode, parsed.shortId, parsed.sig],
   );
@@ -277,6 +277,7 @@ app.post('/api/a/:eventCode/session', async (c) => {
     checkedIn: found.checked_in,
     selfCheckin: found.self_checkin,
     checkin: checkinPhase(found.status),
+    round: found.round,
     look: publicLook(buildLook(found.event_id, found.look)),
     prizes: found.prizes ?? [],
   });
@@ -1941,6 +1942,7 @@ app.post('/api/station/sync', async (c) => {
     const at = new Date(Math.min(Math.max(Date.parse(r.at), SYNC_AT_MIN), SYNC_AT_MAX)).toISOString();
     const row: Record<string, unknown> = { seq: r.seq, id: r.id, kind: r.kind, method: r.method, at, since: r.since, prev: r.prev, hash: r.hash, hashOk: recordIntact(r) };
     if (r.s !== undefined) row.s = r.s;
+    if (r.g !== undefined) row.g = r.g;
     if (r.w !== undefined) row.w = r.w;
     if (r.walkIn && [r.walkIn.name, r.walkIn.category, r.walkIn.table ?? ''].some((t) => LONE_SURROGATE.test(t))) {
       // 不成對的代理字元資料庫存不了：只有這一筆不收，同一批其他的照樣寫
@@ -2090,7 +2092,7 @@ orgScoped.use('*', async (c, next) => {
 });
 
 /** 階段切換、對帳、匯入控台備份：要「控制現場」 */
-const LIVE_PATHS = /^\/events\/[^/]+\/(open-checkin|rehearsal(\/restart)?|demo\/restart|control-import|reconcile\/[^/]+)$/;
+const LIVE_PATHS = /^\/events\/[^/]+\/(open-checkin|retreat|cleared\/[^/]+\/restore|rehearsal(\/restart)?|demo\/restart|control-import|reconcile\/[^/]+)$/;
 /** 用 POST 但不改東西的，或自己另外檢查身分的（成員與邀請只有擁有者、離開是自己的事） */
 const OPEN_PATHS = /^\/(events\/[^/]+\/(search|prizes\/eligible|checkin\/board|room-token)|invites(\/[^/]+)?|members\/.+)$/;
 /**
@@ -3077,12 +3079,84 @@ orgScoped.post('/events/:id/open-checkin', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   // 分片數在資料庫裡算（和定時自動開放用同一個算法）
-  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ shards: number }>('select app.open_checkin($1) as shards', [id]));
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ shards: number; round: number; round_shards: number }>('select o.shards, e.round, e.round_shards from (select app.open_checkin($1) as shards) o join events e on e.id = $1', [id]));
   const shards = row?.shards ?? null;
   if (shards === null) return err(NO_EVENT, 404);
-  // 等在頁面上的手機馬上看到「我到了」；沒送到的，手機切回畫面或重新整理時會自己再問
+  // 等在頁面上的手機馬上看到「我到了」；沒送到的，手機切回畫面或重新整理時會自己再問。
+  // 上次退回時房間沒清到的，開放前先清（清過的會略過）
+  if (row!.round > 0) await resetRoom(c, id, row!.round_shards, row!.round);
   later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).checkinOpened(id));
   return c.json({ ok: true, shards });
+});
+
+/** 換了一輪：房間（場景、抽獎畫面、問答、作答暫存）清空，手機、舞台、控台都重新連線。沒清到的排程會再清。 */
+function resetRoom(c: Context<{ Bindings: Env; Variables: Vars }>, id: string, shards: number, round: number): Promise<boolean> {
+  assetCache.purge(`${id}/`);
+  return roomCall(c, id, (room) => room.reset(id, shards, round) as Promise<boolean>, 8000).then((ok) => ok === true, () => false);
+}
+
+/** 退回準備中會清掉多少，和這個人能不能清（AC-ONE-10）。 */
+orgScoped.get('/events/:id/retreat', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: unknown }>('select app.round_look($1) as v', [id]));
+  return row?.v ? noStore(c.json(row.v)) : err(NO_EVENT, 404);
+});
+
+/** 正式開始之後退回設定（AC-ONE-10、11）：counts 是警告畫面上的數字，和現在不一樣就不做。 */
+orgScoped.post('/events/:id/retreat', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = (await c.req.json().catch(() => null)) as { counts?: unknown; name?: unknown } | null;
+  if (!body?.counts || typeof body.counts !== 'object' || Array.isArray(body.counts) || (body.name !== undefined && typeof body.name !== 'string')) return err('資料格式不對，請重新整理後再試。', 400);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { shards: number; round: number; kept: boolean } }>(
+    'select app.event_retreat($1, $2::jsonb, $3) as v', [id, JSON.stringify(body.counts), body.name ?? null]));
+  return c.json({ ok: true, kept: row!.v.kept, room: await resetRoom(c, id, row!.v.shards, row!.v.round) });
+});
+
+/** 7 天內清掉的每一輪，和退回之前就斷線、後來才傳上來的紀錄（AC-ONE-12、13）。只有擁有者。 */
+orgScoped.get('/events/:id/cleared', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: unknown }>('select app.cleared_list($1) as v', [id]));
+  return noStore(c.json(row!.v as object));
+});
+orgScoped.get('/events/:id/cleared/:round', async (c) => {
+  const [id, round] = [c.req.param('id'), c.req.param('round')];
+  if (!UUID.test(id) || !UUID.test(round)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.cleared_of($1, $2)', [id, round]);
+    return q<{ v: object }>('select app.cleared_view($1) as v', [round]);
+  });
+  return noStore(c.json(row!.v));
+});
+/** 匯出清掉的那一輪：報到與中獎各一份 */
+orgScoped.get('/events/:id/cleared/:round/export', async (c) => {
+  const [id, round] = [c.req.param('id'), c.req.param('round')];
+  if (!UUID.test(id) || !UUID.test(round)) return err(NO_EVENT, 404);
+  type View = { event: string; checkins: { name: string; employeeNo: string | null; at: string }[]; winners: { name: string | null; employeeNo: string | null; prize: string; at: string; state: 'won' | 'claimed' | 'void' }[] };
+  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
+    await q('select app.cleared_of($1, $2)', [id, round]);
+    const list = await q<{ v: View }>('select app.cleared_view($1) as v', [round]);
+    await q("select app.audit_write('cleared.export', $1, '{}')", [id]);
+    return list;
+  });
+  const state = { won: '未領取', claimed: '已領取', void: '作廢' };
+  return csvFile(toCsv(['類別', '姓名', '員工編號', '獎項', '狀態', '時間（台北）'], [
+    ...row!.v.checkins.map((p) => ['報到', p.name, p.employeeNo ?? '', '', '', taipeiDateTime(new Date(p.at))]),
+    ...row!.v.winners.map((w) => ['中獎', w.name ?? '', w.employeeNo ?? '', w.prize, state[w.state], taipeiDateTime(new Date(w.at))]),
+  ]), 'cleared-records.csv');
+});
+/** 整份放回去：報到、中獎、領獎、問答、遊戲、照片都和清掉之前一樣（AC-ONE-12）。 */
+orgScoped.post('/events/:id/cleared/:round/restore', async (c) => {
+  const [id, round] = [c.req.param('id'), c.req.param('round')];
+  if (!UUID.test(id) || !UUID.test(round)) return err(NO_EVENT, 404);
+  const [row] = await withTx(c.env, dbCtx(c), async (q) => {
+    // 先確定是這一場的：網址拼錯時不能復原到別場
+    await q('select app.cleared_of($1, $2)', [id, round]);
+    return q<{ v: { shards: number; round: number } }>('select app.event_restore($1) as v', [round]);
+  });
+  return c.json({ ok: true, room: await resetRoom(c, id, row!.v.shards, row!.v.round) });
 });
 
 // 報到：設定、報到站連結、座位卡、匯出 ------------------------------------------

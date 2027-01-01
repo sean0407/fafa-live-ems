@@ -104,8 +104,10 @@ export function useOfflineData(eventId: string, opts: { holder: 'me' | 'other' |
       }
       // 和這台自己記的（切換離線、場景）合在同一筆交易裡寫：
       // 這台在沒有網路時自己切的離線（伺服器還不知道）不能被蓋掉；其他以伺服器為準
-      const record = await updateLocal(eventId, (prev) => {
+      const record = await updateLocal(eventId, (was) => {
         if (gen.current !== mine) return null;
+        // 主辦退回並清除過：這台記著的上一輪（得獎、報到站的狀態、場景）都不能帶進來
+        const prev = was && (was.pack.round ?? 0) !== (pack.round ?? 0) ? { tunes: was.tunes } as Partial<LocalEvent> : was;
         const offline: LocalOffline | null = prev?.offline && !prev.offline.reported ? prev.offline : pack.event.offline ? { ...pack.event.offline, reported: true } : null;
         // 這份資料已經有的那幾輪不必再另外記
         const shown = (prev?.shown ?? []).filter((v) => !(pack.draws ?? []).some((d) => d.id === v.id));
