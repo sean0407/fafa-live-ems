@@ -360,6 +360,8 @@ for (const [width, height] of [[320, 700], [375, 700], [1024, 768], [1280, 720],
     await expectMobileLayoutOk(page);
     if (width < 1000) await page.getByTestId('flow-panel').evaluate((x) => x.scrollIntoView());
     await shot(page, `con-long-${width}`);
+    // 流程下面的「跳過」整顆看得到，沒有被畫面切掉
+    if (width >= 1000) expect(await page.getByRole('button', { name: /^跳過「/ }).evaluate((b) => b.getBoundingClientRect().bottom - innerHeight)).toBeLessThanOrEqual(-4);
     if (width >= 1200) {
       // 三欄：左邊整欄流程；中間上面預覽、下面環節；右邊播出中
       const [flow, cue, setup, air] = await page.evaluate(() => ['.work > .flow', '.work > .cue', '.work > .setup', '.work > .air'].map((x) => document.querySelector(x)!.getBoundingClientRect()));
