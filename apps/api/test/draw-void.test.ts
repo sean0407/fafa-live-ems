@@ -718,18 +718,14 @@ describe('審查後補上的保護（T09 交叉審查）', () => {
     for (const w of first.winners!.slice(0, 2)) expect((await voidWinner(ev.id, w.id)).status).toBe(200);
     const row = async () => ((await live(ev.id, 'board')).json.prizes as { id: string; left: number; vacant: number; version: number }[]).find((x) => x.id === prize)!;
     expect([(await row()).left, (await row()).vacant]).toEqual([2, 2]);
-    // 數量從 5 改成 3：有效的得獎者剛好 3 位，沒有名額可以補了
+    // 抽過的獎項數量只能加（AC-ONE-09）：減少會讓作廢空出來的名額憑空消失
     const save = async (quantity: number) => api('PUT', `/api/events/${ev.id}/prizes/${prize}`, { name: '頭獎', quantity, perDraw: 1, animation: 'slot', version: (await row()).version });
     const smaller = await save(3);
-    expect(smaller.status, smaller.text).toBe(200);
-    expect([(await row()).left, (await row()).vacant]).toEqual([0, 0]);
-    const sel = await live(ev.id, 'select', { prize, redraw: true });
-    expect([sel.status, sel.json.code]).toEqual([409, 'no_vacancy']);
-    // 改成 4：只剩一個缺額可以補；改回 5：兩個都回來
-    expect((await save(4)).status).toBe(200);
-    expect([(await row()).left, (await row()).vacant]).toEqual([1, 1]);
-    expect((await save(5)).status).toBe(200);
+    expect([smaller.status, smaller.json.code]).toEqual([409, 'prize_locked']);
     expect([(await row()).left, (await row()).vacant]).toEqual([2, 2]);
+    // 加到 6：多一個一般名額，要重抽補的還是 2 個
+    expect((await save(6)).status).toBe(200);
+    expect([(await row()).left, (await row()).vacant]).toEqual([3, 2]);
   });
 
   it('缺額分兩次補（第一次獎池人數不夠）：第二次重抽記下的是還沒補的那幾位，不會重複記', async () => {

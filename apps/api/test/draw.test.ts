@@ -643,6 +643,28 @@ describe('批次與多輪（AC-DRW-04）', () => {
     expect(all).not.toContain(more[0]);
   });
 
+  it('抽過的獎項鎖住（AC-ONE-09）：名稱、提供者、資格、圖片改不了，數量只能加；清冊欄位和演出節奏還能改；沒抽過的不受影響', async () => {
+    const ev = await makeEvent(people(10));
+    const prize = await addPrize(ev.id, { name: '普獎', quantity: 5, perDraw: 1, provider: '董事長' });
+    const other = await addPrize(ev.id, { name: '二獎', quantity: 1, perDraw: 1 });
+    const save = async (id: string, body: object) => api('PUT', `/api/events/${ev.id}/prizes/${id}`, { name: '普獎', quantity: 5, perDraw: 1, provider: '董事長', animation: 'slot', version: await versionOf(ev.id, id), ...body });
+    const image = (id: string, side: number) => call('PUT', `/api/events/${ev.id}/prizes/${id}/image`, { user: owner, org: ctx.orgId, raw: makePng(side, side, () => [1, 2, 3]) });
+    expect((await image(prize, 8)).status).toBe(200);
+    expect((await save(prize, { quantity: 4 })).status).toBe(200);
+    expect((await save(prize, {})).status).toBe(200);
+    await round(ev.id, prize);
+    for (const body of [{ name: '頭獎' }, { provider: '總經理' }, { provider: null }, { rules: { requireCheckedIn: false } }, { rules: { departments: ['業務部'] } }, { quantity: 4 }]) {
+      const r = await save(prize, body);
+      expect([r.status, r.json.code], JSON.stringify(body)).toEqual([409, 'prize_locked']);
+    }
+    expect((await image(prize, 9)).json.code).toBe('prize_locked');
+    expect((await call('DELETE', `/api/events/${ev.id}/prizes/${prize}/image`, { user: owner, org: ctx.orgId })).json.code).toBe('prize_locked');
+    const ok = await save(prize, { quantity: 7, perDraw: 2, animation: 'cards', value: 3000, type: 'goods', basis: 'invoice' });
+    expect(ok.status, ok.text).toBe(200);
+    expect((ok.json.prizes as { id: string }[]).find((p) => p.id === prize)).toMatchObject({ name: '普獎', quantity: 7, perDraw: 2, value: 3000, type: 'goods', basis: 'invoice' });
+    expect((await save(other, { name: '二獎改', provider: null, rules: { requireCheckedIn: false } })).status).toBe(200);
+  });
+
   it('不同獎項之間預設不重複中獎；符合資格的人比名額少時只抽出那幾位；沒有人可以抽時擋下', async () => {
     const ev = await makeEvent(people(6));
     const a = await addPrize(ev.id, { name: '甲', quantity: 4, perDraw: 4 });

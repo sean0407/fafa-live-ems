@@ -144,3 +144,29 @@ test('大螢幕：正在播的出場頁被改了不會自己換，控台再播�
   fake.say({ t: 'scene', seq: 51, s: 'intro', i: id.id });
   await expect(page.locator('.stage')).toContainText('王大明');
 });
+
+for (const width of [320, 1440]) {
+  test(`抽過的獎項（${width} 寬）：名稱、資格改不了，說得出原因；數量只能加，價值可以補（AC-ONE-09）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const fake = await open(page, { flow: null, prizes: LONG, quantity: 3, long: true });
+    fake.room.prizes[0]!.rounds = 1;
+    await openTab(page, 'draw');
+    await page.getByTestId('edit-toggle').click();
+    const list = page.getByTestId('prize-list');
+    await expect(list.getByRole('button', { name: `上傳圖片：${LONG[1]}` })).toBeVisible();
+    await expect(list.getByRole('button', { name: `上傳圖片：${LONG[0]}` })).toHaveCount(0);
+    await list.getByRole('button', { name: `修改 ${LONG[0]}` }).click();
+    const form = page.getByTestId('prize-form');
+    await expect(form.getByTestId('prize-locked')).toContainText('數量只能增加');
+    await expect(form.getByLabel('獎項名稱')).toBeDisabled();
+    await expect(form.getByLabel('提供者（選填）')).toBeDisabled();
+    await expect(form.getByLabel('已經中過獎的人不再抽')).toBeDisabled();
+    await expect(form.getByLabel('數量')).toHaveAttribute('min', '3');
+    await expectMobileLayoutOk(page);
+    await shot(page, `edit-locked-${width}`);
+    await form.getByLabel('數量').fill('5');
+    await form.getByLabel('價值（元，選填）').fill('3000');
+    await form.getByRole('button', { name: '儲存獎項' }).click();
+    await expect.poll(() => fake.room.saves.at(-1)).toBe(`prize:${LONG[0]}|5`);
+  });
+}

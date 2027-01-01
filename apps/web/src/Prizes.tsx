@@ -79,6 +79,11 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
     const p = data.prizes.find((x) => x.id === focus.id);
     if (p && !closed && draft?.id !== p.id) edit(p);
   }, [focus?.n, data]);
+  const prizes = data?.prizes ?? [];
+  /** 抽過的：公布過的內容與資格不能再改（AC-ONE-09）；伺服器也會擋 */
+  const fixed = (p: Prize) => p.rounds > 0 && !look.rehearsal;
+  const lockedOne = prizes.find((p) => p.id === draft?.id && fixed(p));
+  const locked = lockedOne !== undefined;
   /** 控台上一次只看一個：表單開著時清單收起來 */
   const alone = focus !== undefined && draft !== null;
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
@@ -140,7 +145,6 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
     });
   };
 
-  const prizes = data?.prizes ?? [];
   const drag = useReorder(prizes.map((p) => p.id), reorder);
   const eligible = useEligible(eventId, draft?.rules ?? null, draft?.id ?? null, refresh);
   // 抽過幾位就只剩幾位：這一輪最多抽剩下的
@@ -178,8 +182,8 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
               ) : (
                 <div className="row">
                   <button data-prize-edit={p.id} disabled={busy} onClick={() => edit(p)} aria-label={`修改 ${p.name}`}>修改</button>
-                  <button disabled={busy} onClick={() => pickImage(p.id)} aria-label={`${p.image ? '換圖片' : '上傳圖片'}：${p.name}`}>{p.image ? '換圖片' : '上傳圖片'}</button>
-                  {p.image && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除圖片：${p.name}`}>移除圖片</button>}
+                  {!fixed(p) && <button disabled={busy} onClick={() => pickImage(p.id)} aria-label={`${p.image ? '換圖片' : '上傳圖片'}：${p.name}`}>{p.image ? '換圖片' : '上傳圖片'}</button>}
+                  {p.image && !fixed(p) && <button disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))} aria-label={`移除圖片：${p.name}`}>移除圖片</button>}
                   <button disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`${p.name} 往前移`}>↑</button>
                   <button disabled={busy || i === prizes.length - 1} onClick={() => move(i, 1)} aria-label={`${p.name} 往後移`}>↓</button>
                   {p.rounds === 0 && <button disabled={busy} onClick={() => { if (!okToLeave('獎項')) return; setNotice(''); setDraft(null); setRemoving(p.id); }} aria-label={`刪除 ${p.name}`}>刪除</button>}
@@ -194,10 +198,11 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
         <form ref={formRef} className="stack prize-form" onSubmit={save} data-testid="prize-form"
           onKeyDown={(e) => { if (e.key === 'Escape' && !e.nativeEvent.isComposing && !busy && okToLeave('獎項')) setDraft(null); }}>
           <h3 style={{ margin: 0 }}>{draft.id ? '修改獎項' : '新增獎項'}</h3>
+          {locked && <p className="warn" role="status" style={{ margin: 0 }} data-testid="prize-locked">已經抽過：名稱、圖片、提供者和抽獎資格不能再改，數量只能增加。</p>}
           <div className="with-pv">
           <div className="stack">
-          <label>獎項名稱<input value={draft.name} maxLength={60} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：頭獎 iPhone" /></label>
-          {alone && draft.id && (() => {
+          <label>獎項名稱<input value={draft.name} maxLength={60} required disabled={locked} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：頭獎 iPhone" /></label>
+          {alone && draft.id && !locked && (() => {
             const p = prizes.find((x) => x.id === draft.id);
             return p && (
               <div className="row">
@@ -208,7 +213,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
             );
           })()}
           <div className="fields">
-            <label>數量<input type="number" inputMode="numeric" min={1} max={5000} required value={draft.quantity} onChange={(e) => setDraft({ ...draft, quantity: e.target.value })} /></label>
+            <label>數量<input type="number" inputMode="numeric" min={lockedOne?.quantity ?? 1} max={5000} required value={draft.quantity} onChange={(e) => setDraft({ ...draft, quantity: e.target.value })} /></label>
             <label>每次抽幾位<input type="number" inputMode="numeric" min={1} max={300} required value={draft.perDraw} onChange={(e) => setDraft({ ...draft, perDraw: e.target.value })} /></label>
             <label>舞台動畫
               <select value={draft.animation} data-testid="prize-animation" onChange={(e) => setDraft({ ...draft, animation: e.target.value })}>
@@ -226,7 +231,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
           </div>
           {draft.kind === 'normal' && draft.autoReveal !== null && <p className="muted" style={{ margin: 0 }}>控台上隨時可以提早揭曉，或改成手動。</p>}
           <div className="fields">
-            <label>提供者（選填）<input value={draft.provider} maxLength={60} onChange={(e) => setDraft({ ...draft, provider: e.target.value })} placeholder="例如：董事長" /></label>
+            <label>提供者（選填）<input value={draft.provider} maxLength={60} disabled={locked} onChange={(e) => setDraft({ ...draft, provider: e.target.value })} placeholder="例如：董事長" /></label>
             <label>價值（元，選填）<input type="number" inputMode="numeric" min={0} max={100000000} value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} /></label>
           </div>
           <div className="fields">
@@ -243,7 +248,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }
               </select>
             </label>
           </div>
-          <fieldset className="stack">
+          <fieldset className="stack" disabled={locked}>
             <legend>誰可以抽</legend>
             <label className="check"><input type="checkbox" checked={draft.rules.requireCheckedIn} onChange={(e) => setRules({ requireCheckedIn: e.target.checked })} />要已報到（人在現場）才能抽</label>
             <label className="check"><input type="checkbox" checked={draft.rules.excludeWinners} onChange={(e) => setRules({ excludeWinners: e.target.checked })} />已經中過獎的人不再抽</label>
