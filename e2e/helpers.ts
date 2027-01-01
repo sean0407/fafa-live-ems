@@ -193,19 +193,21 @@ export function csvFile(name: string, rows: string[][]): { name: string; mimeTyp
   return { name, mimeType: 'text/csv', buffer: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')]) };
 }
 
+/** 還沒正式開始時，控台的預覽、大螢幕、主控都收著：打開來。已經開始、或已經打開的不動。重新整理控台之後又會收起來。 */
+export async function openDesk(consolePage: Page): Promise<void> {
+  await expect(consolePage.getByTestId('console-place')).toHaveAttribute('data-k', /./);
+  const desk = consolePage.getByTestId('desk-toggle').filter({ hasText: '打開大螢幕' });
+  if (await desk.isVisible()) await desk.click();
+}
+
 /** 控台按「由這台主控」取得主控權（AC-OFF-07）：之後才能切換舞台、抽獎、控制問答。 */
 export async function takeControl(consolePage: Page): Promise<void> {
   // 主控權寫在狀態燈裡，平常收著
   const state = consolePage.getByTestId('control-state');
   await expect(state).toBeAttached();
   // 同一個瀏覽器開的第二個分頁是同一台裝置，已經是主控了
-  if ((await state.getAttribute('data-holder')) !== 'me') {
-    // 還沒正式開始：大螢幕那一塊平常收著，主控的按鈕也在裡面
-    const take = consolePage.getByTestId('control-take'), desk = consolePage.getByTestId('desk-toggle');
-    await expect(take.or(desk).first()).toBeVisible();
-    if (!(await take.isVisible())) await desk.click();
-    await take.click();
-  }
+  await openDesk(consolePage);
+  if ((await state.getAttribute('data-holder')) !== 'me') await consolePage.getByTestId('control-take').click();
   await expect(state).toHaveAttribute('data-holder', 'me');
 }
 

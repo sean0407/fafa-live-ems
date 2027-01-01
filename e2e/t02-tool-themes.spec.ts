@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, openTab, takeControl, worstTextContrast, openAdmin } from './helpers';
+import { addAttendee, createEvent, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, openTab, openDesk, takeControl, worstTextContrast, openAdmin } from './helpers';
 
 // T02d：控台與報到站整頁跟著活動的主題（design/theme-spec.md 第 1 節）。
 // 設 SHOTS=資料夾 會把截圖存下來（控台 1280 與 375、報到站 320 與 375），存完要逐張看過。
@@ -69,6 +69,7 @@ test('控台與報到站跟著活動主題：底色、選中項目、字都看�
     await consolePage.setViewportSize({ width: 1280, height: 900 });
     await consolePage.reload();
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+    await openDesk(consolePage);
     const html = consolePage.locator('html');
     await expect(html).toHaveAttribute('data-theme', mark(theme));
     await expect(html).toHaveAttribute('data-mode', 'tool');

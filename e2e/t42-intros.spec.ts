@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, openTab, takeControl, talk } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, openDesk, openTab, takeControl, talk } from './helpers';
 import { RECOMMENDED, SOUND_FILES } from '../packages/core/src/music';
 
 // 出場頁：後台新增 → 控台按「下一位」→ 舞台 1 秒內換好（照片一起）→ 手機只請他看大螢幕 → 刪掉正在放的那一頁回待機；
@@ -160,6 +160,7 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   await expect(panel(stage)).toContainText('林美華');
   await expect.poll(() => photoReady(stage)).toBe(true);
   await consolePage.reload();
+  await openDesk(consolePage);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('林美華');
   await openTab(consolePage, 'intro');
   await expect(cued).toHaveText('臨時嘉賓');
@@ -237,6 +238,7 @@ test('沒有網路時：出場頁和照片存在這台電腦，控台照樣按�
   await playing(stage).toHaveAttribute('data-bgm', 'quickfire');
   // 兩個視窗都重開：現在是哪一頁還在
   await consolePage.reload();
+  await openDesk(consolePage);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('林美華');
   await stage.reload();
   await expect(panel(stage)).toContainText('林美華');

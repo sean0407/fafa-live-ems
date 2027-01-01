@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin, OWN_EVENT, openPrize, putScene, openImages } from './helpers';
+import { addAttendee, createEvent, csvFile, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openDesk, takeControl, openStationOffline, openTab, openAdmin, OWN_EVENT, openPrize, putScene, openImages } from './helpers';
 import { makePng } from '../apps/api/test/png';
 
 // AC-UXD-02 的自動版面檢查。新頁面都要加進來。 @layout
@@ -336,6 +336,7 @@ for (const width of [320, 375]) {
     await prizes.getByRole('button', { name: '先不要' }).click();
     await consolePage.reload();
     await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
+    await openDesk(consolePage);
     const drawPanel = consolePage.getByTestId('draw-panel');
     await openTab(consolePage, 'draw');
     await expect(drawPanel.getByTestId('draw-prizes').locator('li')).toHaveCount(3);
