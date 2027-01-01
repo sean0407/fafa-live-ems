@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEMO_ROSTER, maskName, TRUE_FALSE, type Look, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
+import { DEMO_ROSTER, maskName, TRUE_FALSE, type PublicLook, type PointMode, type PrizeRules, type QuestionKind } from '@fafa/core';
 import { optionLook } from '@fafa/core/quiz-look';
 import { welcomeName, type WelcomeNames } from '@fafa/core/seat-welcome';
 import type { DrawView, QuizView } from '@fafa/protocol';
@@ -17,7 +17,7 @@ export interface PrizeSample { name: string; quantity: number; perDraw: number; 
 const SPIN_MS = 2200;
 
 /** 這個獎項在大螢幕上的樣子；按「試轉」看動畫。用的是虛構的名字，跟名單、跟真的抽獎都無關。 */
-export function PrizePreview({ look, eventName, prize, eligible }: { look: Look; eventName: string; prize: PrizeSample; /** null：現在不知道，畫面上寫「—」 */ eligible: number | null }) {
+export function PrizePreview({ look, eventName, prize, eligible }: { look: PublicLook; eventName: string; prize: PrizeSample; /** null：現在不知道，畫面上寫「—」 */ eligible: number | null }) {
   const [play, setPlay] = useState<{ n: number; phase: 'ready' | 'spinning' | 'revealed' }>({ n: 0, phase: 'ready' });
   useEffect(() => {
     if (play.phase !== 'spinning') return;
@@ -73,7 +73,7 @@ export function useEligible(eventId: string, rules: PrizeRules | null, prize: st
 export interface QuestionSample { kind: QuestionKind; text: string; options: string[]; answer: number; limit: string; points: PointMode; image: string | null }
 
 /** 這一題在大螢幕與手機上的樣子。 */
-export function QuestionPreview({ look, eventName, quizName, q, idx, total }: { look: Look; eventName: string; quizName: string; q: QuestionSample; idx: number; total: number }) {
+export function QuestionPreview({ look, eventName, quizName, q, idx, total }: { look: PublicLook; eventName: string; quizName: string; q: QuestionSample; idx: number; total: number }) {
   const [reveal, setReveal] = useState(false);
   const options = (q.kind === 'truefalse' ? [...TRUE_FALSE] : q.options).map((o, i) => o.trim() || `選項 ${optionLook(i, look.theme).letter}`);
   const limit = Math.max(0, Math.floor(Number(q.limit)) || 0);
@@ -102,7 +102,7 @@ const GUESTS: [string, string?][] = [['歐陽志強', '阿強'], ['李小華'], 
 
 /** 賓客會看到什麼：歡迎牆和手機。跟著還沒儲存的選擇走；名字是虛構的。 */
 export function CheckinPreview({ look, eventName, link, mode, names, counts, seatmap, closed }: {
-  /** 活動已經結束：大螢幕沒有 QR、手機不能再報到 */ closed: boolean; look: Look; eventName: string; link: string; mode: SelfMode; names: WelcomeNames; counts: { checkedIn: number; total: number }; seatmap: string | null;
+  /** 活動已經結束：大螢幕沒有 QR、手機不能再報到 */ closed: boolean; look: PublicLook; eventName: string; link: string; mode: SelfMode; names: WelcomeNames; counts: { checkedIn: number; total: number }; seatmap: string | null;
 }) {
   // 人數是真的，只有姓名和桌次是示意
   const n = counts.checkedIn;

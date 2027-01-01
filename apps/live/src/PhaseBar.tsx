@@ -25,7 +25,7 @@ const CHECKS: Record<StartKey, { ok: (f: ReadyFacts) => string; todo: (f: ReadyF
 const EVERY_MS = 20_000;
 
 const consoleUrl = (id: string) => `/live/console/${id}`;
-const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`;
+export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`;
 
 /**
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。

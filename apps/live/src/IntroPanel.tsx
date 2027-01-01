@@ -97,7 +97,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
         why={chosenLost && list.length ? '選的那一位已經刪掉，請重新選' : !cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '已經在大螢幕上' : null} disabled={disabled} onPut={() => { if (cued) { setChosen(cued.id); pick(cued.id); } }} />
       <div className="side stack" ref={box}>
         <h2 style={{ margin: 0 }}>出場</h2>
-        {open && open.start.id !== null && open.start.id === on && <p className="warn" role="status" style={{ margin: 0 }} data-testid="intro-on-air">這一位正在大螢幕上：存檔後，大螢幕會馬上換成新的內容。</p>}
+        {open && open.start.id !== null && open.start.id === on && <p className="warn" role="status" style={{ margin: 0 }} data-testid="intro-on-air">這一位正在大螢幕上：存檔後大螢幕不會自己換，要按「更新大螢幕」。</p>}
         {open && <open.Form key={open.n} start={open.start} latest={list.find((i) => i.id === open.start.id)} save={save} cancel={() => setOpen(null)} />}
         {!open && (
           <div className="row">

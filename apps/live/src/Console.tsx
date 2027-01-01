@@ -18,11 +18,12 @@ import { MUSIC_START, ownName, toMusicSettings, type MusicState, type OwnSong, t
 import { MusicPanel, soundTrouble } from './MusicPanel';
 import { gearOf, StageVolume, useGearHere } from './StageGear';
 import { IntroPanel, useIntroSeen } from './IntroPanel';
+import { SetupArea, setupPart, type SetupFocus } from './Setup';
 import { AIR_NONE, CueSlot, Desk, DeskLock, type AirNeed, type AirOwner, type CueTab, type CueWant, type DeskState } from './Desk';
 import { lampOf } from './lamp';
 import { firstTab, useWide, WorkFrame, WorkPanel, type WorkTab } from './Work';
 import { useEventLook } from './look';
-import { sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
+import { airedOld, keepAired, type Aired, sceneToShow, useImageLoad, useStageImages, type Shown } from './stage-images';
 import { applyTheme } from '@fafa/core/theme-apply';
 import type { ClockAnchor } from '@fafa/core';
 import { quizTakesStage } from '@fafa/core/quiz-look';
@@ -30,6 +31,7 @@ import { anchorAt } from './auto-reveal';
 import { byOrder } from '@fafa/ui/reorder';
 import { DrawPanel } from './Draw';
 import { FlowPanel, flowTab, flowWant, useFlow } from './Flow';
+import type { FlowRow } from '@fafa/core/flow';
 import type { FlowShown } from '@fafa/core/flow';
 import { NetAsk } from './NetAsk';
 import { StageAlert } from './StageAlert';
@@ -42,7 +44,7 @@ import { PartyConsole } from './PartyConsole';
 import { clearLocalSong, forStage } from './SongGame';
 import { partyPhase } from './party-labels';
 import { phaseOf } from '@fafa/core/readiness';
-import { PhaseBar } from './PhaseBar';
+import { adminUrl, PhaseBar } from './PhaseBar';
 
 const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', party: '遊戲', photos: '照片牆', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
 /** 隨時能換、不用先預覽的畫面；救場另外放，斷線時也按得動 */
@@ -99,6 +101,8 @@ export function Console({ eventId }: { eventId: string }) {
   const [image, setImage] = useState<string | null>(null);
   /** 房間說全螢幕圖片的清單變了幾次（變了就重讀） */
   const [listChanges, setListChanges] = useState(0);
+  /** 收到幾次換場景：同一頁再播一次也算 */
+  const [airs, setAirs] = useState(0);
   /** 目前連著的手機數（連線正常時每 30 秒問一次；問不到就不顯示舊的數字） */
   const [phones, setPhones] = useState<{ attendees: number; partial: boolean } | null>(null);
   const [error, setError] = useState('');
@@ -358,6 +362,7 @@ export function Console({ eventId }: { eventId: string }) {
         }
         if (m.t === 'draw') fromRoom.current(m.d, m.d === null || m.d.phase === 'ready' ? m.last ?? 0 : undefined);
         if (m.t === 'scene') {
+          setAirs((n) => n + 1);
           setScene(m.s);
           setImage(pickedOf(m.s, m.i));
           // 離線時換的場景：房間回了同一個才算送到；房間說切不成（no）就不再送
@@ -455,6 +460,7 @@ export function Console({ eventId }: { eventId: string }) {
   /** 主控狀態是伺服器說的（true），還是這台上次存的（false：現在沒辦法確認，可能已經被別台接手） */
   const confirmed = control !== null;
   const mine = view?.holder === 'me';
+  const refusedNow = denied.draw || denied.quiz;
   const localOff = data.local?.offline ?? null;
   // 現在是不是離線進行：這台自己切了、伺服器還不知道的優先；連著線就聽伺服器的；連不上就看這台記的
   const offline = localOff && !localOff.reported ? localOff : status === 'online' && control ? control.offline ?? null : localOff ?? control?.offline ?? null;
@@ -640,14 +646,21 @@ export function Console({ eventId }: { eventId: string }) {
     return () => { channel.current = null; ch.close(); };
   }, [eventId]);
   // 全螢幕圖片（AC-LIV-01）：連著線就問伺服器；沒讀到過（沒有網路時重開）用離線資料裡的那一份
-  const listed = useStageImages(eventId, status === 'online', getToken.current, listChanges);
+  const listed = useStageImages(eventId, status === 'online', getToken.current, `${listChanges}:${scene === 'intro' ? airs : ''}`);
   const images = listed?.images ?? data.local?.pack.images ?? [];
   const shownImage = scene === 'image' ? images.find((i) => i.ref === image) ?? null : null;
   // 出場頁（AC-ENT-01）：照後台排的順序
   // 離線時換過、還沒補傳的順序：先照這台的
   const intros = byOrder(listed?.intros ?? data.local?.pack.intros ?? [], data.local?.orders?.intros?.ids);
   const introAt = scene === 'intro' ? intros.findIndex((i) => i.id === image) : -1;
-  const shownIntro = intros[introAt] ?? null;
+  // 正在播的那一頁：後台或這裡改了，大螢幕不會自己換，要再按一次（AC-ONE-09）
+  const introWant = useRef<{ ref: string; since: number; n: number } | null>(null);
+  const introRef = scene === 'intro' ? image : null;
+  if ((introWant.current?.ref ?? null) !== introRef || (introRef && introWant.current?.n !== airs)) introWant.current = introRef ? { ref: introRef, since: Date.now(), n: airs } : null;
+  const aired = useRef<Aired | null>(null);
+  aired.current = keepAired(aired.current, introWant.current, intros[introAt] ?? null, status === 'online' ? listed?.asked ?? null : null);
+  const shownIntro = aired.current?.intro ?? intros[introAt] ?? null;
+  const introOld = airedOld(aired.current, intros[introAt]);
   const introSeen = useIntroSeen(eventId, intros, shownIntro?.id ?? null, introLast);
   const musicSettings = listed?.music ?? toMusicSettings(data.local?.pack.music);
   function putMusic(v: MusicState) {
@@ -794,6 +807,22 @@ export function Console({ eventId }: { eventId: string }) {
   /** 活動在哪個階段；還不知道是 null */
   const phase = view && (rehearsal || control !== null || eventLook.loaded) ? phaseOf(view.status, rehearsal) : rehearsal ? 'rehearsal' as const : null;
   /** 正式進行中才說「播出中」（AC-ONE-02） */
+  const [deskOpen, setDeskOpen] = useState(false);
+  const [editOn, setEditOn] = useState(false);
+  /** 設定階段：中間改內容，預覽與大螢幕收起來（要試投影時再打開） */
+  const setupView = phase === 'setup' && !fatal && !refusedNow && !deskOpen;
+  /** 中間現在改的是哪一塊；null 是控場。彩排改的是副本，先不開放 */
+  const editPart = setupView || (phase === 'live' && editOn && !fatal && !refusedNow) ? setupPart(tab) : null;
+  const [focus, setFocus] = useState<SetupFocus | null>(null);
+  /** 點了流程裡沒有編輯區的那一列（待機、規則⋯） */
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const editRow = (r: FlowRow) => {
+    const part = setupPart(flowTab(r));
+    setElsewhere(part ? null : r.name);
+    if (!part || !r.ref) return;
+    showTab.current(part);
+    setFocus((f) => ({ n: (f?.n ?? 0) + 1, part, id: r.ref! }));
+  };
   const airWord = phase === 'live' || phase === 'ended' ? '播出中' : '大螢幕上';
   const ready = offlineReady(pwa.shell, data.kept, data.local);
   /** 要操作者注意的離線訊息：不管在哪個面板都看得到，細節在「設備」 */
@@ -822,7 +851,7 @@ export function Console({ eventId }: { eventId: string }) {
   // 認輪次：上一輪留下來的回報不會讓這一輪停掉，按一下就收起來的也算
   const stageHeld = draw?.phase === 'spinning' && !!seen?.some((s) => s?.held === draw.id);
   const mirror = real ? { scene: real.s, image: real.i ?? null } : stageNowShown;
-  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'quiz' && shownTeam?.kind && shownTeam.phase !== 'ended' ? '遊戲' : s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? intros.find((x) => x.id === i)?.name ?? '出場' : SCENE_LABELS[s]);
+  const nameOf = (s: Scene, i: string | null | undefined) => (s === 'quiz' && shownTeam?.kind && shownTeam.phase !== 'ended' ? '遊戲' : s === 'image' ? images.find((x) => x.ref === i)?.name ?? '圖片' : s === 'intro' ? (shownIntro?.id === i ? shownIntro : intros.find((x) => x.id === i))?.name ?? '出場' : SCENE_LABELS[s]);
   const odd = seen?.find((s) => s && (s.s !== scene || (s.i ?? null) !== image));
   const [cannot, setCannot] = useState(false);
   const flatStage = real ? real.flat === true : !solid.on;
@@ -842,7 +871,7 @@ export function Console({ eventId }: { eventId: string }) {
     /* 舞台現在的畫面：縮圖給眼睛看，下面一行字說明現在是什麼 */
     <div className="stage-mini" data-stale={stale || undefined} data-scene={scene ?? 'none'} data-testid="stage-mini" role="group" aria-label="舞台現在的畫面">
       {/* 沒有權限了：名單與得獎者都收起來 */}
-      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
+      {!fatal && !denied.draw && !denied.quiz && <StageLive eventId={eventId} look={eventLook} scene={mirror.scene} image={mirror.scene === 'image' && mirror.image ? stageImageUrl(eventId, mirror.image) : null} intro={mirror.scene === 'intro' ? (shownIntro?.id === mirror.image ? shownIntro : undefined) ?? intros.find((i) => i.id === mirror.image) ?? null : null} offline={offlineHere} online={status === 'online'}
         feed={feed} draw={stageDrawNow} quiz={stageQuiz} team={shownTeam} party={shownParty} wall={offlineHere ? null : wall} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat={flatStage} clip={!real?.video ? null : real.s === 'intro' ? clips.items?.find((c) => c.id === real.i && c.size === real.video)?.url ?? null : real.video === rescue.info?.size ? rescue.url : null} onGone={setCannot} getToken={getToken.current} />}
       <p className="stage-mini-note">
         {shownImage && imageLoad === 'ready' && <img className="stage-mini-image" src={shownImage.image} alt="" data-testid="stage-mini-image" />}
@@ -868,7 +897,6 @@ export function Console({ eventId }: { eventId: string }) {
   const sceneOf = (o: AirOwner): Scene => (o === 'party' && teamGame ? 'quiz' : o);
   const playing: AirOwner | null = quizRunning ? (teamGame ? 'party' : 'quiz') : partyRunning ? 'party' : null;
   const owner: AirOwner | null = fatal ? null : draw?.phase === 'spinning' || needs.draw === 'must' ? 'draw' : playing && scene === sceneOf(playing) ? playing : scene === 'draw' && draw ? 'draw' : playing ? playing : draw ? 'draw' : null;
-  const refusedNow = denied.draw || denied.quiz;
   /** 斷線夠久了，主控要決定怎麼辦 */
   const cutOff = suggest && status !== 'online' && !offline && mine && !fatal && !refusedNow;
   // 離線的時候斷過線、現在又連上了：請他回到線上。抽獎轉動中、問答進行到一半先不提醒；連穩了才說，不會一閃一閃
@@ -902,7 +930,7 @@ export function Console({ eventId }: { eventId: string }) {
   const askBox = useRef<HTMLDivElement>(null);
   const askNo = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
-  const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline;
+  const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline && !setupView;
   // 節目流程（AC-CON-19）：大螢幕放到哪一項，預覽就準備下一項
   const quizName = shownTeam?.kind ? undefined : shownTeam?.name ?? quiz?.name;
   const flowShown: FlowShown | null = scene === 'draw' ? (draw ? { k: 'prize', ref: draw.prize.id } : null) : scene === 'quiz' ? (quizName ? { k: 'quiz', name: quizName } : null)
@@ -955,15 +983,20 @@ export function Console({ eventId }: { eventId: string }) {
     render: (v) => (fatal || denied.draw || denied.quiz || !v ? <div className="cue-blank" /> : <StageLive cue eventId={eventId} look={eventLook} scene={v.scene} image={v.image ? images.find((x) => x.ref === v.image)?.image ?? null : null} intro={v.intro ?? null} offline={offlineHere} online={status === 'online'}
       feed={feed} draw={v.draw ?? null} quiz={v.quiz ?? null} team={v.team ?? null} party={v.party ?? null} wall={v.wall ?? null} board={stageLocal.board} skew={skew} seats={listed?.seats ?? null} flat clip={null} onGone={noop} getToken={getToken.current} />),
   };
+  /** 控場的面板看哪一塊：正在改內容時都藏起來（不拿掉，倒數與填到一半的都留著） */
+  const ctl = editPart ? null : tab;
   const partyOn = offlineHere ? !!data.local?.pack.party && !!data.local.pack.banks?.length : !!listed?.party;
   // 後台關掉了：原本停在這個分頁的換到流程
-  useEffect(() => { if (partyOn || (!listed && !offlineHere)) return; if (lastCue.current === 'party') lastCue.current = 'draw'; if (tab === 'party') setTab('draw'); }, [partyOn, !listed, offlineHere, tab]);
+  useEffect(() => { if (partyOn || setupView || (!listed && !offlineHere)) return; if (lastCue.current === 'party') lastCue.current = 'draw'; if (tab === 'party') setTab('draw'); }, [partyOn, setupView, !listed, offlineHere, tab]);
   const back = trail.prev;
   const airNode = (
     <section className="air" aria-label="大螢幕播出區" data-testid="air" data-live={!stale && !!scene || undefined}>
       <p className="desk-head"><span className="desk-tag" data-k="air">{stale ? '斷線前' : airWord}</span><strong data-testid="console-scene">{scene ? nameOf(scene, image) : '—'}</strong></p>
       {stageBox}
       {!fatal && <StageAlert active={!refusedNow && control?.holder === 'me' && status === 'online' && !offline} count={seen ? seen.length : null} sound={musicTrouble} again={woke} canWake={!!seen?.length && !anyLoud && !(soundWaits && mustTap)} wake={soundWaits ? wake : () => gearNow && putGear({ on: true, vol: gearNow.vol || 40 })} open={() => void openStage()} />}
+      {introOld && !(asking && midway) && (
+        <div className="warn row con-alert" role="status" data-testid="air-old"><span>內容改過了，大螢幕還是原本的。</span><button type="button" disabled={!canPut} onClick={() => askScene('intro', image)} data-testid="air-update">更新大螢幕</button></div>
+      )}
       {asking && midway && (
         <div className="warn stack air-ask" role="alertdialog" aria-label="確認換畫面" data-testid="air-ask" ref={askBox}>
           <span>{midway}，要把大螢幕換成「{nameOf(asking.scene, asking.image)}」嗎？</span>
@@ -1013,16 +1046,30 @@ export function Console({ eventId }: { eventId: string }) {
     </section>
   );
   // 操作區永遠是同一棵：切換離線時只換裡面的抽獎與問答，報到看板、設備與縮圖不會重來
+  const editBar = phase === 'setup' && !fatal && !refusedNow ? (
+    <div className="edit-bar">
+      {elsewhere && setupView ? <span data-testid="edit-elsewhere">「{elsewhere}」的文字和圖片在<a href={adminUrl(eventId, 'look')} target="_blank" rel="noopener">外觀</a>改。</span> : <span className="muted">{setupView ? '點流程裡的一項，直接在這裡改' : '試投大螢幕'}</span>}
+      <button type="button" aria-pressed={deskOpen} onClick={() => setDeskOpen((v) => !v)} data-testid="desk-toggle">{deskOpen ? '收起大螢幕' : '打開大螢幕'}</button>
+    </div>
+  ) : phase === 'live' && !fatal && !refusedNow && setupPart(tab) ? (
+    <div className="edit-bar">
+      <span className="muted">{editOn ? '改好存檔，大螢幕不會自己換' : ''}</span>
+      <button type="button" aria-pressed={editOn} onClick={() => setEditOn((v) => !v)} data-testid="edit-toggle">{editOn ? '回到控場' : '修改內容'}</button>
+    </div>
+  ) : null;
   const frame = (panels: ReactNode) => (
-    <WorkFrame wide={wide} tab={tab} claims={offlineHere} party={partyOn} onTab={showTab.current} air={airNode} cue={cueNode} root={workBox}
-      flow={!fatal && <FlowPanel flow={flow} images={images} disabled={!canPut} mine={mine && !refusedNow} />}>
+    <WorkFrame wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => { setElsewhere(null); showTab.current(t); }} air={airNode} cue={cueNode} root={workBox}
+      flow={!fatal && <FlowPanel flow={flow} images={images} disabled={!canPut} mine={(mine && !refusedNow) || setupView} onEdit={setupView || editPart ? editRow : undefined} prep={setupView} />}
+      edit={setupView ? 'setup' : undefined} bar={editBar}>
+      {!fatal && <SetupArea part={editPart} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} closed={false} online={status === 'online' && !offline}
+        saved={() => { setOrdersRound((n) => n + 1); setListChanges((n) => n + 1); void data.refresh(); }} />}
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
       <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot id="welcome" tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '已經在大螢幕上' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
-      <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!canPut} pick={(id) => askScene('intro', id)}
+      <IntroPanel show={ctl === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!canPut} pick={(id) => askScene('intro', id)}
         clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)}
         saveOrder={offlineHere ? (ids, was) => saveOrders('intros', ids, was) : status === 'online' ? async (ids) => { await hostPost(`/events/${eventId}/intros/order`, { ids }, 'PUT'); orderSaved('intros'); setListChanges((n) => n + 1); } : null} />
-      <MusicPanel filming={!!sounding && !sounding.bgm && sounding.s === 'intro' && sounding.video !== undefined} songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={tab === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
+      <MusicPanel filming={!!sounding && !sounding.bgm && sounding.s === 'intro' && sounding.video !== undefined} songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={ctl === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備" testid="gear-panel">
         <div className="side stack">
@@ -1077,7 +1124,7 @@ export function Console({ eventId }: { eventId: string }) {
       {!fatal && (control?.status === 'ended' || control?.status === 'readonly') && !offline && !unsynced && (
         <div className="notice row con-alert" role="status" data-testid="console-ended"><span>活動已經結束，不能再抽獎與出題。大螢幕還可以換畫面。</span></div>
       )}
-      {!fatal && control && control.holder !== 'me' && (
+      {!fatal && control && control.holder !== 'me' && !setupView && (
         <section className="card stack control-bar" data-testid="control-bar">
           {control.holder === 'none' ? (
             <>
@@ -1142,9 +1189,9 @@ export function Console({ eventId }: { eventId: string }) {
             <fieldset className="plain" disabled={!mine || !!offline || offBusy} data-testid="control-area" key={control?.epoch ?? -1}>
               {/* 離線紀錄補傳完成之前，線上的抽獎與問答先鎖住（伺服器還不知道離線時誰中過獎）；補傳完重讀 */}
               <fieldset className="plain" disabled={unsynced && mine} data-testid="sync-hold" key={syncedRound}>
-                {!offline && <QuizConsole changed={`${ordersRound}:${control?.status}`} onBank={(quiz, sorted) => { if (sorted) orderSaved({ quiz }); void data.refresh(); }} show={tab === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team?.kind ? null : team} skew={skew} gaming={teamGame} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
-                {!offline && partyOn && <PartyConsole show={tab === 'party'} eventId={eventId} online={status === 'online'} songs={stageSongs} view={party} wall={wall} oldStage={!!seen?.some((s) => s && (s.p ?? 0) < 2)} onWall={scene === 'photos'} logo={!!eventLook.look.logo} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
-                {!offline && <DrawPanel changed={`${ordersRound}:${control?.status}`} saveOrder={async (ids) => { await hostPost(`/events/${eventId}/prizes/order`, { ids }, 'PUT'); orderSaved('prizes'); void data.refresh(); }} show={tab === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
+                {!offline && <QuizConsole changed={`${ordersRound}:${control?.status}`} onBank={(quiz, sorted) => { if (sorted) orderSaved({ quiz }); void data.refresh(); }} show={ctl === 'quiz'} eventId={eventId} online={status === 'online'} view={quiz} team={team?.kind ? null : team} skew={skew} gaming={teamGame} drawing={draw?.phase === 'spinning'} getToken={getToken.current} onDenied={onQuizDenied.current} />}
+                {!offline && partyOn && <PartyConsole show={ctl === 'party'} eventId={eventId} online={status === 'online'} songs={stageSongs} view={party} wall={wall} oldStage={!!seen?.some((s) => s && (s.p ?? 0) < 2)} onWall={scene === 'photos'} logo={!!eventLook.look.logo} team={team?.kind ? team : null} skew={skew} drawing={draw?.phase === 'spinning'} quizOn={quizRunning && !teamGame} getToken={getToken.current} />}
+                {!offline && <DrawPanel changed={`${ordersRound}:${control?.status}`} saveOrder={async (ids) => { await hostPost(`/events/${eventId}/prizes/order`, { ids }, 'PUT'); orderSaved('prizes'); void data.refresh(); }} show={ctl === 'draw'} eventId={eventId} online={status === 'online'} draw={draw} onDraw={applyDraw.current} getToken={getToken.current}
                   epoch={control?.holder === 'me' && !unsynced ? control.epoch : null} clock={clock} held={scene === 'hold'} stageHeld={stageHeld} onDenied={onDrawDenied.current} />}
               </fieldset>
             </fieldset>

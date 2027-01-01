@@ -133,7 +133,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const wonGames = Array.from({ length: o.won ? 1 : 0 }, () => ({ id: '77777777-0000-4000-8000-000000000001', kind: 'rps', at: '2027-01-22T12:30:00Z', rows: Array.from({ length: o.won! }, (_, i) => ({ id: `88888888-0000-4000-8000-${String(i).padStart(12, '0')}`, name: ['林志強', '亞歷山卓拉小熊維尼', '陳美惠'][i % 3]!, department: i % 2 ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', employeeNo: `A${i + 1}`, gone: false, won: [] as { prize: string; v: boolean }[] })) }));
   let wonChanged = !!o.wonChanged, wonSlow = o.wonSlow ?? 0, wonLost = !!o.wonLost;
   const awarded: { game: string; exclude: string[]; name: string; request: string }[] = [];
-  const room = { prizes, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { prizes, party: !!o.party, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -159,7 +159,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   }));
   room.intros = intros;
   const flat = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: !!o.rehearsal, winner: { show: 'name_dept', mask: false } };
-  const look = o.solid ? { ...publicLook(buildLook(FAKE_EVENT, { theme: flat.theme, trial: false })), winner: flat.winner } : flat;
+  const look = o.solid ? { ...publicLook(buildLook(FAKE_EVENT, { theme: flat.theme, trial: false })), winner: flat.winner } : { ...publicLook(buildLook(FAKE_EVENT, { trial: false })), scene: null, ...flat };
   const api = (path: string, body: Record<string, unknown>): unknown => {
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
@@ -186,7 +186,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
         return { seq: room.synced.at(-1)?.seq ?? 0, hash: room.synced.at(-1)?.hash ?? null, open: 0, added: room.synced.length };
       }
       case 'connections': return { attendees: 231, partial: false };
-      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} }, seats: o.seats ?? null, ...(o.party ? { party: true } : {}) };
+      case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} }, seats: o.seats ?? null, ...(room.party ? { party: true } : {}) };
       case 'stage/list': return { stages: [] };
       case 'stage/board': return { rules: ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
       case 'self-qr': return { mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30_000, checkin: 'open' };
@@ -323,6 +323,19 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       send({ t: 'images' });
       return json({ intros });
     }
+    // 中間的編輯區（和後台同一份元件）要的資料
+    const method = route.request().method();
+    if (path.endsWith('/prizes/eligible')) return json({ eligible: people });
+    const onePrize = /\/events\/[^/]+\/prizes(?:\/(p\d+|b\d+))?$/.exec(path);
+    if (onePrize && (method === 'GET' || onePrize[1])) {
+      const p = prizes.find((x) => x.id === onePrize[1]);
+      if (method === 'PUT' && room.saveError) return json(room.saveError, room.saveError.status);
+      if (method === 'PUT' && p) { const v = route.request().postDataJSON() as { name: string; quantity: number; perDraw: number }; Object.assign(p, { name: v.name, quantity: v.quantity, left: v.quantity, perDraw: v.perDraw, version: p.version + 1 }); saves.push(`prize:${v.name}|${v.quantity}`); }
+      return json({ pending: false, departments: ['業務部', '研發一處'], tags: [], prizes: prizes.map((x) => ({ ...x, value: null, type: null, basis: null, rules: { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true }, drawn: x.quantity - x.left, eligible: people })) });
+    }
+    if (path.endsWith('/quiz-games')) return json({ games: [] });
+    if (/\/events\/[^/]+\/party$/.test(path)) { if (method === 'PUT') room.party = (route.request().postDataJSON() as { on: boolean }).on; return json({ on: room.party, locked: false, banks: [] }); }
+    if (/\/events\/[^/]+\/music$/.test(path)) return json({ intros, music: { mode: 'auto', spots: {} } });
     // 後台的清單與順序（控台「調整順序」、改題目、回線後補傳順序）
     const list = /^\/api\/events\/[^/]+\/(intros|prizes|quizzes)(\/order|\/[0-9a-f-]{36}\/questions)?$/.exec(path);
     if (list) {

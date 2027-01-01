@@ -31,8 +31,14 @@ export async function googleReady(): Promise<boolean> {
   } catch { return false; }
 }
 
+/** 別的頁面（控台）借用這裡的元件時給的登入：同一頁只能有一份，不然兩邊會搶著更新憑證 */
+let shared: (() => Promise<Supabase>) | null = null;
+/** 控台用：沿用控台的登入；組織由活動決定，不帶後台上次選的那一個（也不改掉它）。 */
+export function shareLogin(get: () => Promise<Supabase>): void { shared = get; client = null; currentOrg = null; }
+
 /** 設定由伺服器提供，不寫死在程式裡。 */
 export function supabase(): Promise<Supabase> {
+  if (shared) return shared();
   client ??= config()
     .then((cfg) => createAuth(cfg, { detectSessionInUrl: false })); // 網址由 takeReturn 先拿走
   // 這一次沒拿到（沒有網路）：不要把失敗記住，下一次重新拿
@@ -116,6 +122,9 @@ export function setCurrentOrg(id: string | null): void {
 /** 伺服器說「你不是這個組織的成員」時發出，讓畫面重新讀取自己的身分。 */
 export const MEMBERSHIP_EVENT = 'fafa:membership';
 
+/** 任何一種設定存成時發出 */
+export const SAVED_EVENT = 'fafa:saved';
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
@@ -172,6 +181,8 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     if (body.code === 'not_member') window.dispatchEvent(new Event(MEMBERSHIP_EVENT));
     throw new ApiError(body.error ?? '發生錯誤，請稍後再試。', res.status, body.code);
   }
+  // 存成了：控台要重讀清單。只是算人數的不算
+  if (init.method && init.method !== 'GET' && !path.endsWith('/eligible')) window.dispatchEvent(new Event(SAVED_EVENT));
   return res;
 }
 

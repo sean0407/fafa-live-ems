@@ -137,7 +137,7 @@ export const flowTab = (r: FlowRow): CueTab => TAB[r.k] ?? 'flow';
 export const flowWant = (r: FlowRow, n: number): CueWant => ({ n, tab: flowTab(r), ref: r.ref && flowTab(r) !== 'flow' ? r.ref : r.id });
 
 /** 控台最左邊的「今晚流程」：播過的、播出中的、下一個。點一列就換成準備那一項 */
-export function FlowPanel({ flow, images, disabled, mine }: { flow: Flow; images: StageImage[]; disabled: boolean; mine: boolean }) {
+export function FlowPanel({ flow, images, disabled, mine, onEdit, prep }: { /** 還在設定：沒有「下一個」、不用跳過 */ prep?: boolean; flow: Flow; images: StageImage[]; disabled: boolean; mine: boolean; /** 有給就是在改內容：點一列打開它來改 */ onEdit?: ((r: FlowRow) => void) | undefined }) {
   const desk = useDesk();
   const [adding, setAdding] = useState(false);
   const { rows, rest, cue, at } = flow;
@@ -181,9 +181,9 @@ export function FlowPanel({ flow, images, disabled, mine }: { flow: Flow; images
             return (
               <li key={r.id} {...sort.item(r.id)} data-state={state} data-testid="flow-row">
                 {sort.grip(r.id)}
-                <button type="button" disabled={!mine || sort.on} aria-current={state === 'next' ? 'step' : undefined} onClick={() => flow.choose(r.id)}>
+                <button type="button" disabled={!mine || sort.on} aria-current={state === 'next' ? 'step' : undefined} onClick={() => { flow.choose(r.id); onEdit?.(r); }}>
                   <strong>{r.name}</strong>
-                  <span>{{ air: desk.airWord, next: '下一個', done: '完成', skip: '跳過', wait: r.note ? `${FLOW_LABELS[r.k]}・${r.note}` : FLOW_LABELS[r.k] }[state]}</span>
+                  <span>{{ air: desk.airWord, next: prep ? (r.note ? `${FLOW_LABELS[r.k]}・${r.note}` : FLOW_LABELS[r.k]) : '下一個', done: '完成', skip: '跳過', wait: r.note ? `${FLOW_LABELS[r.k]}・${r.note}` : FLOW_LABELS[r.k] }[state]}</span>
                 </button>
                 {sort.arrows(r.id, r.name)}
                 {sort.on && <button type="button" className="flow-drop" aria-label={`從流程拿掉 ${r.name}`} onClick={() => flow.save(rows.filter((x) => x.id !== r.id))}>拿掉</button>}
@@ -194,7 +194,7 @@ export function FlowPanel({ flow, images, disabled, mine }: { flow: Flow; images
       </div>
       {mine && !sort.on && (cue || flow.over || at.done.length > 0) && (
         <div className="row">
-          {cue ? <button type="button" data-testid="flow-skip" onClick={flow.skip}>跳過「{cue.name}」</button> : flow.over && <span className="muted">流程走完了。</span>}
+          {prep ? null : cue ? <button type="button" data-testid="flow-skip" onClick={flow.skip}>跳過「{cue.name}」</button> : flow.over && <span className="muted">流程走完了。</span>}
           {(at.done.length > 0 || at.skip.length > 0) && <button type="button" data-testid="flow-restart" onClick={flow.restart}>從頭走</button>}
         </div>
       )}

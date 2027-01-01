@@ -85,6 +85,20 @@ export function introNow(want: { ref: string; since: number } | null, list: Imag
   return list?.intros.find((i) => i.id === want.ref) ?? (list && list.asked >= want.since ? null : undefined);
 }
 
+/** 播出去的那一頁。n：第幾次按播出；sure：內容是按了播出之後才問到的，不會再變 */
+export interface Aired { ref: string; n: number; intro: StageIntro; sure: boolean }
+/**
+ * 正在播的那一頁出場（AC-ONE-09）：播出去是什麼內容就留著，後來改的不會自己換上去；再按一次播出（n 變了）才用新的。
+ * 整頁刪掉了（now 是 null）還是要收掉。asked 是手上那份清單什麼時候問的；沒有網路時是 null，一直照手上的。
+ */
+export function keepAired(kept: Aired | null, want: { ref: string; since: number; n: number } | null, now: StageIntro | null | undefined, asked: number | null): Aired | null {
+  if (!want || !now) return null;
+  if (kept?.sure && kept.ref === want.ref && kept.n === want.n) return kept;
+  return { ref: want.ref, n: want.n, intro: now, sure: asked !== null && asked >= want.since };
+}
+/** 播出去的和現在的內容一不一樣 */
+export const airedOld = (a: Aired | null, now: StageIntro | null | undefined): boolean => !!a?.sure && !!now && JSON.stringify(a.intro) !== JSON.stringify(now);
+
 export type ImageLoad = 'loading' | 'ready' | 'failed';
 /** image：自訂圖片是哪一張、出場頁是哪一頁；intro 是出場頁的內容，photo 是載好的照片 */
 export interface Shown { scene: Scene; image: string | null; intro?: StageIntro; photo?: string | null }

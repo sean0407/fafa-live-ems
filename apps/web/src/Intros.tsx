@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { INTRO_LIMIT, type Look } from '@fafa/core';
+import { useEffect, useRef, useState } from 'react';
+import { INTRO_LIMIT, type PublicLook } from '@fafa/core';
 import type { StageIntro as Intro } from '@fafa/protocol';
 import { INTRO_LABELS, StageIntro } from '@fafa/ui/stage-intro';
 import { introDraft, IntroForm, NEW_INTRO, type IntroDraft } from '@fafa/ui/intro-form';
@@ -13,7 +13,7 @@ import { useReorder } from '@fafa/ui/reorder';
 interface IntroList { intros: Intro[] }
 
 /** 出場頁（AC-ENT-01、02）：主持人、表演、貴賓上台時放上大螢幕的介紹。照這裡的順序排在控台上。 */
-export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: string; eventName: string; look: Look; closed: boolean }) {
+export function IntrosPanel({ eventId, eventName, look, closed, focus }: { eventId: string; eventName: string; look: PublicLook; closed: boolean; /** 控台從流程點過來的那一頁：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
   const [intros, setIntros] = useState<Intro[] | null>(null);
   /** 正在填的那一頁；n 每開一次加一，重開同一頁也是新的一份 */
   const [draft, setDraft] = useState<{ n: number; start: IntroDraft } | null>(null);
@@ -34,6 +34,15 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
     setIntros((await api<IntroList>(id ? `${base}/${id}` : base, { method: id ? 'PUT' : 'POST', body })).intros);
     setDraft(null);
   };
+  const went = useRef(0);
+  useEffect(() => {
+    if (!focus || !intros || went.current === focus.n) return;
+    went.current = focus.n;
+    const i = intros.find((x) => x.id === focus.id);
+    if (i && !closed && draft?.start.id !== i.id) begin(introDraft(i));
+  }, [focus?.n, intros]);
+  /** 控台上一次只看一頁：表單開著時清單收起來 */
+  const alone = focus !== undefined && draft !== null;
   const reorder = (ids: string[]) => void run(async () => {
     const before = intros!;
     setIntros(ids.map((id) => before.find((i) => i.id === id)!));
@@ -55,7 +64,7 @@ export function IntrosPanel({ eventId, eventName, look, closed }: { eventId: str
     <section className="card stack" data-testid="intros-panel">
       <h2 style={{ margin: 0 }}>出場（{list.length}／{INTRO_LIMIT}） <Help label="出場說明">主持人、表演團體、貴賓上台時，大螢幕放他們的介紹。活動當天在控台照這個順序按「下一位」。</Help></h2>
       {intros && list.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有出場頁。</p>}
-      {list.length > 0 && (
+      {list.length > 0 && !alone && (
         <ul className="prize-list" data-testid="intro-list" data-reorder="">
           {list.map((i, n) => (
             <li key={i.id} data-testid="intro-row" {...drag.item(i.id)}>

@@ -14,7 +14,7 @@ async function netFetch(url: string, init?: RequestInit): Promise<Response> {
 }
 
 let sb: Promise<Supabase> | null = null;
-function supabase() {
+export function supabase() {
   sb ??= netFetch('/api/config')
     .then((r) => { if (!r.ok) throw Object.assign(new Error(NETWORK_MESSAGE), { code: 'network' }); return r.json() as Promise<AuthConfig>; })
     .then((c) => createAuth(c));

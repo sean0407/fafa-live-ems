@@ -44,6 +44,7 @@ for (const [width, height] of [[320, 700], [375, 700], [768, 1024], [1280, 720],
         await calm(page);
         // 審查回歸：真的放上大螢幕之後也一樣
         if (width === 1440) {
+          if (phase === 'setup') await page.getByTestId('desk-toggle').click();
           await openTab(page, 'checkin');
           await page.getByTestId('welcome-put').click();
           await expect(page.getByTestId('board-cue')).toContainText('已經在大螢幕上');

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkQuestion, LIMIT_MAX, LIMIT_MIN, MAX_QUESTIONS, MAX_QUIZZES, OPTION_TEXT_MAX, parseQuizTable,
   QUESTION_TEXT_MAX, QUIZ_NAME_MAX, QUIZ_TEMPLATE_EXAMPLE, QUIZ_TEMPLATE_HEADER, tableFileMessage, TableFileError, TABLE_FILE_MESSAGES,
-  type Look, type PointMode, type QuestionKind, type QuizImportProblem,
+  type PublicLook, type PointMode, type QuestionKind, type QuizImportProblem,
 } from '@fafa/core';
 import { ApiError, api, download, upload } from './supabase';
 import { useAsync } from './hooks';
@@ -55,7 +55,7 @@ async function downloadQuizTemplate(): Promise<void> {
  * 問答題庫（AC-QUZ-01）：一場活動可以有好幾份題庫；題目可以一題一題編，也可以用 Excel 範本匯入；可以調整順序、複製題庫。
  * 題目改完要按「儲存題目」才會存；兩個人同時改時，後存的不會蓋掉先存的。
  */
-export function QuizPanel({ eventId, eventName, look, closed }: { eventId: string; eventName: string; look: Look; closed: boolean }) {
+export function QuizPanel({ eventId, eventName, look, closed, focus }: { eventId: string; eventName: string; look: PublicLook; closed: boolean; /** 控台從流程點過來的那一份：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
   const [data, setData] = useState<QuizList | null>(null);
   const [newName, setNewName] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -67,6 +67,15 @@ export function QuizPanel({ eventId, eventName, look, closed }: { eventId: strin
   const load = useCallback(() => run(async () => setData(await api<QuizList>(`/events/${eventId}/quizzes`))), [eventId, run]);
   useEffect(() => { void load(); }, [load]);
   const quizzes = data?.quizzes ?? [];
+  const went = useRef(0);
+  useEffect(() => {
+    if (!focus || !data || went.current === focus.n) return;
+    went.current = focus.n;
+    if (closed || editing === focus.id || !data.quizzes.some((z) => z.id === focus.id) || !leaveOk()) return;
+    unsaved.current = false; setNotice(''); setEditing(focus.id);
+  }, [focus?.n, data]);
+  /** 控台上一次只看一份：編輯器開著時其他的收起來 */
+  const alone = focus !== undefined && editing !== null && quizzes.some((z) => z.id === editing);
 
   function create(e: React.FormEvent) {
     e.preventDefault();
@@ -87,7 +96,7 @@ export function QuizPanel({ eventId, eventName, look, closed }: { eventId: strin
       {data && quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有題庫。</p>}
       {quizzes.length > 0 && (
         <ul className="quiz-list" data-testid="quiz-list">
-          {quizzes.map((z) => (
+          {quizzes.filter((z) => !alone || z.id === editing).map((z) => (
             <li key={z.id} data-testid="quiz-row">
               {editing === z.id
                 ? <QuizEditor eventId={eventId} eventName={eventName} look={look} quiz={z} closed={closed} onData={setData} onDirty={(d) => { unsaved.current = d; }} onClose={() => { unsaved.current = false; setEditing(null); }} />
@@ -96,16 +105,16 @@ export function QuizPanel({ eventId, eventName, look, closed }: { eventId: strin
           ))}
         </ul>
       )}
-      {!closed && (
+      {!closed && !alone && (
         <form className="row" onSubmit={create}>
           <label style={{ flex: '1 1 200px' }}>新題庫的名稱<input value={newName} maxLength={QUIZ_NAME_MAX} required onChange={(e) => setNewName(e.target.value)} placeholder="例如：暖身題" /></label>
           <button className="primary" disabled={busy || quizzes.length >= MAX_QUIZZES} style={{ alignSelf: 'end' }}>新增題庫</button>
         </form>
       )}
-      <div className="row"><button type="button" onClick={() => void run(downloadQuizTemplate)}>下載題庫範本（Excel）</button></div>
+      {!alone && <div className="row"><button type="button" onClick={() => void run(downloadQuizTemplate)}>下載題庫範本（Excel）</button></div>}
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {notice && <p className="notice" role="status" style={{ margin: 0 }}>{notice}</p>}
-      <QuizGames eventId={eventId} />
+      {!alone && <QuizGames eventId={eventId} />}
     </section>
   );
 }
@@ -204,7 +213,7 @@ function QuizSummary({ eventId, quiz, closed, busy, run, onData, onEdit, onNotic
   );
 }
 
-function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, onClose }: { eventId: string; eventName: string; look: Look; quiz: Quiz; closed: boolean; onData: (d: QuizList) => void; onDirty: (dirty: boolean) => void; onClose: () => void }) {
+function QuizEditor({ eventId, eventName, look, quiz, closed, onData, onDirty, onClose }: { eventId: string; eventName: string; look: PublicLook; quiz: Quiz; closed: boolean; onData: (d: QuizList) => void; onDirty: (dirty: boolean) => void; onClose: () => void }) {
   const [name, setName] = useState(quiz.name);
   const [list, setList] = useState<DraftQuestion[]>(() => quiz.questions.map(fromSaved));
   const [version, setVersion] = useState(quiz.version);

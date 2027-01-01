@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, prizeRulesText, VALUE_BASES, type Category, type Look, type PrizeRules } from '@fafa/core';
+import { AUTO_REVEAL_MAX, AUTO_REVEAL_MIN, CATEGORY_LABELS, DEFAULT_RULES, PRIZE_TYPES, prizeRulesText, VALUE_BASES, type Category, type PublicLook, type PrizeRules } from '@fafa/core';
 import { ApiError, api, upload } from './supabase';
 import { useAsync } from './hooks';
 import { okToLeave, useUnsaved } from './unsaved';
@@ -35,7 +35,7 @@ const toggle = <T,>(list: T[], item: T): T[] => (list.includes(item) ? list.filt
  * 獎項設定（AC-DRW-03）：名稱、圖片、數量、每次抽幾位、提供者、價值、資格。
  * 「符合人數」是照現在的名單與報到狀況算的；有一輪抽獎還沒揭曉時不顯示。
  */
-export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eventId: string; eventName: string; look: Look; closed: boolean; refresh?: number }) {
+export function PrizesPanel({ eventId, eventName, look, closed, refresh, focus }: { eventId: string; eventName: string; look: PublicLook; closed: boolean; refresh?: number; /** 控台從流程點過來的那一個：直接打開它來改 */ focus?: { n: number; id: string } | null }) {
   const [data, setData] = useState<PrizeList | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** 表單剛打開時的內容：和現在的比，才知道有沒有改過 */
@@ -71,6 +71,16 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
   }, [draft?.id, draft === null, busy]);
 
   const edit = (p: Prize) => { if (!okToLeave('獎項')) return; setNotice(''); setRemoving(null); begin({ id: p.id, version: p.version, name: p.name, quantity: String(p.quantity), perDraw: String(p.perDraw), provider: p.provider ?? '', value: p.value === null ? '' : String(p.value), type: p.type ?? '', basis: p.basis ?? '', animation: p.animation, rules: p.rules, kind: p.kind, autoReveal: p.autoReveal }); };
+  // 流程點了哪一個就打開哪一個：清單讀到之後才開得了；同一下只開一次
+  const went = useRef(0);
+  useEffect(() => {
+    if (!focus || !data || went.current === focus.n) return;
+    went.current = focus.n;
+    const p = data.prizes.find((x) => x.id === focus.id);
+    if (p && !closed && draft?.id !== p.id) edit(p);
+  }, [focus?.n, data]);
+  /** 控台上一次只看一個：表單開著時清單收起來 */
+  const alone = focus !== undefined && draft !== null;
   const setRules = (patch: Partial<PrizeRules>) => setDraft((d) => (d ? { ...d, rules: { ...d.rules, ...patch } } : d));
 
   function save(e: FormEvent) {
@@ -141,7 +151,7 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
       {data?.pending && <p className="notice" role="status" style={{ margin: 0 }}>有一輪抽獎還沒揭曉，這段時間不顯示符合人數。</p>}
       <input ref={fileInput} type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} />
       {data && prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項。</p>}
-      {prizes.length > 0 && (
+      {prizes.length > 0 && !alone && (
         <ul className="prize-list" data-testid="prize-list" data-reorder="">
           {prizes.map((p, i) => (
             <li key={p.id} data-testid="prize-row" {...drag.item(p.id)}>
@@ -187,6 +197,16 @@ export function PrizesPanel({ eventId, eventName, look, closed, refresh }: { eve
           <div className="with-pv">
           <div className="stack">
           <label>獎項名稱<input value={draft.name} maxLength={60} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="例如：頭獎 iPhone" /></label>
+          {alone && draft.id && (() => {
+            const p = prizes.find((x) => x.id === draft.id);
+            return p && (
+              <div className="row">
+                {p.image && <img className="thumb" src={p.image} alt="" />}
+                <button type="button" disabled={busy} onClick={() => pickImage(p.id)}>{p.image ? '換圖片' : '上傳圖片'}</button>
+                {p.image && <button type="button" disabled={busy} onClick={() => void run(async () => setData(await api<PrizeList>(`/events/${eventId}/prizes/${p.id}/image`, { method: 'DELETE' })))}>移除圖片</button>}
+              </div>
+            );
+          })()}
           <div className="fields">
             <label>數量<input type="number" inputMode="numeric" min={1} max={5000} required value={draft.quantity} onChange={(e) => setDraft({ ...draft, quantity: e.target.value })} /></label>
             <label>每次抽幾位<input type="number" inputMode="numeric" min={1} max={300} required value={draft.perDraw} onChange={(e) => setDraft({ ...draft, perDraw: e.target.value })} /></label>

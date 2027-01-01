@@ -135,7 +135,7 @@ test('抽獎轉動中換獎項順序、加碼只加到清單：大螢幕都不�
   expect(fake.heard.length).toBe(heard);
 });
 
-test('改正在大螢幕上的出場頁：先提醒會馬上換；改別位不提醒', async ({ page }) => {
+test('改正在大螢幕上的出場頁：先提醒大螢幕不會自己換；改別位不提醒', async ({ page }) => {
   await open(page, { intros: 3 });
   await openTab(page, 'intro');
   await page.getByTestId('intro-next').click();
@@ -145,7 +145,7 @@ test('改正在大螢幕上的出場頁：先提醒會馬上換；改別位不�
   await expect(page.getByTestId('intro-on-air')).toHaveCount(0);
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await page.getByRole('button', { name: '修改 王小明' }).click();
-  await expect(page.getByTestId('intro-on-air')).toContainText('大螢幕會馬上換成新的內容');
+  await expect(page.getByTestId('intro-on-air')).toContainText('大螢幕不會自己換');
 });
 
 test('開始前改題庫：改一題、加一題、換順序，每次都存；別人剛改過時不蓋掉，填的字留著', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StageImage, StageIntro } from '@fafa/protocol';
 import { mediaUrls, photoExpired, type OfflinePack } from '../src/offline-store';
-import { imageGone, introNow, oldPhotos, sceneToShow, toList, type Shown } from '../src/stage-images';
+import { airedOld, imageGone, introNow, keepAired, oldPhotos, sceneToShow, toList, type Shown } from '../src/stage-images';
 
 const image = (ref: string): StageImage => ({ id: ref, name: ref, ref, image: `/api/look/e/stage-${ref}` });
 
@@ -97,5 +97,28 @@ describe('離線資料的圖片', () => {
     expect(mediaUrls(withBgs('ticket'))).not.toContain('/api/look/e/bg_draw-1');
     // 出場頁的照片也要（沒有照片的那幾頁不算）
     expect(mediaUrls(pack([], [{ photo: '/api/look/e/intro-1' }, { photo: null }]))).toEqual(['/api/look/e/logo-1', '/api/look/e/intro-1']);
+  });
+});
+
+describe('正在播的出場頁（AC-ONE-09）', () => {
+  const page = (name: string) => ({ id: 'a', kind: 'host' as const, name, title: '', line: '', photo: null });
+  const want = (n: number, since: number) => ({ ref: 'a', n, since });
+  it('播出之後問到的內容留著，後來改的不換；再播一次才換', () => {
+    const first = keepAired(null, want(1, 1000), page('舊'), 900)!;
+    expect(first).toMatchObject({ sure: false });
+    // 按播出之前問到的清單可能是舊的：還能換成剛問到的
+    const sure = keepAired(first, want(1, 1000), page('剛存的'), 1001)!;
+    expect(sure).toMatchObject({ sure: true, intro: { name: '剛存的' } });
+    const kept = keepAired(sure, want(1, 1000), page('新'), 2000)!;
+    expect(kept).toBe(sure);
+    expect(airedOld(kept, page('新'))).toBe(true);
+    expect(airedOld(kept, page('剛存的'))).toBe(false);
+    expect(keepAired(kept, want(2, 3000), page('新'), 2000)).toMatchObject({ sure: false, intro: { name: '新' } });
+  });
+  it('整頁刪掉就收掉；沒有網路時照手上的', () => {
+    const sure = keepAired(null, want(1, 1000), page('舊'), 1001)!;
+    expect(keepAired(sure, want(1, 1000), null, 2000)).toBeNull();
+    expect(keepAired(sure, null, page('舊'), 2000)).toBeNull();
+    expect(keepAired(null, want(1, 1000), page('舊'), null)).toMatchObject({ sure: false });
   });
 });
