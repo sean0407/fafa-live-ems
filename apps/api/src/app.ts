@@ -2283,7 +2283,6 @@ orgScoped.post('/events/:id/rehearsal/restart', async (c) => {
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
   const expect = typeof body.expect === 'string' && UUID.test(body.expect) ? body.expect : null;
-  if (!expect) return err(RULE_ERRORS.rehearsal_changed![0], 409, 'rehearsal_changed');
   const done = await withTx(c.env, dbCtx(c), async (q) => {
     const [end] = await q<{ v: EndedRehearsal | null }>('select app.rehearsal_end($1, $2) as v', [id, expect]);
     // 那一輪已經被別人結束了

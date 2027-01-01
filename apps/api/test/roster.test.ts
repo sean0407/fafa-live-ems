@@ -684,7 +684,8 @@ describe('復原最近一次匯入（AC-CHK-01）', () => {
   it('參加者資料表的欄位和復原處理的欄位一致（加了新欄位要一起改復原）', async () => {
     const [{ cols }] = await admin<{ cols: string }>("select string_agg(column_name, ',' order by column_name) as cols from information_schema.columns where table_schema = 'public' and table_name = 'attendees'") as [{ cols: string }];
     // 新增欄位時：import_apply 的比對與更新、import_undo 的改回與放回、roster_hash、import_preview 的「有沒有變」都要一起看過，再更新這個清單
-    expect(cols).toBe('category,code_version,created_at,department,diet,employee_no,event_id,hire_date,id,import_batch_id,lottery_eligible,name,nickname,note,org_id,seat_no,short_id,source,stage_ok,table_label,tags,updated_at');
+    // gone、source_id、source_mark 只有彩排分身會有（哪一筆正式名單來的）：在分身裡匯入又復原時不放回去，下次進彩排會重新對上
+    expect(cols).toBe('category,code_version,created_at,department,diet,employee_no,event_id,gone,hire_date,id,import_batch_id,lottery_eligible,name,nickname,note,org_id,seat_no,short_id,source,source_id,source_mark,stage_ok,table_label,tags,updated_at');
     // 被移除又放回來的人，每一欄都和原本一樣
     const ev = await makeEvent();
     await importList(ev.id, [{ row_no: 1, employee_no: 'E1', name: '甲', department: '業務', table_label: '3', category: 'vendor', lottery_eligible: false, hire_date: '2020-01-05', diet: '素', tags: ['資深', '主管'], note: '備註', seat_no: '05', nickname: '阿甲', stage_ok: false }]);

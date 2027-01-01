@@ -20,8 +20,8 @@ beforeEach(() => { wiped.length = 0; imaged.length = 0; notified.length = 0; roo
 const RULES = { requireEligible: true, categories: [], departments: [], tags: [], hiredOnOrBefore: null, requireCheckedIn: true, excludeWinners: true };
 async function live(eventId: string, path: string, body: unknown = {}) {
   const x = Math.floor(Date.now() / 1000) + 600;
-  const tk = await signRoomToken(SECRET, { e: eventId, r: 'console', u: owner.id, i: x - 600, x } as never);
-  return call('POST', `/api/live/${eventId}/${path}`, { headers: { authorization: `Room ${tk}`, 'x-device': TEST_DEVICE }, body });
+  const tk = await signRoomToken(SECRET, { e: eventId, r: 'console', u: owner.id, i: x - 600, x, d: TEST_DEVICE });
+  return call('POST', `/api/live/${eventId}/${path}`, { headers: { authorization: `Room ${tk}` }, body });
 }
 const prize = (name: string, quantity = 3) => ({ name, quantity, perDraw: 1, animation: 'slot', rules: RULES });
 async function make() {
@@ -246,7 +246,7 @@ describe('重新彩排（AC-ONE-08）', () => {
     expect((await people(next)).at(-1)).toMatchObject({ name: '後來的人', here: false });
     // 畫面上看到的那一輪已經不在了：不清、不開
     expect((await api('POST', `/api/events/${ev.id}/rehearsal/restart`, { expect: clone, allHere: true })).json).toMatchObject({ code: 'rehearsal_changed' });
-    expect((await api('POST', `/api/events/${ev.id}/rehearsal/restart`, { allHere: true })).status).toBe(409);
+    expect((await api('POST', `/api/events/${ev.id}/rehearsal/restart`, { allHere: true })).status).toBe(400);
     const third = (await api('POST', `/api/events/${ev.id}/rehearsal/restart`, { expect: next, allHere: true })).json.rehearsal as string;
     await live(third, 'control/take');
     await (await drawOne(third, '頭獎')).reveal();
