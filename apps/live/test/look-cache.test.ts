@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_START } from '@fafa/core/stage-layout';
 import { buildLook, publicLook } from '@fafa/core/color';
-import { readRememberedLook } from '../src/look';
+import { heldLook, readRememberedLook, type EventLook } from '../src/look';
 
 // T11c 回歸：舞台斷網重開時用上次記下來的主視覺，得獎者顯示格式與自訂規則不能掉回預設。
 describe('舞台記下來的主視覺', () => {
@@ -16,5 +16,25 @@ describe('舞台記下來的主視覺', () => {
     expect(readRememberedLook(id, null)).toBeNull();
     const back = readRememberedLook(id, JSON.stringify({ name: '尾牙', look: { winner: { show: 'evil', mask: 1 }, rules: 'a\u0007b', claim: 'a\nb' } }));
     expect(back?.look).toMatchObject({ winner: { show: 'name_dept', mask: false }, rules: null, claim: null });
+  });
+});
+
+// O03（AC-ONE-09）：正式進行中改外觀，大螢幕正在播的那一個畫面不會自己變。
+describe('大螢幕留著原本的外觀', () => {
+  const v = (theme: 'broadcast' | 'ticket', more: object = {}): EventLook => ({ name: '尾牙', look: publicLook(buildLook('00000000-0000-4000-8000-000000000001', { theme })), running: true, loaded: true, settled: true, ...more }) as EventLook;
+  const old = heldLook(null, v('broadcast'), 'standby', 0);
+  it('改了外觀：同一個畫面留著舊的；按更新、或換到下一個畫面才換', () => {
+    expect(heldLook(old, v('ticket'), 'standby', 0).v.look.theme).toBe('broadcast');
+    expect(heldLook(old, v('ticket'), 'standby', 1).v.look.theme).toBe('ticket');
+    expect(heldLook(old, v('ticket'), 'rules', 0).v.look.theme).toBe('ticket');
+  });
+  it('還沒正式開始、或還沒跟伺服器確認過主題：馬上換', () => {
+    expect(heldLook(old, v('ticket', { running: false }), 'standby', 0).v.look.theme).toBe('ticket');
+    expect(heldLook(heldLook(null, v('broadcast', { settled: false }), 'standby', 0), v('ticket'), 'standby', 0).v.look.theme).toBe('ticket');
+  });
+  it('試用、彩排的標示不等人按，馬上換；主題還是舊的', () => {
+    const next = v('ticket');
+    const got = heldLook(old, { ...next, look: { ...next.look, trial: true } }, 'standby', 0).v.look;
+    expect([got.theme, got.trial]).toEqual(['broadcast', true]);
   });
 });

@@ -495,6 +495,11 @@ describe('公開讀取只給主視覺', () => {
     expect(res.text).not.toContain(ev.code);
     expect(res.text).not.toContain(orgId);
     expect(res.headers.get('cache-control')).toBe('no-store');
+    // 正式開始後多一個「進行中」：舞台靠它決定要不要留著原本的外觀
+    for (const [status, running] of [['checkin_open', true], ['live', true], ['ended', undefined]] as const) {
+      await admin('update events set status = $2 where id = $1', [ev.id, status]);
+      expect((await call('GET', `/api/look/${ev.id}`)).json.running, status).toBe(running);
+    }
     expect((await call('GET', `/api/look/${crypto.randomUUID()}`)).status).toBe(404);
     expect((await call('GET', '/api/look/abc')).status).toBe(404);
   });

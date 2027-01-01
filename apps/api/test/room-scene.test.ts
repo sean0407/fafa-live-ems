@@ -555,6 +555,21 @@ describe('房間：背景音樂與氣氛音效（AC-BGM-04、06）', () => {
     expect(r.state()).not.toHaveProperty('sfx');
   });
 
+  it('外觀改過了：控台都能叫大家重讀，換上大螢幕只有主控可以；舞台與報到站不能送（AC-ONE-09）', async () => {
+    const r = makeRoom();
+    await say(r, r.viewer, { t: 'look', put: false });
+    for (const ws of [r.holder, r.viewer, r.stage]) expect(got(ws, 'look')).toEqual([{ t: 'look', put: false }]);
+    expect(got(r.station, 'look')).toEqual([]);
+    const tryPut = async (ws: Parameters<typeof say>[1]) => { const work = say(r, ws, { t: 'look', put: true }); await settle(); await answer('live', LIVE); await work; };
+    await tryPut(r.viewer);
+    expect(got(r.stage, 'look')).toHaveLength(1);
+    await tryPut(r.holder);
+    expect(got(r.stage, 'look').at(-1)).toEqual({ t: 'look', put: true });
+    for (const ws of [r.stage, r.station]) await say(r, ws, { t: 'look', put: true });
+    for (const bad of [{}, { put: 'yes' }, { put: 1 }]) await say(r, r.holder, { t: 'look', ...bad });
+    expect(got(r.stage, 'look')).toHaveLength(2);
+  });
+
   it('遙控舞台：只有主控可以，只送給舞台、不記下來；等資料庫時又調一次，以後到的為準（AC-CON-08）', async () => {
     const r = makeRoom();
     const one = say(r, r.holder, { t: 'gear', v: { on: true, vol: 40 } });
