@@ -193,7 +193,7 @@ export function csvFile(name: string, rows: string[][]): { name: string; mimeTyp
   return { name, mimeType: 'text/csv', buffer: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')]) };
 }
 
-/** 控台按「開場」取得主控權（AC-OFF-07）：之後才能切換舞台、抽獎、控制問答。 */
+/** 控台按「由這台主控」取得主控權（AC-OFF-07）：之後才能切換舞台、抽獎、控制問答。 */
 export async function takeControl(consolePage: Page): Promise<void> {
   // 主控權寫在狀態燈裡，平常收著
   const state = consolePage.getByTestId('control-state');

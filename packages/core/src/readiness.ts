@@ -6,6 +6,10 @@ export interface ReadyFacts {
   /** 名單人數（不含現場新增） */
   roster: number;
   checkin: { checkedIn: number; total: number };
+  /** 排過座位的活動，還有幾位沒有座位（整場沒排是 0） */
+  unseated?: number;
+  /** 設定好自動開放報到的時間 */
+  opensAt?: string | null;
   /** 事先設定的獎項（不含現場加碼） */
   prizes: number;
   questions: number;
@@ -60,6 +64,36 @@ export function eventSteps(f: Pick<ReadyFacts, 'status' | 'rehearsing' | 'rehear
   const done: Record<StepKey, boolean> = { prepare: closed || left === 0, rehearse: rehearsed, live: closed };
   return (['prepare', 'rehearse', 'live'] as const).map((key) => ({ key, state: key === now ? 'now' : done[key] ? 'done' : 'todo' }));
 }
+
+/** 一場活動的四個階段（AC-ONE-02）：設定 → 彩排 → 正式 → 結束。彩排是另外複製出來的一場，先看是不是彩排。 */
+export type Phase = 'setup' | 'rehearsal' | 'live' | 'ended';
+export const PHASES = ['setup', 'rehearsal', 'live', 'ended'] as const;
+export function phaseOf(status: string, rehearsal: boolean): Phase {
+  if (rehearsal) return 'rehearsal';
+  return status === 'draft' ? 'setup' : status === 'ended' || status === 'readonly' ? 'ended' : 'live';
+}
+
+export type StartKey = 'roster' | 'seats' | 'checkin' | 'program' | 'screen' | 'rehearsal';
+/** ok 好了、todo 還沒好（照樣能開始）、block 沒有就不能開始 */
+export interface StartCheck { key: StartKey; state: 'ok' | 'todo' | 'block' }
+/**
+ * 正式開始之前看一次（AC-ONE-04）：只有名單完全是空的會擋，其他列出來讓主辦決定。
+ * screens：連著幾台大螢幕；null 是這台看不到（在彩排控台、還沒連線），就不列。
+ */
+export function startChecks(f: ReadyFacts, screens: number | null): StartCheck[] {
+  const ok = (key: StartKey, good: boolean): StartCheck => ({ key, state: good ? 'ok' : 'todo' });
+  return [
+    { key: 'roster', state: f.roster > 0 ? 'ok' : 'block' },
+    ok('seats', !f.unseated),
+    ok('checkin', f.stations > 0 || f.selfCheckin !== 'off'),
+    ok('program', f.prizes > 0 || f.questions > 0),
+    ...(screens === null ? [] : [ok('screen', screens > 0)]),
+    ok('rehearsal', f.rehearsed),
+  ];
+}
+/** 設定的時間到了，但名單是空的，所以沒有自動開始 */
+export const startMissed = (status: string, opensAt: string | null | undefined, roster: number, now: number): boolean =>
+  status === 'draft' && roster === 0 && !!opensAt && Date.parse(opensAt) <= now;
 
 /** 台北時間的今天到活動日還有幾天（當天是 0，過了是負的）。date 是 YYYY-MM-DD。 */
 export function daysUntil(date: string, now: number): number {

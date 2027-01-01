@@ -33,14 +33,14 @@ const SPOKEN = { done: '已經好了', todo: '還沒好', extra: '可有可無' 
 export const lookChanged = (look: Look): boolean => look.theme !== DEFAULT_THEME || look.flat || look.custom || look.logo !== null || look.bg !== null || look.font !== null
   || [look.bgs, look.texts, look.layout].some((v) => Object.keys(v).length > 0);
 
-const STEP_NAMES: Record<StepKey, string> = { prepare: '準備', rehearse: '彩排', live: '正式開場' };
+const STEP_NAMES: Record<StepKey, string> = { prepare: '準備', rehearse: '彩排', live: '正式開始' };
 const STEP_SPOKEN = { done: '做完了', now: '現在', todo: '還沒' } as const;
 /** 每一步現在怎麼樣 */
 function stepText(key: StepKey, f: ReadyFacts, left: number): string {
   const over = f.status === 'ended' || f.status === 'readonly';
   if (key === 'prepare') return left > 0 ? `還差 ${left} 件` : '準備好了';
   if (key === 'rehearse') return f.rehearsing ? '彩排中' : f.rehearsed ? '彩排過了' : over || f.status !== 'draft' ? '沒有彩排' : '還沒彩排';
-  return over ? '已結束' : f.status === 'draft' ? '還沒開場' : '進行中';
+  return over ? '已結束' : f.status === 'draft' ? '還沒開始' : '進行中';
 }
 
 /** 一場活動的三步：做到哪裡、現在該做哪一步。示範活動用同一套（onPick 沒給就只是說明） */
@@ -65,7 +65,7 @@ function core(f: ReadyFacts, left: number): { big: string; small?: string } {
   if (f.status !== 'draft') return { big: `${f.checkin.checkedIn} 人`, small: `已報到，名單共 ${f.checkin.total} 人` };
   if (f.rehearsing) return { big: '彩排中' };
   if (left > 0) return { big: `還差 ${left} 件` };
-  return f.rehearsed ? { big: '可以開場' } : { big: '準備好了', small: '先彩排一次，正式那天就不慌' };
+  return f.rehearsed ? { big: '可以開始' } : { big: '準備好了', small: '先彩排一次，正式那天就不慌' };
 }
 
 function ConsoleState({ facts, rehearsing }: { facts: ReadyFacts; rehearsing: boolean }) {

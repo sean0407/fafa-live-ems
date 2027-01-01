@@ -853,6 +853,8 @@ export class EventRoom extends DurableObject<Env> {
     const state = await this.ensureState(eventId).catch(() => null);
     if (!state || state.eventId !== eventId || state.openTold) return;
     state.open = true;
+    // 控台重讀一次：最上面的階段換成正式、抽獎解鎖
+    this.broadcastLocal({ t: 'control', epoch: state.control?.epoch ?? 0 }, ['console']);
     state.seq += 1;
     await this.ctx.storage.put('state', state);
     const got = await this.broadcast(state, { t: 'checkin.open' }, false);

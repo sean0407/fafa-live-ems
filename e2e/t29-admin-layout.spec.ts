@@ -65,12 +65,12 @@ test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外�
 test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場、已結束，狀態和下一步都對（AC-CON-24）；看得出控台有沒有人在用（AC-CON-26）', async ({ browser }) => {
   const all = { people: 120, prizes: 5, stations: 2 };
   for (const [name, o, states, texts, next, use] of [
-    ['new', { self: 'off' }, 'now todo todo', ['還差 3 件', '還沒彩排', '還沒開場'], '下一步：放進名單', null],
-    ['ready', { ...all, console: 'on' }, 'done now todo', ['準備好了', '還沒彩排', '還沒開場'], '下一步：去彩排', '控台使用中'],
+    ['new', { self: 'off' }, 'now todo todo', ['還差 3 件', '還沒彩排', '還沒開始'], '下一步：放進名單', null],
+    ['ready', { ...all, console: 'on' }, 'done now todo', ['準備好了', '還沒彩排', '還沒開始'], '下一步：去彩排', '控台使用中'],
     // 彩排的同時，正式的那一台也有人開著：兩個都要說
-    ['both', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '正式和彩排控台都使用中'],
-    ['rehearsing', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'off' }, 'done now todo', ['準備好了', '彩排中', '還沒開場'], null, '彩排控台使用中'],
-    ['rehearsed', { ...all, rehearsed: true, console: 'away' }, 'done done now', ['準備好了', '彩排過了', '還沒開場'], null, null],
+    ['both', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'on' }, 'done now todo', ['準備好了', '彩排中', '還沒開始'], null, '正式和彩排控台都使用中'],
+    ['rehearsing', { ...all, rehearsing: true, rehearsed: true, console: 'on', realConsole: 'off' }, 'done now todo', ['準備好了', '彩排中', '還沒開始'], null, '彩排控台使用中'],
+    ['rehearsed', { ...all, rehearsed: true, console: 'away' }, 'done done now', ['準備好了', '彩排過了', '還沒開始'], null, null],
     ['open', { ...all, rehearsed: true, status: 'checkin_open', console: 'on' }, 'done done now', ['準備好了', '彩排過了', '進行中'], null, '控台使用中'],
     ['away', { ...all, status: 'checkin_open', console: 'away' }, 'done todo now', ['準備好了', '沒有彩排', '進行中'], null, '主控的電腦沒連著'],
     ['ended', { ...all, rehearsed: true, status: 'ended' }, 'done done done', ['準備好了', '彩排過了', '已結束'], null, null],
@@ -115,7 +115,7 @@ test('換頁再回來：填到一半的東西還在', async ({ page }) => {
 
 test('都準備好了、報到中、結束後：桌子中央說不同的話', async ({ browser }) => {
   for (const [o, text] of [
-    [{ people: 120, prizes: 5, stations: 2, rehearsed: true }, '可以開場'],
+    [{ people: 120, prizes: 5, stations: 2, rehearsed: true }, '可以開始'],
     [{ people: 120, prizes: 5, stations: 2, rehearsed: true, status: 'checkin_open' }, '96 人'],
     [{ people: 120, prizes: 5, stations: 2, rehearsed: true, status: 'ended' }, '已結束'],
   ] as const) {

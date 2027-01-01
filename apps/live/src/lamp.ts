@@ -15,7 +15,7 @@ export function lampOf(s: {
   if (s.status === 'connecting') return { k: 'wait', text: '連線中' };
   if (s.status !== 'online') return { k: 'warn', text: s.status === 'closed' ? '已斷線' : '重新連線中' };
   if (s.holder === 'other') return { k: 'warn', text: '這台只能看' };
-  if (s.holder === 'none') return { k: 'wait', text: '還沒開場' };
+  if (s.holder === 'none') return { k: 'wait', text: '還沒有主控' };
   if (s.holder === null) return { k: 'wait', text: '連線中' };
   if (s.confirmed === false) return { k: 'wait', text: '確認主控中' };
   if (s.unsynced) return { k: 'warn', text: '離線紀錄補傳中' };

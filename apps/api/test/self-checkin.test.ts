@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { maskName, selfQrCode, selfQrStep, selfQrValid, secretFromString, signRoomToken, signSelfPass, verifySelfPass } from '@fafa/core';
-import { call, holdControl, limiter, notified, TEST_DEVICE } from './api-client';
+import { call, holdControl, limiter, notified, TEST_DEVICE, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T07 自助報到、看板、歡迎牆（AC-CHK-04、06）。需要本機 Supabase。
@@ -39,7 +39,8 @@ async function makeEvent(people: Person[] = [], opts: { limit?: number; open?: b
   if (opts.self || opts.welcome) {
     expect((await api('PUT', `/api/events/${ev.id}/live-options`, { selfCheckin: opts.self ?? 'static', welcomeNames: opts.welcome ?? 'masked' })).status).toBe(200);
   }
-  if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (opts.open !== false && people.length === 0) await openEmpty(ev.id);
+  else if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   return { ...ev, ids };
 }
 const self = (code: string, body: Record<string, unknown>) =>

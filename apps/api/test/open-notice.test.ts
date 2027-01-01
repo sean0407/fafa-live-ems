@@ -9,7 +9,11 @@ let owner: TestUser;
 let orgId: string;
 const admin = <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => asAdmin(async (c) => (await c.query(sql, params)).rows as T[]);
 const api = (method: string, path: string, body?: unknown) => call(method, path, { user: owner, org: orgId, body });
-const makeEvent = async (name: string) => ((await api('POST', '/api/events', { name, date: '2028-01-22' })).json.event as { id: string }).id;
+const makeEvent = async (name: string, people = 1) => {
+  const { id } = (await api('POST', '/api/events', { name, date: '2028-01-22' })).json.event as { id: string };
+  for (let i = 0; i < people; i++) expect((await api('POST', `/api/events/${id}/attendees`, { name: `賓客${i}` })).status).toBeLessThan(300);
+  return id;
+};
 const statusOf = async (id: string) => (await admin<{ status: string }>('select status from events where id = $1', [id]))[0]!.status;
 const times = (id: string) => openedRooms.filter((x) => x === id).length;
 
@@ -31,6 +35,31 @@ describe('開放報到的通知', () => {
     room.down = true;
     expect((await api('POST', `/api/events/${other}/open-checkin`)).status).toBe(200);
     expect(await statusOf(other)).toBe('checkin_open');
+  });
+
+  it('名單是空的不能開始：手動擋下、時間到了也先不開，不留紀錄也不算錯誤；放進名單後時間已過就自動開始（AC-ONE-04）', async () => {
+    const ev = await makeEvent('空名單', 0);
+    const no = await api('POST', `/api/events/${ev}/open-checkin`);
+    expect([no.status, no.json.code]).toEqual([409, 'no_roster']);
+    await admin("update events set checkin_opens_at = now() - interval '5 seconds' where id = $1", [ev]);
+    await noticeOpened(env());
+    expect((await api('GET', `/api/events/${ev}/checkin`)).json.status).toBe('draft');
+    expect(times(ev)).toBe(0);
+    expect(await admin("select 1 from audit_log where event_id = $1 and action = 'event.open_checkin'", [ev])).toEqual([]);
+    expect(await admin('select 1 from error_events where event_id = $1', [ev])).toEqual([]);
+    expect((await api('GET', `/api/events/${ev}/ready`)).json).toMatchObject({ status: 'draft', roster: 0, unseated: 0, opensAt: expect.any(String) });
+    expect((await api('POST', `/api/events/${ev}/attendees`, { name: '第一位' })).status).toBeLessThan(300);
+    await noticeOpened(env());
+    expect(await statusOf(ev)).toBe('checkin_open');
+    expect(times(ev)).toBe(1);
+  });
+
+  it('還有幾位沒有座位：整場都沒排不算，排了一部分才算', async () => {
+    const ev = await makeEvent('座位', 2);
+    const unseated = async () => (await api('GET', `/api/events/${ev}/ready`)).json.unseated;
+    expect(await unseated()).toBe(0);
+    expect((await api('POST', `/api/events/${ev}/attendees`, { name: '有座位的', table: '1' })).status).toBeLessThan(300);
+    expect(await unseated()).toBe(2);
   });
 
   it('一場開放失敗：其他場照樣開放，失敗的記進錯誤紀錄，修好之後下一輪就開', async () => {

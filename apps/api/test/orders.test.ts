@@ -429,6 +429,7 @@ describe('使用期限（AC-PLT-05）', () => {
 
   it('開放過報到、或有任何使用紀錄：不能再延長（不能用一次付費辦兩場）', async () => {
     const opened = await paidEvent('已開放', day(30));
+    await admin("insert into attendees (org_id, event_id, short_id, name) select org_id, id, 1, '賓客' from events where id = $1", [opened]);
     expect((await api('POST', `/api/events/${opened}/open-checkin`)).status).toBe(200);
     expect((await seen(opened)).can_reschedule).toBe(false);
     const res = await move(opened, day(60));
@@ -564,6 +565,7 @@ describe('試用時先開放報到，之後才開通；取消已回報匯款的�
   it('開通後照新的人數重算分片數，不會全部擠在一片；只加不減', async () => {
     await openTier('t3000');
     const early = await makeEvent('先開放');
+    await admin("insert into attendees (org_id, event_id, short_id, name) select org_id, id, 1, '賓客' from events where id = $1", [early]);
     expect((await api('POST', `/api/events/${early}/open-checkin`)).status).toBe(200);
     const shards = async (id: string) => (await admin<{ n: number }>('select shard_count as n from events where id = $1', [id]))[0]!.n;
     expect(await shards(early)).toBe(1);
@@ -572,6 +574,7 @@ describe('試用時先開放報到，之後才開通；取消已回報匯款的�
     expect(order, o.text).toBeTruthy();
     await payOrder(early, order!.id);
     const late = await makeEvent('後開放');
+    await admin("insert into attendees (org_id, event_id, short_id, name) select org_id, id, 1, '賓客' from events where id = $1", [late]);
     await admin("update events set activated_at = now(), attendee_limit = 3000 where id = $1", [late]);
     expect((await api('POST', `/api/events/${late}/open-checkin`)).status).toBe(200);
     expect(await shards(early)).toBe(await shards(late));

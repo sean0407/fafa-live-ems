@@ -18,6 +18,8 @@ export type AirNeed = 'must' | 'act' | null;
  * 各環節的面板自己管狀態；準備中的那一塊畫到預覽，進行中的那一塊畫到播出區。
  */
 export interface DeskState {
+  /** 大螢幕現在放的那一項怎麼標：正式進行中是「播出中」，設定與彩排時是「大螢幕上」 */
+  airWord: string;
   cue: HTMLElement | null; air: HTMLElement | null; root: { current: HTMLElement | null };
   cueTab: CueTab; owner: AirOwner | null;
   /** 播出中的這一項還有動作：畫面上唯一一顆實心大按鈕在右邊，左邊的「投放大螢幕」退成外框 */
@@ -43,7 +45,7 @@ export interface DeskState {
   /** 大螢幕沒收到這個環節的結果：狀態燈要說出來 */
   lost: (tab: AirOwner, lost: boolean) => void;
 }
-const DESK: DeskState = { cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, leave: (_scene, go) => go(), forget: () => undefined, open: () => undefined, want: null, render: () => null, need: () => undefined, lost: () => undefined };
+const DESK: DeskState = { airWord: '大螢幕上', cue: null, air: null, root: { current: null }, cueTab: 'draw', owner: null, acting: false, scene: null, canPut: false, put: () => undefined, leave: (_scene, go) => go(), forget: () => undefined, open: () => undefined, want: null, render: () => null, need: () => undefined, lost: () => undefined };
 export const AIR_NONE: Record<AirOwner, AirNeed> = { draw: null, quiz: null, party: null };
 export const Desk = createContext<DeskState>(DESK);
 /** 整塊鎖起來（只能看、離線中、還沒補傳）：畫到別處的部分脫離了原本的 fieldset，要自己帶著鎖 */
@@ -139,5 +141,6 @@ export function AirSlot({ tab, testid, inner, phase, onKeys, children }: { tab: 
 
 /** 清單裡標明哪一項在預覽、哪一項在大螢幕上 */
 export function DeskTag({ air, cue }: { air: boolean; cue: boolean }) {
-  return air ? <span className="desk-tag" data-k="air">播出中</span> : cue ? <span className="desk-tag" data-k="cue">預覽中</span> : null;
+  const { airWord } = useDesk();
+  return air ? <span className="desk-tag" data-k="air">{airWord}</span> : cue ? <span className="desk-tag" data-k="cue">預覽中</span> : null;
 }

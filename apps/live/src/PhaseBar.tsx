@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type StartKey } from '@fafa/core/readiness';
+import { adminHash, type AdminTab } from '@fafa/core/admin-place';
+import { fetchRoomToken, hostPost, livePost } from './token';
+
+/** 每個階段：還沒到時寫什麼、正在這個階段時寫什麼、旁邊那一句 */
+const WORDS: Record<Phase, { name: string; on: string; note: string }> = {
+  setup: { name: '設定', on: '設定', note: '還沒開始，來賓還不能報到' },
+  rehearsal: { name: '彩排', on: '彩排中', note: '怎麼試都不會留下正式紀錄' },
+  live: { name: '正式開始', on: '正式進行中', note: '來賓可以報到' },
+  ended: { name: '結束', on: '已結束', note: '不能再抽獎與出題' },
+};
+
+/** 檢查清單：好了寫什麼、還沒好寫什麼、去哪裡處理（screen 就在控台這裡開） */
+const CHECKS: Record<StartKey, { ok: (f: ReadyFacts) => string; todo: (f: ReadyFacts) => string; tab: AdminTab }> = {
+  roster: { ok: (f) => `名單 ${f.roster} 人`, todo: () => '名單是空的，要先放進名單才能開始', tab: 'roster' },
+  seats: { ok: () => '座位', todo: (f) => `${f.unseated} 人還沒有座位`, tab: 'roster' },
+  checkin: { ok: (f) => (f.stations > 0 ? `報到站 ${f.stations} 個` : '手機自助報到'), todo: () => '還沒有報到站，也沒有開放自助報到', tab: 'live' },
+  program: { ok: (f) => [f.prizes > 0 && `獎項 ${f.prizes} 個`, f.questions > 0 && `題目 ${f.questions} 題`].filter(Boolean).join('、'), todo: () => '還沒有獎項或題目', tab: 'prizes' },
+  screen: { ok: () => '大螢幕連上了', todo: () => '大螢幕還沒連上', tab: 'live' },
+  rehearsal: { ok: () => '彩排過了', todo: () => '還沒彩排過', tab: 'rehearsal' },
+};
+
+const consoleUrl = (id: string) => `/live/console/${id}`;
+const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`;
+
+/**
+ * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
+ * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
+ */
+export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, beforeLeave, onStarted }: {
+  /** null 是還不知道 */ phase: Phase | null;
+  /** 正式的那一場：彩排時是原本的活動，其他時候就是這一場 */ real: string;
+  online: boolean; /** 切到離線了：結果只存在這台，回到線上之前不能走 */ offline: boolean; /** 現在離開會怎樣；null 是可以直接走 */ busy: string | null;
+  /** 這台能不能按正式開始：別台是主控時不行 */ canStart: boolean;
+  /** 連著幾台大螢幕；null 是不知道 */ screens: number | null; openStage: () => void;
+  /** 從彩排換到正式之前：這台打開的舞台視窗一起換過去 */ beforeLeave: () => Promise<void>;
+  /** 在這一場按了正式開始 */ onStarted: () => Promise<void>;
+}) {
+  const [ask, setAsk] = useState<string | null>(null);
+  /** 現在不能直接走的原因。每次畫都重算：問到一半斷網，「還是離開」要跟著收掉 */
+  const why = offline ? 'offline' : !online ? 'net' : busy ? 'busy' : null;
+  const stay = useRef<HTMLButtonElement>(null);
+  // 轉完了、連回來了：不用再問
+  useEffect(() => { if (!why) setAsk(null); }, [why]);
+  useEffect(() => { if (ask) stay.current?.focus(); }, [ask]);
+  const go = (href: string, name: string, testid: string) => (
+    <a href={href} data-testid={testid} onClick={(e) => {
+      // 另開分頁不會離開控台，不用問
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (why) { e.preventDefault(); setStarting(false); setAsk(href); }
+    }}>{name}</a>
+  );
+
+  const before = phase === 'setup' || phase === 'rehearsal';
+  const [starting, setStarting] = useState(false);
+  const [facts, setFacts] = useState<ReadyFacts | null>(null);
+  const [error, setError] = useState('');
+  /** 準備進度讀不到；和「按了沒成功」分開，重讀成功時不會把沒成功的原因洗掉 */
+  const [unread, setUnread] = useState('');
+  const [sending, setSending] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const load = useCallback(async () => {
+    try {
+      const next = await hostPost<ReadyFacts>(`/events/${real}/ready`, null, 'GET');
+      if (alive.current) { setFacts(next); setUnread(''); }
+    } catch (e) { if (alive.current) setUnread((e as Error).message); }
+  }, [real]);
+  // 還沒正式開始：讀一次準備進度；去別的分頁處理完回來再讀
+  useEffect(() => {
+    if (!before || !online) return;
+    setFacts(null);
+    void load();
+    const back = () => { if (document.visibilityState === 'visible') void load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [before, online, load]);
+  // 正式開始了（這台按的、別台按的、時間到自動開始的）：檢查清單收起來
+  useEffect(() => { if (!before) setStarting(false); }, [before]);
+  const no = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (starting) { no.current?.focus({ preventScroll: true }); box.current?.scrollIntoView({ block: 'nearest' }); } }, [starting]);
+
+  async function start() {
+    setSending(true);
+    setError('');
+    try {
+      try { await hostPost(`/events/${real}/open-checkin`, {}); }
+      // 已經開始了（別台先按、時間剛好到）：結果一樣，照樣往下走
+      catch (e) { if ((e as { code?: string }).code !== 'already_open') throw e; }
+      if (phase === 'rehearsal') {
+        // 換到正式的控台，順便接下主控；已經有別台在主控就只是打開來看
+        try { await livePost(real, 'control/take', {}, fetchRoomToken(real, 'console')); } catch { /* 到了那邊再按 */ }
+        await beforeLeave();
+        location.href = consoleUrl(real);
+        return;
+      }
+      await onStarted();
+      if (alive.current) setStarting(false);
+    } catch (e) {
+      if (!alive.current) return;
+      setError((e as Error).message);
+      void load();
+    } finally { if (alive.current) setSending(false); }
+  }
+
+  const checks = facts ? startChecks(facts, phase === 'setup' ? screens : null) : [];
+  const blocked = checks.some((c) => c.state === 'block');
+  const missing = checks.filter((c) => c.state !== 'ok').length;
+  const at = phase ? PHASES.indexOf(phase) : -1;
+  const step = (p: Phase) => {
+    if (p === phase) return WORDS[p].on;
+    if (before && p === 'setup') return go(adminUrl(real, 'home'), WORDS[p].name, 'phase-to-setup');
+    if (before && p === 'rehearsal') return go(adminUrl(real, 'rehearsal'), WORDS[p].name, 'phase-to-rehearsal');
+    if (before && p === 'live') return <button type="button" aria-expanded={starting} disabled={sending} onClick={() => { setAsk(null); setError(''); setStarting((v) => !v); void load(); }} data-testid="phase-start">{WORDS[p].name}</button>;
+    return WORDS[p].name;
+  };
+  return (
+    <>
+      <div className="con-place" data-k={phase ?? undefined} data-testid="console-place">
+        <ol aria-label="活動的階段">
+          {PHASES.map((p, i) => <li key={p} data-testid={`phase-${p}`} data-state={i === at ? 'on' : i < at ? 'past' : 'next'} aria-current={i === at ? 'step' : undefined}>{step(p)}</li>)}
+        </ol>
+        <span className="con-place-note" data-testid="phase-note">{phase ? WORDS[phase].note : ''}</span>
+        {go(adminUrl(real, 'home'), '回後台', 'console-back')}
+      </div>
+      {phase === 'setup' && facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
+        <div className="warn row con-alert" role="status" data-testid="start-missed"><span>設定的開始時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</span><a className="btn" href={adminUrl(real, 'roster')} target="_blank" rel="noopener">放進名單</a></div>
+      )}
+      {starting && before && (
+        <div className="card stack start-ask" role="alertdialog" aria-label="正式開始前的檢查" ref={box} data-testid="start-ask">
+          <div>
+            <h2>要正式開始嗎？</h2>
+            <p>開始後報到站和來賓手機馬上可以報到，不能再關回準備中。{phase === 'rehearsal' && '彩排的報到和得獎不會帶過去。'}</p>
+          </div>
+          {!facts && !unread && <p className="muted" role="status">檢查中…</p>}
+          {facts && (
+            <ul className="start-checks">
+              {checks.map((c) => (
+                <li key={c.key} data-state={c.state} data-testid={`start-${c.key}`}>
+                  <span><b aria-hidden="true">{c.state === 'ok' ? '✓' : '!'}</b><span className="sr-only">{c.state === 'ok' ? '好了：' : '還沒好：'}</span>{c.state === 'ok' ? CHECKS[c.key].ok(facts) : CHECKS[c.key].todo(facts)}</span>
+                  {c.state !== 'ok' && (c.key === 'screen' ? <button type="button" onClick={openStage}>開啟舞台視窗</button>
+                    : <a className="btn" href={adminUrl(real, CHECKS[c.key].tab)} target="_blank" rel="noopener">去處理</a>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!canStart && <p className="error" role="status">另一台控台正在主控，請在那一台按正式開始。</p>}
+          {!online && <p className="error" role="status">現在沒有連線，連上之後才能正式開始。</p>}
+          {online && offline && <p className="error" role="status">現在是離線進行，先按「回到線上」。</p>}
+          {busy && <p className="error" role="status">{phase === 'rehearsal' ? '彩排的抽獎或問答還在進行，先收完這一輪。' : '這一輪還在進行，先收完。'}</p>}
+          {(error || (!facts && unread)) && <p className="error" role="alert">{error || unread}</p>}
+          <div className="row">
+            <button type="button" className="primary" disabled={sending || !facts || blocked || !canStart || !online || offline || !!busy} onClick={() => void start()} data-testid="start-go">{sending ? '開始中…' : missing > 0 && !blocked ? '照樣正式開始' : '正式開始'}</button>
+            <button type="button" ref={no} disabled={sending} onClick={() => setStarting(false)}>先不要</button>
+            {unread && !facts && <button type="button" onClick={() => void load()}>再試一次</button>}
+          </div>
+        </div>
+      )}
+      {ask && why && (
+        <div className="warn row con-alert" role="alertdialog" aria-label="確認離開控台" data-testid="console-back-ask">
+          <span>{why === 'offline' ? '現在是離線，結果只存在這台電腦。先按「回到線上」，再回後台。' : why === 'net' ? '現在沒有網路，後台打不開。連上之後再回去。' : busy}</span>
+          <button type="button" ref={stay} className="primary" onClick={() => setAsk(null)}>留在控台</button>
+          {why === 'busy' && <a className="btn" href={ask}>還是離開</a>}
+        </div>
+      )}
+    </>
+  );
+}

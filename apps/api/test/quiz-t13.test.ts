@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { secretFromString, signRoomToken } from '@fafa/core';
-import { call, holdControl, TEST_DEVICE, quizRoom, quizzes } from './api-client';
+import { call, holdControl, TEST_DEVICE, quizRoom, quizzes, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T13 問答：舞台模式的開始與指令（AC-QUZ-08）、排行榜人數、問答紀錄與匯出（AC-QUZ-07）。需要本機 Supabase。
@@ -46,7 +46,8 @@ async function makeEvent(tables: (string | null)[] = []) {
       [ctx.orgId, ev.id, JSON.stringify({ name: `參加者${i + 1}`, employee_no: `E${i + 1}`, department: '業務部', ...(t ? { table_label: t } : {}) }), owner.id]);
     ids.push(r!.id);
   }
-  expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (tables.length === 0) await openEmpty(ev.id);
+  else expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   return { ...ev, ids };
 }
 const Q1 = { kind: 'single', text: '公司幾歲？', options: ['10', '15', '20'], answer: 1, limit: 20, points: 'standard' };

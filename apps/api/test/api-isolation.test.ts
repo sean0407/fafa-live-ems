@@ -418,7 +418,8 @@ describe('每一個 API 路徑的組織隔離', () => {
     const ev = await call('POST', '/api/events', { user: b.owner, org: b.orgId, body: { name: '乙的活動', date: '2027-01-22' } });
     const event = ev.json.event as { id: string; code: string };
     const link = (await call('POST', `/api/events/${event.id}/staff-links`, { user: b.owner, org: b.orgId, body: { label: '乙入口' } })).json.link as { url: string; pin: string };
-    await call('POST', `/api/events/${event.id}/open-checkin`, { user: b.owner, org: b.orgId });
+    await call('POST', `/api/events/${event.id}/attendees`, { user: b.owner, org: b.orgId, body: { name: '乙的來賓' } });
+    expect((await call('POST', `/api/events/${event.id}/open-checkin`, { user: b.owner, org: b.orgId })).status).toBe(200);
     const key = link.url.split('#k=')[1];
     // 乙的連結拿去甲的活動代碼登入：無效
     expect((await call('POST', `/api/station/${a.eventCode}/login`, { body: { key, pin: link.pin } })).status).toBe(404);

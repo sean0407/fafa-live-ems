@@ -73,7 +73,7 @@ export function StageSound({ draw, quiz, team, party, skew, solid, prep, childre
       <span hidden data-testid="stage-sound" data-on={s.on} data-ready={s.ready} data-last={s.last} data-count={s.count} data-bgm={music.id ?? ''} data-sfx={music.sfx} data-sfx-count={music.sfxCount} />
       {prep && s.on && !s.ready && <button type="button" className="stage-sound-unlock" data-testid="stage-sound-unlock">點一下啟用聲音</button>}
       <div className="stage-sound" data-shown={shown || prep || undefined} data-testid="stage-sound-panel">
-        {prep && <strong className="stage-prep" data-testid="stage-prep">開場前準備（按「開場」後就不會出現）</strong>}
+        {prep && <strong className="stage-prep" data-testid="stage-prep">開場前準備（控台按「由這台主控」後就不會出現）</strong>}
         <button type="button" aria-pressed={s.on} data-testid="stage-sound-toggle" onClick={() => setSoundPrefs({ ...s, on: !s.on })}>
           {s.on ? '聲音：開' : '聲音：關'}
         </button>

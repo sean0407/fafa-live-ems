@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { rankStandings, secretFromString, signRoomToken } from '@fafa/core';
-import { call, holdControl, TEST_DEVICE, quizRoom, quizzes } from './api-client';
+import { call, holdControl, TEST_DEVICE, quizRoom, quizzes, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { makePng } from './png';
 
@@ -42,7 +42,8 @@ async function makeEvent(open = true, people = 0) {
   const rows = await admin<{ id: string }>(
     `select app.attendee_insert($1, $2, jsonb_build_object('name', '參加者' || g), 'manual', $3, null) as id from generate_series(1, $4::int) g`,
     [ctx.orgId, ev.id, owner.id, people]);
-  if (open) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (open && people === 0) await openEmpty(ev.id);
+  else if (open) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   return { ...ev, ids: rows.map((r) => r.id) };
 }
 const Q1 = { kind: 'single', text: '公司幾歲？', options: ['10', '15', '20'], answer: 1, limit: 20, points: 'standard' };

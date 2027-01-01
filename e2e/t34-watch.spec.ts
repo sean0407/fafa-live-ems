@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, takeControl } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openAdmin, takeControl } from './helpers';
 
 // 顧場畫面：真的開控台、舞台、報到站，看得到每一台；程式錯誤送得回來；關掉的那台分得出來。
 
@@ -7,6 +7,7 @@ test('顧場：控台、舞台、報到站開著就看得到，錯誤只留種�
   const name = `顧場 ${Date.now()}`;
   await loginAndCreateOrg(page);
   await createEvent(page, name);
+  await addAttendee(page, { name: '王小明' });
   const [ev] = await dbAdmin('select id, code from events where name = $1', [name]);
   await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();

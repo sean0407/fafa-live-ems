@@ -4,7 +4,7 @@ import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab } from './helpers';
 
-// 控台最上面一條：彩排還是正式、回後台（AC-CON-25、26）。伺服器由 fake-console.ts 假裝。設 SHOTS=資料夾 會存截圖。
+// 控台最上面的階段列：設定、彩排、正式開始、結束，以及回後台（AC-ONE-02～04、AC-CON-25、26）。伺服器由 fake-console.ts 假裝。設 SHOTS=資料夾 會存截圖。
 
 const SHOTS = process.env.SHOTS;
 const HOME = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -20,33 +20,114 @@ async function open(page: Page, o: FakeOptions = {}) {
   return fake;
 }
 
-for (const [width, height] of [[320, 700], [375, 700], [1280, 720], [1366, 768], [1440, 900]] as const) {
-  test(`${width} 寬：一打開就分得出彩排與正式，回後台回到原本的活動`, async ({ browser }) => {
-    let page = await browser.newPage();
-    await page.setViewportSize({ width, height });
-    await open(page);
-    let place = page.getByTestId('console-place');
-    await expect(place).toContainText('正式活動');
-    await expect(page.getByTestId('console-rehearsal')).toHaveCount(0);
-    await expect(page.getByTestId('console-back')).toHaveAttribute('href', `/app/#event:${FAKE_EVENT}`);
-    await expect(place).toBeInViewport();
+/** 還沒正式開始時不能出現的字（AC-ONE-02） */
+const calm = async (page: Page) => { for (const t of ['正式活動', '正式進行中', '播出中', '正在播出']) await expect(page.locator('body'), t).not.toContainText(t); };
+const PHASES = [
+  ['setup', { status: 'draft' }, '設定'],
+  ['rehearsal', { rehearsal: HOME }, '彩排中'],
+  ['live', {}, '正式進行中'],
+  ['ended', { status: 'ended' }, '已結束'],
+] as const satisfies readonly (readonly [string, FakeOptions, string])[];
+
+for (const [width, height] of [[320, 700], [375, 700], [768, 1024], [1280, 720], [1366, 768], [1440, 900], [1734, 980]] as const) {
+  test(`${width} 寬：一打開就分得出四個階段；還沒正式開始時不說正式、不說播出中；回後台回到原本的活動`, async ({ browser }) => {
+    const colors = new Set<string>();
+    for (const [phase, o, label] of PHASES) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      await open(page, o);
+      const place = page.getByTestId('console-place');
+      await expect(place).toHaveAttribute('data-k', phase);
+      await expect(place.locator('[aria-current="step"]')).toHaveText(label);
+      await expect(place.locator('li')).toHaveCount(4);
+      colors.add(await place.evaluate((el) => getComputedStyle(el).backgroundColor));
+      if (phase === 'setup' || phase === 'rehearsal') await calm(page);
+      await expect(page.getByTestId('phase-start')).toHaveCount(phase === 'setup' || phase === 'rehearsal' ? 1 : 0);
+      await expect(place).toBeInViewport();
+      await expectMobileLayoutOk(page);
+      // 桌機寬度：多了這一列，抽獎的大按鈕還是不用捲就按得到
+      if (width >= 1280 && phase === 'live') expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/phase-${phase}-${width}.png` });
+      await page.getByTestId('console-back').click();
+      await expect(page).toHaveURL(new RegExp(`/app/#event:${phase === 'rehearsal' ? HOME : FAKE_EVENT}$`));
+      await page.close();
+    }
+    expect(colors.size).toBe(4);
+  });
+}
+
+for (const width of [320, 375, 768, 1440]) {
+  test(`${width} 寬：正式開始前列出沒準備好的，照樣能開始；名單是空的擋住`, async ({ browser }) => {
+    let page = await browser.newPage({ viewport: { width, height: 760 } });
+    await open(page, { status: 'draft', holder: 'none', ready: { unseated: 128, stations: 0, selfCheckin: 'off', prizes: 0, questions: 0, rehearsed: false } });
+    await page.getByTestId('phase-start').click();
+    const ask = page.getByTestId('start-ask');
+    for (const [key, text] of [['roster', '286 人'], ['seats', '128 人還沒有座位'], ['checkin', '還沒有報到站'], ['program', '還沒有獎項或題目'], ['rehearsal', '還沒彩排過']] as const) await expect(page.getByTestId(`start-${key}`)).toContainText(text);
+    await expect(page.getByTestId('start-seats').getByRole('link', { name: '去處理' })).toHaveAttribute('href', `/app/#event:${FAKE_EVENT}:roster`);
+    await expect(page.getByTestId('start-go')).toHaveText('照樣正式開始');
     await expectMobileLayoutOk(page);
-    // 桌機寬度：多了這一條，抽獎的大按鈕還是不用捲就按得到
-    if (width >= 1280) expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/place-real-${width}.png` });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/start-todo-${width}.png`, fullPage: true });
+    await calm(page);
+    await page.getByTestId('start-go').click();
+    // 開始之後：階段換成正式，這台順便成為主控，檢查清單收起來
+    await expect(page.getByTestId('console-place')).toHaveAttribute('data-k', 'live');
+    await expect(page.getByTestId('control-state')).toHaveAttribute('data-holder', 'me');
+    await expect(ask).toHaveCount(0);
     await page.close();
-    page = await browser.newPage({ viewport: { width, height } });
-    await open(page, { rehearsal: HOME });
-    place = page.getByTestId('console-place');
-    await expect(page.getByTestId('console-rehearsal')).toHaveText('彩排中，不影響正式活動');
-    await expect(place).toHaveAttribute('data-k', 'rehearsal');
+
+    page = await browser.newPage({ viewport: { width, height: 760 } });
+    await open(page, { status: 'draft', ready: { roster: 0, opensAt: '2026-12-31T10:00:00Z' } });
+    await expect(page.getByTestId('start-missed')).toContainText('名單是空的');
+    await page.getByTestId('phase-start').click();
+    await expect(page.getByTestId('start-roster')).toHaveAttribute('data-state', 'block');
+    await expect(page.getByTestId('start-go')).toBeDisabled();
     await expectMobileLayoutOk(page);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/place-rehearsal-${width}.png` });
-    await page.getByTestId('console-back').click();
-    await expect(page).toHaveURL(new RegExp(`/app/#event:${HOME}$`));
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/start-block-${width}.png`, fullPage: true });
     await page.close();
   });
 }
+
+test('伺服器不准開始時說原因、留在設定；已經有人先開始了就照樣往下走', async ({ browser }) => {
+  let page = await browser.newPage();
+  await open(page, { status: 'draft', startError: { status: 409, code: 'no_roster', error: '名單還是空的，不能正式開始。請先放進名單。' } });
+  await page.getByTestId('phase-start').click();
+  await page.getByTestId('start-go').click();
+  await expect(page.getByTestId('start-ask').getByRole('alert')).toContainText('名單還是空的');
+  await expect(page.getByTestId('console-place')).toHaveAttribute('data-k', 'setup');
+  await page.close();
+  page = await browser.newPage();
+  await open(page, { rehearsal: HOME, startError: { status: 409, code: 'already_open', error: '已經開放' } });
+  await page.getByTestId('phase-start').click();
+  await page.getByTestId('start-go').click();
+  await expect(page).toHaveURL(new RegExp(`/live/console/${HOME}$`));
+  await page.close();
+});
+
+test('別台在主控時不能在這台按正式開始；沒有網路時也不行', async ({ page }) => {
+  const fake = await open(page, { status: 'draft', holder: 'other' });
+  await page.getByTestId('phase-start').click();
+  await expect(page.getByTestId('start-ask')).toContainText('請在那一台按正式開始');
+  await expect(page.getByTestId('start-go')).toBeDisabled();
+  fake.room.down = true;
+  fake.drop();
+  await expect(page.getByTestId('start-ask')).toContainText('現在沒有連線');
+});
+
+test('從彩排按正式開始：這台打開的舞台視窗一起換到正式的那一場，控台也換過去；抽獎還在轉就先擋住', async ({ page, context }) => {
+  await open(page, { rehearsal: HOME });
+  const [stage] = await Promise.all([context.waitForEvent('page'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await page.getByTestId('draw-next').click();
+  const big = page.locator('.air .next button.primary');
+  for (const label of ['開始抽', '確定開始']) { await expect(big).toContainText(label); await expect(big).toBeEnabled(); await big.click(); }
+  await expect(big).toContainText('揭曉');
+  await page.getByTestId('phase-start').click();
+  await expect(page.getByTestId('start-go')).toBeDisabled();
+  await expect(big).toBeEnabled();
+  await big.click();
+  await expect(page.getByTestId('start-go')).toBeEnabled();
+  await page.getByTestId('start-go').click();
+  await expect(page).toHaveURL(new RegExp(`/live/console/${HOME}$`));
+  await expect(stage).toHaveURL(new RegExp(`/live/stage/${HOME}`));
+});
 
 test('抽獎轉動中先確認；轉完就不再問；沒有網路時說明，留在控台', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 700 });
@@ -115,7 +196,7 @@ test('審查回歸：網路還通、但已經切到離線，回後台要先回�
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/place-offline-375.png` });
 });
 
-test('審查回歸：彩排控台按了開場，「回後台」還是回到原本的活動；讀不到活動資料時不先寫成正式活動', async ({ browser }) => {
+test('審查回歸：彩排控台按了由這台主控，「回後台」還是回到原本的活動；讀不到活動資料時不先寫成正式活動', async ({ browser }) => {
   let page = await browser.newPage();
   await open(page, { rehearsal: HOME, holder: 'none' });
   await expect(page.getByTestId('console-back')).toHaveAttribute('href', `/app/#event:${HOME}`);

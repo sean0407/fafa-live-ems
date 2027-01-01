@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { personalCodeFromScan, secretFromString, signRoomToken } from '@fafa/core';
-import { call, holdControl, notified, TEST_DEVICE } from './api-client';
+import { call, holdControl, notified, TEST_DEVICE, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // 現場新增的同名確認、同名的人分得出來、姓名只有看不見的字、重新匯入時標出得獎的人（AC-CHK-01、05）。需要本機 Supabase。
@@ -29,7 +29,8 @@ async function makeEvent(people: Record<string, unknown>[], source = 'manual') {
   const ids: string[] = [];
   for (const p of people) ids.push((await one<{ id: string }>(ctx, "select app.add_attendee($1, $2::jsonb, 'manual') as id", [ev.id, JSON.stringify(p)])).id);
   if (source !== 'manual') await admin('update attendees set source = $2 where event_id = $1', [ev.id, source]);
-  expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (people.length === 0) await openEmpty(ev.id);
+  else expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   return { ...ev, ids };
 }
 async function openStation(ev: { id: string; code: string }) {

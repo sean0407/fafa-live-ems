@@ -3,7 +3,7 @@ import jsQR from 'jsqr';
 import { DEFAULT_RULES } from '@fafa/core';
 import { writeXlsx } from '../packages/core/src/xlsx';
 import { makePng } from '../apps/api/test/png';
-import { createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin, OWN_EVENT, openPrize, putScene } from './helpers';
+import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openStationOffline, paintsColor, takeControl, openTab, openAdmin, OWN_EVENT, openPrize, putScene } from './helpers';
 
 // T26：驗收對照時發現「功能有、測試沒量到」的幾條，補上直接的斷言。
 
@@ -219,6 +219,7 @@ test('手機寬度：控台上下排列、舞台等比例縮小、確認框捲�
   const page = await ctx.newPage();
   await loginAndCreateOrg(page);
   await createEvent(page, `手機控台 ${Date.now()}`);
+  await addAttendee(page, { name: '王小明' });
   await openAdmin(page, 'live');
   await page.getByLabel('站別名稱').fill('入口');
   await page.getByRole('button', { name: '建立連結' }).click();

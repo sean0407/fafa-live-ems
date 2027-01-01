@@ -37,7 +37,7 @@ async function round(page: Page) {
 }
 
 for (const width of [1366, 375, 320]) {
-  test(`S1（${width} 寬）：還沒有人開場只看到「開場」，開場後才出現操作區`, async ({ page }) => {
+  test(`S1（${width} 寬）：還沒有主控時只看到「由這台主控」，按了才出現操作區`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await open(page, { holder: 'none' });
     await expect(page.getByTestId('control-take')).toBeVisible();

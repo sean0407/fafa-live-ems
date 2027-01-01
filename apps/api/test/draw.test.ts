@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_RULES, isEligible, maskName, pickFromPool, poolFingerprint, secretFromString, signRoomToken, uniformInt, type DrawCandidate, type PrizeRules } from '@fafa/core';
-import { call, holdControl, TEST_DEVICE, stage, staged } from './api-client';
+import { call, holdControl, TEST_DEVICE, stage, staged, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 import { makePng } from './png';
 
@@ -47,7 +47,8 @@ async function makeEvent(list: Person[], opts: { open?: boolean; checkIn?: boole
     `select app.attendee_insert($1, $2, r, 'manual', $3, null) as id from jsonb_array_elements($4::jsonb) with ordinality as x(r, n) order by n`,
     [ctx.orgId, ev.id, owner.id, JSON.stringify(list)]);
   const ids = rows.map((r) => r.id);
-  if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (opts.open !== false && list.length === 0) await openEmpty(ev.id);
+  else if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   if (opts.checkIn !== false && opts.open !== false) await checkIn(ev.id, ids);
   return { ...ev, ids };
 }

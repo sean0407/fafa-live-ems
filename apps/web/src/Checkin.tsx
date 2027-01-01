@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, download, upload } from './supabase';
 import { IMAGE_ACCEPT, makeSeatmap } from '@fafa/ui/image';
-import type { Look } from '@fafa/core';
+import { startMissed, type Look } from '@fafa/core';
 import { useAsync } from './hooks';
 import { useUnsaved } from './unsaved';
 import { Help } from './Help';
@@ -99,13 +99,14 @@ export function CheckinPanel({ eventId, eventName, status, total, closed, look, 
                 <span>自動開放報到的時間（台北時間，選填）</span>
                 <input type="datetime-local" value={opensAt} aria-describedby="opens-help" onChange={(e) => { dirty.current = true; setOpensAt(e.target.value); }} />
               </label>
-              <Help label="自動開放說明"><span id="opens-help">到了這個時間，報到站會自動開始受理。不設定的話，要自己按上面的「開放報到」。</span></Help>
+              <Help label="自動開放說明"><span id="opens-help">到了這個時間就正式開始，報到站會自動受理；名單是空的就先不開始。不設定的話，要自己按上面的「開放報到」。</span></Help>
               </div>
             )}
             <label className="check"><input type="checkbox" checked={walkIn} onChange={(e) => { dirty.current = true; setWalkIn(e.target.checked); }} />現場新增的來賓可以參加抽獎</label>
             <button className="primary" disabled={busy}>儲存報到設定</button>
           </form>
         )}
+        {startMissed(data.status, data.opensAt, data.counts.total, Date.now()) && <p className="warn" role="status" style={{ margin: 0 }} data-testid="start-missed">設定的時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</p>}
         {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
         {notice && <p className="notice" role="status" style={{ margin: 0 }}>{notice}</p>}
       </section>

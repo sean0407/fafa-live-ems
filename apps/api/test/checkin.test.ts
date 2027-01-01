@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { auditActionLabel, MAX_SHARDS, parsePersonalCode, personalCodeFromScan, shardCount, signPersonalCode } from '@fafa/core';
-import { call } from './api-client';
+import { call, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T06 個人 QR 與報到站（AC-CHK-02、03、05、07）。需要本機 Supabase。
@@ -36,7 +36,8 @@ async function makeEvent(people: Person[] = [], opts: { limit?: number; open?: b
   for (const p of people) {
     ids.push((await one<{ id: string }>(ctx, "select app.add_attendee($1, $2::jsonb, 'manual') as id", [ev.id, JSON.stringify(p)])).id);
   }
-  if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (opts.open !== false && people.length === 0) await openEmpty(ev.id);
+  else if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   return { ...ev, ids };
 }
 type Link = { id: string; label: string; url: string; pin: string; key: string };
@@ -212,7 +213,7 @@ describe('開放報到（AC-CHK-03）', () => {
           "insert into attendees (org_id, event_id, short_id, name, source) select $1, $2, g, '人' || g, 'walk_in' from generate_series(1, $3::int) g",
           [ctx.orgId, ev.id, total],
         ).catch(() => undefined); // 超過上限的情況只是為了驗算法，寫不進去就用上限算
-      }
+      } else await admin("insert into attendees (org_id, event_id, short_id, name) values ($1, $2, 1, '第一位')", [ctx.orgId, ev.id]);
       const [n] = await admin<{ n: number }>('select count(*)::int as n from attendees where event_id = $1', [ev.id]);
       const cap = limit || 20;
       const expected = Math.min(MAX_SHARDS, shardCount(Math.max(n!.n, Math.ceil((cap * 11) / 10))));
@@ -259,14 +260,14 @@ describe('開放報到（AC-CHK-03）', () => {
   });
 
   it('後台打開報到面板也會觸發定時開放；時間不能設在過去；開放之後不能再改時間', async () => {
-    const ev = await makeEvent([], { open: false });
+    const ev = await makeEvent([{ name: '來賓' }], { open: false });
     expect((await api('PUT', `/api/events/${ev.id}/checkin-options`, { opensAt: new Date(Date.now() - 3600_000).toISOString(), walkInLottery: false })).json.code).toBe('bad_open_time');
     expect((await api('PUT', `/api/events/${ev.id}/checkin-options`, { opensAt: '不是時間', walkInLottery: false })).status).toBe(400);
     expect((await api('PUT', `/api/events/${ev.id}/checkin-options`, { opensAt: null })).status).toBe(400);
     expect((await api('PUT', `/api/events/${ev.id}/checkin-options`, { opensAt: new Date(Date.now() + 60_000).toISOString(), walkInLottery: true })).status).toBe(200);
     await admin("update events set checkin_opens_at = now() - interval '1 second' where id = $1", [ev.id]);
     const panel = await api('GET', `/api/events/${ev.id}/checkin`);
-    expect(panel.json).toMatchObject({ status: 'checkin_open', walkInLottery: true, counts: { checkedIn: 0, total: 0 }, links: [] });
+    expect(panel.json).toMatchObject({ status: 'checkin_open', walkInLottery: true, counts: { checkedIn: 0, total: 1 }, links: [] });
     // 已經開放：改時間被擋；只改「現場新增能不能抽獎」可以（時間照原樣送回）
     expect((await api('PUT', `/api/events/${ev.id}/checkin-options`, { opensAt: new Date(Date.now() + 60_000).toISOString(), walkInLottery: true })).json.code).toBe('already_open');
     expect((await api('PUT', `/api/events/${ev.id}/checkin-options`, { opensAt: panel.json.opensAt, walkInLottery: false })).status).toBe(200);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CHAIN_START, chainRecord, parsePersonalCode, secretFromString, signRoomToken, type StationRecord, type StationRecordBody } from '@fafa/core';
-import { call } from './api-client';
+import { call, openEmpty } from './api-client';
 import { asAdmin, asApp, createUser, type TestUser } from './local-db';
 
 // T15 離線報到站（AC-OFF-03、AC-OFF-04）：名單下載、離線紀錄補傳、同步金鑰。需要本機 Supabase。
@@ -39,7 +39,8 @@ async function makeEvent(people: Person[] = [], opts: { open?: boolean; limit?: 
     ids.push(id);
     shorts.push((await admin<{ s: number }>('select short_id as s from attendees where id = $1', [id]))[0]!.s);
   }
-  if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
+  if (opts.open !== false && people.length === 0) await openEmpty(ev.id);
+  else if (opts.open !== false) expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(200);
   return { ...ev, ids, shorts };
 }
 async function openStation(ev: { id: string; code: string }, name = '手機 A', label = '一樓入口'): Promise<{ token: string; linkId: string }> {

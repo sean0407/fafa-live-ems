@@ -38,6 +38,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
+  /** 活動的狀態；沒寫是已經開始 */ status?: 'draft' | 'checkin' | 'ended'; /** 正式開始前的檢查：改這幾個數字 */ ready?: object; /** 按正式開始時伺服器怎麼回；沒寫是成功 */ startError?: { status: number; code: string; error: string };
   /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 剛結束的那一場有幾位贏家 */ won?: number; /** 第一次頒獎時名單剛好變了 */ wonChanged?: boolean; /** 前幾次讀的時候還沒存好 */ wonSlow?: number; /** 第一次頒獎：頒了，但回應沒收到 */ wonLost?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
@@ -83,6 +84,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let step = 0;
   let epoch = o.holder === 'none' ? 0 : 1;
   let holder = o.holder ?? 'me';
+  let status = o.status ?? 'checkin';
   /** 房間手上的抽獎畫面：只有送得到房間的才算 */
   let roomDraw: unknown = null;
   let offline: { since: string; source: string } | null = null;
@@ -161,8 +163,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   const api = (path: string, body: Record<string, unknown>): unknown => {
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
-      case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status: 'checkin', at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
-      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status: 'checkin', at: null, offline }; // 和真的伺服器一樣，不帶彩排與原本是哪一場
+      case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status, at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
+      case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status, at: null, offline }; // 和真的伺服器一樣，不帶彩排與原本是哪一場
       // 離線備援：名單、獎項存到這台（控台自己接手抽獎），圖片都沒有
       case 'offline/pack': return {
         v: 1, at: new Date().toISOString(),
@@ -304,6 +306,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
     if (path.endsWith('/room-token')) return json({ token: `${b64({ x: Math.floor(Date.now() / 1000) + 600 })}.sig` });
     if (path.startsWith('/api/look/') && path.includes('/photo-')) return route.fulfill({ contentType: 'image/svg+xml', body: fakePhoto(path) });
+    if (path.endsWith('/ready')) return json({ status: o.rehearsal ? 'draft' : status, roster: people, checkin: { checkedIn: 0, total: people }, unseated: 0, opensAt: null, prizes: prizes.length, questions: 3, stations: 2, selfCheckin: 'static', purged: false, reconcile: 0, rehearsing: !!o.rehearsal, rehearsed: true, ...o.ready });
+    if (path.endsWith('/open-checkin')) { if (o.startError) return json(o.startError, o.startError.status); status = 'checkin'; return json({ ok: true, shards: 1 }); }
     if (path.startsWith('/api/look/')) return json({ name, look });
     if (path.endsWith('/checkin/board')) return json({ total: people, checkedIn: Math.round(people * 0.8), missingTotal: 57, departments: [...new Set(['業務部', '研發一處', '財務部', person(0).d])].map((d) => ({ name: d, total: 60, checkedIn: 41 })), missing: Array.from({ length: 57 }, (_, i) => ({ name: person(i).n, employeeNo: `A${1000 + i}`, department: person(i).d, table: `第 ${(i % 24) + 1} 桌` })) });
     // 控台當場新增、修改出場頁：存進清單，房間通知大家重新讀

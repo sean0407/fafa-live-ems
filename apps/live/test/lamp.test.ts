@@ -23,6 +23,6 @@ describe('控台的狀態燈（AC-CON-04）', () => {
   it('還不知道有沒有舞台、還沒問到主控時，不說有問題', () => {
     expect(lampOf({ ...fine, stages: null }).k).toBe('ok');
     expect(lampOf({ ...fine, holder: null }).k).toBe('wait');
-    expect(lampOf({ ...fine, holder: 'none' }).text).toBe('還沒開場');
+    expect(lampOf({ ...fine, holder: 'none' }).text).toBe('還沒有主控');
   });
 });

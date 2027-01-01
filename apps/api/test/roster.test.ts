@@ -975,6 +975,8 @@ describe('名單匯入的 API', () => {
     const copied = await api('GET', `/api/events/${(copy.json.event as { id: string }).id}`);
     expect(copied.json).toMatchObject({ event: { name: '複製的', status: 'draft', trial: true }, usage: { limit: 20, total: 0 }, attendees: [] });
 
+    expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).json.code).toBe('no_roster');
+    await importList(ev.id, people(1));
     // 3,000 人的級距：加上現場新增的額度 3,300 人，每片 400 人 → 9 片
     expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).json).toEqual({ ok: true, shards: 9 });
     expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).status).toBe(409);

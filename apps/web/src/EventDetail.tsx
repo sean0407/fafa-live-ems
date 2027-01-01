@@ -393,12 +393,13 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
             {event.status === 'draft' && (
               <section className="card stack" data-testid="open-panel">
                 <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <h2 style={{ margin: 0 }}>還沒開始收報到</h2>
+                  <h2 style={{ margin: 0 }}>還沒正式開始</h2>
                   <button className="primary" onClick={() => setPanel(panel === 'open' ? 'none' : 'open')}>開放報到</button>
                 </div>
+                {usage.total === 0 && <p className="muted" style={{ margin: 0 }} data-testid="open-empty">名單還是空的，放進名單後才能開始。</p>}
                 {panel === 'open' && (
                   <div className="warn stack">
-                    <span>開放後，報到站與自助報到就會開始受理，<strong>不能再關回準備中</strong>。之後仍然可以匯入或新增名單。</span>
+                    <span>開放報到就是正式開始：報到站與自助報到會開始受理，<strong>不能再關回準備中</strong>。之後仍然可以匯入或新增名單。</span>
                     <div className="row">
                       <button className="primary" disabled={busy} onClick={() => void act(async () => { await api(`/events/${id}/open-checkin`, { method: 'POST' }); return '已開放報到。'; })}>確定開放報到</button>
                       <button disabled={busy} onClick={() => setPanel('none')}>先不要</button>

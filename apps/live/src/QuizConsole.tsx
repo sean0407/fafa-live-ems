@@ -86,7 +86,7 @@ function RankPicker({ view, board, ready, drawing, show }: { view: QuizView; boa
  * 正解只有控台看得到（舞台與手機要到公布答案）。
  */
 export function QuizConsole({ show: shown, eventId, online, view, team: live, skew, drawing, gaming, getToken, onDenied, changed = 0, onBank }: {
-  /** 題庫在別的地方變了（補傳了離線時改的順序）：變了就重讀 */ changed?: number;
+  /** 題庫在別的地方變了（補傳了離線時改的順序）：變了就重讀 */ changed?: number | string;
   /** 在這裡改了題庫 */ onBank?: (quiz: string, sorted: boolean) => void;
   /** 操作區現在是不是問答；不是的話只是藏起來 */
   show: boolean;

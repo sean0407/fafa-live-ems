@@ -221,3 +221,6 @@ export async function call(method: string, path: string, opts: CallOpts = {}) {
   try { json = JSON.parse(text) as Record<string, unknown>; } catch { /* CSV 等 */ }
   return { status: res.status, text, json, headers: res.headers, bytes };
 }
+
+/** 直接把名單是空的活動設成已開放（正式的路不准，AC-ONE-04）：只給不需要名單的測試用 */
+export const openEmpty = (id: string) => asAdmin((c) => c.query("update events set status = 'checkin_open', shard_count = app.checkin_shards(id), checkin_opened_at = now() where id = $1", [id]));

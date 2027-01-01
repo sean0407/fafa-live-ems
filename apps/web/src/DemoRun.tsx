@@ -79,7 +79,7 @@ export function DemoRun({ id, onResults, onStale }: { id: string; onResults: (cl
             <b>開場</b>
             <div>
               <a className="btn primary" href={`/live/console/${now.id}`} target="_blank" rel="noopener">開啟彩排控台</a>
-              <span>按「開場」，再按「開啟舞台視窗」。</span>
+              <span>按「由這台主控」，再按「開啟舞台視窗」。</span>
             </div>
           </li>
           <li>

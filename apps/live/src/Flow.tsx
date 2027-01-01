@@ -183,7 +183,7 @@ export function FlowPanel({ flow, images, disabled, mine }: { flow: Flow; images
                 {sort.grip(r.id)}
                 <button type="button" disabled={!mine || sort.on} aria-current={state === 'next' ? 'step' : undefined} onClick={() => flow.choose(r.id)}>
                   <strong>{r.name}</strong>
-                  <span>{{ air: '播出中', next: '下一個', done: '完成', skip: '跳過', wait: r.note ? `${FLOW_LABELS[r.k]}・${r.note}` : FLOW_LABELS[r.k] }[state]}</span>
+                  <span>{{ air: desk.airWord, next: '下一個', done: '完成', skip: '跳過', wait: r.note ? `${FLOW_LABELS[r.k]}・${r.note}` : FLOW_LABELS[r.k] }[state]}</span>
                 </button>
                 {sort.arrows(r.id, r.name)}
                 {sort.on && <button type="button" className="flow-drop" aria-label={`從流程拿掉 ${r.name}`} onClick={() => flow.save(rows.filter((x) => x.id !== r.id))}>拿掉</button>}

@@ -88,10 +88,40 @@
 .con { max-width: 1680px; margin: 0 auto; padding: 12px var(--space) var(--space); display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .con > * { margin: 0; }
 .con [hidden] { display: none; }
-/* 最上面一條：彩排整條琥珀色斜紋（紅色留給「播出中」），正式是深色 */
-.con-place { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding: 0 14px; border-radius: 8px; background: var(--card); color: var(--text); font-size: 15px; }
-.con-place[data-k="real"] { background: #1d1a18; color: #fff; }
-.con-place[data-k="rehearsal"] { background: repeating-linear-gradient(-45deg, #ffcb3d 0 14px, #ffd766 14px 28px); color: #2a1a00; }
+/* 最上面的階段列：設定藍灰、彩排琥珀、正式紅、結束深灰。正在的那一段是實心白底，整頁外框同色 */
+.con-place { --phase: #6b6660; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 3px 14px 3px 3px; border-radius: 10px; background: var(--phase); color: #fff; font-size: 15px; }
+.con-place[data-k="setup"] { --phase: #2f4858; }
+.con-place[data-k="rehearsal"] { --phase: #ffcb3d; color: #2a1a00; }
+.con-place[data-k="live"] { --phase: #b8101a; }
+.con-place[data-k="ended"] { --phase: #1d1a18; }
+.con-place ol { display: flex; margin: 0; padding: 0; list-style: none; }
+.con-place li { display: flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 16px; border-radius: 8px; white-space: nowrap; }
+.con-place li[data-state="on"] { background: #fff; color: #1d1a18; font-weight: 700; }
+.con-place li:has(a, button) { padding: 0; }
+.con-place li button { min-height: 44px; margin-block: -5px; padding: 0 16px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; }
+.con-place li a { justify-content: center; padding: 0 16px; }
+.con-place li :is(a, button) { text-decoration: underline; text-underline-offset: 4px; }
+.con-place-note { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .con-place { grid-template-columns: minmax(0, 1fr) auto; padding: 3px 3px 0; }
+  .con-place ol { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, auto) auto auto; }
+  .con-place li, .con-place li :is(a, button) { padding-inline: 6px; }
+  .con-place li:has(a, button) { padding: 0; }
+  .con-place-note { padding-left: 8px; font-size: 14px; }
+  .con-place > a { padding-right: 8px; }
+}
+.con[data-phase="rehearsal"]::before, .con[data-phase="live"]::before { content: ""; position: fixed; inset: 0; z-index: 40; border: 4px solid #ffb300; pointer-events: none; }
+.con[data-phase="live"]::before { border-color: #b8101a; }
+.start-ask { gap: 14px; }
+.start-ask h2, .start-ask p { margin: 0; }
+.start-checks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.start-checks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; padding: 4px 12px; border-radius: 8px; background: var(--bg); }
+.start-checks li > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.start-checks b { display: inline-block; width: 1.4em; color: #1d6b3a; }
+.start-checks li[data-state="todo"] { background: #fff6e5; color: #4a3200; }
+.start-checks li[data-state="todo"] b { color: #9a5b00; }
+.start-checks li[data-state="block"] { background: #fde8e8; color: #7a0c14; font-weight: 700; }
+.start-checks li[data-state="block"] b { color: inherit; }
 /* 可以按的範圍 44px 高，上下各超出這一條一點，不把畫面撐高 */
 .con-place a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -6px; color: inherit; font-weight: 700; white-space: nowrap; }
 .con-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
