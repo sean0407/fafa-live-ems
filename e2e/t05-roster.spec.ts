@@ -221,13 +221,24 @@ test('試用活動 20 人上限、修改與複製活動、開放報到（AC-PLT-
   // 開放報到：要再確認一次；開放後按鈕消失，仍然可以加人
   await openAdmin(page, 'live');
   await page.getByRole('button', { name: '開放報到' }).click();
+  // 名單是空的：說明原因，還是準備中（AC-ONE-04）
   await page.getByRole('button', { name: '確定開放報到' }).click();
+  await expect(page.getByRole('alert')).toContainText('名單');
+  await expect(page.getByTestId('event-status')).toHaveText('準備中');
+  await openAdmin(page, 'roster');
+  await page.getByLabel('姓名', { exact: true }).fill('第一位');
+  await page.getByRole('button', { name: '新增', exact: true }).click();
+  await expect(rowsOnPage(page)).toHaveCount(1);
+  await openAdmin(page, 'live');
+  const sure = page.getByRole('button', { name: '確定開放報到' });
+  if (!(await sure.isVisible())) await page.getByRole('button', { name: '開放報到', exact: true }).click();
+  await sure.click();
   await expect(page.getByTestId('event-status')).toHaveText('已開放報到');
   await expect(page.getByRole('button', { name: '開放報到' })).toHaveCount(0);
   await openAdmin(page, 'roster');
   await page.getByLabel('姓名', { exact: true }).fill('開放後才加的人');
   await page.getByRole('button', { name: '新增', exact: true }).click();
-  await expect(rowsOnPage(page)).toHaveCount(1);
+  await expect(rowsOnPage(page)).toHaveCount(2);
 
   await page.getByRole('button', { name: '← 回活動列表' }).click();
   await expect(page.getByText('明年的尾牙')).toBeVisible();
