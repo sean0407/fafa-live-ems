@@ -127,7 +127,7 @@
 .retreat-red button.retreat-go { background: transparent; color: #fff; }
 .retreat-red button.retreat-go:disabled { opacity: 1; border-style: dashed; color: #ffd9d9; }
 .retreat-red :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.cleared > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.cleared > summary { padding: 10px 0; font-weight: 700; cursor: pointer; }
 .cleared p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .cleared h3 { margin: 8px 0 4px; font-size: 16px; }
 .cleared-list { max-height: 260px; overflow-y: auto; }
@@ -135,6 +135,7 @@
 .cleared-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .start-ask { gap: 14px; }
 .start-ask h2, .start-ask p { margin: 0; }
+.start-ask h2 { text-wrap: balance; }
 .start-checks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .start-checks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; padding: 4px 12px; border-radius: 8px; background: var(--bg); }
 .start-checks li > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }

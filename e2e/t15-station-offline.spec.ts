@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, openStationOffline, openTab, openAdmin } from './helpers';
 
 // T15：離線報到站（AC-OFF-03）與同步碼、同步檔（AC-OFF-04）。
 
@@ -392,4 +392,36 @@ test('同步碼與同步檔：報到站離線記的報到，控台掃（貼上�
   expect((await dbAdmin(`select count(*)::int as n from attendees a where a.event_id = $1 and (app.attendee_checkin(a.id)).id is not null`, [eventId]))[0]!.n).toBe(4);
   await ctx.close();
   await context.close();
+});
+
+test('退回並清除之前就斷線的報到站：連上後舊的報到不混進新的一輪，這台改用新的名單繼續報到（AC-ONE-13）', async ({ page, browser }) => {
+  const { eventId, linkOf } = await setup(page, `退回前斷線 ${Date.now()}`);
+  const { url, pin } = await createLink(page, '一樓入口');
+  const { ctx, page: station } = await openStation(browser, url, pin, '手機 A');
+  await download(station);
+  await scan(station, linkOf('王小明'));
+  await expect.poll(async () => (await checkins(eventId)).length).toBe(1);
+  await ctx.setOffline(true);
+  await scan(station, linkOf('李小華'));
+  await expect(station.getByTestId('station-recent').or(station.locator('body')).first()).toContainText('李小華');
+  await expect.poll(async () => (await stored(station)).log.length).toBe(1);
+
+  // 主辦退回，重新開始
+  const one = await dbAdmin('select org_id from events where id = $1', [eventId]);
+  const token = await accessToken(page);
+  const headers = { authorization: `Bearer ${token}`, 'x-org-id': one[0]!.org_id as string };
+  const look = (await (await page.request.get(`${BASE}/api/events/${eventId}/retreat`, { headers })).json()) as { name: string; counts: object };
+  expect((await page.request.post(`${BASE}/api/events/${eventId}/retreat`, { headers, data: { counts: look.counts, name: look.name } })).status()).toBe(200);
+  expect((await page.request.post(`${BASE}/api/events/${eventId}/open-checkin`, { headers, data: {} })).status()).toBe(200);
+
+  await ctx.setOffline(false);
+  await expect.poll(async () => (await dbAdmin("select count(*)::int as n from offline_records where event_id = $1 and result = 'late'", [eventId]))[0]!.n, { timeout: 40_000 }).toBe(1);
+  expect(await checkins(eventId)).toEqual([]);
+  // 這台接著報到：兩位都當作還沒報到
+  await expect(pending(station)).toHaveAttribute('data-ready', 'true');
+  for (const [i, n] of ['王小明', '李小華'].entries()) {
+    await scan(station, linkOf(n));
+    await expect.poll(async () => (await checkins(eventId)).length).toBe(i + 1);
+  }
+  await ctx.close();
 });

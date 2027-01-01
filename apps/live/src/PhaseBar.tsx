@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type StartKey } from '@fafa/core/readiness';
 import { adminHash, type AdminTab } from '@fafa/core/admin-place';
 import { leaveAnyway, okToLeave, unsavedNow } from '../../web/src/unsaved';
@@ -47,7 +48,8 @@ export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, t
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
  * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
  */
-export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+export function PhaseBar({ gear, watchOnly, phase, here, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+  /** 「設備」那一塊：正式進行中，清掉的紀錄放在這裡，不佔控場的高度 */ gear: HTMLElement | null;
   /** 這個人不能控制現場：階段只能看 */ watchOnly: boolean;
   /** 有給就是可以在這一頁處理：不用另外開後台 */ editHere?: ((key: EditKey) => void) | undefined;
   /** 準備進度讀到了 */ onFacts?: ((f: ReadyFacts) => void) | undefined;
@@ -272,10 +274,11 @@ export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, 
         <Retreat key={back} event={real} to={back} close={() => setBack(null)} done={() => reopen('已經退回，來賓現在不能報到。', back)}
           stop={offline ? '現在是離線進行，先按「回到線上」，再退回。' : !online ? '現在沒有連線，連上之後才能退回。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪再退回。' : !canStart ? '另一台控台正在主控，請在那一台退回。' : null} />
       )}
-      {phase && phase !== 'rehearsal' && !watchOnly && (
-        <Cleared key={phase} event={real} online={online} restored={() => reopen('已經復原，回到正式進行中。', 'live')}
-          blocked={offline ? '現在是離線進行，先按「回到線上」。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪。' : !canStart ? '另一台控台正在主控，請在那一台復原。' : null} />
-      )}
+      {phase && phase !== 'rehearsal' && !watchOnly && (() => {
+        const card = <Cleared key={phase} event={real} online={online} restored={() => reopen('已經復原，回到正式進行中。', 'live')}
+          blocked={offline ? '現在是離線進行，先按「回到線上」。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪。' : !canStart ? '另一台控台正在主控，請在那一台復原。' : null} />;
+        return phase === 'setup' ? card : gear && createPortal(card, gear);
+      })()}
       {redo && before && (
         <div className="card stack start-ask" role="alertdialog" aria-label="重新彩排" data-testid="again-ask">
           <div>

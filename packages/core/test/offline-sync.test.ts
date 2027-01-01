@@ -221,3 +221,12 @@ describe('同步檔', () => {
     expect(await readSyncFile(key, 'abc123', edit((x) => { x.ids = [0]; }))).toEqual({ error: 'format' });
   });
 });
+
+describe('第幾輪（退回並清除過的活動）', () => {
+  it('沒退回過的紀錄指紋和以前一樣；輪次改掉會驗不過', () => {
+    const body = { seq: 1, id: 'aaaaaaaa-1111-4222-8333-444444444444', kind: 'checkin' as const, method: 'search' as const, s: 3, at: '2027-01-22T10:00:00.000Z', since: 0 };
+    const [old, next] = [chainRecord('d'.repeat(16), CHAIN_START, body), chainRecord('d'.repeat(16), CHAIN_START, { ...body, g: 1 })];
+    expect('g' in old).toBe(false);
+    expect(next.hash).not.toBe(old.hash);
+  });
+});

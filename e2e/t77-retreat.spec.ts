@@ -121,3 +121,12 @@ for (const width of [320, 375, 1280]) {
     expect(fake.room.runs).toEqual(['restore']);
   });
 }
+
+test('正式進行中：清掉的紀錄放在「設備」，不佔控場的高度', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page, { cleared: { rounds: [{ ...ROUND, why: 'taken' }], late: [] } });
+  await expect(page.getByTestId('cleared')).toBeHidden();
+  await page.getByTestId('work-gear').click();
+  await expect(page.getByTestId('cleared')).toBeVisible();
+  await shot(page, 'gear-1280');
+});

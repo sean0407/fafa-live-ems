@@ -257,6 +257,7 @@ export function Console({ eventId }: { eventId: string }) {
     drawLast.current = drawSeq(view);
     setDraw(view);
   });
+  const [gearSlot, setGearSlot] = useState<HTMLElement | null>(null);
   /** 上次連上時是第幾輪 */
   const roundSeen = useRef<number | null>(null);
   /** 離線時舞台視窗要顯示的抽獎與問答畫面（同一台電腦的第二個視窗） */
@@ -1123,6 +1124,7 @@ export function Console({ eventId }: { eventId: string }) {
       <MusicPanel filming={!!sounding && !sounding.bgm && sounding.s === 'intro' && sounding.video !== undefined} songs={status === 'online' ? stageSongs : songs.items?.map((s) => ({ id: s.id, name: ownName(s.name) })) ?? null} shelf={songs} show={ctl === 'music'} settings={musicSettings} state={music} at={{ scene: scene ?? 'standby', intro: shownIntro }} playing={sounding ? sounding.bgm ?? null : undefined} trouble={status === 'online' && !roomPlays ? '系統更新中，音樂等一下就能用。' : musicTrouble}
         disabled={!mine || (status === 'online' ? !roomPlays : !offline)} put={putMusic} sfx={putSfx} />
       <WorkPanel show={tab === 'gear'} label="設備" testid="gear-panel">
+        <div ref={setGearSlot} />
         <div className="side stack">
           {!fatal && <OfflineCard data={data} pwa={pwa} mine={mine} online={status === 'online'} offline={offline} busy={offBusy} error={offError} notice={offNotice}
             onOffline={(source) => void goOffline(source)} onOnline={() => void goOnline()} />}
@@ -1148,7 +1150,7 @@ export function Console({ eventId }: { eventId: string }) {
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear' && !(phase === 'setup' && deskOpen)) || undefined}>
-      {!fatal && <PhaseBar watchOnly={control?.can?.live === false} onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
+      {!fatal && <PhaseBar gear={gearSlot} watchOnly={control?.can?.live === false} onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
         openStage={() => void openStage()} ownStages={stageWindows.count} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
         busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">
