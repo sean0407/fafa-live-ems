@@ -28,3 +28,6 @@ export function okToLeave(only?: string): boolean {
   if (names.length === 0) return true;
   return confirm(`${names.map((n) => `「${n}」`).join('')}還沒儲存，${only === undefined ? '離開後就不見了。確定要離開嗎？' : '改到一半的會不見。確定要放棄嗎？'}`);
 }
+
+/** 已經問過、確定要離開這一頁了：瀏覽器自己的那一次不再問 */
+export function leaveAnyway(): void { window.removeEventListener('beforeunload', onUnload); }

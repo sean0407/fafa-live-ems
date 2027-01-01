@@ -435,10 +435,10 @@ export function Console({ eventId }: { eventId: string }) {
       else { w.close(); setError((e as Error).message); }
     }
   }
-  /** 從彩排換到正式，要先做的：拿好正式那一場的舞台憑證。拿不到就丟錯誤，這時什麼都還沒開始；拿到了回傳「換過去」 */
-  async function prepareStage(): Promise<() => void> {
-    const to = control?.of, open = stageWins.current.filter((w) => !w.closed);
-    if (!to || !open.length) return () => {};
+  /** 換到另一場（設定、彩排、正式），要先做的：拿好那一場的舞台憑證。拿不到就丟錯誤，這時什麼都還沒換；拿到了回傳「換過去」 */
+  async function prepareStage(to: string): Promise<() => void> {
+    const open = stageWins.current.filter((w) => !w.closed);
+    if (!open.length) return () => {};
     const tokens = await Promise.all(open.map(() => fetchRoomToken(to, 'stage')));
     return () => open.forEach((w, i) => { if (!w.closed) w.location.href = `/live/stage/${to}#tk=${encodeURIComponent(tokens[i]!)}`; });
   }
@@ -1134,7 +1134,7 @@ export function Console({ eventId }: { eventId: string }) {
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear' && !(phase === 'setup' && deskOpen)) || undefined}>
-      {!fatal && <PhaseBar onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
+      {!fatal && <PhaseBar onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
         openStage={() => void openStage()} ownStages={() => stageWins.current.filter((w) => !w.closed).length} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
         busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">

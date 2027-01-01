@@ -2260,15 +2260,39 @@ orgScoped.post('/events/:id/copy', async (c) => {
 
 /**
  * 開始彩排（AC-LIV-03）：把這場活動複製成彩排用的分身（名單、獎項、題庫、主視覺），之後控台與舞台對分身操作。
- * 已經有分身就回傳同一個。allHere：名單上的人都算已報到。
+ * 已經有分身就回傳同一個，並把後來改的名單、獎項、題庫、流程帶過去（AC-ONE-07）；彩排的紀錄不動。allHere：名單上的人都算已報到。
  */
 orgScoped.post('/events/:id/rehearsal', async (c) => {
   const id = c.req.param('id');
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
   const [row] = await withTx(c.env, dbCtx(c), (q) =>
-    q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
-  return c.json({ rehearsal: row!.v.id, created: row!.v.created }, row!.v.created ? 201 : 200);
+    q<{ v: { id: string; created: boolean; changed?: boolean; stale?: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
+  const v = row!.v;
+  // 開著的彩排控台、舞台、報到站：名單、獎項、流程換過了，重讀一次
+  if (v.changed) { imagesChanged(c, v.id); checkinChanged(c, v.id); }
+  return c.json({ rehearsal: v.id, created: v.created, changed: !!v.changed, ...(v.stale ? { stale: true } : {}) }, v.created ? 201 : 200);
+});
+
+/**
+ * 重新彩排（AC-ONE-08）：清掉這一輪、用現在的設定開新的一輪，在同一筆交易裡，不會只做一半。正式活動不受影響。
+ * expect：畫面上看到的那一輪。別人剛重新開始過，就不清也不開，請操作的人重新確認。
+ */
+orgScoped.post('/events/:id/rehearsal/restart', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return err(NO_EVENT, 404);
+  const body = await jsonBody(c, 1024);
+  const expect = typeof body.expect === 'string' && UUID.test(body.expect) ? body.expect : null;
+  if (!expect) return err(RULE_ERRORS.rehearsal_changed![0], 409, 'rehearsal_changed');
+  const done = await withTx(c.env, dbCtx(c), async (q) => {
+    const [end] = await q<{ v: EndedRehearsal | null }>('select app.rehearsal_end($1, $2) as v', [id, expect]);
+    const [start] = await q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]);
+    // 有人剛結束又開了一輪：rehearsal_start 回的是那一輪，不是新的
+    if (!start!.v.created) throw new Error('fafa:rehearsal_changed');
+    return { id: start!.v.id, gone: end?.v ?? null };
+  });
+  const cleared = done.gone ? await wipeRehearsal(c, done.gone) : true;
+  return c.json({ rehearsal: done.id, cleared }, 201);
 });
 
 interface EndedRehearsal { id: string; code: string; shards: number | null; of: string }
