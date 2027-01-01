@@ -23,12 +23,14 @@ export function Retreat({ event, to, stop, done, close }: { event: string; to: '
     try { const v = await hostPost<Look>(`/events/${event}/retreat`, null, 'GET'); if (alive.current) setLook(v); }
     catch (e) { if (alive.current) setError((e as Error).message); }
   });
-  useEffect(() => { alive.current = true; if (!stop) void load.current(); return () => { alive.current = false; }; }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // 中間斷線、別台接手又恢復：數字重讀，名稱重新打
+  useEffect(() => { if (stop) { setTyped(''); setLook(null); } else void load.current(); }, [!stop]);
   const box = useRef<HTMLDialogElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const red = !!look?.counts.any;
   const big = red && !!look?.may;
-  useEffect(() => { if (big && !box.current?.open) box.current?.showModal(); keep.current?.focus(); }, [look, big]);
+  useEffect(() => { if (big && !box.current?.open) box.current?.showModal(); keep.current?.focus(); }, [look, big, !stop]);
 
   const go = async () => {
     setSending(true); setError('');

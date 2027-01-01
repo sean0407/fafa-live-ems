@@ -192,6 +192,18 @@ describe('7 天內復原（AC-ONE-12）', () => {
     expect((await back(e.id)).status).toBe(200);
     expect((await ev(e.id)).round).toBe(2);
   });
+  it('當場頒獎才建的獎項跟著得獎一起清掉、一起放回；事先準備的與加碼的獎留著', async () => {
+    const e = await busy();
+    const add = async (name: string, kind: string) => (await admin<{ id: string }>("insert into prizes (org_id, event_id, name, quantity, per_draw, animation, kind, position, rules) select $1, $2, $3, 1, 1, 'slot', $4, 9, p.rules from prizes p where p.event_id = $2 and p.kind = 'normal' limit 1 returning id", [orgId, e.id, name, kind]))[0]!.id;
+    for (const [n, k] of [['董事長獎', 'assigned'], ['問答第一名', 'contest'], ['加碼', 'bonus']] as const) await add(n, k);
+    const names = async () => (await admin<{ name: string }>('select name from prizes where event_id = $1 order by name', [e.id])).map((r) => r.name).sort();
+    const was = await admin('select to_jsonb(p)::text as v from prizes p where event_id = $1 order by 1', [e.id]);
+    expect((await back(e.id)).status).toBe(200);
+    expect(await names()).toEqual(['加碼', '頭獎'].sort());
+    const [r] = (await cleared(e.id)).rounds;
+    expect((await api('POST', `/api/events/${e.id}/cleared/${r!.id}/restore`)).status).toBe(200);
+    expect(await admin('select to_jsonb(p)::text as v from prizes p where event_id = $1 order by 1', [e.id])).toEqual(was);
+  });
   it('退回之後有新的正式紀錄：不能復原，可以看、可以匯出', async () => {
     const e = await busy();
     await back(e.id);
@@ -205,8 +217,9 @@ describe('7 天內復原（AC-ONE-12）', () => {
     expect(v.winners.map((w) => w.state)).toEqual(['claimed', 'won', 'void']);
     expect(v.winners[0]!.prize).toBe('頭獎');
     const csv = await api('GET', `/api/events/${e.id}/cleared/${r!.id}/export`);
-    expect(csv.text.trim().split('\n')).toHaveLength(1 + 7 + 3);
-    expect(csv.text).toContain('已領取');
+    expect(csv.text.trim().split('\n')).toHaveLength(1 + 7 + 3 + 1);
+    expect(csv.text).toMatch(/已領取,[^,]+,\d{4}/);
+    expect(csv.text).toMatch(/問答,同仁\d,R\d,問答,10 分/);
   });
   it('名單或獎項少了東西：不能復原，而且什麼都沒放進去；刪掉的人從備份消失', async () => {
     const e = await busy();
@@ -294,5 +307,9 @@ describe('彩排的進度（提案 2）', () => {
     await admin("select app.checkin_record($1, $2, gen_random_uuid(), 'search', null, false)", [e.id, e.ids[0]]);
     await tidyRounds(env());
     expect(await admin('select id from events where id = $1', [clone])).toHaveLength(0);
+    // 正式進行中才另外開的彩排：不會一分鐘後被清掉
+    const late = (await api('POST', `/api/events/${e.id}/rehearsal`, { allHere: true })).json.rehearsal as string;
+    await tidyRounds(env());
+    expect(await admin('select id from events where id = $1', [late])).toHaveLength(1);
   });
 });

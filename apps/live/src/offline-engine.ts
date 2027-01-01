@@ -117,8 +117,8 @@ export function createEngine(o: { eventId: string; device: string; local: () => 
   const samples = new Map<string, string[]>();
 
   type Read = EngineSnapshot & { local: LocalEvent; raw: unknown[] };
-  /** 伺服器已經入帳的（資料包裡已經有了）不再算一次：只重算這台第 synced 筆之後的 */
-  const fresh = (local: LocalEvent, records: ControlRecord[]) => { const k = local.pack.synced ?? 0; return k > 0 ? records.filter((r) => r.seq > k) : records; };
+  /** 伺服器已經入帳的（資料包裡已經有了）不再算一次：只重算這台第 synced 筆之後的。活動退回過：主控世代比 floor 小的是之前那一輪的，也不算 */
+  const fresh = (local: LocalEvent, records: ControlRecord[]) => { const k = local.pack.synced ?? 0, floor = local.pack.floor ?? 0; return records.filter((r) => r.seq > k && r.epoch >= floor); };
   async function read(): Promise<Read> {
     const local = o.local();
     if (!local || !Array.isArray(local.pack.draws)) throw fail('no_pack');

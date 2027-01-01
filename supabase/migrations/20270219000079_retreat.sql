@@ -11,10 +11,11 @@
 --   drop trigger checkin_events_round on public.checkin_events; drop function app.guard_round();
 --   drop trigger attendees_cleared_gone on public.attendees; drop trigger event_cleared_purged on public.events; drop trigger event_cleared_winners on public.events;
 --   drop function app.event_retreat(uuid, jsonb, text), app.event_restore(uuid), app.cleared_list(uuid), app.cleared_view(uuid), app.rounds_tidy_now(), app.round_counts(uuid),
---     app.round_tables(), app.round_any(uuid), app.round_open(uuid), app.round_look(uuid), app.cleared_forget(), app.drop_purged_rounds(), app.late_list(uuid), app.cleared_owner(), app.cleared_of(uuid, uuid), app.event_round(uuid);
+--     app.round_tables(), app.round_where(text), app.round_any(uuid), app.round_open(uuid), app.round_look(uuid), app.cleared_forget(), app.drop_purged_rounds(), app.late_list(uuid), app.cleared_owner(), app.cleared_of(uuid, uuid), app.event_round(uuid);
 --   app.forbid_change 換回 20261215000010、app.control_ingest 換回 20270114000043、app.station_sync 與 app.station_here 換回 20261218000016、
 --   app.station_pack 換回 20270207000067、app.sync_key 換回 20261218000016、app.control_pack_extra 換回 20261220000018、app.audit_write 換回 20270117000046；
 --   drop table public.cleared_photos, public.cleared_records, public.cleared_rounds; alter table public.offline_records drop column about;
+--   update public.data_registry set has_personal_data = false where table_name = 'offline_records';
 --   delete from public.data_registry where table_name in ('cleared_rounds', 'cleared_records', 'cleared_photos');
 --   alter table public.events drop column round, drop column round_last, drop column epoch_floor, drop column round_at, drop column round_shards;
 
@@ -70,6 +71,8 @@ insert into public.data_registry (table_name, has_personal_data, retention, purg
   ('cleared_rounds', false, '活動刪除時一起刪（退回並清除的次數與筆數，沒有姓名）', 'with_event'),
   ('cleared_records', true, '退回後 7 天；活動資料刪除時一起刪', 'event'),
   ('cleared_photos', true, '退回後 7 天；活動資料刪除時一起刪', 'event');
+-- 沒入帳的現場新增會留下名字（about）
+update public.data_registry set has_personal_data = true where table_name = 'offline_records';
 
 create or replace function app.forbid_change() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
@@ -91,13 +94,18 @@ begin
   raise exception 'fafa:append_only';
 end $$;
 
-/* 一輪裡會產生的紀錄，照放回去的先後。名單、獎項、題庫、設定不在這裡：退回不動它們 */
+/* 一輪裡會產生的紀錄，照放回去的先後。名單、獎項、題庫、設定不在這裡：退回不動它們。
+   指定頒獎、問答與遊戲頒獎是頒的當下才建的獎項，跟著得獎一起走（app.round_where）；現場加碼是事先準備的獎，留著 */
 create function app.round_tables() returns text[]
 language sql immutable set search_path = pg_catalog, pg_temp as $$
-  select array['checkin_events', 'checkin_replays', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims',
+  select array['prizes', 'checkin_events', 'checkin_replays', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims',
                'quiz_games', 'quiz_answers', 'party_games', 'wall_photos', 'reconcile_items']
 $$;
-revoke all on function app.round_tables() from public, anon, authenticated;
+create function app.round_where(p_table text) returns text
+language sql immutable set search_path = pg_catalog, pg_temp as $$
+  select case when p_table = 'prizes' then ' and kind in (''assigned'', ''contest'')' else '' end
+$$;
+revoke all on function app.round_tables(), app.round_where(text) from public, anon, authenticated;
 
 /* 報到和退回同一瞬間發生：報到等退回做完才寫得進來，這時活動已經回到準備中，不能留下這一筆 */
 create function app.guard_round() returns trigger
@@ -192,11 +200,11 @@ begin
     foreach t in array app.round_tables() loop
       execute format('insert into public.cleared_records (round_id, event_id, tbl, part, rows)
         select $1, $2, %L, q.part, jsonb_agg(q.r order by q.n) from (
-          select (row_number() over () - 1) / 500 as part, row_number() over () as n, to_jsonb(x) - ''bytes'' as r from public.%I x where x.event_id = $2) q group by q.part', t, t)
+          select (row_number() over () - 1) / 500 as part, row_number() over () as n, to_jsonb(x) - ''bytes'' as r from public.%I x where x.event_id = $2%s) q group by q.part', t, t, app.round_where(t))
         using v_id, p_event;
     end loop;
     for t in select x from unnest(app.round_tables()) with ordinality u(x, n) order by n desc loop
-      execute format('delete from public.%I where event_id = $1', t) using p_event;
+      execute format('delete from public.%I where event_id = $1%s', t, app.round_where(t)) using p_event;
     end loop;
     update public.cleared_rounds set busy = false where id = v_id;
   end if;
@@ -338,21 +346,26 @@ begin
   select * into c from public.cleared_rounds x where x.id = p_round and x.org_id = v_org and x.restored_at is null and x.keep_until > now();
   if c.id is null then raise exception 'fafa:cleared_gone'; end if;
   return (
-    with rows as materialized (select r.tbl, x as v from public.cleared_records r, lateral jsonb_array_elements(r.rows) x where r.round_id = p_round and r.tbl in ('checkin_events', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims')),
+    with rows as materialized (select r.tbl, x as v from public.cleared_records r, lateral jsonb_array_elements(r.rows) x where r.round_id = p_round and r.tbl in ('checkin_events', 'draws', 'draw_actions', 'winners', 'winner_actions', 'prize_claims', 'quiz_games', 'quiz_answers')),
     ci as (select distinct on (v->>'attendee_id') v->>'attendee_id' as who, v->>'kind' as kind, (v->>'occurred_at')::timestamptz as at from rows where tbl = 'checkin_events'
            order by v->>'attendee_id', (v->>'occurred_at')::timestamptz desc, (v->>'seq')::bigint desc),
-    cl as (select distinct on (v->>'winner_id') v->>'winner_id' as w, v->>'kind' as kind from rows where tbl = 'prize_claims' order by v->>'winner_id', (v->>'seq')::bigint desc)
+    cl as (select distinct on (v->>'winner_id') v->>'winner_id' as w, v->>'kind' as kind, v->>'occurred_at' as at, v->>'station_label' as station from rows where tbl = 'prize_claims' order by v->>'winner_id', (v->>'seq')::bigint desc)
     select jsonb_build_object(
       'event', c.event_id,
       'checkins', (select coalesce(jsonb_agg(jsonb_build_object('name', a.name, 'employeeNo', a.employee_no, 'at', ci.at) order by ci.at), '[]'::jsonb)
                    from ci join public.attendees a on a.id::text = ci.who where ci.kind = 'checkin'),
       'winners', (select coalesce(jsonb_agg(jsonb_build_object('name', w.v->>'name', 'employeeNo', w.v->>'employee_no', 'prize', d.v->'rules'->'prize'->>'name',
-                      'at', d.v->>'started_at', 'state', case when vo.v is not null then 'void' when cl.kind = 'claim' then 'claimed' else 'won' end) order by (d.v->>'seq')::bigint, (w.v->>'position')::integer), '[]'::jsonb)
+                      'at', d.v->>'started_at', 'state', case when vo.v is not null then 'void' when cl.kind = 'claim' then 'claimed' else 'won' end,
+                      'claimedAt', case when cl.kind = 'claim' then cl.at end, 'station', case when cl.kind = 'claim' then cl.station end) order by (d.v->>'seq')::bigint, (w.v->>'position')::integer), '[]'::jsonb)
                   from rows w join rows d on d.tbl = 'draws' and d.v->>'id' = w.v->>'draw_id'
                   join rows ac on ac.tbl = 'draw_actions' and ac.v->>'draw_id' = d.v->>'id' and ac.v->>'action' = 'reveal'
                   left join rows vo on vo.tbl = 'winner_actions' and vo.v->>'winner_id' = w.v->>'id' and vo.v->>'action' = 'void'
                   left join cl on cl.w = w.v->>'id'
-                  where w.tbl = 'winners')));
+                  where w.tbl = 'winners'),
+      'quiz', (select coalesce(jsonb_agg(jsonb_build_object('game', z.game, 'name', z.name, 'employeeNo', z.employee_no, 'points', z.points) order by z.started, z.points desc, z.name), '[]'::jsonb) from (
+                 select g.v->>'quiz_name' as game, g.v->>'started_at' as started, a.name, a.employee_no, sum((q.v->>'points')::integer) as points
+                 from rows q join rows g on g.tbl = 'quiz_games' and g.v->>'id' = q.v->>'game_id' join public.attendees a on a.id::text = q.v->>'attendee_id'
+                 where q.tbl = 'quiz_answers' group by g.v->>'id', 1, 2, a.id, a.name, a.employee_no) z)));
 end $$;
 revoke all on function app.event_retreat(uuid, jsonb, text), app.event_restore(uuid), app.cleared_list(uuid), app.cleared_view(uuid) from public, anon, authenticated;
 grant execute on function app.event_retreat(uuid, jsonb, text), app.event_restore(uuid), app.cleared_list(uuid), app.cleared_view(uuid) to fafa_app;
@@ -402,7 +415,9 @@ begin
   get diagnostics n = row_count;
   if n > 0 then insert into public.deletion_log (kind, counts) values ('short', jsonb_build_object('cleared_records', n)); end if;
   for r in select c.id, c.rehearsal_of from public.events c join public.events e on e.id = c.rehearsal_of
-    where e.status in ('checkin_open', 'live', 'ended') and app.round_any(e.id) order by c.id limit 50
+    where e.status in ('checkin_open', 'live', 'ended') and app.round_any(e.id)
+      -- 正式開始之後才另外開的彩排不動
+      and c.created_at < coalesce(e.checkin_opened_at, now()) order by c.id limit 50
   loop
     -- 和開始、結束彩排同一個順序：先鎖正式的再鎖分身。正被別的動作鎖著就下一分鐘再來
     perform 1 from public.events e where e.id = r.rehearsal_of for update skip locked;
@@ -817,7 +832,7 @@ begin
   insert into public.control_holders (event_id, org_id, device, epoch)
     select p_event, e.org_id, v_tag, v_epoch from public.events e where e.id = p_event
     on conflict do nothing;
-  return jsonb_build_object('round', (select e.round from public.events e where e.id = p_event), 'syncKey', app.live_sync_key(p_event, p_user, p_device), 'controlKey', app.control_key(p_event),
+  return jsonb_build_object('round', (select e.round from public.events e where e.id = p_event), 'floor', (select e.epoch_floor from public.events e where e.id = p_event), 'syncKey', app.live_sync_key(p_event, p_user, p_device), 'controlKey', app.control_key(p_event),
     'synced', (app.control_sync_state(p_event, p_user, v_tag)->>'seq')::integer);
 end $$;
 

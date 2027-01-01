@@ -236,6 +236,18 @@ describe('離線抽獎引擎', () => {
     expect(await e.call<Reply>('draw/select', { prize: null })).toMatchObject({ view: null, stage: true });
   });
 
+  it('活動退回過：這台還沒傳上去的舊一輪抽獎，不算進新一輪的資料包（AC-ONE-13）', async () => {
+    const local = makeLocal();
+    const e = engineFor(local);
+    const started = await startRound(e);
+    await e.call('draw/reveal', { draw: (started.view as { id: string }).id, epoch: 4 });
+    expect((await e.snapshot()).state.draws).toHaveLength(1);
+    const next = { ...local, pack: { ...local.pack, floor: 5, event: { ...local.pack.event, epoch: 6 } } } as LocalEvent;
+    const snap = await engineFor(next, { epoch: 6 }).snapshot();
+    expect(snap.state.draws).toHaveLength(0);
+    expect(snap.records.length).toBeGreaterThan(0);
+  });
+
   it('主控世代對不上、離線資料是舊版：不寫紀錄', async () => {
     const local = makeLocal();
     const e = engineFor(local);

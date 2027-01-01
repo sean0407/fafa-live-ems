@@ -109,6 +109,7 @@ const LEFT: Record<string, string> = {
   party_games: 'select count(*)::int as n from party_games where event_id = $1',
   stations: 'select count(*)::int as n from stations where event_id = $1',
   import_batches: 'select count(*)::int as n from import_batches where event_id = $1',
+  offline_records: 'select count(*)::int as n from offline_records where event_id = $1',
   control_records: "select count(*)::int as n from control_records where event_id = $1 and data <> '{}'::jsonb",
   reconcile_items: "select count(*)::int as n from reconcile_items where event_id = $1 and detail <> '{}'::jsonb",
   intros: 'select count(*)::int as n from intros where event_id = $1',
