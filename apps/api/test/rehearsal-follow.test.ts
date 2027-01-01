@@ -64,6 +64,13 @@ const people = (id: string) => admin<{ id: string; name: string; no: string | nu
   exists (select 1 from checkin_events c where c.attendee_id = a.id) as here from attendees a where a.event_id = $1 order by a.short_id`, [id]);
 const prizesOf = (id: string) => admin<{ id: string; name: string; quantity: number }>('select id, name, quantity from prizes where event_id = $1 order by position, created_at', [id]);
 
+/** 從正式名單刪掉一個人（後台會帶著當時看到的姓名與編號） */
+const drop = async (event: string, id: string) => {
+  const [p] = await admin<{ name: string; employeeNo: string | null }>('select name, employee_no as "employeeNo" from attendees where id = $1', [id]);
+  const res = await api('DELETE', `/api/events/${event}/attendees/${id}`, p);
+  expect(res.status, res.text).toBe(200);
+};
+
 describe('設定與彩排來回切換（AC-ONE-07）', () => {
   it('來回 5 次：彩排抽過的、報到過的都在；名單、獎項、題目、流程跟上；沒改就什麼都不動；正式活動不受影響', async () => {
     const ev = await make();
@@ -114,7 +121,7 @@ describe('設定與彩排來回切換（AC-ONE-07）', () => {
     const winners = [(await a.who()).source, (await b.who()).source, (await c.who()).source];
     const loser = (await people(ev.id)).find((p) => !winners.includes(p.id))!;
     const was = await records(clone);
-    for (const id of [winners[0]!, loser.id]) expect((await api('DELETE', `/api/events/${ev.id}/attendees/${id}`)).status).toBe(200);
+    for (const id of [winners[0]!, loser.id]) await drop(ev.id, id);
     const [top] = await admin<{ version: number }>('select version from prizes where id = $1', [ev.prizes[0]]);
     expect((await api('PUT', `/api/events/${ev.id}/prizes/${ev.prizes[0]}`, { ...prize('特獎', 1), version: top!.version })).status).toBe(200);
     for (const id of ev.prizes.slice(1)) expect((await api('DELETE', `/api/events/${ev.id}/prizes/${id}`)).status).toBe(200);
@@ -216,7 +223,7 @@ describe('設定與彩排來回切換（AC-ONE-07）', () => {
     expect(await enter(ev.id)).toMatchObject({ changed: true });
     // 刪掉中獎的人、補一個新的：正式剛好滿，分身多了留著的那一位
     await admin('update events set attendee_limit = 7 where id = $1', [ev.id]);
-    await api('DELETE', `/api/events/${ev.id}/attendees/${(await spin.who()).source}`);
+    await drop(ev.id, (await spin.who()).source);
     expect((await api('POST', `/api/events/${ev.id}/attendees`, { name: '補上的' })).status).toBe(201);
     expect(await enter(ev.id)).toMatchObject({ changed: true });
     expect((await people(clone)).map((p) => p.name)).toContain('補上的');

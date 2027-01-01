@@ -177,11 +177,14 @@ test('後台新增、排序 → 控台「下一位」，舞台 1 秒內換好 �
   for (const i of [undefined, 'nope', `${ids[0]}x`]) expect((await talk(page, path, await tokenOf('console', mine), [{ t: 'scene', s: 'intro', i }])).at(-1), String(i)).toBe('error:bad_message');
   await expect(panel(stage)).toContainText('林美華');
 
-  // 後台改字：正在放的那一頁跟著換
+  // 後台改字：正在放的那一頁先不動，控台按「更新大螢幕」才換（AC-ONE-09）
   await openAdmin(page, 'intro');
   await page.getByRole('button', { name: '修改 林美華' }).click();
   await page.getByTestId('intro-form').getByLabel('職稱（選填）').fill('執行長');
   await page.getByTestId('intro-form').getByRole('button', { name: '儲存' }).click();
+  await expect(consolePage.getByTestId('air-update')).toBeVisible();
+  await expect(panel(stage)).not.toContainText('執行長');
+  await consolePage.getByTestId('air-update').click();
   await expect(panel(stage)).toContainText('執行長');
   // 刪掉正在放的那一頁：舞台、控台、手機都回待機
   await page.getByRole('button', { name: '刪除 林美華' }).click();
