@@ -82,6 +82,20 @@ test('按下去時剛好有人報到：不清，換成新的數字，名稱重�
   expect(fake.room.runs).toEqual([]);
 });
 
+test('紅色畫面開著時閃斷又連回來：警告照樣在，名稱重新打，按得到不要', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fake = await open(page, { counts: COUNTS });
+  await page.getByTestId('phase-back-setup').click();
+  await page.getByTestId('retreat-name').fill('打到一半');
+  fake.drop();
+  await expect(page.getByTestId('retreat-stop')).toContainText('沒有連線');
+  fake.back();
+  await expect(page.getByTestId('retreat-red')).toBeVisible();
+  await expect(page.getByTestId('retreat-name')).toHaveValue('');
+  await page.getByTestId('retreat-no').click();
+  await expect(page.getByTestId('retreat-red')).toHaveCount(0);
+});
+
 test('退回到彩排：清掉之後直接進彩排', async ({ page }) => {
   const fake = await open(page, { counts: COUNTS, eventName: '尾牙' });
   await page.getByTestId('phase-back-rehearsal').click();

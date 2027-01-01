@@ -4,7 +4,7 @@ import { hostFile, hostPost } from './token';
 
 interface Round { id: string; at: string; by: string | null; until: string; counts: RoundCounts; /** 不能復原的原因；null 是可以 */ why: 'closed' | 'taken' | 'changed' | null }
 interface Late { at: string; from: 'station' | 'console'; kind: string; who: string | null; prize: string | null }
-interface View { checkins: { name: string; employeeNo: string | null; at: string }[]; winners: { name: string | null; employeeNo: string | null; prize: string; at: string; state: 'won' | 'claimed' | 'void' }[] }
+interface View { checkins: { name: string; employeeNo: string | null; at: string }[]; winners: { name: string | null; employeeNo: string | null; prize: string; at: string; state: 'won' | 'claimed' | 'void' }[]; quiz?: { game: string; name: string; employeeNo: string | null; points: number }[] }
 
 const WHY = { closed: '活動已經結束，只能查看和匯出。', taken: '退回之後已經有新的正式紀錄，只能查看和匯出。', changed: '退回之後名單或獎項少了東西，放不回去，只能查看和匯出。' };
 const STATE = { won: '未領取', claimed: '已領取', void: '作廢' };
@@ -54,6 +54,7 @@ export function Cleared({ event, online, blocked, restored }: { event: string; o
             {view?.id === r.id && (
               <div className="cleared-list" tabIndex={0} role="region" aria-label="清掉的紀錄內容" data-testid="cleared-list">
                 {view.v.winners.length > 0 && <><h3>得獎</h3><ul>{view.v.winners.map((w, i) => <li key={i}><span>{w.name ?? '（已刪除）'}{w.employeeNo && ` ${w.employeeNo}`}</span><span>{w.prize}，{STATE[w.state]}</span></li>)}</ul></>}
+                {!!view.v.quiz?.length && <><h3>問答</h3><ul>{view.v.quiz.map((p, i) => <li key={i}><span>{p.name}{p.employeeNo && ` ${p.employeeNo}`}</span><span>{p.game}，{p.points} 分</span></li>)}</ul></>}
                 {view.v.checkins.length > 0 && <><h3>報到</h3><ul>{view.v.checkins.map((p, i) => <li key={i}><span>{p.name}{p.employeeNo && ` ${p.employeeNo}`}</span><span>{when(p.at)}</span></li>)}</ul></>}
               </div>
             )}

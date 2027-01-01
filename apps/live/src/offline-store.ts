@@ -32,6 +32,8 @@ export interface OfflinePack {
   lastSeq?: number;
   /** 這台控台的離線紀錄，伺服器在下載這份資料時已經入帳到第幾筆（那些已經算在上面的資料裡） */
   synced?: number;
+  /** 這一輪從哪一個主控世代開始；舊版存的資料包沒有 */
+  floor?: number;
   /** 還沒揭曉的那一輪（得獎者不在裡面：揭曉前只有伺服器知道） */
   pendingDraw?: BasePending | null;
   quizzes: { id: string; name: string; version: number; questions: { id: string; image: string | null }[] }[];

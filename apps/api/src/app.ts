@@ -3145,7 +3145,7 @@ orgScoped.get('/events/:id/cleared/:round', async (c) => {
 orgScoped.get('/events/:id/cleared/:round/export', async (c) => {
   const [id, round] = [c.req.param('id'), c.req.param('round')];
   if (!UUID.test(id) || !UUID.test(round)) return err(NO_EVENT, 404);
-  type View = { event: string; checkins: { name: string; employeeNo: string | null; at: string }[]; winners: { name: string | null; employeeNo: string | null; prize: string; at: string; state: 'won' | 'claimed' | 'void' }[] };
+  type View = { event: string; checkins: { name: string; employeeNo: string | null; at: string }[]; winners: { name: string | null; employeeNo: string | null; prize: string; at: string; state: 'won' | 'claimed' | 'void'; claimedAt: string | null; station: string | null }[]; quiz: { game: string; name: string; employeeNo: string | null; points: number }[] };
   const [row] = await withTx(c.env, dbCtx(c), async (q) => {
     await q('select app.cleared_of($1, $2)', [id, round]);
     const list = await q<{ v: View }>('select app.cleared_view($1) as v', [round]);
@@ -3153,9 +3153,10 @@ orgScoped.get('/events/:id/cleared/:round/export', async (c) => {
     return list;
   });
   const state = { won: '未領取', claimed: '已領取', void: '作廢' };
-  return csvFile(toCsv(['類別', '姓名', '員工編號', '獎項', '狀態', '時間（台北）'], [
-    ...row!.v.checkins.map((p) => ['報到', p.name, p.employeeNo ?? '', '', '', taipeiDateTime(new Date(p.at))]),
-    ...row!.v.winners.map((w) => ['中獎', w.name ?? '', w.employeeNo ?? '', w.prize, state[w.state], taipeiDateTime(new Date(w.at))]),
+  return csvFile(toCsv(['類別', '姓名', '員工編號', '獎項或場次', '狀態', '時間（台北）', '領取時間（台北）', '領取站別'], [
+    ...row!.v.checkins.map((p) => ['報到', p.name, p.employeeNo ?? '', '', '', taipeiDateTime(new Date(p.at)), '', '']),
+    ...row!.v.winners.map((w) => ['中獎', w.name ?? '', w.employeeNo ?? '', w.prize, state[w.state], taipeiDateTime(new Date(w.at)), w.claimedAt ? taipeiDateTime(new Date(w.claimedAt)) : '', w.station ?? '']),
+    ...row!.v.quiz.map((p) => ['問答', p.name, p.employeeNo ?? '', p.game, `${p.points} 分`, '', '', '']),
   ]), 'cleared-records.csv');
 });
 /** 整份放回去：報到、中獎、領獎、問答、遊戲、照片都和清掉之前一樣（AC-ONE-12）。 */

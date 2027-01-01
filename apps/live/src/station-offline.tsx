@@ -497,7 +497,7 @@ export function useStationOffline(code: string, call: Call): StationOffline {
 const PROBLEM_LABELS: Record<string, string> = {
   not_found: '名單上已經沒有這個人', conflict: '編號重複，沒有寫入', roster_limit: '名額滿了，沒有新增', bad_row: '姓名或桌次不合規定，沒有新增',
   rejected: '伺服器看不懂這一筆，沒有寫入',
-  late: '主辦退回準備中之前記的，不算進這一輪',
+  late: '主辦退回過活動，這筆沒有算進去，請重新報到',
 };
 
 /**
