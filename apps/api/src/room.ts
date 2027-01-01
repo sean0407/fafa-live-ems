@@ -914,6 +914,13 @@ export class EventRoom extends DurableObject<Env> {
     return { seq: state.seq, scene: state.scene, quiz: quizWindow(state.quiz) ?? partyWindow(state.party), view: state.quiz ? quizView(state.quiz, state.eventId, 'attendee') : null, ...(state.party ? { party: partyView(state.party, 'attendee'), /* 結束的那一場不能影響之後的問答：可作答人數會只算到贏家 */ alive: partyLive(state.party) ? state.party.alive : null } : {}), ...(state.offline ? { offline: true } : {}), ...(state.open ? { open: true as const } : {}), ...(state.photo !== undefined ? { photo: state.photo } : {}) };
   }
 
+  /** 結束了、又重新打開：控台重讀一次，最上面的階段和中間的畫面跟著換。 */
+  async phaseChanged(eventId: string): Promise<void> {
+    const state = await this.ensureState(eventId).catch(() => null);
+    if (!state || state.eventId !== eventId) return;
+    this.broadcastLocal({ t: 'control', epoch: state.control?.epoch ?? 0 }, ['console']);
+  }
+
   /**
    * 開放報到了（API 或每分鐘的排程在資料庫寫好之後呼叫）：告訴等在頁面上的手機。
    * 記在房間裡：剛好在這時候才連上（或重連）的手機，連上時也拿得到，所以還沒有人連過的房間也要先記下來。

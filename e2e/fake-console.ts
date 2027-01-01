@@ -39,7 +39,7 @@ const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
   /** 已經有的正式紀錄；沒寫是一筆都沒有 */ counts?: object; /** 沒有「退回並清除」的權限 */ noUndo?: boolean; /** 第一次按退回時數字剛好變了 */ countsMoved?: object; /** 清掉的紀錄（擁有者才有） */ cleared?: { rounds: object[]; late: object[] };
-  /** 活動的狀態；沒寫是已經開始 */ status?: 'draft' | 'checkin' | 'ended'; /** 正式開始前的檢查：改這幾個數字 */ ready?: object; /** 按正式開始時伺服器怎麼回；沒寫是成功 */ startError?: { status: number; code: string; error: string };
+  /** 活動的狀態；沒寫是已經開始 */ status?: 'draft' | 'checkin' | 'ended' | 'readonly'; /** 按結束時伺服器怎麼拒絕 */ endError?: { error: string; code: string }; /** 還有幾筆要對帳 */ reconcile?: number; /** 正式開始前的檢查：改這幾個數字 */ ready?: object; /** 按正式開始時伺服器怎麼回；沒寫是成功 */ startError?: { status: number; code: string; error: string };
   /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 剛結束的那一場有幾位贏家 */ won?: number; /** 第一次頒獎時名單剛好變了 */ wonChanged?: boolean; /** 前幾次讀的時候還沒存好 */ wonSlow?: number; /** 第一次頒獎：頒了，但回應沒收到 */ wonLost?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
   /** 這是彩排的分身：原本活動的 id */
   /** 後台排好的節目流程；null 是還沒排過（照常見順序走）。沒寫是空的流程：只測單一環節，預覽不會自己換成別的環節 */ flow?: { id: string; k: string; ref?: string }[] | null; rehearsal?: string; /** 離線資料包裡的題庫 */ quizzes?: unknown[]; /** 還是舊版的房間：不認得音樂的訊息 */ oldRoom?: boolean; /** 背景音樂的設定 */ music?: unknown; /** 主視覺帶立體場景（和真的伺服器給的一樣） */ solid?: boolean; /** 房間要舞台回報現在在放什麼 */ report?: boolean; /** 還沒有人開場（舞台收到的） */ idle?: boolean; /** 連上時已經連著的舞台回報過的畫面 */ stages?: unknown[]; /** 每個獎項開始後幾秒自動揭曉 */ autoReveal?: number; theme?: string; prizes?: string[]; perDraw?: number; quantity?: number; eventName?: string; people?: number; person?: (i: number) => { n: string; d: string }; holder?: 'me' | 'other' | 'none'; images?: number; /** 幾頁出場 */ intros?: number; /** 出場頁的文字用最長的 */ long?: boolean; /** 揭曉成功，但舞台沒收到（房間沒有通知） */ /** 獎項設了幾秒後自動揭曉 */ autoReveal?: number; stageLost?: boolean }
@@ -321,6 +321,17 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     // 設定、彩排之間換（O04）：編號固定，看得出換到哪一場
     if (path.endsWith('/rehearsal')) { room.runs.push(`enter:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_TWIN, created: false, changed: true, ...(room.oldRun ? { stale: true } : {}), ...(room.skipped ? { skipped: true } : {}) }); }
     if (path.endsWith('/rehearsal/restart')) { room.runs.push(`again:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_NEXT, cleared: true }, 201); }
+    if (path.endsWith('/end') || path.endsWith('/reopen')) {
+      room.runs.push(path.split('/').pop()!);
+      if (o.endError) return json(o.endError, 409);
+      status = path.endsWith('/end') ? 'ended' : 'checkin';
+      return json({ ok: true, status });
+    }
+    if (path.endsWith('/winners')) return json({ rows: Array.from({ length: 120 }, (_, i) => ({ id: `w${i}`, prize: i % 9 ? '三獎 氣炸鍋' : '特別獎：北海道五天四夜來回機票雙人住宿券（含早晚餐與機場接送）', round: 1, method: 'draw', name: person(i).n, employeeNo: `E${1000 + i}`, department: person(i).d, state: i % 4 ? 'claimed' : 'won', status: i % 4 ? '已領取' : '未領取', claimedAt: i % 4 ? '2027-01-22T12:30:00Z' : null, station: i % 4 ? '領獎台' : null })) });
+    if (path.endsWith('/summary')) return json({ name, date: '2027-01-22', status, rehearsal: false, purgedAt: null, reconcile: o.reconcile ?? 0,
+      checkin: { total: people, checkedIn: Math.round(people * 0.8), walkIns: 3, departments: Array.from({ length: 14 }, (_, i) => ({ name: i ? `第${i}事業群業務推廣處` : '', total: 60, checkedIn: 41 })), peak: { at: '2027-01-22T10:15:00Z', n: 84 } },
+      prizes: { prizes: 12, awarded: 120, assigned: 4, contest: 6, claimed: 90, tracked: true }, draws: [], quiz: { players: 188, games: [{ name: '公司小學堂', mode: 'solo', questions: 10, running: false, players: 188, teams: null, answers: 1700, correct: 1220 }] } });
+    if (path.endsWith('/reconcile')) return json({ items: Array.from({ length: o.reconcile ?? 0 }, (_, i) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: '2027-01-22T10:00:00Z', detail: {}, sight: 's', affected: 1, claimed: 0, names: [person(i).n], name: person(i).n })) });
     if (path.endsWith('/retreat')) {
       const none = { checkins: 0, winners: 0, claims: 0, games: 0, photos: 0, any: false };
       if (route.request().method() === 'GET') return json({ name, status: 'checkin_open', counts: o.counts ?? none, may: !o.noUndo });

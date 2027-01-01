@@ -5,6 +5,7 @@ import { adminHash, type AdminTab } from '@fafa/core/admin-place';
 import { leaveAnyway, okToLeave, unsavedNow } from '../../web/src/unsaved';
 import { SAVED } from './Setup';
 import { Cleared } from './Cleared';
+import { EndAsk } from './End';
 import { clearLocal } from './offline-store';
 import { Retreat } from './Retreat';
 import { fetchRoomToken, hostPost, livePost } from './token';
@@ -48,7 +49,8 @@ export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, t
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
  * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
  */
-export function PhaseBar({ gear, watchOnly, phase, here, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+export function PhaseBar({ readOnly, onChanged, gear, watchOnly, phase, here, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+  /** 過了使用期限：不能重新打開 */ readOnly: boolean; /** 按了結束或重新打開 */ onChanged: () => Promise<void>;
   /** 「設備」那一塊：正式進行中，清掉的紀錄放在這裡，不佔控場的高度 */ gear: HTMLElement | null;
   /** 這個人不能控制現場：階段只能看 */ watchOnly: boolean;
   /** 有給就是可以在這一頁處理：不用另外開後台 */ editHere?: ((key: EditKey) => void) | undefined;
@@ -144,7 +146,10 @@ export function PhaseBar({ gear, watchOnly, phase, here, real, online, offline, 
   const [stuck, setStuck] = useState(takeNote);
   /** 正式進行中要退回去哪裡（AC-ONE-10） */
   const [back, setBack] = useState<'setup' | 'rehearsal' | null>(null);
-  useEffect(() => { if (phase !== 'live') setBack(null); }, [phase]);
+  /** 正在確認結束或重新打開（AC-ONE-15） */
+  const [closing, setClosing] = useState<'end' | 'reopen' | null>(null);
+  useEffect(() => { if (phase !== 'live') setBack(null); setClosing(null); }, [phase]);
+  const askClose = (kind: 'end' | 'reopen') => { if (watchOnly) { setStuck(WATCH_ONLY); return; } if (kind === 'end' && !okToLeave()) return; setAsk(null); setStuck(''); setBack(null); setClosing((v) => (v ? null : kind)); };
   /** 這一場的紀錄整份換掉了：這台存的上一輪不能留，整頁重新打開 */
   const reopen = async (note: string, next: 'setup' | 'rehearsal' | 'live') => {
     await clearLocal(real).catch(() => undefined);
@@ -223,7 +228,8 @@ export function PhaseBar({ gear, watchOnly, phase, here, real, online, offline, 
     if (before && p === 'setup') return hop(WORDS[p].name, 'phase-to-setup', () => void switching(() => into(real, false)), true);
     if (before && p === 'rehearsal') return hop(WORDS[p].name, 'phase-to-rehearsal', toRehearsal);
     if (before && p === 'live') return <button type="button" aria-expanded={starting} disabled={sending || moving} onClick={() => { if (watchOnly) { setStuck(WATCH_ONLY); return; } setAsk(null); setRedo(null); setStuck(''); setError(''); setStarting((v) => !v); void load(); }} data-testid="phase-start">{WORDS[p].name}</button>;
-    if (phase === 'live' && (p === 'setup' || p === 'rehearsal')) return <button type="button" aria-expanded={back === p} onClick={() => { if (watchOnly) { setStuck(WATCH_ONLY); return; } if (!okToLeave()) return; setAsk(null); setStuck(''); setBack((v) => (v === p ? null : p)); }} data-testid={`phase-back-${p}`}>{WORDS[p].name}</button>;
+    if (phase === 'live' && (p === 'setup' || p === 'rehearsal')) return <button type="button" aria-expanded={back === p} onClick={() => { if (watchOnly) { setStuck(WATCH_ONLY); return; } if (!okToLeave()) return; setAsk(null); setStuck(''); setClosing(null); setBack((v) => (v === p ? null : p)); }} data-testid={`phase-back-${p}`}>{WORDS[p].name}</button>;
+    if (phase === 'live' && p === 'ended') return <button type="button" aria-expanded={closing === 'end'} onClick={() => askClose('end')} data-testid="phase-end">{WORDS[p].name}</button>;
     return WORDS[p].name;
   };
   return (
@@ -232,7 +238,7 @@ export function PhaseBar({ gear, watchOnly, phase, here, real, online, offline, 
         <ol aria-label="活動的階段">
           {PHASES.map((p, i) => <li key={p} data-testid={`phase-${p}`} data-state={i === at ? 'on' : i < at ? 'past' : 'next'} aria-current={i === at ? 'step' : undefined}>{step(p)}</li>)}
         </ol>
-        <span className="con-place-note" data-testid="phase-note">{moving ? '正在換過去…' : phase ? WORDS[phase].note : ''}{phase === 'rehearsal' && !moving && real !== here && <button type="button" aria-expanded={redo !== null} onClick={() => press(() => setRedo((v) => (v ? null : 'ask')))} data-testid="rehearse-again">重新彩排</button>}</span>
+        <span className="con-place-note" data-testid="phase-note">{moving ? '正在換過去…' : phase ? WORDS[phase].note : ''}{phase === 'rehearsal' && !moving && real !== here && <button type="button" aria-expanded={redo !== null} onClick={() => press(() => setRedo((v) => (v ? null : 'ask')))} data-testid="rehearse-again">重新彩排</button>}{phase === 'ended' && !readOnly && <button type="button" aria-expanded={closing === 'reopen'} onClick={() => askClose('reopen')} data-testid="phase-reopen">重新打開</button>}</span>
         {go(adminUrl(real, 'home'), '回後台', 'console-back')}
       </div>
       {before && facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
@@ -273,6 +279,10 @@ export function PhaseBar({ gear, watchOnly, phase, here, real, online, offline, 
       {back && phase === 'live' && (
         <Retreat key={back} event={real} to={back} close={() => setBack(null)} done={() => reopen('已經退回，來賓現在不能報到。', back)}
           stop={offline ? '現在是離線進行，先按「回到線上」，再退回。' : !online ? '現在沒有連線，連上之後才能退回。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪再退回。' : !canStart ? '另一台控台正在主控，請在那一台退回。' : null} />
+      )}
+      {closing && (phase === 'live' || phase === 'ended') && (
+        <EndAsk key={closing} event={real} kind={closing} close={() => setClosing(null)} done={onChanged}
+          stop={offline ? '現在是離線進行，先按「回到線上」，再結束。' : !online ? '現在沒有連線，連上之後才能按。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪再結束。' : !canStart ? '另一台控台正在主控，請在那一台操作。' : null} />
       )}
       {phase && phase !== 'rehearsal' && !watchOnly && (() => {
         const card = <Cleared key={phase} event={real} online={online} restored={() => reopen('已經復原，回到正式進行中。', 'live')}

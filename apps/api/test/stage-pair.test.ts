@@ -239,7 +239,9 @@ describe('舞台配對（AC-LIV-02）', () => {
     const closed = (await begin(ended.id)).res;
     const missing = (await begin('00000000-0000-4000-8000-000000000000')).res;
     expect([closed.status, closed.json]).toEqual([missing.status, missing.json]);
-    // 活動結束後，配對好的舞台也停止顯示
+    // 按了結束：散場的畫面還在；過了使用期限才停止顯示
+    expect((await state(live1.id, live1.secret)).json).toMatchObject({ state: 'paired' });
+    await admin("update events set status = 'readonly' where id = $1", [ended.id]);
     expect((await state(live1.id, live1.secret)).json).toEqual({ state: 'revoked' });
 
     limiter.allows = false;

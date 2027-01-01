@@ -60,6 +60,19 @@ export function Summary({ eventId }: { eventId: string }) {
   );
 }
 
+/** 控台結束後的「成果」（AC-ONE-15）：同一份數字，列印與抽獎說明另外開。 */
+export function EventResult({ eventId, data }: { eventId: string; data: EventSummary }) {
+  return (
+    <section className="card stack" data-testid="end-result">
+      <Result data={data} />
+      <div className="row">
+        <a className="btn" href={`/app/summary/${eventId}`} target="_blank" rel="noopener">列印活動成果</a>
+        <a className="btn" href={`/app/summary/${eventId}?view=draws`} target="_blank" rel="noopener">看抽獎說明</a>
+      </div>
+    </section>
+  );
+}
+
 /** 一格數字。沒有資料時 value 是 null，只寫原因。 */
 function Stat({ id, name, value, children }: { id: string; name: string; value: string | null; children?: ReactNode }) {
   return (

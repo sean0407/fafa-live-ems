@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'member.remove': '移除成員',
   'member.role': '變更成員角色',
   'member.rights': '變更成員權限',
+  'event.end': '結束活動',
+  'event.reopen': '重新打開活動',
   'event.retreat': '退回並清除',
   'event.restore': '復原清掉的紀錄',
   'cleared.export': '匯出清掉的紀錄',

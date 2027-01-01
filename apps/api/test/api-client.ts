@@ -55,6 +55,8 @@ export const roomDevices = new Map<string, RoomDevice[]>();
 /** 房間收到的「整場清掉」通知（結束彩排） */
 export const wiped: { eventId: string; shards: number }[] = [];
 /** 房間收到的「換了一輪，清空」通知（退回並清除、復原） */
+/** 結束、重新打開時通知過房間的活動 */
+export const phases: string[] = [];
 export const resets: { eventId: string; shards: number; round: number }[] = [];
 /** 房間收到的「切換離線／回到線上」通知 */
 export const offlineSets: { eventId: string; offline: unknown }[] = [];
@@ -120,6 +122,7 @@ export function env(): Env {
           if (room.down) throw new Error('房間沒有回應');
           controls.push({ eventId, epoch, key });
         },
+        phaseChanged: async (eventId: string) => { phases.push(eventId); },
         checkinOpened: async (eventId: string) => {
           if (room.down) throw new Error('房間沒有回應');
           openedRooms.push(eventId);

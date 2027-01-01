@@ -19,6 +19,7 @@ import { MUSIC_START, ownName, toMusicSettings, type MusicState, type OwnSong, t
 import { MusicPanel, soundTrouble } from './MusicPanel';
 import { gearOf, StageVolume, useGearHere } from './StageGear';
 import { IntroPanel, useIntroSeen } from './IntroPanel';
+import { EndArea } from './End';
 import { SetupArea, setupPart, prepPart, PrepBlock, type PrepFocus, type SetupFocus } from './Setup';
 import type { ReadyFacts } from '@fafa/core/readiness';
 import { AIR_NONE, CueSlot, Desk, DeskLock, type AirNeed, type AirOwner, type CueTab, type CueWant, type DeskState } from './Desk';
@@ -834,6 +835,9 @@ export function Console({ eventId }: { eventId: string }) {
   const [editOn, setEditOn] = useState(false);
   /** 設定階段：中間改內容，預覽與大螢幕收起來（要試投影時再打開）。離線進行時改不了內容，直接給控場 */
   const setupView = phase === 'setup' && !fatal && !refusedNow && !deskOpen && !offline;
+  /** 結束了：中間換成清冊、成果、對帳（AC-ONE-15）。主控可以再打開大螢幕換散場的畫面；這台還有紀錄沒傳完時先留在控場 */
+  const endView = phase === 'ended' && !fatal && !refusedNow && !offline && !unsynced && !(deskOpen && mine);
+  useEffect(() => { setDeskOpen(false); }, [phase]);
   /** 正式進行中按了「修改內容」。沒有連線時自動回到控場，連上再回來；填到一半的留著 */
   const liveEdit = phase === 'live' && editOn && status === 'online' && !offline && !fatal && !refusedNow;
   /** 中間現在改的是哪一塊；null 是控場。彩排改的是副本，先不開放 */
@@ -976,7 +980,7 @@ export function Console({ eventId }: { eventId: string }) {
   const askBox = useRef<HTMLDivElement>(null);
   const askNo = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
-  const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline && !setupView;
+  const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline && !setupView && !endView;
   // 節目流程（AC-CON-19）：大螢幕放到哪一項，預覽就準備下一項
   const quizName = shownTeam?.kind ? undefined : shownTeam?.name ?? quiz?.name;
   const flowShown: FlowShown | null = scene === 'draw' ? (draw ? { k: 'prize', ref: draw.prize.id } : null) : scene === 'quiz' ? (quizName ? { k: 'quiz', name: quizName } : null)
@@ -1097,6 +1101,11 @@ export function Console({ eventId }: { eventId: string }) {
       <span className="muted">{setupView ? '點流程裡的一項，直接在這裡改' : '試投大螢幕'}</span>
       <button type="button" aria-pressed={deskOpen} onClick={() => setDeskOpen((v) => !v)} data-testid="desk-toggle">{deskOpen ? '收起大螢幕' : '打開大螢幕'}</button>
     </div>
+  ) : phase === 'ended' && mine && !fatal && !refusedNow && !offline && !unsynced ? (
+    <div className="edit-bar">
+      <span className="muted">換散場的畫面</span>
+      <button type="button" aria-pressed onClick={() => setDeskOpen(false)} data-testid="desk-toggle">回到清冊</button>
+    </div>
   ) : prepNow ? (
     <div className="edit-bar">
       <span className="muted">改好存檔，大螢幕不會自己換</span>
@@ -1145,12 +1154,12 @@ export function Console({ eventId }: { eventId: string }) {
     </WorkFrame>
   );
   if (seen?.length && !metStage) setMetStage(true);
-  const lamp = lampOf({ fatal, status, offline: !!offline, holder: view?.holder ?? null, stages: seen ? seen.length : null, met: metStage, sound: musicTrouble && seen?.length ? musicTrouble : null, ready,
+  const lamp = lampOf({ fatal, status, offline: !!offline, holder: view?.holder ?? null, stages: seen ? seen.length : null, met: metStage, sound: musicTrouble && seen?.length ? musicTrouble : null, ready: ready || endView,
     denied: refusedNow, confirmed, unsynced, screen: lost ? '大螢幕沒收到' : scene === 'image' && imageLoad === 'failed' ? '圖片載不下來' : oddNote ? '大螢幕畫面不一樣' : null });
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear' && !(phase === 'setup' && deskOpen)) || undefined}>
-      {!fatal && <PhaseBar gear={gearSlot} watchOnly={control?.can?.live === false} onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
+      {!fatal && <PhaseBar readOnly={control?.status === 'readonly'} onChanged={async () => { await loadControl.current(); void data.refresh(); }} gear={gearSlot} watchOnly={control?.can?.live === false} onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
         openStage={() => void openStage()} ownStages={stageWindows.count} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
         busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">
@@ -1166,18 +1175,21 @@ export function Console({ eventId }: { eventId: string }) {
           </div>
         </details>
         <span className="con-gap" />
+        {/* 結束後不用控場的東西：只留換散場畫面的入口 */}
+        {endView ? mine && <button type="button" onClick={() => setDeskOpen(true)} data-testid="desk-toggle">打開大螢幕</button> : <>
         {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} wake={wake} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
         <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? lastCue.current : 'gear')}>設備</button>
         <button className="con-open" onClick={() => void openStage()}>開啟舞台視窗</button>
+        </>}
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {outdated && <MustUpdate />}
       {fatal && !outdated && <p style={{ margin: 0 }}><a className="btn" href="/app/" data-testid="console-home">回後台</a></p>}
-      {!fatal && (control?.status === 'ended' || control?.status === 'readonly') && !offline && !unsynced && (
+      {!fatal && (control?.status === 'ended' || control?.status === 'readonly') && !offline && !unsynced && !endView && (
         <div className="notice row con-alert" role="status" data-testid="console-ended"><span>活動已經結束，不能再抽獎與出題。大螢幕還可以換畫面。</span></div>
       )}
-      {!fatal && control && control.holder !== 'me' && !setupView && (
+      {!fatal && control && control.holder !== 'me' && !setupView && !endView && (
         <section className="card stack control-bar" data-testid="control-bar">
           {control.can?.live === false ? (
             <p style={{ margin: 0 }} data-testid="control-denied">你可以看，不能控制現場。要操作，請擁有者到後台「成員」頁打開「控制現場」。</p>
@@ -1234,8 +1246,9 @@ export function Console({ eventId }: { eventId: string }) {
       })}
       {/* 離線進行的提醒放這裡（內容由離線的面板給） */}
       <div className="con-notes" ref={setNotes} />
+      {endView && <><EndArea eventId={eventId} online={status === 'online'} readOnly={control?.status === 'readonly'} /><div ref={setGearSlot} /></>}
       <Desk.Provider value={desk}>
-        {frame(!fatal && offlineHere && offline && data.local && view
+        {!endView && frame(!fatal && offlineHere && offline && data.local && view
           ? <DeskLock.Provider value={offBusy}><fieldset className="plain" disabled={offBusy}><OfflinePanels songs={songs.items?.map((x) => ({ id: x.id, name: ownName(x.name) })) ?? []} onSong={setSongHere} onSongScene={(start) => { if (!(unsent.current?.rescue && unsent.current.scene === 'hold') && quizTakesStage(scene, drawNow.current?.phase === 'spinning', start, 'party')) toScene.current('party'); }} saveOrders={saveOrders} eventId={eventId} local={data.local} source={offline.source} epoch={view.epoch} draw={draw} onDraw={offlineDraw.current} onQuiz={() => quizScene.current(false)} onQuizNext={() => quizScene.current(true)}
               resetDraw={resetDraw.current} onStage={onStage.current} pausedGame={pausedGame} tab={tab} notes={notes} held={scene === 'hold'} onBackupDue={setBackupDue} /></fieldset></DeskLock.Provider>
           : !fatal && (

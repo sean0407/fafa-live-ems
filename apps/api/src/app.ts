@@ -2092,7 +2092,7 @@ orgScoped.use('*', async (c, next) => {
 });
 
 /** 階段切換、對帳、匯入控台備份：要「控制現場」 */
-const LIVE_PATHS = /^\/events\/[^/]+\/(open-checkin|retreat|cleared\/[^/]+\/restore|rehearsal(\/restart)?|demo\/restart|control-import|reconcile\/[^/]+)$/;
+const LIVE_PATHS = /^\/events\/[^/]+\/(open-checkin|end|reopen|retreat|cleared\/[^/]+\/restore|rehearsal(\/restart)?|demo\/restart|control-import|reconcile\/[^/]+)$/;
 /** 用 POST 但不改東西的，或自己另外檢查身分的（成員與邀請只有擁有者、離開是自己的事） */
 const OPEN_PATHS = /^\/(events\/[^/]+\/(search|prizes\/eligible|checkin\/board|room-token)|invites(\/[^/]+)?|members\/.+)$/;
 /**
@@ -3113,6 +3113,17 @@ orgScoped.post('/events/:id/retreat', async (c) => {
     'select app.event_retreat($1, $2::jsonb, $3) as v', [id, JSON.stringify(body.counts), body.name ?? null]));
   return c.json({ ok: true, kept: row!.v.kept, room: await resetRoom(c, id, row!.v.shards, row!.v.round) });
 });
+
+/** 結束活動、重新打開（AC-ONE-15）：紀錄都不動；開著的控台馬上換畫面。 */
+for (const [path, fn] of [['end', 'event_end'], ['reopen', 'event_reopen']] as const) {
+  orgScoped.post(`/events/:id/${path}`, async (c) => {
+    const id = c.req.param('id');
+    if (!UUID.test(id)) return err(NO_EVENT, 404);
+    const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { status: string; changed: boolean } }>(`select app.${fn}($1) as v`, [id]));
+    if (row!.v.changed) later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).phaseChanged(id));
+    return c.json({ ok: true, status: row!.v.status });
+  });
+}
 
 /** 7 天內清掉的每一輪，和退回之前就斷線、後來才傳上來的紀錄（AC-ONE-12、13）。只有擁有者。 */
 orgScoped.get('/events/:id/cleared', async (c) => {

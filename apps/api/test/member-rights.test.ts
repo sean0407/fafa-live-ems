@@ -70,7 +70,7 @@ describe('成員的三個開關（AC-ONE-14）', () => {
       else expect(r.path, `${r.method} ${r.path}`).toMatch(/\/(search|eligible|board|room-token)$/);
     }
     // 寫死的清單：規則打錯字時，上面用同一條規則算的看不出來
-    for (const [m, p] of [['POST', 'open-checkin'], ['POST', 'rehearsal'], ['POST', 'rehearsal/restart'], ['DELETE', 'rehearsal'], ['POST', 'demo/restart'], ['POST', 'control-import'], ['POST', 'reconcile/x']] as const) expect(needs(m, `/events/${ev}/${p}`), p).toBe('live');
+    for (const [m, p] of [['POST', 'open-checkin'], ['POST', 'end'], ['POST', 'reopen'], ['POST', 'retreat'], ['POST', 'cleared/x/restore'], ['POST', 'rehearsal'], ['POST', 'rehearsal/restart'], ['DELETE', 'rehearsal'], ['POST', 'demo/restart'], ['POST', 'control-import'], ['POST', 'reconcile/x']] as const) expect(needs(m, `/events/${ev}/${p}`), p).toBe('live');
     for (const p of ['', '/flow', '/prizes', '/checkin', '/ready']) expect((await as(mate)('GET', `/api/events/${ev}${p}`)).status, p).toBe(200);
     // 網址換一種寫法繞不過去
     expect((await as(mate)('POST', `/api/events/${ev}/%6Fpen-checkin`, {})).status).not.toBe(200);
