@@ -98,11 +98,11 @@
 .con-place li { display: flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 16px; border-radius: 8px; white-space: nowrap; }
 .con-place li[data-state="on"] { background: #fff; color: #1d1a18; font-weight: 700; }
 .con-place li:has(a, button) { padding: 0; }
-.con-place li button { min-height: 44px; margin-block: -5px; padding: 0 16px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; }
+.con-place li button { min-width: 44px; min-height: 44px; margin-block: -5px; padding: 0 16px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; }
 .con-place li a { justify-content: center; padding: 0 16px; }
 .con-place li :is(a, button) { text-decoration: underline; text-underline-offset: 4px; }
 .con-place-note { min-width: 0; overflow-wrap: anywhere; }
-.con-place-note button { min-height: 44px; margin: -6px 0; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; }
+.con-place-note button { min-width: 44px; min-height: 44px; margin: -6px 0; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; }
 @media (max-width: 760px) {
   .con-place { grid-template-columns: minmax(0, 1fr) auto; padding: 3px 3px 0; }
   .con-place ol { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, auto) auto auto; }
