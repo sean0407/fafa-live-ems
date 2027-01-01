@@ -31,3 +31,6 @@ export function okToLeave(only?: string): boolean {
 
 /** 已經問過、確定要離開這一頁了：瀏覽器自己的那一次不再問 */
 export function leaveAnyway(): void { window.removeEventListener('beforeunload', onUnload); }
+
+/** 現在有哪些還沒存的：換場要等一下，這段時間又改了東西的話要再問 */
+export function unsavedNow(): string { return [...open.values()].sort().join('、'); }

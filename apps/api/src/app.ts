@@ -2267,11 +2267,11 @@ orgScoped.post('/events/:id/rehearsal', async (c) => {
   if (!UUID.test(id)) return err(NO_EVENT, 404);
   const body = await jsonBody(c, 1024);
   const [row] = await withTx(c.env, dbCtx(c), (q) =>
-    q<{ v: { id: string; created: boolean; changed?: boolean; stale?: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
+    q<{ v: { id: string; created: boolean; changed?: boolean; stale?: boolean; skipped?: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]));
   const v = row!.v;
   // 開著的彩排控台、舞台、報到站：名單、獎項、流程換過了，重讀一次
   if (v.changed) { imagesChanged(c, v.id); checkinChanged(c, v.id); }
-  return c.json({ rehearsal: v.id, created: v.created, changed: !!v.changed, ...(v.stale ? { stale: true } : {}) }, v.created ? 201 : 200);
+  return c.json({ rehearsal: v.id, created: v.created, changed: !!v.changed, ...(v.stale ? { stale: true } : {}), ...(v.skipped ? { skipped: true } : {}) }, v.created ? 201 : 200);
 });
 
 /**
@@ -2286,13 +2286,14 @@ orgScoped.post('/events/:id/rehearsal/restart', async (c) => {
   if (!expect) return err(RULE_ERRORS.rehearsal_changed![0], 409, 'rehearsal_changed');
   const done = await withTx(c.env, dbCtx(c), async (q) => {
     const [end] = await q<{ v: EndedRehearsal | null }>('select app.rehearsal_end($1, $2) as v', [id, expect]);
+    // 那一輪已經被別人結束了
+    if (!end?.v) throw new Error('fafa:rehearsal_changed');
     const [start] = await q<{ v: { id: string; created: boolean } }>('select app.rehearsal_start($1, $2, $3) as v', [id, randomEventCode(), body.allHere === true]);
     // 有人剛結束又開了一輪：rehearsal_start 回的是那一輪，不是新的
     if (!start!.v.created) throw new Error('fafa:rehearsal_changed');
-    return { id: start!.v.id, gone: end?.v ?? null };
+    return { id: start!.v.id, gone: end.v };
   });
-  const cleared = done.gone ? await wipeRehearsal(c, done.gone) : true;
-  return c.json({ rehearsal: done.id, cleared }, 201);
+  return c.json({ rehearsal: done.id, cleared: await wipeRehearsal(c, done.gone) }, 201);
 });
 
 interface EndedRehearsal { id: string; code: string; shards: number | null; of: string }

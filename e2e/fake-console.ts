@@ -51,7 +51,7 @@ export const fakePhoto = (path: string) => { const n = parseInt(path.slice(-6), 
 /** 彩排的分身；重新彩排後的那一場 */
 export const FAKE_TWIN = '99999999-2222-4333-8444-555555555555';
 export const FAKE_NEXT = '88888888-2222-4333-8444-555555555555';
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; look: { theme: string }; room: { scene: () => string; runs: string[]; oldRun: boolean; namesRead: number; searches: number; checkinReads: number; looks: number; lookFails: number; rules: string[] | null; bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; look: { theme: string }; room: { scene: () => string; runs: string[]; oldRun: boolean; skipped: boolean; namesRead: number; searches: number; checkinReads: number; looks: number; lookFails: number; rules: string[] | null; bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -142,7 +142,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let wonChanged = !!o.wonChanged, wonSlow = o.wonSlow ?? 0, wonLost = !!o.wonLost;
   const awarded: { game: string; exclude: string[]; name: string; request: string }[] = [];
   const guests = Array.from({ length: 30 }, (_, i) => ({ id: `g${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}` }));
-  const room = { scene: () => scene, /** 進彩排、重新彩排送了什麼 */ runs: [] as string[], /** 開著的那一輪是舊版開的 */ oldRun: false, /** 讀過幾次有姓名的名單 */ namesRead: 0, /** 搜尋過幾次名單 */ searches: 0, /** 讀過幾次報到設定 */ checkinReads: 0, /** 「更新大螢幕」按過幾次 */ looks: 0, /** 接下來幾次讀外觀會失敗 */ lookFails: 0, /** 抽獎規則的文字 */ rules: null as string[] | null, prizes, party: !!o.party, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { scene: () => scene, /** 進彩排、重新彩排送了什麼 */ runs: [] as string[], /** 開著的那一輪是舊版開的 */ oldRun: false, /** 彩排還有沒收完的，這次沒帶入 */ skipped: false, /** 讀過幾次有姓名的名單 */ namesRead: 0, /** 搜尋過幾次名單 */ searches: 0, /** 讀過幾次報到設定 */ checkinReads: 0, /** 「更新大螢幕」按過幾次 */ looks: 0, /** 接下來幾次讀外觀會失敗 */ lookFails: 0, /** 抽獎規則的文字 */ rules: null as string[] | null, prizes, party: !!o.party, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -170,10 +170,10 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   room.intros = intros;
   const flat = { theme: o.theme ?? 'roundtable', primary: null, logo: null, bg: null, bgSmall: null, seatmap: null, trial: false, rehearsal: !!o.rehearsal, winner: { show: 'name_dept', mask: false } };
   const look = o.solid ? { ...publicLook(buildLook(FAKE_EVENT, { theme: flat.theme, trial: false })), winner: flat.winner } : { ...publicLook(buildLook(FAKE_EVENT, { trial: false })), scene: null, ...flat };
-  const api = (path: string, body: Record<string, unknown>): unknown => {
+  const api = (path: string, body: Record<string, unknown>, twin = false): unknown => {
     const p = prizes.find((x) => x.id === (body.prize as string));
     switch (path) {
-      case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status, at: null, offline, rehearsal: !!o.rehearsal, of: o.rehearsal ?? null };
+      case 'control': if (room.seized && holder === 'me') { epoch += 1; holder = 'other'; offline = null; } return { epoch, holder, status, at: null, offline, rehearsal: !!o.rehearsal || twin, of: twin ? FAKE_EVENT : o.rehearsal ?? null };
       case 'control/take': epoch += 1; holder = 'me'; return { epoch, holder, status, at: null, offline }; // 和真的伺服器一樣，不帶彩排與原本是哪一場
       // 離線備援：名單、獎項存到這台（控台自己接手抽獎），圖片都沒有
       case 'offline/pack': return {
@@ -318,7 +318,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (path.startsWith('/api/look/') && path.includes('/photo-')) return route.fulfill({ contentType: 'image/svg+xml', body: fakePhoto(path) });
     if (path.endsWith('/ready')) return json({ status: o.rehearsal ? 'draft' : status, roster: people, checkin: { checkedIn: 0, total: people }, unseated: 0, opensAt: null, prizes: prizes.length, questions: 3, stations: 2, selfCheckin: 'static', purged: false, reconcile: 0, rehearsing: !!o.rehearsal, rehearsed: true, ...o.ready });
     // 設定、彩排之間換（O04）：編號固定，看得出換到哪一場
-    if (path.endsWith('/rehearsal')) { room.runs.push(`enter:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_TWIN, created: false, changed: true, ...(room.oldRun ? { stale: true } : {}) }); }
+    if (path.endsWith('/rehearsal')) { room.runs.push(`enter:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_TWIN, created: false, changed: true, ...(room.oldRun ? { stale: true } : {}), ...(room.skipped ? { skipped: true } : {}) }); }
     if (path.endsWith('/rehearsal/restart')) { room.runs.push(`again:${JSON.stringify(route.request().postDataJSON())}`); return json({ rehearsal: FAKE_NEXT, cleared: true }, 201); }
     if (path.endsWith('/open-checkin')) { if (o.startError) return json(o.startError, o.startError.status); status = 'checkin'; return json({ ok: true, shards: 1 }); }
     if (path.startsWith('/api/look/') && room.lookFails > 0) { room.lookFails -= 1; return route.abort(); }
@@ -400,7 +400,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       return json({ items: room.flow, intros, prizes, quizzes: [{ id: QUIZ, name: '公司小學堂', count: bank.length }], images: [] });
     }
     const live = /^\/api\/live\/[^/]+\/(.+)$/.exec(path)?.[1];
-    const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>) : null;
+    const twin = path.includes(FAKE_TWIN) || path.includes(FAKE_NEXT);
+    const out = live ? api(live, (route.request().postDataJSON() ?? {}) as Record<string, unknown>, twin) : null;
     if (out && room.slow) await new Promise((r) => setTimeout(r, room.slow));
     if (out && '__status' in out) return json(out, out.__status as number);
     return out ? json(out) : json({ error: '樣張沒有這個功能。' }, 503);

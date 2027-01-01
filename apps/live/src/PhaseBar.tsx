@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type StartKey } from '@fafa/core/readiness';
 import { adminHash, type AdminTab } from '@fafa/core/admin-place';
-import { leaveAnyway, okToLeave } from '../../web/src/unsaved';
+import { leaveAnyway, okToLeave, unsavedNow } from '../../web/src/unsaved';
 import { SAVED } from './Setup';
 import { clearLocal } from './offline-store';
 import { fetchRoomToken, hostPost, livePost } from './token';
@@ -30,6 +30,11 @@ const canEdit = (k: StartKey): k is EditKey => k !== 'screen' && k !== 'rehearsa
 
 /** 開著不動也要更新：在別的視窗放進名單、定時的時間到了、別處先開始了 */
 const EVERY_MS = 20_000;
+
+/** 換過去之後要說的話：換場會重新載入，先放著 */
+const NOTE = 'fafa.switch-note';
+const leaveNote = (text: string) => { try { if (text) sessionStorage.setItem(NOTE, text); } catch { /* 存不了就不說 */ } };
+const takeNote = (): string => { try { const v = sessionStorage.getItem(NOTE) ?? ''; sessionStorage.removeItem(NOTE); return v; } catch { return ''; } };
 
 const consoleUrl = (id: string) => `/live/console/${id}`;
 export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`;
@@ -129,38 +134,51 @@ export function PhaseBar({ phase, here, real, online, offline, busy, canStart, s
 
   /** 設定、彩排之間換：正在換去哪裡；換不成的原因 */
   const [moving, setMoving] = useState(false);
-  const [stuck, setStuck] = useState('');
+  const [stuck, setStuck] = useState(takeNote);
+  /** 沒有連線：什麼都換不了（轉動中、作答中已經先問過，可以繼續） */
+  const cut = why === 'offline' || why === 'net';
   /** 重新彩排的確認；old 是舊版開的那一輪，後來改的設定帶不過去 */
   const [redo, setRedo] = useState<'ask' | 'old' | null>(null);
   const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (redo) keep.current?.focus(); }, [redo]);
   useEffect(() => { if (!before) setRedo(null); }, [before]);
+  /** 現在能不能走；等伺服器的時候會變，真的要走之前再看一次 */
+  const away = useRef(why);
+  away.current = why;
+  /** 已經問過、他說可以丟掉的 */
+  const agreed = useRef('');
   const switching = async (work: () => Promise<void>) => {
+    agreed.current = unsavedNow();
     setMoving(true); setStuck('');
     try { await work(); } catch (e) { if (alive.current) { setStuck((e as Error).message); setMoving(false); } }
   };
   /** 換過去：這台打開的舞台視窗一起換。彩排一進去就能試抽，所以沒有人主控時順便接手；別台在主控就只是看 */
-  const into = async (to: string, take: boolean) => {
+  const into = async (to: string, take: boolean, note = '') => {
     const moveStage = await prepareLeave(to);
     if (take) {
       try { await livePost(to, 'control/take', {}, fetchRoomToken(to, 'console')); }
       catch (e) { if ((e as { code?: string }).code !== 'control_held') throw e; }
     }
+    if (away.current === 'offline' || away.current === 'net') throw new Error('剛才斷線了，還沒換過去。連上之後再按一次。');
+    if (unsavedNow() !== agreed.current && !okToLeave()) { setMoving(false); return; }
     moveStage();
     leaveAnyway();
+    leaveNote(note);
     location.href = consoleUrl(to);
   };
   const toRehearsal = () => void switching(async () => {
-    const r = await hostPost<{ rehearsal: string; stale?: boolean }>(`/events/${real}/rehearsal`, { allHere: true });
+    const r = await hostPost<{ rehearsal: string; stale?: boolean; skipped?: boolean }>(`/events/${real}/rehearsal`, { allHere: true });
     if (r.stale) { oldRun.current = r.rehearsal; setRedo('old'); setMoving(false); return; }
-    await into(r.rehearsal, true);
+    await into(r.rehearsal, true, r.skipped ? '彩排還有沒收完的抽獎、問答，或正在離線，這次沒有帶入新的設定。收完再按一次「設定」「彩排」就會帶入。' : '');
   });
   const oldRun = useRef<string | null>(null);
-  const again = (allHere: boolean) => void switching(async () => {
+  const again = (allHere: boolean) => okToLeave() && void switching(async () => {
     const was = oldRun.current ?? here;
     const r = await hostPost<{ rehearsal: string }>(`/events/${real}/rehearsal/restart`, { expect: was, allHere });
     await clearLocal(was).catch(() => undefined);
-    await into(r.rehearsal, true);
+    // 舊的那一輪已經清掉了：舞台或主控沒弄好也要過去，不能留在這裡
+    try { await into(r.rehearsal, true); }
+    catch { leaveAnyway(); leaveNote('新的一輪開好了，但大螢幕或主控還沒接上。請按「由這台主控」，再重新開啟舞台視窗。'); location.href = consoleUrl(r.rehearsal); }
   });
   /** 轉動中、作答中先問一次；離線、沒有網路不能換 */
   const press = (act: () => void) => { setStarting(false); setRedo(null); setStuck(''); if (why) setAsk(() => act); else act(); };
@@ -232,9 +250,9 @@ export function PhaseBar({ phase, here, real, online, offline, busy, canStart, s
             <p>{redo === 'old' ? '它是更新之前開的。重新彩排才會用現在的名單和獎項。' : '用現在的設定重新來過。'}這一輪試的報到、得獎都會清掉，正式紀錄不受影響。</p>
           </div>
           <div className="row">
-            <button type="button" className="primary" disabled={moving || !!why} onClick={() => again(true)} data-testid="again-here">全部當作已報到，直接試抽</button>
-            <button type="button" disabled={moving || !!why} onClick={() => again(false)} data-testid="again-empty">從報到開始彩排</button>
-            {redo === 'old' && <button type="button" disabled={moving || !!why} onClick={() => void switching(() => into(oldRun.current!, true))} data-testid="again-keep">照舊進去</button>}
+            <button type="button" className="primary" disabled={moving || cut} onClick={() => again(true)} data-testid="again-here">全部當作已報到，直接試抽</button>
+            <button type="button" disabled={moving || cut} onClick={() => again(false)} data-testid="again-empty">從報到開始彩排</button>
+            {redo === 'old' && <button type="button" disabled={moving || cut} onClick={() => { if (okToLeave()) void switching(() => into(oldRun.current!, true)); }} data-testid="again-keep">照舊進去</button>}
             <button type="button" ref={keep} disabled={moving} onClick={() => setRedo(null)}>先不要</button>
           </div>
         </div>

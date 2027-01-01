@@ -3,23 +3,26 @@
 -- * 進彩排（app.rehearsal_start）才帶，不是每改一次就帶：彩排到一半，名單和獎項不會突然換掉。外觀與素材照舊馬上帶（20270204000064）。
 -- * 每一筆記得是從哪一筆來的（source_id）、上次帶過去時的內容（source_mark）。正式的沒有再改，就不動彩排裡的那一筆。
 -- * 已經抽過、答過、報到過的紀錄不變：
---     - 正式刪掉的人：在彩排裡中過獎、答過題、玩過遊戲、傳過照片的留著，只是不再參加抽獎；其他的連報到一起拿掉。
+--     - 正式刪掉的人：在彩排裡中過獎、答過題、玩過遊戲、傳過照片的留著，只是不能再抽；其他的連報到一起拿掉
+--       （報到人數要和現在的名單對得起來）。
 --     - 正式刪掉的獎項：彩排抽過的留著。名額改小時，不會小於已經中獎的人數。
 -- * 彩排自己現場新增的人與加碼獎不動；之後正式名單加了同一個員工編號，就當成同一個人。
--- * 抽獎轉動中不帶，下次進來再帶。只有正式活動 → 分身這個方向，不會寫到正式活動。
+-- * 抽獎還沒揭曉、離線進行中、問答或遊戲進行中不帶（回報 skipped），下次進來再帶。只有正式活動 → 分身這個方向，不會寫到正式活動。
 -- * 預設全部已報到：彩排是這樣開始的，後來加的人也算已報到。
 --
 -- 上線前就開著的彩排沒有記來源：不猜，回報 stale，重新彩排就會對上。
 -- 上線順序：先套用這個 migration，再部署 API。舊版 API 配新的資料庫照常能用。
--- 退回：先退回舊版 API，再把 app.rehearsal_start 換回 20270207000067、app.copy_setup 換回 20270211000071、app.enforce_roster_limit 換回 20261215000006 的版本，
+-- 退回：先退回舊版 API，再把 app.rehearsal_start 換回 20270207000067、app.copy_setup 換回 20270211000071、app.enforce_roster_limit 換回 20261215000006、
+--   app.prize_pool 換回 20261215000011、app.offline_pack 換回 20270211000071 的版本，
 --   drop function app.rehearsal_follow(uuid, uuid), app.attendee_mark(public.attendees), app.prize_mark(public.prizes), app.quiz_mark(public.quizzes), app.live_mark(public.events), app.copy_questions(uuid, uuid);
---   attendees、prizes、quizzes 的 source_id、source_mark 與 events.twin 拿掉。
+--   attendees、prizes、quizzes 的 source_id、source_mark，attendees.gone 與 events.twin 拿掉。
 
 do $$ begin
   perform set_config('lock_timeout', '15s', true);
   lock table public.events in share row exclusive mode;
 end $$;
-alter table public.attendees add column source_id uuid, add column source_mark text;
+-- gone：只有彩排分身會有，正式名單已經刪掉、但彩排裡有結果的人：紀錄留著，不能再抽
+alter table public.attendees add column source_id uuid, add column source_mark text, add column gone boolean not null default false;
 alter table public.prizes add column source_id uuid, add column source_mark text;
 alter table public.quizzes add column source_id uuid, add column source_mark text;
 -- 彩排分身才有：allHere（開始時全部已報到）、flow、live（上次帶過去的流程表與報到設定）
@@ -75,6 +78,112 @@ begin
     end if;
   end loop;
   return null;
+end $$;
+
+-- 其餘同 20261215000011。只多一個條件：正式名單已經刪掉的人（只有彩排分身會有）不在獎池裡；正式活動的抽獎不變
+create or replace function app.prize_pool(p_event uuid, p_rules jsonb, p_prize uuid) returns setof uuid
+language sql stable security definer set search_path = public, pg_temp as $$
+  with here as materialized (select c.attendee_id from app.event_checkins(p_event) c),
+       taken as materialized (
+         select w.attendee_id, app.norm_employee_no(w.employee_no) as no, w.prize_id,
+                v.id is not null as voided, coalesce(v.return_to_pool, false) as returned, v.reason
+         from public.winners w join public.draws d on d.id = w.draw_id
+           left join public.winner_actions v on v.winner_id = w.id and v.action = 'void'
+         where w.event_id = p_event and d.kind <> 'assigned' and not app.draw_cancelled(w.draw_id)),
+       -- 在這個獎項被作廢過、不能再被它抽到的人（通常只有幾筆）
+       barred as materialized (
+         select t.attendee_id, t.no from taken t
+         where t.prize_id = p_prize and t.voided and not (t.returned and t.reason = 'mistake'))
+  select a.id from public.attendees a
+  where a.event_id = p_event and not a.gone
+    and (not (p_rules->>'requireEligible')::boolean or a.lottery_eligible)
+    and (jsonb_array_length(p_rules->'categories') = 0 or p_rules->'categories' ? a.category)
+    and (jsonb_array_length(p_rules->'departments') = 0 or p_rules->'departments' ? coalesce(a.department, ''))
+    and (jsonb_array_length(p_rules->'tags') = 0
+         or exists (select 1 from jsonb_array_elements_text(p_rules->'tags') t where t = any(a.tags)))
+    and (p_rules->>'hiredOnOrBefore' is null
+         or (a.hire_date is not null and a.hire_date <= (p_rules->>'hiredOnOrBefore')::date))
+    and (not (p_rules->>'requireCheckedIn')::boolean or a.id in (select h.attendee_id from here h))
+    and (not (p_rules->>'excludeWinners')::boolean
+         or (a.id not in (select t.attendee_id from taken t where not t.returned)
+             and (a.employee_no is null or app.norm_employee_no(a.employee_no) not in (select t.no from taken t where t.no is not null and not t.returned))))
+    and a.id not in (select b.attendee_id from barred b)
+    and (a.employee_no is null or app.norm_employee_no(a.employee_no) not in (select b.no from barred b where b.no is not null))
+$$;
+
+-- 其餘同 20270211000071。離線的名單也不含他們
+create or replace function app.offline_pack(p_event uuid, p_user uuid, p_device text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_epoch integer := app.live_holder(p_event, p_user, p_device, true);
+  v_org uuid;
+  v_pack jsonb;
+  v_date date;
+  v_pending uuid;
+begin
+  select e.org_id, e.event_date into v_org, v_date from public.events e where e.id = p_event;
+  -- 活動日過了就不再給名單：裝置上的那一份在活動日結束後 24 小時會自己清掉（用那台電腦的當地時間算），
+  -- 這裡是伺服器這邊的最後一道（用世界協調時間算、多留一天，任何時區都不會比裝置早）。
+  if v_date is not null and (now() at time zone 'utc') > (v_date + 3)::timestamp then raise exception 'fafa:pack_expired'; end if;
+  -- 和開始抽獎、揭曉、取消、作廢用同一把鎖：整份資料包是同一個時間點的樣子
+  -- （不然下載到一半剛好揭曉，同一輪會同時出現在「已揭曉」和「還沒揭曉」裡）。
+  perform pg_advisory_xact_lock(hashtextextended('fafa:draw:' || p_event::text, 0));
+  v_pending := app.pending_draw(p_event);
+  select jsonb_build_object(
+    'v', 2,
+    'at', now(),
+    'event', jsonb_build_object('id', e.id, 'code', e.code, 'name', e.name, 'date', to_char(e.event_date, 'YYYY-MM-DD'), 'status', e.status,
+                                'epoch', e.control_epoch, 'rosterVersion', e.roster_version, 'walkInLottery', e.walk_in_lottery,
+                                'offline', app.offline_json(e)),
+    'look', app.look_json(e.id),
+    'roster', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', a.id, 's', a.short_id, 'n', a.name, 'e', a.employee_no, 'd', a.department, 't', a.table_label, 'c', a.category,
+        'l', a.lottery_eligible, 'h', a.hire_date, 'g', a.tags, 'w', a.source = 'walk_in') order by a.short_id)
+      from public.attendees a where a.event_id = e.id and not a.gone), '[]'::jsonb),
+    'here', coalesce((select jsonb_agg(jsonb_build_object('a', c.attendee_id, 'at', c.occurred_at) order by c.occurred_at, c.seq)
+      from app.event_checkins(e.id) c), '[]'::jsonb),
+    'prizes', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', p.id, 'name', p.name, 'quantity', p.quantity, 'perDraw', p.per_draw, 'position', p.position, 'provider', p.provider,
+        'kind', p.kind, 'animation', p.animation, 'rules', p.rules, 'version', p.version, 'autoReveal', p.auto_reveal,
+        'round', (select coalesce(max(d.round), 0) from public.draws d where d.prize_id = p.id),
+        'image', (select i.hash from public.prize_images i where i.prize_id = p.id)) order by p.position, p.created_at, p.id)
+      from public.prizes p where p.event_id = e.id), '[]'::jsonb),
+    -- 已揭曉的有效得獎者。還沒揭曉的那一輪不給：揭曉前只有伺服器知道結果，主控的控台也不例外。
+    'won', coalesce((select jsonb_agg(jsonb_build_object('a', w.attendee_id, 'p', w.prize_id, 'd', w.draw_id))
+      from app.valid_winners(e.id) w where exists (select 1 from public.draw_actions x where x.draw_id = w.draw_id)), '[]'::jsonb),
+    'pending', v_pending is not null,
+    'pendingDraw', (select jsonb_build_object('id', d.id, 'p', d.prize_id, 'seq', d.seq, 'round', d.round, 'count', d.count, 'kind', d.kind,
+                                             'name', d.rules->'prize'->>'name')
+                    from public.draws d where d.id = v_pending),
+    'lastSeq', app.last_draw_seq(e.id),
+    'draws', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', d.id, 'p', d.prize_id, 'seq', d.seq, 'round', d.round, 'count', d.count, 'kind', d.kind,
+        'pz', jsonb_build_object('name', d.rules->'prize'->>'name', 'animation', d.rules->'prize'->>'animation',
+                                 'kind', d.rules->'prize'->>'kind', 'provider', d.rules->'prize'->>'provider'),
+        'w', coalesce((select jsonb_agg(jsonb_build_object(
+                 'id', w.id, 'a', w.attendee_id, 'n', w.name, 'd', w.department, 'e', w.employee_no,
+                 'v', (select jsonb_build_object('r', v.reason, 'ret', v.return_to_pool)
+                       from public.winner_actions v where v.winner_id = w.id and v.action = 'void'),
+                 'c', (app.winner_claim(w.id)).id) order by w.position)
+               from public.winners w where w.draw_id = d.id), '[]'::jsonb)) order by d.seq)
+      from public.draws d
+      where d.event_id = e.id and exists (select 1 from public.draw_actions x where x.draw_id = d.id and x.action = 'reveal')), '[]'::jsonb),
+    'quizzes', coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'version', z.version,
+        'questions', coalesce((select jsonb_agg(app.question_json(q) order by q.position) from public.questions q where q.quiz_id = z.id), '[]'::jsonb))
+        order by z.position, z.created_at)
+      from public.quizzes z where z.event_id = e.id and z.game is null), '[]'::jsonb),
+    -- 不用手機的團康遊戲（打開了才給）
+    'party', app.party_is_on(e.id),
+    'banks', case when app.party_is_on(e.id) then coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'version', z.version, 'game', z.game,
+        'questions', coalesce((select jsonb_agg(app.question_json(q) order by q.position) from public.questions q where q.quiz_id = z.id), '[]'::jsonb)) order by z.game)
+      from public.quizzes z where z.event_id = e.id and z.game is not null), '[]'::jsonb) else '[]'::jsonb end)
+    into v_pack from public.events e where e.id = p_event;
+  -- 名單下載到裝置上：每個主控世代記一次（之後定期更新不重複記）
+  if not exists (select 1 from public.audit_log l where l.event_id = p_event and l.action = 'offline.pack' and (l.detail->>'epoch')::integer = v_epoch) then
+    insert into public.audit_log (org_id, event_id, actor_user_id, action, detail)
+      values (v_org, p_event, p_user, 'offline.pack', jsonb_build_object('epoch', v_epoch, 'people', jsonb_array_length(v_pack->'roster')));
+  end if;
+  return v_pack;
 end $$;
 
 create function app.copy_questions(p_from uuid, p_to uuid) returns void
@@ -149,8 +258,8 @@ begin
 end $$;
 
 /* 把正式活動（p_from）現在的設定帶到分身（p_to）。剛開始彩排時分身是空的，走的是同一段：全部當成新的。
-   呼叫前兩場都已經鎖住（先正式、再分身）。回傳有沒有動到。 */
-create function app.rehearsal_follow(p_from uuid, p_to uuid) returns boolean
+   呼叫前兩場都已經鎖住（先正式、再分身）。回傳 changed（有動到）、same（沒有要帶的）、skipped（現在不能動，這次沒帶）。 */
+create function app.rehearsal_follow(p_from uuid, p_to uuid) returns text
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   f public.events;
@@ -169,7 +278,10 @@ begin
   select * into t from public.events where id = p_to and rehearsal_of = p_from;
   if t.id is null then raise exception 'fafa:event_not_found'; end if;
   perform pg_advisory_xact_lock(hashtextextended('fafa:draw:' || p_to::text, 0));
-  if app.pending_draw(p_to) is not null then return false; end if;
+  -- 名單、獎項、題目正在用：抽獎還沒揭曉、問答或遊戲進行中（題目圖片要讀原來的那一份）、某台電腦離線進行中（手上是下載時的那一份）
+  if t.offline_since is not null or app.pending_draw(p_to) is not null
+    or exists (select 1 from public.quiz_games g where g.event_id = p_to and g.status = 'running')
+    or exists (select 1 from public.party_games g where g.event_id = p_to and g.status = 'running') then return 'skipped'; end if;
 
   -- ===== 名單 =====
   create temp table if not exists follow_people (id uuid primary key, mark text not null) on commit drop;
@@ -180,8 +292,8 @@ begin
   select coalesce(array_agg(n.id), '{}') into v_gone from public.attendees n
     where n.event_id = p_to and n.source_id is not null and not exists (select 1 from pg_temp.follow_people p where p.id = n.source_id);
   if v_gone <> '{}' then
-    update public.attendees n set lottery_eligible = false
-      where n.id = any (v_gone) and n.lottery_eligible and (
+    update public.attendees n set lottery_eligible = false, gone = true
+      where n.id = any (v_gone) and not n.gone and (
         exists (select 1 from public.winners w where w.event_id = p_to and w.attendee_id = n.id)
         or exists (select 1 from public.quiz_answers q where q.event_id = p_to and q.attendee_id = n.id)
         or exists (select 1 from public.party_games g where g.event_id = p_to and n.id = any (g.winners))
@@ -250,6 +362,11 @@ begin
   insert into public.attendee_verify_codes (attendee_id, org_id, event_id, code_hash)
     select n.id, v.org_id, p_to, v.code_hash from pg_temp.follow_codes x
     join public.attendees n on n.id = x.id join public.attendee_verify_codes v on v.attendee_id = n.source_id and v.event_id = p_from;
+  -- 彩排現場新增的人和正式名單的人同名又同一個驗證碼：自助報到會認不出是誰，拿掉彩排那一位的驗證碼
+  delete from public.attendee_verify_codes c using public.attendees n
+    where c.event_id = p_to and n.id = c.attendee_id and (n.source_id is null or n.gone) and exists (
+      select 1 from public.attendee_verify_codes v join public.attendees a on a.id = v.attendee_id
+        where v.event_id = p_to and v.code_hash = c.code_hash and a.id <> n.id and a.source_id is not null and not a.gone and app.norm_key(a.name) = app.norm_key(n.name));
   v_names := v_names or exists (select 1 from pg_temp.follow_codes);
   select greatest(v_n, coalesce(max(n.short_id), 0)) into v_n from public.attendees n where n.event_id = p_to;
 
@@ -278,7 +395,7 @@ begin
       select v_id, i.org_id, p_to, i.content_type, i.bytes, i.hash from public.prize_images i where i.prize_id = r.id;
   end loop;
 
-  -- ===== 題庫 =====（進行中的問答用的是開始當下存的題目，換掉題庫不影響）
+  -- ===== 題庫 =====（結束的問答用的是開始當下存的題目，換掉題庫不影響）
   delete from public.quizzes n where n.event_id = p_to and n.source_id is not null
     and not exists (select 1 from public.quizzes z where z.id = n.source_id and z.event_id = p_from);
   get diagnostics v_n = row_count;
@@ -327,7 +444,7 @@ begin
       roster_version = e.roster_version + case when v_names then 1 else 0 end,
       twin = coalesce(e.twin, '{}'::jsonb) || jsonb_build_object('flow', v_mark, 'live', app.live_mark(f))
     where e.id = p_to;
-  return v_names or v_items or v_live;
+  return case when v_names or v_items or v_live then 'changed' else 'same' end;
 end $$;
 revoke all on function app.rehearsal_follow(uuid, uuid) from public, anon, authenticated;
 
@@ -339,7 +456,7 @@ declare
   e public.events;
   v_id uuid;
   v_old public.events;
-  v_changed boolean;
+  v_follow text;
 begin
   if v_org is null then raise exception 'fafa:not_member'; end if;
   select * into e from public.events where id = p_event and org_id = v_org for update;
@@ -350,8 +467,8 @@ begin
   if v_old.id is not null then
     -- 回到進行中的彩排：帶入後來改的設定，彩排的紀錄不動。stale：舊版開的彩排，分不出哪一筆是哪一筆
     if v_old.twin is null or v_old.status in ('ended', 'readonly') then return jsonb_build_object('id', v_old.id, 'created', false, 'changed', false, 'stale', true); end if;
-    v_changed := app.rehearsal_follow(p_event, v_old.id);
-    return jsonb_build_object('id', v_old.id, 'created', false, 'changed', v_changed);
+    v_follow := app.rehearsal_follow(p_event, v_old.id);
+    return jsonb_build_object('id', v_old.id, 'created', false, 'changed', v_follow = 'changed') || case when v_follow = 'skipped' then '{"skipped": true}'::jsonb else '{}'::jsonb end;
   end if;
 
   insert into public.events (org_id, code, name, event_date, starts_at, activated_at, attendee_limit, settings, primary_color, theme,

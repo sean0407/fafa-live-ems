@@ -124,6 +124,13 @@ describe('設定與彩排來回切換（AC-ONE-07）', () => {
     expect(now.find((p) => p.source === loser.id)).toBeUndefined();
     expect((await prizesOf(clone)).map((p) => [p.name, p.quantity])).toEqual([['特獎', 2], ['二獎', 3]]);
     expect(await records(clone)).toEqual(was);
+    // 紀錄留著的人：規則不看抽獎資格、不排除得過獎的，也抽不到他（審查回歸）
+    const open2 = JSON.stringify({ ...RULES, requireEligible: false, requireCheckedIn: false, excludeWinners: false });
+    const pool = async (id: string) => (await admin<{ id: string }>('select x as id from app.prize_pool($1, $2::jsonb, null) x', [id, open2])).map((x) => x.id);
+    const ghost = now.find((p) => p.source === winners[0])!.id;
+    expect(await pool(clone)).not.toContain(ghost);
+    expect(await pool(clone)).toHaveLength(now.length - 1);
+    expect(await pool(ev.id)).toHaveLength(4);
     // 刪掉的那個編號給了新的人：也帶得過去
     const no = (await admin<{ no: string }>('select employee_no as no from attendees where event_id = $1 and source_id = $2', [clone, winners[0]]))[0]!.no;
     expect((await api('POST', `/api/events/${ev.id}/attendees`, { name: '接編號的人', employeeNo: no })).status).toBe(201);
@@ -183,13 +190,28 @@ describe('設定與彩排來回切換（AC-ONE-07）', () => {
     expect(await get(clone)).toBeNull();
   });
 
+  it('審查回歸：離線進行中、問答進行中不帶；結束了就帶', async () => {
+    const ev = await make();
+    const { rehearsal: clone } = await enter(ev.id);
+    await live(clone, 'control/take');
+    await api('POST', `/api/events/${ev.id}/attendees`, { name: '後來的人' });
+    await admin("update events set offline_since = now(), offline_source = 'all' where id = $1", [clone]);
+    expect(await enter(ev.id)).toMatchObject({ changed: false, skipped: true });
+    await admin('update events set offline_since = null, offline_source = null where id = $1', [clone]);
+    await admin(`insert into quiz_games (org_id, event_id, quiz_name, questions, request_id, control_epoch) values ($1, $2, '進行中', '[{"id": "x"}]', gen_random_uuid(), 1)`, [orgId, clone]);
+    expect(await enter(ev.id)).toMatchObject({ changed: false, skipped: true });
+    await admin("update quiz_games set status = 'ended', ended_at = now() where event_id = $1", [clone]);
+    expect(await enter(ev.id)).toMatchObject({ changed: true });
+    expect((await people(clone)).map((p) => p.name)).toContain('後來的人');
+  });
+
   it('抽獎轉動中先不帶，收完再進就帶；上線前開的彩排分不出來源，回報要重新彩排；名單滿了也帶得過去', async () => {
     const ev = await make();
     const { rehearsal: clone } = await enter(ev.id);
     await live(clone, 'control/take');
     const spin = await drawOne(clone, '頭獎');
     await api('POST', `/api/events/${ev.id}/attendees`, { name: '轉動時加的' });
-    expect(await enter(ev.id)).toMatchObject({ changed: false });
+    expect(await enter(ev.id)).toMatchObject({ changed: false, skipped: true });
     await spin.reveal();
     expect(await enter(ev.id)).toMatchObject({ changed: true });
     // 刪掉中獎的人、補一個新的：正式剛好滿，分身多了留著的那一位
@@ -228,6 +250,14 @@ describe('重新彩排（AC-ONE-08）', () => {
     const third = (await api('POST', `/api/events/${ev.id}/rehearsal/restart`, { expect: next, allHere: true })).json.rehearsal as string;
     await live(third, 'control/take');
     await (await drawOne(third, '頭獎')).reveal();
+  });
+
+  it('審查回歸：那一輪已經被別人結束了，不會另外開一輪', async () => {
+    const ev = await make();
+    const { rehearsal: clone } = await enter(ev.id);
+    expect((await api('DELETE', `/api/events/${ev.id}/rehearsal?expect=${clone}`)).status).toBe(200);
+    expect((await api('POST', `/api/events/${ev.id}/rehearsal/restart`, { expect: clone, allHere: true })).json).toMatchObject({ code: 'rehearsal_changed' });
+    expect(await admin('select 1 from events where rehearsal_of = $1', [ev.id])).toEqual([]);
   });
 
   it('別家公司的人不能重新彩排', async () => {

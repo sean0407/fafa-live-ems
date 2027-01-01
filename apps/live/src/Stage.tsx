@@ -13,6 +13,7 @@ import { STAGE_PARTY, isScene, pickedOf, stageImageUrl, type StageIntro as Intro
 import { StageRules, StageWinners, useStageBoard } from './StageBoard';
 import { connectRoom, OldVersionError, roomUrl, type RoomClient } from '@fafa/protocol/client';
 import { localChannel, type LocalMessage } from './offline';
+import { useStageFollows } from './stage-move';
 import { MustUpdate } from './pwa';
 import { reportAsHost } from './report';
 import { fetchRoomToken } from './token';
@@ -78,6 +79,8 @@ export function Stage({ eventId }: { eventId: string }) {
   const [pairing, setPairing] = useState<'none' | 'revoked' | null>(null);
   // 配對被解除：公司字型不留在這台電腦
   useEffect(() => { if (pairing === 'revoked') void dropOwnFont(eventId); }, [pairing, eventId]);
+  // 控台換到彩排、回設定、正式開始：這個視窗跟著換
+  useStageFollows(eventId);
   const [session, setSession] = useState(0);
   const onPaired = useRef(() => { setPairing(null); setSession((n) => n + 1); });
   const [scene, setScene] = useState<Scene>('standby');

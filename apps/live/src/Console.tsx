@@ -3,6 +3,7 @@ import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, 
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
 import { AccessDeniedError, CONTROL_STALE, fetchRoomToken, hostPost, livePost } from './token';
+import { stageUrl, useStageWindows } from './stage-move';
 import { localChannel, OfflineCard, useOfflineData, type LocalMessage } from './offline';
 import { MustUpdate, usePwa } from './pwa';
 import { offlineReady, reportSince, staleLocalOffline, tunesReady } from './offline-store';
@@ -416,13 +417,12 @@ export function Console({ eventId }: { eventId: string }) {
 
   /** 從這裡打開過的舞台視窗：聲音被瀏覽器擋住時，重新載入它就會響 */
   const stageWin = useRef<Window | null>(null);
-  /** 這台打開過的每一個舞台視窗：從彩排換到正式時要全部換過去 */
-  const stageWins = useRef<Window[]>([]);
+  /** 這台電腦上開著的每一個舞台視窗：換到另一場時全部換過去 */
+  const stageWindows = useStageWindows(eventId);
   async function openStage() {
     const w = window.open('', '_blank');
     if (!w) { setError(STAGE_BLOCKED); return; }
     stageWin.current = w;
-    stageWins.current = [...stageWins.current.filter((x) => !x.closed), w];
     setMustTap(false);
     clearTimeout(wakeTimer.current);
     setError((e) => (e === STAGE_BLOCKED ? '' : e));
@@ -437,10 +437,13 @@ export function Console({ eventId }: { eventId: string }) {
   }
   /** 換到另一場（設定、彩排、正式），要先做的：拿好那一場的舞台憑證。拿不到就丟錯誤，這時什麼都還沒換；拿到了回傳「換過去」 */
   async function prepareStage(to: string): Promise<() => void> {
-    const open = stageWins.current.filter((w) => !w.closed);
-    if (!open.length) return () => {};
-    const tokens = await Promise.all(open.map(() => fetchRoomToken(to, 'stage')));
-    return () => open.forEach((w, i) => { if (!w.closed) w.location.href = `/live/stage/${to}#tk=${encodeURIComponent(tokens[i]!)}`; });
+    if (!stageWindows.count() && !(stageWin.current && !stageWin.current.closed)) return () => {};
+    const token = await fetchRoomToken(to, 'stage');
+    return () => {
+      stageWindows.move(to, token);
+      // 剛打開、還沒載完的視窗聽不到，直接換
+      if (stageWin.current && !stageWin.current.closed) stageWin.current.location.href = stageUrl(to, token);
+    };
   }
   /** 瀏覽器規定：網頁要有人點過才能出聲。由這台打開的舞台，從這裡重新載入就算點過；別台電腦的、或瀏覽器不認的，只能到那台點一下 */
   const [mustTap, setMustTap] = useState(false);
@@ -1135,7 +1138,7 @@ export function Console({ eventId }: { eventId: string }) {
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear' && !(phase === 'setup' && deskOpen)) || undefined}>
       {!fatal && <PhaseBar onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
-        openStage={() => void openStage()} ownStages={() => stageWins.current.filter((w) => !w.closed).length} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
+        openStage={() => void openStage()} ownStages={stageWindows.count} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
         busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">
         <h1>控台{eventLook.name && <span className="con-event" title={eventLook.name}>{eventLook.name}</span>}</h1>

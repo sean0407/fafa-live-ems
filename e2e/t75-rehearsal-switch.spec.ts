@@ -120,3 +120,60 @@ test('設定改到一半沒存：換到彩排前先問，取消就留著', async
   await expect(page).toHaveURL(at(FAKE_TWIN));
   expect(asked).toHaveLength(2);
 });
+
+test('審查回歸：舞台視窗來回換好幾次都跟著，控台重新整理過也一樣；關掉的不算', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'draft' });
+  await page.getByTestId('desk-toggle').click();
+  const top = page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' });
+  const [stage] = await Promise.all([context.waitForEvent('page'), top.click()]);
+  await expect(stage).toHaveURL(new RegExp(`/live/stage/${FAKE_EVENT}`));
+  for (const [button, to] of [['phase-to-rehearsal', FAKE_TWIN], ['phase-to-setup', FAKE_EVENT], ['phase-to-rehearsal', FAKE_TWIN], ['phase-to-setup', FAKE_EVENT]] as const) {
+    await page.reload();
+    // 舞台回應過了才算數
+    await page.waitForTimeout(600);
+    await page.getByTestId(button).click();
+    await expect(page).toHaveURL(at(to));
+    await expect(stage).toHaveURL(new RegExp(`/live/stage/${to}`));
+  }
+});
+
+test('審查回歸：新的一輪開好了、後面的步驟失敗，照樣過去並說要補什麼；作答中問過一次就按得下去', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  const fake = await open(page, { rehearsal: HOME });
+  fake.say({ t: 'quiz', v: { game: 'g1', name: '公司小學堂', total: 3, step: 1, phase: 'open', idx: 0, round: 1, q: { kind: 'single', text: '題目', options: ['甲', '乙'], limit: 20, points: 'standard', image: null }, end: Date.now() + 20_000 } });
+  await page.getByTestId('rehearse-again').click();
+  await page.getByTestId('console-back-ask').getByRole('button', { name: '還是離開' }).click();
+  await expect(page.getByTestId('again-here')).toBeEnabled();
+  await page.route(`**/api/live/${FAKE_NEXT}/control/take`, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '伺服器忙線中。' }) }));
+  await page.getByTestId('again-here').click();
+  await expect(page).toHaveURL(at(FAKE_NEXT));
+  await expect(page.getByTestId('phase-stuck')).toContainText('新的一輪開好了');
+  await expectMobileLayoutOk(page);
+});
+
+test('審查回歸：彩排還沒收完時進去，說這次沒有帶入新的設定', async ({ page }) => {
+  const fake = await open(page, { status: 'draft' });
+  fake.room.skipped = true;
+  await page.getByTestId('phase-to-rehearsal').click();
+  await expect(page).toHaveURL(at(FAKE_TWIN));
+  await expect(page.getByTestId('phase-stuck')).toContainText('這次沒有帶入新的設定');
+});
+
+test('審查回歸：等伺服器的時候又改了設定，換過去之前再問一次', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'draft' });
+  await page.getByTestId('prep-checkin').click();
+  const box = page.getByTestId('prep-checkin-panel').getByText('現場新增的來賓可以參加抽獎');
+  await expect(box).toBeVisible();
+  let go = () => {};
+  const gate = new Promise<void>((r) => { go = r; });
+  await page.route('**/rehearsal', async (r) => { await gate; await r.fallback(); });
+  await page.getByTestId('phase-to-rehearsal').click();
+  await box.click();
+  const asked: string[] = [];
+  page.once('dialog', (d) => { asked.push(d.message()); void d.dismiss(); });
+  go();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(at(FAKE_EVENT));
+});
