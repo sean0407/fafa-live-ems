@@ -11,8 +11,8 @@
 --
 -- 上線前就開著的彩排沒有記來源：不猜，回報 stale，重新彩排就會對上。
 -- 上線順序：先套用這個 migration，再部署 API。舊版 API 配新的資料庫照常能用。
--- 退回：先退回舊版 API，再把 app.rehearsal_start 換回 20270207000067、app.copy_setup 換回 20270211000071 的版本，
---   drop function app.rehearsal_follow(uuid, uuid), app.attendee_mark(public.attendees), app.prize_mark(public.prizes), app.quiz_mark(public.quizzes), app.live_mark(public.events);
+-- 退回：先退回舊版 API，再把 app.rehearsal_start 換回 20270207000067、app.copy_setup 換回 20270211000071、app.enforce_roster_limit 換回 20261215000006 的版本，
+--   drop function app.rehearsal_follow(uuid, uuid), app.attendee_mark(public.attendees), app.prize_mark(public.prizes), app.quiz_mark(public.quizzes), app.live_mark(public.events), app.copy_questions(uuid, uuid);
 --   attendees、prizes、quizzes 的 source_id、source_mark 與 events.twin 拿掉。
 
 do $$ begin
@@ -208,11 +208,11 @@ begin
   update public.attendees n set employee_no = null
     from pg_temp.follow_people p join public.attendees a on a.id = p.id
     where n.event_id = p_to and n.source_id = p.id and n.source_mark <> p.mark and n.employee_no is distinct from a.employee_no;
-  -- 留著的舊人還占著這個編號（正式那邊已經換人用）：讓出來，中獎紀錄是抽出當下的快照，不受影響
+  -- 分身裡別的人還占著正式名單的編號（留著的舊人、彩排現場新增或改過的人）：讓出來，中獎紀錄是抽出當下的快照，不受影響
   update public.attendees n set employee_no = null
-    where n.event_id = p_to and n.employee_no is not null and n.source_id is not null
-      and not exists (select 1 from pg_temp.follow_people p where p.id = n.source_id)
-      and exists (select 1 from public.attendees a where a.event_id = p_from and a.employee_no = n.employee_no);
+    where n.event_id = p_to and n.employee_no is not null
+      and exists (select 1 from public.attendees a where a.event_id = p_from and a.employee_no = n.employee_no)
+      and not exists (select 1 from public.attendees a where a.event_id = p_from and a.id = n.source_id and a.employee_no = n.employee_no);
   create temp table if not exists follow_codes (id uuid primary key) on commit drop;
   truncate pg_temp.follow_codes;
   with done as (

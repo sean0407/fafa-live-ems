@@ -150,6 +150,20 @@ describe('設定與彩排來回切換（AC-ONE-07）', () => {
     expect(after.find((p) => p.name === '只在彩排的')).toMatchObject({ source: null });
   });
 
+  it('彩排現場加的人、在彩排裡改過編號的人，占到正式名單後來給別人的編號：讓出來，不會卡住', async () => {
+    const ev = await make();
+    const { rehearsal: clone } = await enter(ev.id);
+    await admin(`select app.attendee_insert($1, $2, '{"name": "現場來的", "employee_no": "W1"}', 'walk_in', $3, null)`, [orgId, clone, owner.id]);
+    await admin("update attendees set employee_no = 'W2' where event_id = $1 and employee_no = 'F3'", [clone]);
+    await admin("update attendees set employee_no = 'W1' where event_id = $1 and employee_no = 'F1'", [ev.id]);
+    await admin("update attendees set employee_no = 'W2' where event_id = $1 and employee_no = 'F2'", [ev.id]);
+    await enter(ev.id);
+    const now = await people(clone);
+    expect(now.find((p) => p.name === '同仁1')!.no).toBe('W1');
+    expect(now.find((p) => p.name === '同仁2')!.no).toBe('W2');
+    expect(now.find((p) => p.name === '現場來的')).toMatchObject({ no: null, source: null });
+  });
+
   it('節目流程表：指到分身自己的獎項；正式沒再改時，彩排裡排的不被蓋掉', async () => {
     const ev = await make();
     const { rehearsal: clone } = await enter(ev.id);
