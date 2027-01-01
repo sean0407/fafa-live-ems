@@ -213,6 +213,9 @@ export async function takeControl(consolePage: Page): Promise<void> {
 
 /** 控台左下的設定區一次只放一塊：先換到要用的那一塊（只有這台看得到，不會動到大螢幕）。設備在最上面那一排。 */
 export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'party' | 'intro' | 'checkin' | 'music' | 'claim' | 'gear'): Promise<void> {
+  // 手機寬度「流程」在最下面那一列
+  const low = consolePage.getByTestId('pane-flow');
+  if ((tab as string) === 'flow' && await low.isVisible()) { await low.click(); await expect(low).toHaveAttribute('aria-current', 'true'); return; }
   const button = consolePage.getByTestId(`work-${tab}`);
   const on = tab === 'gear' ? 'aria-pressed' : 'aria-selected';
   // 設備再按一次會關起來：已經開著就不按

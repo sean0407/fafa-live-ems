@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type StartKey } from '@fafa/core/readiness';
 import { adminHash, type AdminTab } from '@fafa/core/admin-place';
+import { twoPages } from '../../web/src/two-pages';
 import { leaveAnyway, okToLeave, unsavedNow } from '../../web/src/unsaved';
 import { SAVED } from './Setup';
 import { Cleared } from './Cleared';
@@ -239,7 +240,7 @@ export function PhaseBar({ readOnly, onChanged, gear, watchOnly, phase, here, re
           {PHASES.map((p, i) => <li key={p} data-testid={`phase-${p}`} data-state={i === at ? 'on' : i < at ? 'past' : 'next'} aria-current={i === at ? 'step' : undefined}>{step(p)}</li>)}
         </ol>
         <span className="con-place-note" data-testid="phase-note">{moving ? '正在換過去…' : phase ? WORDS[phase].note : ''}{phase === 'rehearsal' && !moving && real !== here && <button type="button" aria-expanded={redo !== null} onClick={() => press(() => setRedo((v) => (v ? null : 'ask')))} data-testid="rehearse-again">重新彩排</button>}{phase === 'ended' && !readOnly && <button type="button" aria-expanded={closing === 'reopen'} onClick={() => askClose('reopen')} data-testid="phase-reopen">重新打開</button>}</span>
-        {go(adminUrl(real, 'home'), '回後台', 'console-back')}
+        {go(twoPages() ? adminUrl(real, 'home') : '/app/', twoPages() ? '回後台' : '活動列表', 'console-back')}
       </div>
       {before && facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
         <div className="warn row con-alert" role="status" data-testid="start-missed"><span>設定的開始時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</span>{editHere ? <button type="button" onClick={() => editHere('roster')}>放進名單</button> : <a className="btn" href={adminUrl(real, 'roster')} target="_blank" rel="noopener">放進名單</a>}</div>

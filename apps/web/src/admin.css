@@ -171,7 +171,7 @@ a.btn.primary { background: var(--primary); color: var(--primary-text); border: 
 .ev-card > button { grid-column: 1 / -1; }
 @media (min-width: 560px) {
   .ev-card { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .ev-card > button { grid-column: auto; min-width: 96px; }
+  .ev-card > :is(button, .ev-go) { grid-column: auto; min-width: 96px; }
 }
 @media (min-width: 800px) { .ev-new { grid-template-columns: minmax(0, 1fr) 200px auto; } }
 
@@ -371,3 +371,8 @@ button.google svg { flex: none; }
 
 /* 成員的三個開關（AC-ONE-14） */
 .member-rights { display: flex; flex-wrap: wrap; gap: 0 18px; }
+
+/* 只剩活動資料、顧場、結果：沒有左邊的選單 */
+.adm[data-slim] { grid-template-columns: minmax(0, 1fr); }
+.ev-go { grid-column: 1 / -1; flex-wrap: nowrap; gap: 8px; }
+[data-mode] .ev-go > * { flex: 1 1 0; white-space: nowrap; }

@@ -24,6 +24,6 @@ describe('後台網址', () => {
     for (const h of ['', '#', '#event', '#event:abc', `#event:${id}x`, `#event:${id}:roster:x`, '#access_token=x']) expect(adminPlace(h), h).toBeNull();
   });
   it('控台的「開啟對帳」連結開到現場', () => {
-    expect(adminPlace(new URL(reconcileHref(id), 'https://x.test').hash)).toEqual({ id, tab: 'live' });
+    expect(adminPlace(new URL(reconcileHref(id), 'https://x.test').hash)).toEqual({ id, tab: 'results' });
   });
 });

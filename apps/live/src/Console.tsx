@@ -47,6 +47,7 @@ import { PartyConsole } from './PartyConsole';
 import { clearLocalSong, forStage } from './SongGame';
 import { partyPhase } from './party-labels';
 import { phaseOf } from '@fafa/core/readiness';
+import { deskPart } from '@fafa/core/admin-place';
 import { adminUrl, PhaseBar } from './PhaseBar';
 
 const SCENE_LABELS: Record<Exclude<Scene, 'image' | 'intro'>, string> = { standby: '待機', welcome: '歡迎牆', draw: '抽獎', quiz: '問答', party: '遊戲', photos: '照片牆', rules: '抽獎規則', winners: '得獎者總覽', blackout: '全黑', hold: '救場' };
@@ -210,7 +211,9 @@ export function Console({ eventId }: { eventId: string }) {
   /** 流程還沒讀到，人就先選了環節：先不讓流程搶走預覽。'wait' 是還沒讀到；讀到後記著當時的大螢幕，換了才放開 */
   const kept = useRef<'wait' | string[] | null>(null);
   const cued = useRef(false);
-  const showTab = useRef((t: WorkTab) => { opened.current = true; if (isCueTab(t) && !cued.current) kept.current = 'wait'; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
+  /** 手機一次只看一塊：點了分頁就看操作，投放、換畫面之後看大螢幕 */
+  const [pane, setPane] = useState<'air' | 'work'>('work');
+  const showTab = useRef((t: WorkTab) => { setPane('work'); opened.current = true; if (isCueTab(t) && !cued.current) kept.current = 'wait'; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
   /** 聽過房間說現在是什麼場景 */
@@ -853,6 +856,18 @@ export function Console({ eventId }: { eventId: string }) {
   // 換到不能改的階段（結束、被收回權限）：回到控場，不留一塊空白
   useEffect(() => { if (prepPart(tab) && phase && !canPrep) setTab(lastCue.current); }, [tab, phase, canPrep]);
   const [focus, setFocus] = useState<SetupFocus | null>(null);
+  // 網址帶著要看哪一塊（活動列表、舊的設定頁網址轉過來的，AC-ONE-19）：知道在哪個階段之後打開它。彩排、結束了就照現在的畫面
+  const goTo = useRef(deskPart(location.hash));
+  useEffect(() => {
+    const to = goTo.current;
+    if (!to || !phase) return;
+    goTo.current = null;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!canPrep) return;
+    if (to === 'flow') { showTab.current('flow'); return; }
+    showTab.current(to === 'roster' || to === 'checkin' || to === 'look' ? `prep-${to}` : to);
+    if (phase === 'live' && to !== 'roster' && to !== 'checkin' && to !== 'look') setEditOn(true);
+  }, [phase, canPrep]);
   /** 抽了一輪、別人改了內容、重新連上：編輯區的清單要重讀，抽過的才會鎖住 */
   const editRefresh = useRef({ key: '', n: 0 });
   const editKey = `${draw && draw.phase !== 'ready' ? `${draw.id}:${draw.phase}` : ''}|${listChanges}|${status === 'online' && !offline}|${view?.status ?? ''}`;
@@ -976,9 +991,14 @@ export function Console({ eventId }: { eventId: string }) {
   pickNow.current = pickScene;
   const askScene = (s: Scene, i: string | null = null) => leave(s, () => pickNow.current(s, i), '', i);
   const agree = () => { const to = asking; setAsking(null); agreed.current = true; try { to?.go(); } finally { agreed.current = false; } };
+  // 手機：這台換了大螢幕、正在問要不要換，都先看大螢幕那一塊
+  const airKey = `${scene ?? ''}|${image ?? ''}|${draw?.prize.id ?? ''}`;
+  const airWas = useRef<string | null>(null);
+  useEffect(() => { const was = airWas.current; airWas.current = scene === null ? null : airKey; if (was !== null && scene !== null && was !== airKey && mine) setPane('air'); }, [airKey]);
   // 手機上從下面的面板按的：問的那一塊在上面，要捲過去才看得到
   const askBox = useRef<HTMLDivElement>(null);
   const askNo = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { if (asking) setPane('air'); }, [asking]);
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
   const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline && !setupView && !endView;
   // 節目流程（AC-CON-19）：大螢幕放到哪一項，預覽就準備下一項
@@ -1119,7 +1139,7 @@ export function Console({ eventId }: { eventId: string }) {
   ) : null;
   const prepNotes = phase === 'setup' && facts ? { roster: facts.roster ? `${facts.roster} 人` : '還沒有名單', ...(facts.roster ? { seats: facts.unseated ? `${facts.unseated} 人沒座位` : '都有座位' } : {}), checkin: facts.stations ? `報到站 ${facts.stations} 個` : facts.selfCheckin !== 'off' ? '手機報到' : '還沒設定' } : {};
   const frame = (panels: ReactNode) => (
-    <WorkFrame wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => showTab.current(t)} air={airNode} cue={cueNode} root={workBox}
+    <WorkFrame pane={pane} onPane={setPane} lastWork={lastCue.current} wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => showTab.current(t)} air={airNode} cue={cueNode} root={workBox}
       flow={!fatal && <FlowPanel head={canPrep && <PrepBlock tab={tab} live={phase === 'live'} notes={prepNotes} onPick={(p) => showTab.current(`prep-${p}`)} />} flow={flow} images={images} disabled={!canPut} mine={(mine && !refusedNow) || setupView} onEdit={setupView || liveEdit ? editRow : undefined} prep={setupView} />}
       edit={setupView ? 'setup' : undefined} bar={editBar}>
       {!fatal && <SetupArea locked={control?.can?.edit === false} part={editPart} prep={prepNow} prepFocus={prepFocus} refused={refusedNow} onStatus={toldStatus.current} onLook={toldLook.current} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} refresh={editRefresh.current.n} closed={false} online={status === 'online' && !offline}

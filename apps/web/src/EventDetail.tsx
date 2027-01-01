@@ -1,6 +1,6 @@
 import { taipeiToday } from './dates';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, type Look, type ReadyKey } from '@fafa/core';
+import { CATEGORY_LABELS, daysUntil, usableUntil, type AdminTab, type Category, deskUrl, type Look, type ReadyKey } from '@fafa/core';
 import { api, fetchFile } from './supabase';
 import { forgetLocalEvent } from './local-data';
 import { useAsync } from './hooks';
@@ -29,6 +29,7 @@ import { trialDeleteSoon, trialDeleteText } from './trial';
 import { EventOverview, EventRail, type EventView } from './EventHub';
 import { DemoRun } from './DemoRun';
 import { STATUS_LABELS, type EventRow } from './event-row';
+import { setTwoPages, twoPages } from './two-pages';
 
 interface Detail { event: EventRow; usage: Usage; lastImport: LastImport | null; /** 有沒有連名單一起給（總覽不拿姓名） */ listed: boolean; attendees: Attendee[]; search: string; look: Look; /** 這場活動現在的彩排分身 */ rehearsal?: string | null }
 
@@ -77,6 +78,14 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   if (isLive(tab)) lastLive.current = tab;
   if (isShow(tab)) lastPart.current = tab;
   const part = lastPart.current;
+  /**
+   * 設定都搬進一頁式控台了（AC-ONE-01、19）：舊網址轉過去，這裡只剩活動資料、顧場、結果。
+   * 尾牙test 的首頁是照著做的步驟、彩排分身有彩排用的報到站連結，這兩種照舊。
+   */
+  const old = twoPages() || !!data?.event.demo || !!data?.event.rehearsal_of;
+  const moved = data && !old ? deskUrl({ id, tab }) : null;
+  // 換掉這一筆：在控台按「上一頁」回到活動列表，不會又被轉過去
+  useEffect(() => { if (moved) location.replace(moved); }, [moved]);
   // 正在彩排的分身不能再彩排；已結束的活動不能再開彩排，但還留著的分身要能結束並清除
   const canRehearse = !!data && !data.event.rehearsal_of && (!(data.event.status === 'ended' || data.event.status === 'readonly') || !!data.rehearsal);
   const livePart: LivePart = lastLive.current === 'rehearsal' && data && !canRehearse ? 'live' : lastLive.current;
@@ -177,6 +186,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
   // 給報到面板用：它讀到的狀態和這裡不一樣（定時開放剛發生）或個人 QR 換新時，重讀這一頁
   const reload = useCallback(() => { void load(); }, [load]);
 
+  if (moved) return <p className="muted" role="status" data-testid="to-console">正在打開控台…</p>;
   if (!data) {
     return (
       <>
@@ -227,18 +237,18 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
     </div>
   );
 
-  const consoleLink = <a className="btn primary" href={`/live/console/${id}`} target="_blank" rel="noopener">{rehearsing ? '開啟彩排控台' : '開啟控台'}</a>;
+  const consoleLink = !old ? <a className="btn primary" href={`/live/console/${id}`}>開啟控台</a> : <a className="btn primary" href={`/live/console/${id}`} target="_blank" rel="noopener">{rehearsing ? '開啟彩排控台' : '開啟控台'}</a>;
   const seat = (key: ReadyKey) => { const to = SEAT_AT[key]; go(to.view, key === 'roster' && closed ? 'roster-list' : to.at, to.part); };
   /** 還沒去過的頁不載入 */
   const has = (key: string) => seen.current.has(key);
   return (
-    <div className="adm">
-      <EventRail view={view} onPick={(t) => go(t)} />
+    <div className="adm" data-slim={old ? undefined : ''}>
+      {old && <EventRail view={view} onPick={(t) => go(t)} />}
       <div className="adm-body" data-view={view} ref={page}>
         <header className="adm-head" data-view={view}>
           <div className="row adm-tools">
             <button className="quiet" onClick={() => { if (okToLeave()) onBack(); }}>← 回活動列表</button>
-            {!rehearsing && <button aria-pressed={view === 'settings'} data-testid="nav-settings" onClick={() => go('settings')}>活動設定</button>}
+            {old && !rehearsing && <button aria-pressed={view === 'settings'} data-testid="nav-settings" onClick={() => go('settings')}>活動設定</button>}
           </div>
           <div className="adm-title">
             <h1 title={event.name}>{event.name}{rehearsing && <span className="tag" data-testid="rehearsal-tag">彩排</span>}</h1>
@@ -263,6 +273,13 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         )}
         {view !== 'settings' && event.trial_delete_at && trialDeleteSoon(event.trial_delete_at, Date.now()) && <p className="warn" data-testid="event-trial-soon">試用活動{trialDeleteText(event.trial_delete_at)}</p>}
         {event.status === 'readonly' && <p className="warn" style={{ margin: 0 }} data-testid="readonly-banner">{event.purged ? '這場活動的名單等個資已經刪除，現在只能查看與匯出。' : '這場活動已過使用期限，現在只能查看與匯出。'}</p>}
+        {!old && (
+          <div className="seg" role="group" aria-label="活動">
+            {([['settings', '活動資料'], ['watch', '顧場'], ['results', '結果']] as const).map(([k, t]) => (
+              <button key={k} data-testid={`seg-${k}`} aria-pressed={tab === k} onClick={() => onTab(k)}>{t}</button>
+            ))}
+          </div>
+        )}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
 
@@ -309,11 +326,11 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         <div hidden={view !== 'live'}>
           {/* 要主辦決定的放最上面，看哪一塊都看得到；顧場除外：救援時先看到哪一台有問題 */}
           {(has('live') || has('rehearsal') || has('watch') || has('results')) && <div hidden={livePart === 'watch'}><ReconcilePanel key={`reconcile-${imported}-${purges}`} eventId={id} closed={event.status === 'readonly'} /></div>}
-          <div className="seg" role="group" aria-label="現場">
+          {old && <div className="seg" role="group" aria-label="現場">
             {LIVE_PARTS.filter(([k]) => k !== 'rehearsal' || canRehearse).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={livePart === k} onClick={() => go('live', null, k)}>{t}</button>
             ))}
-          </div>
+          </div>}
           <div hidden={livePart !== 'live'}>{has('live') && <>
             {event.status === 'draft' && (
               <section className="card stack" data-testid="open-panel">
@@ -380,7 +397,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         <div hidden={view !== 'settings'}>{has('settings') && <>
           {!rehearsing && (
             <section className="card stack" data-testid="event-settings">
-              <h2 style={{ margin: 0 }}>活動設定</h2>
+              <h2 style={{ margin: 0 }}>{old ? '活動設定' : '活動資料'}</h2>
               <p className="muted" style={{ margin: 0 }}>{event.event_date.slice(0, 10)}{event.starts_at ? ` ${taipeiTime(event.starts_at)} 開始` : ''}・活動代碼 {event.code}</p>
               <div className="row">
                 {!closed && <button onClick={() => { if (okToLeave('修改活動')) setForm(form === 'edit' ? 'none' : 'edit'); }}>修改活動</button>}
@@ -423,6 +440,12 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
           {!rehearsing && <OrderPanel eventId={id} trial={event.trial} refreshKey={`${event.event_date}|${event.status}|${usage.roster}`} onActivated={reload} />}
           {!rehearsing && <DataPanel eventId={id} eventName={event.name} refreshKey={`${event.status}|${event.event_date}|${event.trial}|${usage.total}`}
             onDeleted={onBack} onPurged={() => { query.current = ''; setPurges((n) => n + 1); reload(); }} />}
+          {!rehearsing && !event.demo && (
+            <section className="card row" data-testid="two-pages" style={{ justifyContent: 'space-between' }}>
+              <span>{old ? '這台電腦現在用舊的做法：設定一頁、控台一頁。' : '設定和控場都在控台同一頁。這台電腦可以改回設定、控台分開的舊做法。'}</span>
+              <button type="button" onClick={() => { if (!okToLeave()) return; setTwoPages(!old); location.reload(); }}>{old ? '改用同一頁' : '改用舊的兩頁做法'}</button>
+            </section>
+          )}
         </>}</div>
       </div>
     </div>

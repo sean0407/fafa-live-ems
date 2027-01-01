@@ -12,7 +12,8 @@ import { STATUS_LABELS, type EventRow } from './event-row';
 import { later } from './later';
 import { taipeiToday } from './dates';
 import { trialDeleteSoon, trialDeleteText } from './trial';
-import { adminHash, adminPlace, daysUntil, type AdminPlace, type AdminTab } from '@fafa/core';
+import { adminHash, adminPlace, daysUntil, deskUrl, type AdminPlace, type AdminTab } from '@fafa/core';
+import { twoPages } from './two-pages';
 
 interface Org { id: string; name: string; role: 'owner' | 'member'; /** 更新途中舊版伺服器還沒有 */ rights?: { edit: boolean; live: boolean; undo: boolean } }
 interface PendingInvite { id: string; orgName: string; expiresAt: string }
@@ -257,7 +258,9 @@ function CreateOrg({ onCreated }: { onCreated: () => void }) {
 /** 這場活動辦完了沒：結束的、過期只能看的、活動日已經過了的 */
 const isPast = (ev: EventRow, now: number) => ev.status === 'ended' || ev.status === 'readonly' || daysUntil(ev.event_date, now) < 0;
 
-function Events({ onOpen }: { onOpen: (id: string) => void }) {
+function Events({ onOpen }: { onOpen: (id: string, to?: AdminTab) => void }) {
+  // 設定和控場都在控台同一頁（AC-ONE-01）；改用舊做法的電腦、尾牙test 照舊開活動頁
+  const two = twoPages();
   const [events, setEvents] = useState<EventRow[] | null>(null);
   const [name, setName] = useState('');
   const [date, setDate] = useState('');
@@ -269,7 +272,7 @@ function Events({ onOpen }: { onOpen: (id: string) => void }) {
     e.preventDefault();
     void run(async () => {
       const { event } = await api<{ event: { id: string } }>('/events', { method: 'POST', body: JSON.stringify({ name, date }) });
-      onOpen(event.id);
+      if (two) onOpen(event.id); else location.assign(deskUrl({ id: event.id, tab: 'home' })!);
     });
   }
   const demo = () => run(async () => { onOpen((await api<{ event: { id: string } }>('/events/demo', { method: 'POST' })).event.id); });
@@ -291,7 +294,12 @@ function Events({ onOpen }: { onOpen: (id: string) => void }) {
               <span><span className="sr-only">{ev.event_date.slice(0, 10)}・</span>{[STATUS_LABELS[ev.status] ?? ev.status, ...(isPast(ev, now) ? [] : [days === 0 ? '就是今天' : `還有 ${days} 天`]), ...(ev.trial ? ['試用'] : [])].map((t, i) => <Fragment key={t}>{i > 0 && '・'}<span className="ev-bit">{t}</span></Fragment>)}</span>
               {ev.trial_delete_at && trialDeleteSoon(ev.trial_delete_at, now) && <span className="warn-text" data-testid="trial-delete-soon">{trialDeleteText(ev.trial_delete_at)}</span>}
             </span>
-            <button aria-label={`管理：${ev.name}`} onClick={() => onOpen(ev.id)}>管理</button>
+            {two || ev.demo ? <button aria-label={`管理：${ev.name}`} onClick={() => onOpen(ev.id)}>管理</button> : (
+              <span className="row ev-go">
+                <button className="quiet" aria-label={`活動資料：${ev.name}`} onClick={() => onOpen(ev.id, 'settings')}>活動資料</button>
+                <a className="btn" aria-label={`管理：${ev.name}`} href={deskUrl({ id: ev.id, tab: 'home' })!}>管理</a>
+              </span>
+            )}
           </li>
         );
       })}

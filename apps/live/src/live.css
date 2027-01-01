@@ -641,3 +641,14 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
 [data-mode][data-theme] .con-end .sum-table :is(th, td) { border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; }
 .con-setup .table-wrap { position: relative; max-width: 100%; }
 [data-mode] .prep-list > button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: var(--primary-edge); }
+
+/* 手機一次只看一塊（D15）：流程、操作、大螢幕。切換列固定在最下面 */
+.pane-bar { display: none; }
+@media (max-width: 760px) {
+  .con:has(.pane-bar) { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .pane-bar { position: fixed; z-index: 30; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: #1b1a17; }
+  [data-mode] .con .pane-bar button { min-height: 50px; padding: 0 4px; border: 0; border-radius: 10px; background: none; box-shadow: none; color: #fff; font-weight: 700; }
+  [data-mode] .con .pane-bar button[aria-current] { background: #fff; color: #1b1a17; }
+  .work[data-pane="air"] > :is(.cue, .flow, .setup), .work[data-pane="work"] > :is(.air, .flow), .work[data-pane="flow"] > :is(.air, .cue), .work[data-pane="flow"] .work-tabs, .work-tabs [data-testid="work-flow"] { display: none; }
+  html { scroll-padding-bottom: 84px; }
+}
