@@ -1,5 +1,5 @@
 import { STAGE_TEXTS } from '@fafa/core/stage-custom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { StageBoard } from '@fafa/protocol';
 import { titleSize } from '@fafa/core/color';
 import { prizeSource, winnerLine, type WinnerDisplay } from '@fafa/core/winner';
@@ -7,6 +7,7 @@ import { columns, nameUnits } from '@fafa/ui/stage-fit';
 export { StageRules } from '@fafa/ui/stage-rules';
 import { prizeUnits, reelFit, ReelSub, useNameCell } from '@fafa/ui/stage-draw';
 import { FitName } from '@fafa/ui/stage-name';
+import type { EventLook } from './look';
 
 /** 得獎者總覽一頁幾位：比揭曉畫面少，放得下完整的名字與部門（反正會輪播）。 */
 export const BOARD_PER_PAGE = 20;
@@ -16,12 +17,19 @@ const PAGE_MS = 8_000;
 const BOARD_REFRESH_MS = 15_000;
 const BOARD_FETCH_TIMEOUT_MS = 8_000;
 
+/** old：規則改過了，畫面上還是原本的 */
+export interface HeldBoard extends StageBoard { old?: boolean }
 /**
  * 舞台讀「抽獎規則」與「得獎者總覽」的資料（AC-DRW-13）。active 是 false 時不讀。
  * 讀不到時留著上一次的（網路閃一下，畫面不要變空的）。
  */
-export function useStageBoard(eventId: string, active: boolean, token: () => Promise<string>): StageBoard | null {
-  const [board, setBoard] = useState<StageBoard | null>(null);
+export function useStageBoard(eventId: string, active: boolean, token: () => Promise<string>, look: Pick<EventLook, 'running' | 'puts'>, /** 救場中：收起來還是同一個畫面 */ rescue: boolean): HeldBoard | null {
+  const [board, setBoard] = useState<HeldBoard | null>(null);
+  // 規則文字也是外觀的一部分（AC-ONE-09）：正式進行中改了，按「更新大螢幕」或換畫面才換。得獎者照常更新
+  const rules = useRef<{ lines: string[]; puts: number | undefined } | null>(null);
+  const running = useRef(look.running);
+  running.current = look.running;
+  useEffect(() => { if (!active && !rescue) rules.current = null; }, [active, rescue]);
   useEffect(() => {
     // 收起來就清掉：下次打開不會先閃出舊名單（之後可能有人被作廢）
     if (!active) { setBoard(null); return; }
@@ -35,7 +43,12 @@ export function useStageBoard(eventId: string, active: boolean, token: () => Pro
         const res = await fetch(`/api/live/${eventId}/stage/board`, { method: 'POST', headers: { authorization: `Room ${await token()}` }, signal: abort.signal });
         if (res.ok) {
           const v = (await res.json()) as StageBoard;
-          if (!stop) setBoard(v);
+          if (!stop) {
+            const kept = rules.current;
+            if (!kept || !running.current || kept.puts !== look.puts) rules.current = { lines: v.rules, puts: look.puts };
+            const lines = rules.current!.lines;
+            setBoard({ ...v, rules: lines, old: JSON.stringify(lines) !== JSON.stringify(v.rules) });
+          }
         } else if (res.status === 401 && !stop) {
           // 沒有權限了（配對解除、被移除）：不留舊名單
           setBoard(null);
@@ -47,7 +60,7 @@ export function useStageBoard(eventId: string, active: boolean, token: () => Pro
     };
     void load();
     return () => { stop = true; clearTimeout(timer); abort?.abort(); };
-  }, [eventId, active]);
+  }, [eventId, active, look.puts]);
   return board;
 }
 

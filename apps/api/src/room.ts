@@ -60,6 +60,8 @@ interface RoomState {
   aired?: StageIntro;
   /** 最後放過的那一頁出場（控台的「下一位」接在它後面） */
   introLast?: IntroLast;
+  /** 主控按過幾次「更新大螢幕」（AC-ONE-09）：斷線的舞台連回來才知道漏了 */
+  looks?: number;
   /** 背景音樂（AC-BGM-04）：控台調過才有 */
   music?: MusicState;
   /** 每一台舞台上自己的音樂（AC-BGM-08）：只有代號和名稱 */
@@ -303,7 +305,7 @@ export class EventRoom extends DurableObject<Env> {
       // 問的這段時間裡主辦又改過（maskTurn 變了）：以通知帶來的為準，不用問到的舊答案。問不到（null）只有這條連線先遮
       const fresh = asked !== undefined && this.maskTurn === maskTurn;
       const welcomeDraw = (d: DrawView | null): DrawView | null => (fresh && d && d.phase !== 'ready' ? { ...d, mask: asked ?? true } : d);
-      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const, songs: [], ...(state.control ? {} : { idle: true as const }) } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null, party: state.party ? this.partyViewOf(state, state.party, next.role) : null } : {}) });
+      this.send(ws, { t: 'welcome', now: Date.now(), seq: state.seq, scene, ...which, ...(next.role === 'stage' ? { report: true as const, songs: [], ...(state.control ? {} : { idle: true as const }) } : next.role === 'console' ? { stages: this.stagesNow(), songs: this.songsNow(state), ...(state.introLast ? { intro: state.introLast } : {}) } : {}), ...(next.role === 'console' || next.role === 'stage' ? { music: state.music ?? MUSIC_START, look: state.looks ?? 0 } : {}), ...(state.offline ? { offline: { source: state.offline.source } } : {}), ...(seesDraw(next.role) ? { draw: drawFor(next.role, welcomeDraw(state.draw ?? null)), drawLast: Math.max(state.drawLast ?? 0, drawSeq(state.draw)) } : {}), ...(this.feed ? { checkin: { n: this.feed.n, total: this.feed.total, recent: [] } } : {}), ...(next.role === 'console' || next.role === 'stage' ? { quiz: state.quiz ? quizView(state.quiz, state.eventId, next.role, this.answeredCount(state.quiz), this.phonesNowOf(state.quiz)) : null, team: state.team ? teamView(state.team, state.eventId, next.role) : null, party: state.party ? this.partyViewOf(state, state.party, next.role) : null } : {}) });
       if (next.role === 'stage') this.tellStages();
       await this.ensureAlarm(Date.now() + Math.min(SWEEP_INTERVAL_MS, HOST_RECHECK_MS));
       await this.recheckImage(state);
@@ -357,7 +359,8 @@ export class EventRoom extends DurableObject<Env> {
           return;
         }
       }
-      this.broadcastLocal({ t: 'look', put: msg.put }, ['console', 'stage']);
+      if (msg.put) { state.looks = (state.looks ?? 0) + 1; await this.ctx.storage.put('state', state); }
+      this.broadcastLocal({ t: 'look', put: msg.put, n: state.looks ?? 0 }, ['console', 'stage']);
       return;
     }
 

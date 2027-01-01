@@ -15,8 +15,12 @@ export interface EventLook {
   settled: boolean;
   /** 正式進行中：改了外觀不會自己換上大螢幕 */
   running?: boolean;
-  /** 馬上重讀一次（不用等下一分鐘） */
-  reload?: () => Promise<void>;
+  /** 換上大螢幕幾次了：主控按過「更新大螢幕」、而且新的外觀真的讀到了才加一 */
+  puts?: number;
+  /** 馬上重讀一次（不用等下一分鐘）。put：讀到之後換上大螢幕；這次沒讀到會再試，不會算已經換過 */
+  reload?: (put?: boolean) => void;
+  /** 換到下一個畫面了：新的外觀還在路上的話，讀到就換上（換畫面本來就該用最新的） */
+  moved?: () => void;
 }
 
 const storeKey = (eventId: string) => `fafa.look.${eventId}`;
@@ -52,16 +56,21 @@ export function useEventLook(eventId: string): EventLook {
     const saved = remembered(eventId);
     return saved ? { ...saved, loaded: true, settled: false } : { name: '', look: publicLook(buildLook(eventId, null)), loaded: false, settled: false };
   });
-  const again = useRef<() => Promise<void>>(async () => {});
-  const reload = useRef(() => again.current());
+  const again = useRef<(put?: boolean) => void>(() => {});
+  const next = useRef<() => void>(() => {});
+  const reload = useRef((put?: boolean) => again.current(put));
+  const moved = useRef(() => next.current());
   useEffect(() => {
     let stop = false;
     let latest = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
     // 伺服器忙的時候越等越久（照它說的秒數，沒說就 5 秒起跳、每次加倍、最多一分鐘），不會全場的舞台每幾秒一起問
     let busy = 0;
+    /** 讀到就要換上大螢幕；reading：有一次還沒讀到 */
+    let put = false, reading = false;
     const load = () => {
       const mine = ++latest;
+      reading = true;
       clearTimeout(retry);
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), 20_000);
@@ -78,16 +87,22 @@ export function useEventLook(eventId: string): EventLook {
           if ('status' in got) {
             // 找不到這場活動（404）是確定的答案。伺服器忙（429、5xx）不是：主題還沒確認，
             // 先不抓字型（記下來的主題可能已經換了），過幾秒再問一次
-            if (got.status === 404) { setValue((now) => (now.settled ? now : { ...now, settled: true })); return; }
+            if (got.status === 404) { reading = put = false; setValue((now) => (now.settled ? now : { ...now, settled: true })); return; }
             retry = setTimeout(() => void load(), lookRetryMs(busy++, got.wait, jitter()));
             return;
           }
           busy = 0;
-          const v = got;
-          setValue({ name: v.name, look: v.look, running: v.running === true, loaded: true, settled: true });
+          const v = got, turn = put ? 1 : 0;
+          reading = put = false;
+          setValue((now) => ({ name: v.name, look: v.look, running: v.running === true, loaded: true, settled: true, puts: (now.puts ?? 0) + turn }));
           try { localStorage.setItem(storeKey(eventId), JSON.stringify({ name: v.name, look: v.look })); } catch { /* 存不了就算了 */ }
         })
-        .catch(() => { if (!stop) setValue((now) => (now.settled ? now : { ...now, settled: true })); })
+        .catch(() => {
+          if (stop) return;
+          // 有人在等這一份（按了更新、或換了畫面）：不等下一分鐘，過幾秒再讀
+          if (mine === latest && put) retry = setTimeout(() => void load(), lookRetryMs(busy++, 0, jitter()));
+          setValue((now) => (now.settled ? now : { ...now, settled: true }));
+        })
         .finally(() => clearTimeout(timer));
     };
     // 這台沒有記過主視覺（另外存的那一份被清掉、或從沒連上過）：先用控台存的離線資料包，
@@ -96,28 +111,34 @@ export function useEventLook(eventId: string): EventLook {
       if (!have || stop) return;
       setValue((now) => (now.loaded ? now : { ...now, name: have.pack.event.name, look: { ...have.pack.look, theme: normalizeTheme(have.pack.look.theme) }, loaded: true }));
     }, () => undefined);
-    again.current = load;
+    again.current = (now) => { if (now) put = true; void load(); };
+    next.current = () => { if (reading) put = true; };
     void load();
     // 每台舞台錯開幾秒，不會整點一起問
     const timer = setInterval(() => void load(), 60_000 + Math.floor(jitter() * 5_000));
     return () => { stop = true; clearInterval(timer); clearTimeout(retry); };
   }, [eventId]);
-  return { ...value, reload: reload.current };
+  return { ...value, reload: reload.current, moved: moved.current };
 }
 
 /** 看得出來的部分：試用、彩排的標示不算，那兩個要馬上換 */
 const seenLook = (v: EventLook) => JSON.stringify({ n: v.name, l: { ...v.look, trial: false, rehearsal: false } });
 /**
  * 大螢幕現在用的外觀（AC-ONE-09）。正式進行中改了外觀，正在播的畫面不會自己變：
- * 主控按「更新大螢幕」（put 加一）、或換到下一個畫面（key 變了）才換。重新打開舞台是用最新的。
+ * 主控按「更新大螢幕」（puts 加一）、或換到下一個畫面（key 變了）才換。重新打開舞台是用最新的：
+ * 留著的那一份要是伺服器在正式進行中給的才留，這台記下來的、讀不到時的預設都馬上換掉。
  */
-export function heldLook(was: { v: EventLook; key: string; put: number } | null, latest: EventLook, key: string, put: number): { v: EventLook; key: string; put: number } {
-  if (!was || !latest.running || !was.v.settled || was.key !== key || was.put !== put || seenLook(was.v) === seenLook(latest)) return { v: latest, key, put };
+export function heldLook(was: { v: EventLook; key: string } | null, latest: EventLook, key: string): { v: EventLook; key: string } {
+  if (!was || !latest.running || !was.v.running || was.key !== key || was.v.puts !== latest.puts || seenLook(was.v) === seenLook(latest)) return { v: latest, key };
   return { ...was, v: { ...was.v, look: { ...was.v.look, trial: latest.look.trial, rehearsal: latest.look.rehearsal } } };
 }
-export function useHeldLook(latest: EventLook, /** null 是救場中：收起來要回到同一個畫面，不算換過 */ key: string | null, put: number): { look: EventLook; old: boolean } {
+export function useHeldLook(latest: EventLook, /** null 是救場中：收起來要回到同一個畫面，不算換過 */ key: string | null): { look: EventLook; old: boolean } {
   const held = useRef<ReturnType<typeof heldLook> | null>(null);
-  held.current = heldLook(held.current, latest, key ?? held.current?.key ?? '', put);
+  const was = held.current?.key;
+  held.current = heldLook(held.current, latest, key ?? was ?? '');
+  const at = held.current.key;
+  const first = useRef(true);
+  useEffect(() => { if (first.current) first.current = false; else latest.moved?.(); }, [at]);
   return { look: held.current.v, old: seenLook(held.current.v) !== seenLook(latest) };
 }
 

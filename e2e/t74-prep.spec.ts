@@ -133,3 +133,99 @@ test('彩排：準備先不放（改的會是副本）；沒打開過就不下�
   await expect(page.getByTestId('prep-block')).toHaveCount(0);
   expect(asked).toEqual([]);
 });
+
+// 下面是審查抓到的問題，各補一條。
+test('名單搜尋一次就是一次：不會自己一直重讀；看過報到之後，現場的動靜也不會讓它一直重讀', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fake = await open(page, { status: 'draft', flow: null });
+  await page.getByTestId('prep-checkin').click();
+  await expect(page.getByTestId('prep-checkin-panel').getByTestId('self-options')).toBeVisible();
+  await page.getByTestId('prep-roster').click();
+  const roster = page.getByTestId('prep-roster-panel');
+  await expect(roster.getByTestId('roster-list')).toBeVisible();
+  await roster.getByRole('searchbox').fill('王');
+  await roster.getByRole('searchbox').press('Enter');
+  await expect.poll(() => fake.room.searches).toBeGreaterThan(0);
+  // 剛打開頁面時會固定重讀一次，等它過了再量
+  await page.waitForTimeout(1_500);
+  const reads = fake.room.checkinReads, searches = fake.room.searches;
+  for (let n = 1; n <= 8; n += 1) { fake.say({ t: 'checkin.count', n, total: 100, recent: [] }); await page.waitForTimeout(350); }
+  expect([fake.room.searches - searches, fake.room.checkinReads - reads]).toEqual([0, 0]);
+});
+
+test('別的分頁登出：名單馬上收掉，不留姓名在畫面上', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'draft', flow: null });
+  await page.getByTestId('prep-roster').click();
+  await expect(page.getByTestId('roster-list')).toBeVisible();
+  const other = await context.newPage();
+  await other.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '<p>另一個分頁</p>' }));
+  await other.goto(`${base}/app/`);
+  await other.evaluate(() => new BroadcastChannel('sb-127-auth-token').postMessage({ event: 'SIGNED_OUT', session: null }));
+  await expect(page.getByTestId('prep-gone')).toBeVisible();
+  await expect(page.getByTestId('roster-list')).toHaveCount(0);
+});
+
+test('斷線時整塊都不能動（座位圖的拖曳也是）；窄螢幕打開一塊，焦點跟著過去', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const fake = await open(page, { status: 'draft', flow: null });
+  await openTab(page, 'flow' as never);
+  await page.getByTestId('prep-seats').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('seat-card')).toBeVisible();
+  await expect(page.getByTestId('setup-area')).toBeFocused();
+  fake.room.down = true;
+  fake.drop();
+  await expect(page.getByTestId('setup-offline')).toBeVisible();
+  expect(await page.getByTestId('seat-card').evaluate((e) => !!e.closest('[inert]'))).toBe(true);
+});
+
+async function stage(page: Page, o: FakeOptions = {}, before?: (f: Awaited<ReturnType<typeof fakeConsole>>) => void) {
+  const fake = await fakeConsole(page, { flow: null, report: true, ...o });
+  before?.(fake);
+  await page.goto(`${base}/live/stage/${FAKE_EVENT}`);
+  return { fake, frame: page.locator('.stage-frame').first(), old: () => (fake.shown.at(-1) as { old?: boolean } | undefined)?.old };
+}
+
+test('舞台斷線的時候主控按了更新：連回來要換上', async ({ page }) => {
+  const { fake, frame, old } = await stage(page);
+  await expect(frame).toHaveAttribute('data-theme', 'roundtable');
+  await expect.poll(() => fake.shown.length).toBeGreaterThan(0);
+  fake.look.theme = 'ticket';
+  fake.say({ t: 'look', put: false, n: 0 });
+  await expect.poll(old).toBe(true);
+  fake.room.looks = 1;
+  fake.drop();
+  await expect(frame).toHaveAttribute('data-online', 'false');
+  fake.back();
+  await expect(frame).toHaveAttribute('data-theme', 'ticket', { timeout: 15_000 });
+});
+
+test('按了更新、那一次剛好沒讀到：不會當成換過了，幾秒後自己補上', async ({ page }) => {
+  const { fake, frame } = await stage(page);
+  await expect(frame).toHaveAttribute('data-theme', 'roundtable');
+  await expect.poll(() => fake.shown.length).toBeGreaterThan(0);
+  fake.look.theme = 'ticket';
+  fake.room.lookFails = 1;
+  fake.say({ t: 'look', put: true, n: 1 });
+  await expect.poll(() => fake.room.lookFails).toBe(0);
+  await expect(frame).toHaveAttribute('data-theme', 'ticket', { timeout: 15_000 });
+});
+
+test('正在播抽獎規則時改了規則：大螢幕上的字不會自己變，按更新才變', async ({ page }) => {
+  const { fake, old } = await stage(page);
+  await expect.poll(() => fake.shown.length).toBeGreaterThan(0);
+  fake.say({ t: 'scene', seq: 70, s: 'rules' });
+  await expect(page.getByText('每個人最多中一次獎。')).toBeVisible();
+  fake.room.rules = ['新的規則：到服務台領獎。'];
+  // 舞台每 15 秒重讀一次
+  await expect.poll(old, { timeout: 25_000 }).toBe(true);
+  await expect(page.getByText('每個人最多中一次獎。')).toBeVisible();
+  // 救場收起來還是同一個畫面
+  fake.say({ t: 'scene', seq: 71, s: 'hold' });
+  await expect(page.getByText('每個人最多中一次獎。')).toHaveCount(0);
+  fake.say({ t: 'scene', seq: 72, s: 'rules' });
+  await expect(page.getByText('每個人最多中一次獎。')).toBeVisible();
+  fake.say({ t: 'look', put: true, n: 1 });
+  await expect(page.getByText('新的規則：到服務台領獎。')).toBeVisible();
+});

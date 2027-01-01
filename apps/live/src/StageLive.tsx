@@ -35,7 +35,7 @@ export function StageLive({ cue = false, eventId, look, scene, image, intro, off
 }) {
   const boardScene = scene === 'rules' || scene === 'winners';
   const qr = useSelfQr(eventId, (scene === 'welcome' || (!offline && ((scene === 'quiz' && !team && quiz?.phase === 'lobby') || (scene === 'party' && party?.phase === 'lobby') || (scene === 'photos' && !!wall?.open)))) && online, askAsRoom(eventId, getToken)) ?? null;
-  const fetched = useStageBoard(eventId, boardScene && online && !offline, getToken);
+  const fetched = useStageBoard(eventId, boardScene && online && !offline, getToken, look, scene === 'hold');
   const shownBoard = offline ? board : fetched;
   const display = normalizeWinnerDisplay(look.look.winner);
   const texts = look.look.texts ?? {}, layout = look.look.layout ?? {};

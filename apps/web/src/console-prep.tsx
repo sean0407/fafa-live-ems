@@ -9,7 +9,7 @@ import { LookEditor, type LookPart } from './Look';
 import { RosterPanel, type RosterData } from './Roster';
 import { SeatMapCard } from './SeatMap';
 import { StageImagesPanel } from './StageImages';
-import { api, fetchFile } from './supabase';
+import { api, ApiError, fetchFile, supabase } from './supabase';
 import { FontCheckCard } from './WinnerDisplay';
 
 // 控台左邊「準備」的四塊（AC-ONE-06）：名單、座位、報到、外觀。和後台用同一份元件，控台用到才下載，不放進離線包。
@@ -36,14 +36,29 @@ export function PrepPanels({ eventId, part, focus, refresh, closed, onStatus, on
   const latest = useRef(0);
   /** 改過幾次外觀：改之前發出的請求晚回來，不能把剛改好的蓋回舊的 */
   const edits = useRef(0);
+  // 登出或換了人（別的分頁也算）、沒有權限了：名單有姓名與個人連結，馬上收掉
+  const [gone, setGone] = useState(false);
+  const drop = useCallback(() => { latest.current += 1; query.current = ''; setData(null); }, []);
+  useEffect(() => {
+    let stop = false, who: string | undefined, off: (() => void) | undefined;
+    void supabase().then((sb) => {
+      if (stop) return;
+      off = sb.auth.onAuthStateChange((_e, s) => {
+        who ??= s?.user.id;
+        if (who && s?.user.id !== who) { drop(); setGone(true); }
+      }).data.subscription.unsubscribe;
+    }, () => undefined);
+    return () => { stop = true; off?.(); };
+  }, [drop]);
   const ask = useCallback(async (q: string) => {
     const mine = ++latest.current, was = edits.current;
     // 搜尋的字放在請求內容，不放網址（網址會留在存取紀錄）
-    const next = await api<Detail>(q ? `/events/${eventId}/search` : `/events/${eventId}${names ? '' : '?roster=0'}`, q ? { method: 'POST', body: JSON.stringify({ q }) } : undefined);
+    const next = await api<Detail>(q ? `/events/${eventId}/search` : `/events/${eventId}${names ? '' : '?roster=0'}`, q ? { method: 'POST', body: JSON.stringify({ q }) } : undefined)
+      .catch((e: unknown) => { if (e instanceof ApiError && [401, 403, 404].includes(e.status)) drop(); throw e; });
     if (mine !== latest.current) return;
     setData((d) => (d && was !== edits.current ? { ...next, look: d.look } : next));
     setLoads((n) => n + 1);
-  }, [eventId, names]);
+  }, [eventId, names, drop]);
   const load = useCallback((q = query.current) => run(async () => { query.current = q; await ask(q); }), [ask, run]);
   useEffect(() => { void load(); }, [load]);
   useQuietReload(refresh, null, () => ask(query.current), () => undefined, part === null);
@@ -66,6 +81,7 @@ export function PrepPanels({ eventId, part, focus, refresh, closed, onStatus, on
       </>;
     }
   };
+  if (gone) return <p className="warn" role="alert" hidden={!part} data-testid="prep-gone">登入的人變了。重新整理這一頁，再繼續改。</p>;
   return (
     <div className="adm con-edit" hidden={!part}>
       <StageDefs />

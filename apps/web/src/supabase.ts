@@ -181,8 +181,8 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     if (body.code === 'not_member') window.dispatchEvent(new Event(MEMBERSHIP_EVENT));
     throw new ApiError(body.error ?? '發生錯誤，請稍後再試。', res.status, body.code);
   }
-  // 存成了：控台要重讀清單。只是算人數的不算
-  if (init.method && init.method !== 'GET' && !path.endsWith('/eligible')) window.dispatchEvent(new Event(SAVED_EVENT));
+  // 存成了：控台要重讀清單。只是算人數、搜尋的不算（算了的話，重讀又搜尋一次，會一直轉下去）
+  if (init.method && init.method !== 'GET' && !/\/(eligible|search)$/.test(path)) window.dispatchEvent(new Event(SAVED_EVENT));
   return res;
 }
 

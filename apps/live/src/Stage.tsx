@@ -140,11 +140,8 @@ export function Stage({ eventId }: { eventId: string }) {
   const lastIntro = useRef(-1);
   const latestLook = useEventLook(eventId);
   const reloadLook = useRef(latestLook.reload!);
-  const [lookPut, setLookPut] = useState(0);
-  /** 播到第幾個畫面：換畫面時順便換上新的外觀 */
-  const lookAt = local?.offline ? { s: local.scene ?? scene, i: local.image } : { s: scene, i: image };
-  const lookKey = lookAt.s === 'hold' ? null : `${lookAt.s}:${lookAt.i ?? ''}`;
-  const { look: { name, look, loaded, settled }, old: lookOld } = useHeldLook(latestLook, lookKey, lookPut);
+  /** 房間記的「更新大螢幕」按過幾次：斷線的時候按的，連回來補上 */
+  const lookSeen = useRef<number | null>(null);
   const solid = useSolid();
   /** 還沒有人開場：顯示準備用的設定列 */
   const [idle, setIdle] = useState(false);
@@ -179,7 +176,6 @@ export function Stage({ eventId }: { eventId: string }) {
     return t;
   });
 
-  const fontReady = useLiveFont(eventId, look, () => token.current());
   useEffect(() => { if (!pairing) reportAsHost(eventId, token.current); }, [eventId, pairing, session]);
   useEffect(() => {
     if (pairing) return;
@@ -208,7 +204,8 @@ export function Stage({ eventId }: { eventId: string }) {
         if (m.t === 'welcome') setIdle(!!m.idle);
         if (m.t === 'control') setIdle(false);
         if (m.t === 'gear') gear.current(m.v);
-        if (m.t === 'look') { const put = m.put; void reloadLook.current().then(() => { if (put) setLookPut((n) => n + 1); }); }
+        if (m.t === 'look') { if (m.n !== undefined) lookSeen.current = m.n; reloadLook.current(m.put); }
+        if (m.t === 'welcome' && m.look !== undefined) { if (lookSeen.current !== null && lookSeen.current !== m.look) reloadLook.current(true); lookSeen.current = m.look; }
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
         if (m.t === 'sfx') void playSfx(m.k);
@@ -293,8 +290,6 @@ export function Stage({ eventId }: { eventId: string }) {
   const want = useRef<{ ref: string; since: number } | null>(null);
   if ((want.current?.ref ?? null) !== ref) want.current = ref ? { ref, since: Date.now() } : null;
   const images = useStageImages(eventId, online && !pairing, token.current, `${listChanges}:${ref ?? ''}`);
-  // 空白主題每個畫面的背景先抓好，換畫面時不會閃一下
-  usePreload(images, look.theme === 'blank' ? [...Object.values(look.bgs), ...(look.bg ? [look.bg] : [])] : []);
   const given = following ? local.intro : null;
   const latestPage = asked === 'intro' ? introNow(want.current, images, given) : undefined;
   // 跟著控台視窗時，控台給的就是要播的那一份
@@ -304,6 +299,12 @@ export function Stage({ eventId }: { eventId: string }) {
   const now = sceneToShow({ scene: asked, image: ref }, asked === 'image' && imageGone(want.current, images) ? 'failed' : load, last.current, page);
   useEffect(() => { last.current = now; });
   const shown = now.scene;
+  // 換畫面時順便換上新的外觀：照真的播出來的算，圖片還在載、還停在上一個畫面時不先換
+  const { look: onAir, old: lookOld } = useHeldLook(latestLook, shown === 'hold' ? null : `${shown}:${now.image ?? ''}`);
+  const { name, look, loaded, settled } = onAir;
+  const fontReady = useLiveFont(eventId, look, () => token.current());
+  // 空白主題每個畫面的背景先抓好，換畫面時不會閃一下
+  usePreload(images, look.theme === 'blank' ? [...Object.values(look.bgs), ...(look.bg ? [look.bg] : [])] : []);
 
   const welcome = shown === 'welcome';
   const qr = useSelfQr(eventId, welcome || (!offline && ((shown === 'quiz' && quiz?.phase === 'lobby') || (shown === 'party' && party?.phase === 'lobby') || (shown === 'photos' && !!wall?.open))), askAsRoom(eventId, token.current)) ?? null;
@@ -326,7 +327,7 @@ export function Stage({ eventId }: { eventId: string }) {
   // 抽獎規則與得獎者總覽（AC-DRW-13）：離線進行時用控台視窗算的；其他時候向伺服器讀（房間連線閃斷、暫時跟著控台視窗時也照讀）
   const boardScene = !cut && (shown === 'rules' || shown === 'winners');
   const localBoard = boardFromConsole(following, !!local?.offline);
-  const fetchedBoard = useStageBoard(eventId, boardScene && !localBoard, token.current);
+  const fetchedBoard = useStageBoard(eventId, boardScene && !localBoard, token.current, onAir, shown === 'hold');
   const shownBoard: StageBoard | null = localBoard ? local?.board ?? null : fetchedBoard;
   const drawing = !cut && shown === 'draw' && shownDraw !== null;
   // 舞台模式與個人模式同時只會有一場（開始新的一場時另一種會收起來）
@@ -340,7 +341,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const playing = useMusicPlaying().id;
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
-  const report = JSON.stringify({ s: shown, p: STAGE_PARTY, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, vol: Math.round(prefs.volume * 100), ...(look.scene ? { solid: solid.on } : {}), ...(playing && sounding === 'on' ? { bgm: playing } : {}), ...(lookOld ? { old: true } : {}) });
+  const report = JSON.stringify({ s: shown, p: STAGE_PARTY, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, vol: Math.round(prefs.volume * 100), ...(look.scene ? { solid: solid.on } : {}), ...(playing && sounding === 'on' ? { bgm: playing } : {}), ...((lookOld || (shown === 'rules' && fetchedBoard?.old)) ? { old: true } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   const songList = songs.items && JSON.stringify(songs.items.filter((s) => !badSongs.includes(s.id)).map((s) => [s.id, ownName(s.name)]));
   useEffect(() => { if (online && songAsks > 0 && songList) client.current?.send({ t: 'songs', v: JSON.parse(songList) as [string, string][] }); }, [online, songAsks, songList]);

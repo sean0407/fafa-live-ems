@@ -106,7 +106,8 @@ export function Console({ eventId }: { eventId: string }) {
   const [airs, setAirs] = useState(0);
   /** 房間記下的那一頁出場：播出當時的內容（AC-ONE-09） */
   /** 按了幾次「更新大螢幕」（外觀） */
-  const [lookPut, setLookPut] = useState(0);
+  /** 房間記的「更新大螢幕」按過幾次：斷線的時候按的，連回來補上 */
+  const lookSeen = useRef<number | null>(null);
   const [aired, setAired] = useState<import('@fafa/protocol').StageIntro | null>(null);
   /** 目前連著的手機數（連線正常時每 30 秒問一次；問不到就不顯示舊的數字） */
   const [phones, setPhones] = useState<{ attendees: number; partial: boolean } | null>(null);
@@ -379,7 +380,8 @@ export function Console({ eventId }: { eventId: string }) {
           if (pick && (m.no || (pick.scene === m.s && pick.image === (m.i ?? null)))) forgetUnsent.current(!m.no);
         }
         // 後台改了全螢幕圖片或出場頁：重讀清單；主控的這台也馬上更新離線資料，新的圖才會存到這台電腦
-        if (m.t === 'look') { const put = m.put; void reloadLook.current().then(() => { if (put) setLookPut((n) => n + 1); }); }
+        if (m.t === 'look') { if (m.n !== undefined) lookSeen.current = m.n; reloadLook.current(m.put); }
+        if (m.t === 'welcome' && m.look !== undefined) { if (lookSeen.current !== null && lookSeen.current !== m.look) reloadLook.current(true); lookSeen.current = m.look; }
         if (m.t === 'images') { setListChanges((n) => n + 1); if (live.current.holder) void off.current.refresh(); }
         if (m.t === 'quiz') setQuiz(m.v);
         if (m.t === 'team') setTeam(m.v);
@@ -783,7 +785,7 @@ export function Console({ eventId }: { eventId: string }) {
   const eventLook = useEventLook(eventId);
   const reloadLook = useRef(eventLook.reload!);
   /** 大螢幕現在用的外觀：改了之後、還沒按「更新大螢幕」之前是舊的（AC-ONE-09）。預覽用的是最新的 */
-  const airLook = useHeldLook(eventLook, scene === 'hold' ? null : `${scene ?? 'standby'}:${image ?? ''}`, lookPut);
+  const airLook = useHeldLook(eventLook, scene === 'hold' ? null : `${scene ?? 'standby'}:${image ?? ''}`);
   // 大螢幕的聲音與立體場景：連著房間時照舞台回報的；沒有網路時管同一台電腦的舞台
   const gearLocal = status !== 'online';
   const [gearHere, setGearHere] = useGearHere(gearLocal);
@@ -825,13 +827,16 @@ export function Console({ eventId }: { eventId: string }) {
   const canPrep = (phase === 'setup' || phase === 'live') && !fatal && !refusedNow;
   const prepNow = canPrep ? prepPart(tab) : null;
   const [prepFocus, setPrepFocus] = useState<PrepFocus | null>(null);
+  // 固定的同一份：每次重畫都給新的話，準備區會以為要重讀
+  const toldStatus = useRef(() => void loadControl.current());
+  const toldLook = useRef(() => client.current?.send({ t: 'look', put: false }));
   const [facts, setFacts] = useState<ReadyFacts | null>(null);
   // 換到不能改的階段（結束、被收回權限）：回到控場，不留一塊空白
   useEffect(() => { if (prepPart(tab) && phase && !canPrep) setTab(lastCue.current); }, [tab, phase, canPrep]);
   const [focus, setFocus] = useState<SetupFocus | null>(null);
   /** 抽了一輪、別人改了內容、重新連上：編輯區的清單要重讀，抽過的才會鎖住 */
   const editRefresh = useRef({ key: '', n: 0 });
-  const editKey = `${draw && draw.phase !== 'ready' ? `${draw.id}:${draw.phase}` : ''}|${listChanges}|${status === 'online' && !offline}`;
+  const editKey = `${draw && draw.phase !== 'ready' ? `${draw.id}:${draw.phase}` : ''}|${listChanges}|${status === 'online' && !offline}|${view?.status ?? ''}`;
   if (editRefresh.current.key !== editKey) editRefresh.current = { key: editKey, n: editRefresh.current.n + 1 };
   const editRow = (r: FlowRow) => {
     const part = setupPart(flowTab(r));
@@ -863,6 +868,13 @@ export function Console({ eventId }: { eventId: string }) {
   // 縮圖照舞台自己回報的畫；離線進行、還沒回報、或幾台舞台放的不一樣時，照控台指定的畫
   const seen = status === 'online' && !offlineHere ? stages : null;
   const lookOld = status === 'online' && !offlineHere && (airLook.old || !!seen?.some((x) => x?.old));
+  // 舞台都已經是新的（重新整理過）、只有這台的監看還是舊的：跟上去，不留一個按不掉的提示
+  const behind = airLook.old && !!seen?.length && seen.every((x) => x && !x.old);
+  useEffect(() => {
+    if (!behind) return;
+    const t = setTimeout(() => reloadLook.current(true), 5_000);
+    return () => clearTimeout(t);
+  }, [behind]);
   // 只比畫面：兩台舞台一台有聲音、一台沒有是正常的（立體場景開關看 flat）
   const sight = (s: StageShown | null) => JSON.stringify(s && { ...s, snd: undefined, bgm: undefined, vol: undefined, solid: undefined });
   const real = seen?.[0] && seen.every((s) => sight(s) === sight(seen[0]!)) ? seen[0] : null;
@@ -1086,7 +1098,7 @@ export function Console({ eventId }: { eventId: string }) {
     <WorkFrame wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => showTab.current(t)} air={airNode} cue={cueNode} root={workBox}
       flow={!fatal && <FlowPanel head={canPrep && <PrepBlock tab={tab} live={phase === 'live'} notes={prepNotes} onPick={(p) => showTab.current(`prep-${p}`)} />} flow={flow} images={images} disabled={!canPut} mine={(mine && !refusedNow) || setupView} onEdit={setupView || liveEdit ? editRow : undefined} prep={setupView} />}
       edit={setupView ? 'setup' : undefined} bar={editBar}>
-      {!fatal && <SetupArea part={editPart} prep={prepNow} prepFocus={prepFocus} onStatus={() => void loadControl.current()} onLook={() => client.current?.send({ t: 'look', put: false })} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} refresh={editRefresh.current.n} closed={false} online={status === 'online' && !offline}
+      {!fatal && <SetupArea part={editPart} prep={prepNow} prepFocus={prepFocus} refused={refusedNow} onStatus={toldStatus.current} onLook={toldLook.current} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} refresh={editRefresh.current.n} closed={false} online={status === 'online' && !offline}
         saved={() => { setOrdersRound((n) => n + 1); setListChanges((n) => n + 1); void data.refresh(); }} />}
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}

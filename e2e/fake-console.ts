@@ -48,7 +48,7 @@ export const photoRows = (n: number, from = 0) => Array.from({ length: n }, (_, 
 export const fakePhoto = (path: string) => { const n = parseInt(path.slice(-6), 16), h = (n * 47) % 360, wide = n % 3 === 0; return `<svg xmlns="http://www.w3.org/2000/svg" width="${wide ? 640 : 480}" height="${wide ? 480 : 640}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice"><rect x="-50" y="-50" width="200" height="200" fill="hsl(${h} 55% 62%)"/><circle cx="36" cy="44" r="13" fill="#f1cfae"/><circle cx="66" cy="42" r="13" fill="#d9a67e"/><path d="M14 100c0-30 44-30 44 0zM44 100c0-32 46-32 46 0z" fill="hsl(${(h + 150) % 360} 45% 35%)"/></svg>`; };
 
 /** 回傳的 welcome：房間再打一次招呼（連線中換憑證時就會這樣） */
-export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; look: { theme: string }; room: { scene: () => string; namesRead: number; bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
+export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ welcome: () => void; drop: () => void; back: () => void; say: (m: unknown) => void; heard: string[]; lastMusic: () => unknown; /** 每次存出場頁送了哪些欄位 */ introForms: string[][]; shown: unknown[]; look: { theme: string }; room: { scene: () => string; namesRead: number; searches: number; checkinReads: number; looks: number; lookFails: number; rules: string[] | null; bank: FakeQuestion[]; saves: string[]; saveError: { status: number; error: string; code: string } | null; showQuiz: (phase: string, idx?: number) => void; deaf: boolean; refuse: string | null; set: (s: string) => void; retake: () => void } }> {
   const people = o.people ?? 286;
   const person = o.person ?? ((i: number) => ({ n: `${'王林陳張李黃吳劉'[i % 8]}${['小明', '志強', '美玲', '雅婷', '家豪', '淑芬', '俊傑'][i % 7]}`, d: ['業務部', '研發一處', '財務部'][i % 3]! }));
   const name = o.eventName ?? '2027 春酒晚會';
@@ -119,7 +119,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     session: { access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'u1', exp: 4102444800 })}.x`, refresh_token: 'r', token_type: 'bearer', expires_in: 999999, expires_at: 4102444800, user: { id: 'u1', aud: 'authenticated', email: 'host@example.test' } },
   });
   const welcome = () => { sayHello(); if (photo.rows.length > 0 || photo.setup.open) sendPhotos(); };
-  const sayHello = () => send({ t: 'welcome', ...(aired ? { a: aired } : {}), ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
+  const sayHello = () => send({ t: 'welcome', look: room.looks, ...(aired ? { a: aired } : {}), ...(o.oldRoom ? {} : { music }), ...(o.report ? { report: true, songs: [] } : {}), ...(o.idle ? { idle: true } : {}), ...(o.stages ? { stages: o.stages } : {}), ...(offline ? { offline } : {}), now: Date.now(), seq: 1, scene, ...(image ? { i: image } : {}), checkin: { n: Math.round(people * 0.8), total: people, recent }, draw: roomDraw, drawLast: seq, quiz, party, team: null });
   // 音樂檔在正式網站的根目錄，樣張伺服器沒有放在那裡：直接給檔案
   await page.route(/^https?:\/\/[^/]+\/music\/[a-z0-9-]+\.m4a$/, (route) => route.fulfill({ path: resolve('apps/api/public/music', new URL(route.request().url()).pathname.slice(7)), contentType: 'audio/mp4' }));
   let cut = false;
@@ -139,7 +139,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
   let wonChanged = !!o.wonChanged, wonSlow = o.wonSlow ?? 0, wonLost = !!o.wonLost;
   const awarded: { game: string; exclude: string[]; name: string; request: string }[] = [];
   const guests = Array.from({ length: 30 }, (_, i) => ({ id: `g${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}` }));
-  const room = { scene: () => scene, /** 讀過幾次有姓名的名單 */ namesRead: 0, prizes, party: !!o.party, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
+  const room = { scene: () => scene, /** 讀過幾次有姓名的名單 */ namesRead: 0, /** 搜尋過幾次名單 */ searches: 0, /** 讀過幾次報到設定 */ checkinReads: 0, /** 「更新大螢幕」按過幾次 */ looks: 0, /** 接下來幾次讀外觀會失敗 */ lookFails: 0, /** 抽獎規則的文字 */ rules: null as string[] | null, prizes, party: !!o.party, flowTries: 0, flowBroken: false, /** 抽獎的 HTTP 回應比房間的廣播慢幾毫秒 */ slow: 0, /** 後台排的節目流程 */ flow: (o.flow === undefined ? [] : o.flow) as unknown[] | null, bank, saves, showQuiz, saveError: null as { status: number; error: string; code: string } | null, /** 別台接手主控了 */ seized: false, /** 離線紀錄補傳時回的錯誤 */ syncError: '', /** 收到的離線紀錄 */ synced: [] as { seq: number; hash: string }[], /** 整個網路不通（接口也連不上） */ down: false, /** 出場頁的清單（可以直接改，像別人在後台改） */ intros: [] as { id: string; kind: string; name: string; title: string; line: string; photo: string | null }[], /** 存出場頁時伺服器回的錯 */ introError: '', deaf: false, refuse: null as string | null, set: (s: string) => { scene = s; image = undefined; }, /** 主控換過手又換回這台 */ retake: () => { epoch += 1; } };
   let hangUp: () => void = () => undefined;
   await page.routeWebSocket(/\/ws\/r\//, (ws) => {
     if (cut) { void ws.close({ code: 1011 }); return; }
@@ -154,7 +154,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       if (m.t === 'sfx') heard.push(`sfx:${(m as unknown as { k: string }).k}`);
       if (m.t === 'gear') gears.push((m as unknown as { v: unknown }).v);
       if (m.t === 'songs') songs.push((m as unknown as { v: unknown }).v);
-      if (m.t === 'look') { heard.push(`look:${(m as unknown as { put: boolean }).put}`); send({ t: 'look', put: (m as unknown as { put: boolean }).put }); }
+      if (m.t === 'look') { const put = (m as unknown as { put: boolean }).put; heard.push(`look:${put}`); if (put) room.looks += 1; send({ t: 'look', put, n: room.looks }); }
       if (m.t === 'shown') shown.push((m as unknown as { on: unknown }).on);
       if (m.t === 'scene' && !room.deaf) { heard.push(m.s!); if (m.s === room.refuse) send({ t: 'scene', s: scene, ...(image ? { i: image } : {}), ...(aired ? { a: aired } : {}), no: true }); else toScene(m.s!, m.i); }
     });
@@ -195,7 +195,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       case 'connections': return { attendees: 231, partial: false };
       case 'stage/images': return { images: pictures, intros, music: o.music ?? { mode: 'auto', spots: {} }, seats: o.seats ?? null, ...(room.party ? { party: true } : {}) };
       case 'stage/list': return { stages: [] };
-      case 'stage/board': return { rules: ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
+      case 'stage/board': return { rules: room.rules ?? ['已報到的人才抽得到。', '每個人最多中一次獎。', '得獎名單由系統隨機抽出。'], winners: prizes.filter((x) => x.rounds > 0).map((x) => ({ prize: x.name, list: [{ id: 'w', ...person(3) }] })) };
       case 'self-qr': return { mode: 'static', url: 'https://example.test/a/ABCD2345', refreshMs: 30_000, checkin: 'open' };
       case 'draw/board': return { epoch, status: 'checkin', pending: draw?.phase === 'spinning' ? draw.id : null, prizes };
       case 'draw/select':
@@ -315,6 +315,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (path.startsWith('/api/look/') && path.includes('/photo-')) return route.fulfill({ contentType: 'image/svg+xml', body: fakePhoto(path) });
     if (path.endsWith('/ready')) return json({ status: o.rehearsal ? 'draft' : status, roster: people, checkin: { checkedIn: 0, total: people }, unseated: 0, opensAt: null, prizes: prizes.length, questions: 3, stations: 2, selfCheckin: 'static', purged: false, reconcile: 0, rehearsing: !!o.rehearsal, rehearsed: true, ...o.ready });
     if (path.endsWith('/open-checkin')) { if (o.startError) return json(o.startError, o.startError.status); status = 'checkin'; return json({ ok: true, shards: 1 }); }
+    if (path.startsWith('/api/look/') && room.lookFails > 0) { room.lookFails -= 1; return route.abort(); }
     if (path.startsWith('/api/look/')) return json({ name, look, ...(!o.rehearsal && status === 'checkin' ? { running: true } : {}) });
     if (path.endsWith('/checkin/board')) return json({ total: people, checkedIn: Math.round(people * 0.8), missingTotal: 57, departments: [...new Set(['業務部', '研發一處', '財務部', person(0).d])].map((d) => ({ name: d, total: 60, checkedIn: 41 })), missing: Array.from({ length: 57 }, (_, i) => ({ name: person(i).n, employeeNo: `A${1000 + i}`, department: person(i).d, table: `第 ${(i % 24) + 1} 桌` })) });
     // 控台當場新增、修改出場頁：存進清單，房間通知大家重新讀
@@ -346,6 +347,8 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (prep !== undefined) {
       const sent = method === 'GET' || method === 'DELETE' ? {} : route.request().postDataJSON() as Record<string, unknown>;
       if (prep === '/seats') return json({ map: null, locked: false, labels: ['1', '2', '3'].map((t) => ({ t, n: 10 })) });
+      if (prep === '/checkin' && method === 'GET') room.checkinReads += 1;
+      if (prep === '/search') room.searches += 1;
       if (prep === '/checkin') return json({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: guests.length }, links: [], code: 'ABCD2345', selfCheckin: 'static', welcomeNames: 'off' });
       if (prep === '/stage-images') return json({ images: [] });
       if (prep === '/look') { Object.assign(look, sent); saves.push(`look:${Object.keys(sent).join()}`); return json({ look }); }

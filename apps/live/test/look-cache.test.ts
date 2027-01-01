@@ -22,19 +22,23 @@ describe('舞台記下來的主視覺', () => {
 // O03（AC-ONE-09）：正式進行中改外觀，大螢幕正在播的那一個畫面不會自己變。
 describe('大螢幕留著原本的外觀', () => {
   const v = (theme: 'broadcast' | 'ticket', more: object = {}): EventLook => ({ name: '尾牙', look: publicLook(buildLook('00000000-0000-4000-8000-000000000001', { theme })), running: true, loaded: true, settled: true, ...more }) as EventLook;
-  const old = heldLook(null, v('broadcast'), 'standby', 0);
+  const old = heldLook(null, v('broadcast'), 'standby');
   it('改了外觀：同一個畫面留著舊的；按更新、或換到下一個畫面才換', () => {
-    expect(heldLook(old, v('ticket'), 'standby', 0).v.look.theme).toBe('broadcast');
-    expect(heldLook(old, v('ticket'), 'standby', 1).v.look.theme).toBe('ticket');
-    expect(heldLook(old, v('ticket'), 'rules', 0).v.look.theme).toBe('ticket');
+    expect(heldLook(old, v('ticket'), 'standby').v.look.theme).toBe('broadcast');
+    expect(heldLook(old, v('ticket', { puts: 1 }), 'standby').v.look.theme).toBe('ticket');
+    expect(heldLook(old, v('ticket'), 'rules').v.look.theme).toBe('ticket');
   });
   it('還沒正式開始、或還沒跟伺服器確認過主題：馬上換', () => {
-    expect(heldLook(old, v('ticket', { running: false }), 'standby', 0).v.look.theme).toBe('ticket');
-    expect(heldLook(heldLook(null, v('broadcast', { settled: false }), 'standby', 0), v('ticket'), 'standby', 0).v.look.theme).toBe('ticket');
+    expect(heldLook(old, v('ticket', { running: false }), 'standby').v.look.theme).toBe('ticket');
+    expect(heldLook(heldLook(null, v('broadcast', { settled: false, running: undefined }), 'standby'), v('ticket'), 'standby').v.look.theme).toBe('ticket');
+  });
+  it('第一次沒讀到、先用預設或這台記下來的：之後讀到就馬上換，不會一直留著', () => {
+    const guess = heldLook(null, v('broadcast', { running: undefined, settled: true }), 'standby');
+    expect(heldLook(guess, v('ticket'), 'standby').v.look.theme).toBe('ticket');
   });
   it('試用、彩排的標示不等人按，馬上換；主題還是舊的', () => {
     const next = v('ticket');
-    const got = heldLook(old, { ...next, look: { ...next.look, trial: true } }, 'standby', 0).v.look;
+    const got = heldLook(old, { ...next, look: { ...next.look, trial: true } }, 'standby').v.look;
     expect([got.theme, got.trial]).toEqual(['broadcast', true]);
   });
 });
