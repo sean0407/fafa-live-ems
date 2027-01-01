@@ -327,7 +327,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       status = path.endsWith('/end') ? 'ended' : 'checkin';
       return json({ ok: true, status });
     }
-    if (path.endsWith('/winners')) return json({ rows: Array.from({ length: 120 }, (_, i) => ({ id: `w${i}`, prize: i % 9 ? '三獎 氣炸鍋' : '特別獎：北海道五天四夜來回機票雙人住宿券（含早晚餐與機場接送）', round: 1, method: 'draw', name: person(i).n, employeeNo: `E${1000 + i}`, department: person(i).d, state: i % 4 ? 'claimed' : 'won', status: i % 4 ? '已領取' : '未領取', claimedAt: i % 4 ? '2027-01-22T12:30:00Z' : null, station: i % 4 ? '領獎台' : null })) });
+    if (path.endsWith('/winners')) return json({ rows: Array.from({ length: 120 }, (_, i) => ({ id: `w${i}`, prize: i % 9 ? '三獎 氣炸鍋' : '特別獎：北海道五天四夜來回機票雙人住宿券（含早晚餐與機場接送）', round: 1, method: '抽獎', name: person(i).n, employeeNo: `E${1000 + i}`, department: person(i).d, state: i % 4 ? 'claimed' : 'won', status: i % 4 ? '已領取' : '未領取', claimedAt: i % 4 ? '2027-01-22T12:30:00Z' : null, station: i % 4 ? '領獎台' : null })) });
     if (path.endsWith('/summary')) return json({ name, date: '2027-01-22', status, rehearsal: false, purgedAt: null, reconcile: o.reconcile ?? 0,
       checkin: { total: people, checkedIn: Math.round(people * 0.8), walkIns: 3, departments: Array.from({ length: 14 }, (_, i) => ({ name: i ? `第${i}事業群業務推廣處` : '', total: 60, checkedIn: 41 })), peak: { at: '2027-01-22T10:15:00Z', n: 84 } },
       prizes: { prizes: 12, awarded: 120, assigned: 4, contest: 6, claimed: 90, tracked: true }, draws: [], quiz: { players: 188, games: [{ name: '公司小學堂', mode: 'solo', questions: 10, running: false, players: 188, teams: null, answers: 1700, correct: 1220 }] } });
