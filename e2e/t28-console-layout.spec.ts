@@ -358,7 +358,7 @@ test('出場：只能看的控台也能新增，放不放由主控決定；斷�
   const full = await context.newPage();
   await open(full, { intros: 20 });
   await full.getByTestId('work-intro').click();
-  await expect(full.getByTestId('intro-panel').getByText('已經 20 頁了。要加請先到後台刪除一頁。')).toBeVisible();
+  await expect(full.getByTestId('intro-panel').getByText('已經 20 頁了。要加請先刪除一頁。')).toBeVisible();
 });
 
 test('出場：沒有出場頁時就在這裡新增；別人放上大螢幕時說得出是誰，操作區不跟著跑', async ({ page }) => {
@@ -736,8 +736,12 @@ for (const width of [1366, 375, 320]) {
     await expect(go).toBeInViewport();
     await expectMobileLayoutOk(page);
     await shot(page, `off${width}-revealed`, true);
-    await go.click();
-    await expect(page.getByTestId('offline-backup-save')).toBeFocused();
+    // 手機停在別塊時按也要打開
+    for (const pane of ['flow', 'air'] as const) {
+      await seePane(page, pane);
+      await go.click();
+      await expect(page.getByTestId('offline-backup-save')).toBeFocused();
+    }
     await expect(page.getByTestId('offline-backup-save')).toBeInViewport();
   });
 }

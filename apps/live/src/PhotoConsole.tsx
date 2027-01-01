@@ -94,7 +94,7 @@ export function PhotoConsole({ eventId, online, wall, state, picker, logo, why }
   /** 張數、先看過、收不收：已經在收的時候馬上生效，不必重新投放。圖案還是照大螢幕上的 */
   const live = (o: Partial<PhotoSetup>) => { if (board && (now.open || 'open' in o)) void send('set', { epoch: board.epoch, setup: { ...now, ...o } }); else set(o); };
   const off = !online || busy || !board;
-  const stop = !board ? '讀取中⋯' : board.status === 'draft' ? '開放報到後才能開始' : setup.shape === 'text' && !words ? '先打上要拼的字' : setup.shape === 'logo' && !logo ? '先到後台「外觀」上傳 Logo' : why;
+  const stop = !board ? '讀取中⋯' : board.status === 'draft' ? '開放報到後才能開始' : setup.shape === 'text' && !words ? '先打上要拼的字' : setup.shape === 'logo' && !logo ? '先到「準備」的「外觀」上傳 Logo' : why;
   const changed = setup.shape !== now.shape || words !== now.words;
   return (
     <>

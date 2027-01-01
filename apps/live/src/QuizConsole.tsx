@@ -337,7 +337,7 @@ export function QuizConsole({ show: shown, eventId, online, view, team: live, sk
         {view?.phase === 'ended' && !!view.board?.length && board && <RankPicker view={view} board={board} ready={ready} drawing={drawing} show={(by) => void show(by)} />}
         {board && <QuizAward games={awardGames} epoch={board.epoch} ready={ready} post={post} onFail={awardFail} />}
         {team?.phase === 'ended' && <p className="notice" role="status" style={{ margin: 0 }}>「{team.name}」已經結束。</p>}
-        {board && board.quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>這場活動還沒有題庫。請先到後台的「問答題庫」新增。</p>}
+        {board && board.quizzes.length === 0 && <p className="muted" style={{ margin: 0 }}>這場活動還沒有題庫。按「修改內容」新增；彩排中請先回「設定」。</p>}
         {board && board.quizzes.length > 0 && (
           <div className="stack">
             <label>題庫

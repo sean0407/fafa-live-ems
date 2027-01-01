@@ -24,7 +24,7 @@ export function useWide(): boolean {
  * 控台的三塊：右邊是播出區（air）；左邊上面是預覽（cue）、下面是各環節的設定。夠寬時最左邊多一整欄今晚流程（flow）。
  * 沒選到的面板只是藏起來，不會拿掉：自動揭曉的倒數、填到一半的表單都留著。
  */
-export function WorkFrame({ pane, onPane, lastWork, wide, tab, claims, party, onTab, air, cue, flow, root, children, bar, edit }: { /** 手機一次只看一塊（AC-ONE-17、D15）：大螢幕，或照分頁看流程、操作 */ pane: 'air' | 'work'; onPane: (p: 'air' | 'work') => void; /** 從流程回到操作時看哪個分頁 */ lastWork: WorkTab; /** 分頁上面那一列：切換修改與控場 */ bar?: ReactNode; /** setup：設定階段，預覽與大螢幕收起來 */ edit?: 'setup' | undefined; wide: boolean; tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; /** 主辦打開了團康遊戲 */ party: boolean; onTab: (tab: WorkTab) => void; air: ReactNode; cue: ReactNode; /** 今晚流程：桌機寬度一直放在設定旁邊，窄的時候是一個分頁 */ flow: ReactNode; root: Ref<HTMLDivElement>; children: ReactNode }) {
+export function WorkFrame({ pane, onPane, wide, tab, claims, party, onTab, air, cue, flow, root, children, bar, edit }: { /** 手機一次只看一塊（AC-ONE-17、D15）：大螢幕，或照分頁看流程、操作 */ pane: 'air' | 'work'; onPane: (p: 'air' | 'work') => void; /** 分頁上面那一列：切換修改與控場 */ bar?: ReactNode; /** setup：設定階段，預覽與大螢幕收起來 */ edit?: 'setup' | undefined; wide: boolean; tab: WorkTab; /** 離線進行時才有領獎核銷 */ claims: boolean; /** 主辦打開了團康遊戲 */ party: boolean; onTab: (tab: WorkTab) => void; air: ReactNode; cue: ReactNode; /** 今晚流程：桌機寬度一直放在設定旁邊，窄的時候是一個分頁 */ flow: ReactNode; root: Ref<HTMLDivElement>; children: ReactNode }) {
   const tabs = TABS.filter(([k]) => (k !== 'claim' || claims) && (k !== 'party' || party) && (k !== 'flow' || !wide));
   // 設備開著時五個環節都沒選到：鍵盤從第一個開始
   const at = Math.max(0, tabs.findIndex(([k]) => k === tab));
@@ -39,7 +39,7 @@ export function WorkFrame({ pane, onPane, lastWork, wide, tab, claims, party, on
   const at3 = pane === 'air' && !edit ? 'air' : tab === 'flow' ? 'flow' : 'work';
   const panes: ['flow' | 'work' | 'air', string, () => void][] = [
     ['flow', edit ? '準備與流程' : '流程', () => onTab('flow')],
-    ['work', edit ? '內容' : '操作', () => (tab === 'flow' ? onTab(lastWork) : onPane('work'))],
+    ['work', edit ? '內容' : '操作', () => onPane('work')],
     ...(edit ? [] : [['air', '大螢幕', () => onPane('air')] as ['air', string, () => void]]),
   ];
   return (

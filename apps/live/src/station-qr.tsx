@@ -59,7 +59,7 @@ export function StationQr({ eventCode, call, onDoor }: { eventCode: string; call
       </>}
       {why === 'loading' && <p className="muted" role="status">載入中…</p>}
       {why === 'offline' && <p role="status">現在拿不到 QR，連上網路後會自動出現。先用「搜尋」報到。</p>}
-      {why === 'off' && <p role="status">自助報到還沒打開。請主辦到後台「現場」的「報到」，把「自助報到」改成固定 QR 或動態 QR，這裡會自動出現。</p>}
+      {why === 'off' && <p role="status">自助報到還沒打開。請主辦到控台「準備」的「報到」，把「自助報到」改成固定 QR 或動態 QR，這裡會自動出現。</p>}
       {why === 'before' && <p role="status">開放報到後，QR 會自動出現。</p>}
       {why === 'closed' && <p role="status">活動已經結束，不能再報到。</p>}
     </section>

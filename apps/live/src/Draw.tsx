@@ -450,7 +450,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
               ) : <div className="stack" data-testid="draw-nobody">
                 <p className="error" style={{ margin: 0 }}>現在沒有符合資格的人可以抽。</p>
                 <details><summary>看原因</summary>
-                  <ul><li>還沒有人報到：到「報到」看人數。</li><li>報到的人都中過獎了：這個獎項沒有開放重複中獎。</li><li>這個獎項只給特定的人：到後台「節目」看資格設定。</li></ul>
+                  <ul><li>還沒有人報到：到「報到」看人數。</li><li>報到的人都中過獎了：這個獎項沒有開放重複中獎。</li><li>這個獎項只給特定的人：看這個獎項的資格設定。</li></ul>
                 </details>
               </div>)}
             </div>
@@ -476,7 +476,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
         {local && <p className="muted" style={{ margin: 0 }} data-testid="draw-offline-note">離線進行：用這台電腦上的名單與同一套規則抽獎，結果記在這台並標示「離線產生」，回到線上後補傳。</p>}
         {!board && !error && <p className="muted" style={{ margin: 0 }}>讀取獎項中⋯</p>}
         {board?.status === 'draft' && <p className="muted" style={{ margin: 0 }}>開放報到之後才能抽獎。</p>}
-        {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項，請先到後台的「節目」新增。</p>}
+        {board && board.prizes.length === 0 && <p className="muted" style={{ margin: 0 }}>還沒有獎項。按「修改內容」新增；彩排中請先回「設定」。</p>}
         {!spinning && draw?.phase === 'revealed' && (
           <div className="stack" data-testid="draw-result">
             <p style={{ margin: 0 }}>

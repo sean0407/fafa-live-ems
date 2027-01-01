@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { isScene, drawSeq, pickedOf, nextDraw, stageImageUrl, type CheckinFeed, type DrawView, type IntroLast, type OfflineSource, type PartyView, type PhotoWall, type QuizView, type Scene, type StageBoard, type StageGear, type StageShown, type TeamView } from '@fafa/protocol';
 import { connectRoom, OldVersionError, roomUrl, type ConnectionStatus, type RoomClient } from '@fafa/protocol/client';
 import { reportAsHost } from './report';
@@ -92,6 +93,9 @@ const STAGE_BLOCKED = '瀏覽器擋住了舞台視窗。請在網址列旁允許
 
 /** 離線時換的順序沒送成：隔多久再送一次 */
 const ORDERS_RETRY_MS = 20_000;
+
+/** 手機一次只看一塊的寬度（live.css 的 760px） */
+const phone = () => window.matchMedia('(max-width: 760px)').matches;
 
 export function Console({ eventId }: { eventId: string }) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
@@ -213,6 +217,8 @@ export function Console({ eventId }: { eventId: string }) {
   const cued = useRef(false);
   /** 手機一次只看一塊：點了分頁就看操作。投放之後留在操作：上面那一行寫現在播什麼，得獎名單、各桌勾選都在這一塊 */
   const [pane, setPane] = useState<'air' | 'work'>('work');
+  /** 手機從「流程」「大螢幕」回到「操作」：只換塊，不動預覽（流程正準備的待機、圖片⋯還在） */
+  const backToWork = () => { setPane('work'); setTab((t) => (t === 'flow' ? lastCue.current : t)); };
   const showTab = useRef((t: WorkTab) => { setPane('work'); opened.current = true; if (isCueTab(t) && !cued.current) kept.current = 'wait'; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
   /** 這次打開之後，連上過大螢幕 */
   const [metStage, setMetStage] = useState(false);
@@ -1027,6 +1033,8 @@ export function Console({ eventId }: { eventId: string }) {
     const to = flowTab(flow.cue);
     opened.current = true;
     setFlowCue(to === 'flow');
+    // 手機在「流程」點了待機、圖片⋯這種沒有分頁的：預覽與投放在「操作」那一塊
+    if (to === 'flow' && phone() && !setupView) setTab((t) => (t === 'flow' ? lastCue.current : t));
     // 抽獎、問答還在大螢幕上時，設定留在那一項：剛揭曉就要作廢、重抽，或看各選項人數
     const stay = owner !== null && scene === sceneOf(owner) ? owner : null;
     const own = to !== 'flow' && isCueTab(to) ? to : null;
@@ -1037,6 +1045,8 @@ export function Console({ eventId }: { eventId: string }) {
     if (show) setTab((t) => (isCueTab(t) ? show : t));
   }, [wants.current.n]);
   onlyRoster.current = scene === 'welcome' && want !== null;
+  /** 設備面板看得到：手機停在「大螢幕」那一塊時是藏著的 */
+  const gearSeen = tab === 'gear' && !(pane === 'air' && phone());
   const cueTab: CueTab = flowCue ? 'flow' : lastCue.current;
   // 視窗拉寬後流程一直在旁邊，沒有「流程」分頁了
   const wide = useWide();
@@ -1136,7 +1146,7 @@ export function Console({ eventId }: { eventId: string }) {
   ) : null;
   const prepNotes = phase === 'setup' && facts ? { roster: facts.roster ? `${facts.roster} 人` : '還沒有名單', ...(facts.roster ? { seats: facts.unseated ? `${facts.unseated} 人沒座位` : '都有座位' } : {}), checkin: facts.stations ? `報到站 ${facts.stations} 個` : facts.selfCheckin !== 'off' ? '手機報到' : '還沒設定' } : {};
   const frame = (panels: ReactNode) => (
-    <WorkFrame pane={pane} onPane={setPane} lastWork={lastCue.current} wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => showTab.current(t)} air={airNode} cue={cueNode} root={workBox}
+    <WorkFrame pane={pane} onPane={(p) => (p === 'work' ? backToWork() : setPane(p))} wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => showTab.current(t)} air={airNode} cue={cueNode} root={workBox}
       flow={!fatal && <FlowPanel head={canPrep && <PrepBlock tab={tab} live={phase === 'live'} notes={prepNotes} onPick={(p) => showTab.current(`prep-${p}`)} />} flow={flow} images={images} disabled={!canPut} mine={(mine && !refusedNow) || setupView} onEdit={setupView || liveEdit ? editRow : undefined} prep={setupView} />}
       edit={setupView ? 'setup' : undefined} bar={editBar}>
       {!fatal && <SetupArea locked={control?.can?.edit === false} part={editPart} prep={prepNow} prepFocus={prepFocus} refused={refusedNow} onStatus={toldStatus.current} onLook={toldLook.current} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} refresh={editRefresh.current.n} closed={false} online={status === 'online' && !offline}
@@ -1196,7 +1206,7 @@ export function Console({ eventId }: { eventId: string }) {
         {endView ? control?.status !== 'readonly' && <button type="button" onClick={() => setDeskOpen(true)} data-testid="desk-toggle">打開大螢幕</button> : <>
         {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} wake={wake} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
-        <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? lastCue.current : 'gear')}>設備</button>
+        <button data-testid="work-gear" aria-pressed={gearSeen} onClick={() => showTab.current(gearSeen ? lastCue.current : 'gear')}>設備</button>
         <button className="con-open" onClick={() => void openStage()}>開啟舞台視窗</button>
         </>}
       </header>
@@ -1234,7 +1244,7 @@ export function Console({ eventId }: { eventId: string }) {
       )}
       {cutOff && <NetAsk here={data.local?.pack.here.length ?? 0} total={data.local?.pack.roster.length ?? 0} saved={!!data.local} whole={!!data.local?.media && tunesReady(data.local)}
         quiz={quiz && quiz.phase !== 'ended' ? quiz.name : null} busy={offBusy} held={scene === 'hold'} go={(source) => void goOffline(source)} rescue={() => putRescue.current(true)} />}
-      {!fatal && offAlert && tab !== 'gear' && (
+      {!fatal && offAlert && !gearSeen && (
         <div className="warn row con-alert" role="alert" data-testid="console-off-alert"><span>{offAlert}</span><button onClick={() => showTab.current('gear')}>看離線備援</button>
           {!offError && offNotice && <button onClick={() => setOffNotice('')}>知道了</button>}</div>
       )}
@@ -1244,8 +1254,8 @@ export function Console({ eventId }: { eventId: string }) {
             ? '離線進行中：線上的抽獎與問答先停用。這裡的抽獎、舞台模式問答與領獎核銷在這台電腦上進行，結果標示「離線產生」，回到線上後補傳。'
             : '離線進行中：線上的抽獎與問答先停用。回到線上後再操作。'}</span>
           {netBack ? <button type="button" className="primary" disabled={offBusy} onClick={() => void goOnline()} data-testid="net-back">回到線上並補傳</button> : offlineHere && backupDue
-            ? <button data-testid="offline-backup-go" onClick={() => { const b = document.querySelector<HTMLElement>('[data-testid="offline-backup-save"]'); b?.scrollIntoView({ block: 'center' }); b?.focus(); }}>匯出備份</button>
-            : tab !== 'gear' && <button onClick={() => showTab.current('gear')}>看離線備援</button>}
+            ? <button data-testid="offline-backup-go" onClick={() => { flushSync(backToWork); const b = document.querySelector<HTMLElement>('[data-testid="offline-backup-save"]'); b?.scrollIntoView({ block: 'center' }); b?.focus(); }}>匯出備份</button>
+            : !gearSeen && <button onClick={() => showTab.current('gear')}>看離線備援</button>}
         </div>
       )}
       {/* 回到線上後補傳這台的離線紀錄（不是主控了也要傳：伺服器會列進對帳） */}

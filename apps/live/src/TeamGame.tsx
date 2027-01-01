@@ -76,7 +76,7 @@ export function TeamGameConsole({ eventId, game, bank, tables, epoch, team: live
     if (request.current?.key !== key) request.current = { id: crypto.randomUUID(), key };
     void post('quiz/start', { quiz: bank.id, mode: 'stage', request: request.current.id, ...extra });
   };
-  const stop = why ?? (!bank || bank.count === 0 ? '清單還是空的，請到後台「遊戲」加' : own && names.length < 2 ? '先填隊名，至少 2 隊' : null);
+  const stop = why ?? (!bank || bank.count === 0 ? '清單還是空的，請先在「遊戲」的設定加' : own && names.length < 2 ? '先填隊名，至少 2 隊' : null);
   return (
     <>
       <CueSlot id={game} tab="party" testid="party-console" button="party-start" name={TEAM_GAME_NAMES[game]} why={stop} disabled={!ready || busy} onPut={start}

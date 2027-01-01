@@ -207,6 +207,27 @@ for (const width of [320, 375] as const) {
   });
 }
 
+test('審查回歸：手機照流程走，得獎者總覽這種沒有分頁的也投放得到；看一眼流程再回來，預覽還在', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await openConsole(page, { flow: [{ id: 'welcome', k: 'welcome' }, { id: 'standby', k: 'standby' }, { id: 'winners', k: 'winners' }] });
+  await page.getByTestId('pane-flow').click();
+  await page.getByTestId('flow-row').filter({ hasText: '得獎者總覽' }).getByRole('button').first().click();
+  await expect(page.getByTestId('pane-work')).toHaveAttribute('aria-current', 'true');
+  for (const other of ['pane-flow', 'pane-air']) {
+    await page.getByTestId(other).click();
+    await page.getByTestId('pane-work').click();
+    await expect(page.getByTestId('cue-name')).toContainText('得獎者總覽');
+  }
+  await expectMobileLayoutOk(page);
+  // 設備開著時換到大螢幕：再按設備是打開，不是關掉
+  await page.getByTestId('work-gear').click();
+  await page.getByTestId('pane-air').click();
+  await expect(page.getByTestId('work-gear')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('work-gear').click();
+  await expect(page.getByTestId('work-gear')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('pane-work')).toHaveAttribute('aria-current', 'true');
+});
+
 test('彩排中：缺的東西按「去處理」回到設定的那一塊；報到分頁有彩排用的報到站連結', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const home = 'aaaaaaaa-1111-4222-8333-444444444444';

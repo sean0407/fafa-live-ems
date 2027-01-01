@@ -175,7 +175,14 @@ test('S11、S17：大螢幕放的不一樣可以重新送出；按錯畫面可�
   fake.say({ t: 'stages', v: [{ s: 'standby', snd: 'on' }] });
   await expect(page.getByTestId('stage-mini-odd')).toContainText('舞台現在放的是「待機」');
   const before = fake.heard.length;
+  // 手機停在「操作」也看得到、按得到
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(page.getByTestId('pane-work')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('stage-mini-odd')).toBeVisible();
+  await expectMobileLayoutOk(page);
+  await shot(page, 'odd-320');
   await page.getByTestId('stage-resend').click();
+  await page.setViewportSize({ width: 1366, height: 800 });
   await expect.poll(() => fake.heard.slice(before).join()).toContain('black');
   fake.say({ t: 'stages', v: [{ s: 'blackout', snd: 'on' }] });
   await expect(page.getByTestId('stage-resend')).toHaveCount(0);

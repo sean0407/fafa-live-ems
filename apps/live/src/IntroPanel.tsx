@@ -103,7 +103,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
           <div className="row">
             {online && list.length < INTRO_LIMIT && <button data-testid="intro-add" disabled={loading} onClick={() => void begin(null)}>新增出場</button>}
             {saveOrder && sort.toggle('intro-sort')}
-            {!online ? <span className="muted">連上網路後才能新增或修改。</span> : list.length >= INTRO_LIMIT && <span className="muted">已經 {INTRO_LIMIT} 頁了。要加請先到後台刪除一頁。</span>}
+            {!online ? <span className="muted">連上網路後才能新增或修改。</span> : list.length >= INTRO_LIMIT && <span className="muted">已經 {INTRO_LIMIT} 頁了。要加請先刪除一頁。</span>}
           </div>
         )}
         {sort.problem}

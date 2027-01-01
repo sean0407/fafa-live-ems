@@ -652,7 +652,7 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
   .work[data-pane="air"] > :is(.cue, .flow, .setup), .work[data-pane="work"] > .flow, .work[data-pane="flow"] > :is(.cue, .setup), .work-tabs [data-testid="work-flow"] { display: none; }
   /* 看「操作」時大螢幕收成一行（現在播什麼），加上要處理的：沒連上、沒聲音的提醒，和進行中那一輪的按鈕。不用兩塊之間跳來跳去 */
   .work:not([data-pane="air"]) > .air { padding: 7px 10px; }
-  .work:not([data-pane="air"]) > .air > :not(.desk-head, .con-alert, .air-ask, .air-act), .work:not([data-pane="air"]) .air-idle, .work[data-pane="flow"] .air-act { display: none; }
+  .work:not([data-pane="air"]) > .air > :not(.desk-head, .con-alert, .air-ask, .air-act, .stage-mini:has(.stage-resend, [data-testid="stage-mini-failed"])), .work:not([data-pane="air"]) .stage-mini > :not(.stage-mini-note), .work:not([data-pane="air"]) .stage-mini-note > :not(.stage-mini-odd, .stage-resend, [data-testid="stage-mini-failed"]), .work:not([data-pane="air"]) .air-idle, .work[data-pane="flow"] .air-act { display: none; }
   .work:not([data-pane="air"]) .air-act:not(:has(.air-slot:not(:empty), .air-back)) { display: none; }
   .work:has(> .pane-bar) { gap: 8px; }
   .con:has(.pane-bar) .con-event { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
@@ -664,7 +664,7 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
   .work > .cue { min-height: calc((100vw - 64px) * 9 / 16 + 184px); box-sizing: border-box; }
   html { scroll-padding-bottom: 84px; }
   /* 靜音、開舞台視窗是大螢幕的事：看大螢幕那一塊時才放，其他時候把高度讓給內容 */
-  .con:has(.work:not([data-pane="air"])) :is(.con-vol, .con-top > .con-open) { display: none; }
+  .con:not([data-wait]):has(.work:not([data-pane="air"])) :is(.con-vol, .con-top > .con-open) { display: none; }
   .con:has(.pane-bar) .con-top > .con-lamp { flex: 1 1 0; }
   .con:has(.pane-bar) .con-top > button[data-testid="work-gear"] { flex: none; }
 }
