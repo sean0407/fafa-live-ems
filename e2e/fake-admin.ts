@@ -24,6 +24,7 @@ export async function serveAdmin(): Promise<{ server: ViteDevServer; base: strin
 }
 
 export interface FakeAdminOptions {
+  /** 登入的是成員，而且不能改設定 */ member?: boolean;
   /** 自動開放報到的時間 */ opensAt?: string;
   name?: string; status?: string; people?: number; prizes?: number; intros?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
   /** 列表上另外有幾場（一半辦完了） */
@@ -165,7 +166,7 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
     const path = url.pathname;
     const json = (v: unknown, code = 200) => route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(v) });
     if (path === '/api/config') return json({ supabaseUrl: 'http://127.0.0.1:54321', supabasePublishableKey: 'k' });
-    if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: 'owner' }; return json({ org, orgs: o.staff ? [org, { id: 'o2', name: '第二家公司', role: 'admin' }] : [org], platformAdmin: !!o.staff, invites: o.invited ? [{ id: 'i1', orgName: '另一家公司', expiresAt: '2099-01-01T00:00:00Z' }] : [] }); }
+    if (path === '/api/me') { const org = { id: 'o1', name: o.long ? LONG : '測試公司', role: o.member ? 'member' : 'owner', rights: { edit: !o.member, live: true, undo: !o.member } }; return json({ org, orgs: o.staff ? [org, { id: 'o2', name: '第二家公司', role: 'admin' }] : [org], platformAdmin: !!o.staff, invites: o.invited ? [{ id: 'i1', orgName: '另一家公司', expiresAt: '2099-01-01T00:00:00Z' }] : [] }); }
     if (path === '/api/events') return json({ events: o.empty ? [] : [event, ...others].sort((a, b) => b.event_date.localeCompare(a.event_date)) });
     if (path === '/api/events/demo' && route.request().method() === 'POST') return json({ event: { id: FAKE_ADMIN_EVENT } }, 201);
     const at = path.startsWith(`/api/events/${FAKE_ADMIN_EVENT}`) ? path.slice(`/api/events/${FAKE_ADMIN_EVENT}`.length) : null;

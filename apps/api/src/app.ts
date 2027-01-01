@@ -55,7 +55,10 @@ interface OrgRef {
   id: string;
   name: string;
   role: 'owner' | 'member';
+  /** 擁有者給這個人的三個開關（AC-ONE-14）：改設定、控制現場、退回並清除 */
+  rights: Rights;
 }
+interface Rights { edit: boolean; live: boolean; undo: boolean }
 /** startedAt：請求開始的時間（epoch 秒），在確認成員資格之前就取，簽連線憑證時當簽發時間 */
 type Vars = { user: AuthUser; org: OrgRef; startedAt: number };
 export const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -1343,6 +1346,8 @@ app.post('/api/live/:eventId/photos/act', async (c) => {
   const body = await jsonBody(c, 32 * 1024);
   if (!['ok', 'off', 'block', 'unblock'].includes(body.act as string) || !Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > PHOTO_LIMITS.total || !body.ids.every((x) => typeof x === 'string' && UUID.test(x))) return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
   const eventId = c.req.param('eventId');
+  const may = await liveCall<boolean>(c, 'select app.live_need($1, $2) as v', [eventId, user]);
+  if (may instanceof Response) return may;
   const v = await liveCall<unknown>(c, 'select app.photo_act($1, $2, $3, $4::uuid[]) as v', [eventId, user, body.act, body.ids]);
   if (v instanceof Response) return v;
   // 拿掉的照片，這裡留著的那一份也不要了
@@ -1995,7 +2000,7 @@ async function resolveOrg(env: Env, userId: string, requested: string | undefine
   if (requested !== undefined && !UUID.test(requested)) return err(RULE_ERRORS.not_member![0], 403, 'not_member');
   const { orgs, eventOrg } = await withTx(env, { userId }, async (q) => ({
     orgs: await q<OrgRef & Record<string, unknown>>(
-      `select o.id, o.name, m.role from orgs o join org_members m on m.org_id = o.id
+      `select o.id, o.name, m.role, app.rights_of(m) as rights from orgs o join org_members m on m.org_id = o.id
        where m.user_id = $1 order by m.created_at, o.id`,
       [userId],
     ),
@@ -2018,8 +2023,8 @@ auth.get('/me', async (c) => {
   // 打開別人給的活動連結：那場活動在自己的另一個組織時，直接切過去（只找得到自己是成員的）
   const eventId = c.req.query('event');
   const { orgs, invites, platform, eventOrg } = await withTx(c.env, { userId: user.id }, async (q) => ({
-    orgs: await q<{ id: string; name: string; role: 'owner' | 'member' }>(
-      `select o.id, o.name, m.role from orgs o join org_members m on m.org_id = o.id
+    orgs: await q<OrgRef & Record<string, unknown>>(
+      `select o.id, o.name, m.role, app.rights_of(m) as rights from orgs o join org_members m on m.org_id = o.id
        where m.user_id = $1 order by m.created_at, o.id`,
       [user.id],
     ),
@@ -2078,8 +2083,23 @@ orgScoped.use('*', async (c, next) => {
   const org = await resolveOrg(c.env, c.get('user').id, c.req.header('x-org-id'), eventId && UUID.test(eventId) ? eventId : undefined);
   if (org instanceof Response) return org;
   c.set('org', org);
+  const need = needs(c.req.method, c.req.path.slice('/api'.length));
+  if (need && !org.rights[need]) return err(RULE_ERRORS[`no_${need}`]![0], 403, `no_${need}`);
   await next();
 });
+
+/** 階段切換、對帳、匯入控台備份：要「控制現場」 */
+const LIVE_PATHS = /^\/events\/[^/]+\/(open-checkin|rehearsal(\/restart)?|demo\/restart|control-import|reconcile\/[^/]+)$/;
+/** 用 POST 但不改東西的，或自己另外檢查身分的（成員與邀請只有擁有者、離開是自己的事） */
+const OPEN_PATHS = /^\/(events\/[^/]+\/(search|prizes\/eligible|checkin\/board|room-token)|invites(\/[^/]+)?|members\/.+)$/;
+/**
+ * 這個請求要哪一個開關。唯一的把關點：只是看的不用；會改東西的預設都要「改設定」，
+ * 所以之後新增的路徑就算忘了登記，也是擋下來，不是放過去。
+ */
+export function needs(method: string, path: string): 'edit' | 'live' | null {
+  if (method === 'GET' || method === 'HEAD' || OPEN_PATHS.test(path)) return null;
+  return LIVE_PATHS.test(path) ? 'live' : 'edit';
+}
 
 /** 這個請求的資料庫身分。 */
 function dbCtx(c: { get(k: 'user'): AuthUser; get(k: 'org'): OrgRef }) {
@@ -3473,7 +3493,11 @@ orgScoped.put('/events/:id/checkin-options', async (c) => {
     if (!opensAt) return err(RULE_ERRORS.bad_open_time![0], 400, 'bad_open_time');
   }
   if (typeof body.walkInLottery !== 'boolean') return err('請選擇現場新增的人能不能參加抽獎。', 400);
-  await withTx(c.env, dbCtx(c), (q) => q('select app.set_checkin_options($1, $2, $3)', [id, opensAt, body.walkInLottery]));
+  await withTx(c.env, dbCtx(c), async (q) => {
+    // 定時開始等於按「正式開始」：改時間要有「控制現場」；沒動到時間的照樣能存
+    if (!c.get('org').rights.live && (await q('select 1 from events where id = $1 and checkin_opens_at is distinct from $2::timestamptz', [id, opensAt])).length) throw new Error('fafa:no_live');
+    await q('select app.set_checkin_options($1, $2, $3)', [id, opensAt, body.walkInLottery]);
+  });
   return c.json({ ok: true });
 });
 
@@ -3842,8 +3866,8 @@ orgScoped.post('/events/:id/room-token', async (c) => {
 orgScoped.get('/members', async (c) => {
   const org = c.get('org');
   const data = await withTx(c.env, dbCtx(c), async (q) => ({
-    members: await q<{ user_id: string; email: string | null; role: string; created_at: Date }>(
-      'select user_id, email, role, created_at from app.org_member_list()',
+    members: await q<{ user_id: string; email: string | null; role: string; created_at: Date; rights: Rights }>(
+      'select user_id, email, role, created_at, r.rights from app.org_member_list() join app.org_member_rights() r using (user_id) order by created_at',
     ),
     // 邀請名單只有擁有者看得到（資料列權限也這樣限制）
     invites: org.role === 'owner'
@@ -3855,7 +3879,7 @@ orgScoped.get('/members', async (c) => {
   }));
   return c.json({
     role: org.role,
-    members: data.members.map((m) => ({ userId: m.user_id, email: m.email, role: m.role, joinedAt: m.created_at, you: m.user_id === c.get('user').id })),
+    members: data.members.map((m) => ({ userId: m.user_id, email: m.email, role: m.role, rights: m.rights, joinedAt: m.created_at, you: m.user_id === c.get('user').id })),
     invites: data.invites.map((i) => ({ id: i.id, email: i.email, expiresAt: i.expires_at })),
   });
 });
@@ -3875,6 +3899,16 @@ orgScoped.delete('/invites/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+/** 通知房間：沒送到就隔一下再試，最多三次 */
+async function retry<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await work(); } catch (e) {
+      if (attempt >= 2) throw e;
+      await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
+    }
+  }
+}
+
 /**
  * 成員離開或被移除後，馬上通知活動的房間切斷他開著的控台、舞台連線（AC-PLT-01）。
  * 只通知日期最接近今天的幾場（一個請求能呼叫的房間數有上限），失敗會重試。
@@ -3883,15 +3917,7 @@ orgScoped.delete('/invites/:id', async (c) => {
 async function closeRoomConnections(env: Env, eventIds: string[], userId: string): Promise<number> {
   const one = async (eventId: string) => {
     const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId), { locationHint: 'apac' });
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await stub.revokeUser(userId);
-        return;
-      } catch (e) {
-        if (attempt >= 2) throw e;
-        await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
-      }
-    }
+    await retry(() => stub.revokeUser(userId) as Promise<unknown>);
   };
   const results = await Promise.allSettled(eventIds.map(one));
   const failed = results.filter((r) => r.status === 'rejected').length;
@@ -3928,6 +3954,25 @@ orgScoped.patch('/members/:userId', async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * 擁有者改一位成員的三個開關（AC-ONE-14）。關掉「控制現場」時，他正在主控的活動在資料庫裡已經收回，
+ * 這裡再告訴房間：他那台馬上不能換畫面，其他控台馬上看得到可以接手。
+ */
+orgScoped.put('/members/:userId/rights', async (c) => {
+  const target = c.req.param('userId');
+  if (!UUID.test(target)) return err(RULE_ERRORS.member_not_found![0], 404, 'member_not_found');
+  const { edit, live, undo } = (await jsonBody(c, 1024)) as { edit?: unknown; live?: unknown; undo?: unknown };
+  if (typeof edit !== 'boolean' || typeof live !== 'boolean' || typeof undo !== 'boolean') return err(RULE_ERRORS.bad_option![0], 400, 'bad_option');
+  const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { freed: { id: string; epoch: number }[]; offline: number } }>('select app.set_member_rights($1, $2, $3, $4) as v', [target, edit, live, undo]));
+  const { freed, offline } = row!.v;
+  // 沒有人對得上的鑰匙：這一場現在沒有主控
+  const told = await Promise.allSettled(freed.map(async (e) => {
+    const nobody = await sha256Hex(crypto.randomUUID());
+    await retry(() => roomCall(c, e.id, (room) => room.controlSet(e.id, e.epoch, nobody) as Promise<void>));
+  }));
+  return c.json({ ok: true, freed: freed.length, offline, notTold: told.filter((r) => r.status === 'rejected').length });
+});
+
 orgScoped.post('/members/leave', async (c) => {
   const me = c.get('user').id;
   const eventIds = await withTx(c.env, dbCtx(c), async (q) => {
@@ -3962,7 +4007,7 @@ const actorOf = (r: { action: string; actor_user_id: string | null; actor_email:
   r.action === 'support.access' ? `平台支援人員（${(r.actor_user_id ?? '').slice(0, 8)}）` : who(r.actor_user_id, r.actor_email) ?? '系統';
 
 /** 匯出的「細節」只列這幾個欄位；人是誰一律看「操作人」「對象」兩欄（那裡會遮蔽已離開的人），不輸出完整的使用者編號。 */
-const AUDIT_DETAIL_LABELS: Record<string, string> = { role: '角色', from: '原本', to: '改為', rows: '筆數', truncated: '有截斷', tier: '級距', total: '金額', discount: '折扣', by: '操作者', kind: '種類', attendees: '參加者', winners: '得獎者', hours: '小時', name: '名稱', source: '報到資料', auto: '自動揭曉' };
+const AUDIT_DETAIL_LABELS: Record<string, string> = { edit: '改設定', live: '控制現場', undo: '退回並清除', role: '角色', from: '原本', to: '改為', rows: '筆數', truncated: '有截斷', tier: '級距', total: '金額', discount: '折扣', by: '操作者', kind: '種類', attendees: '參加者', winners: '得獎者', hours: '小時', name: '名稱', source: '報到資料', auto: '自動揭曉' };
 /** 離線期間抽獎用的報到資料（AC-OFF-02）：選「全部名單都算已到」是放寬規則，匯出要看得出來 */
 const ATTENDANCE_LABELS: Record<string, string> = { synced: '已同步的報到', all: '全部名單都算已到' };
 function auditDetailText(detail: Record<string, unknown> | null): string {

@@ -36,6 +36,8 @@ const NOTE = 'fafa.switch-note';
 const leaveNote = (text: string) => { try { if (text) sessionStorage.setItem(NOTE, text); } catch { /* 存不了就不說 */ } };
 const takeNote = (): string => { try { const v = sessionStorage.getItem(NOTE) ?? ''; sessionStorage.removeItem(NOTE); return v; } catch { return ''; } };
 
+const WATCH_ONLY = '你可以看，不能切換階段。要操作，請擁有者到後台「成員」頁打開「控制現場」。';
+
 const consoleUrl = (id: string) => `/live/console/${id}`;
 export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`;
 
@@ -43,7 +45,8 @@ export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, t
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
  * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
  */
-export function PhaseBar({ phase, here, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+export function PhaseBar({ watchOnly, phase, here, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+  /** 這個人不能控制現場：階段只能看 */ watchOnly: boolean;
   /** 有給就是可以在這一頁處理：不用另外開後台 */ editHere?: ((key: EditKey) => void) | undefined;
   /** 準備進度讀到了 */ onFacts?: ((f: ReadyFacts) => void) | undefined;
   /** null 是還不知道 */ phase: Phase | null;
@@ -181,8 +184,8 @@ export function PhaseBar({ phase, here, real, online, offline, busy, canStart, s
     catch { leaveAnyway(); leaveNote('新的一輪開好了，但大螢幕或主控還沒接上。請按「由這台主控」，再重新開啟舞台視窗。'); location.href = consoleUrl(r.rehearsal); }
   });
   /** 轉動中、作答中先問一次；離線、沒有網路不能換 */
-  const press = (act: () => void) => { setStarting(false); setRedo(null); setStuck(''); if (why) setAsk(() => act); else act(); };
-  const hop = (name: string, testid: string, act: () => void) => <button type="button" disabled={moving || sending} onClick={() => { if (okToLeave()) press(act); }} data-testid={testid}>{name}</button>;
+  const press = (act: () => void, look = false) => { if (watchOnly && !look) { setStuck(WATCH_ONLY); return; } setStarting(false); setRedo(null); setStuck(''); if (why) setAsk(() => act); else act(); };
+  const hop = (name: string, testid: string, act: () => void, /** 只是去看，不改現場 */ look = false) => <button type="button" disabled={moving || sending} onClick={() => { if ((watchOnly && !look) || okToLeave()) press(act, look); }} data-testid={testid}>{name}</button>;
 
   /** 彩排時連著、但不是這台打開的大螢幕：換不過去，要在那台重新開 */
   const stray = phase === 'rehearsal' && screens !== null ? Math.max(0, screens - ownStages()) : 0;
@@ -194,9 +197,9 @@ export function PhaseBar({ phase, here, real, online, offline, busy, canStart, s
   const at = phase ? PHASES.indexOf(phase) : -1;
   const step = (p: Phase) => {
     if (p === phase) return WORDS[p].on;
-    if (before && p === 'setup') return hop(WORDS[p].name, 'phase-to-setup', () => void switching(() => into(real, false)));
+    if (before && p === 'setup') return hop(WORDS[p].name, 'phase-to-setup', () => void switching(() => into(real, false)), true);
     if (before && p === 'rehearsal') return hop(WORDS[p].name, 'phase-to-rehearsal', toRehearsal);
-    if (before && p === 'live') return <button type="button" aria-expanded={starting} disabled={sending || moving} onClick={() => { setAsk(null); setRedo(null); setStuck(''); setError(''); setStarting((v) => !v); void load(); }} data-testid="phase-start">{WORDS[p].name}</button>;
+    if (before && p === 'live') return <button type="button" aria-expanded={starting} disabled={sending || moving} onClick={() => { if (watchOnly) { setStuck(WATCH_ONLY); return; } setAsk(null); setRedo(null); setStuck(''); setError(''); setStarting((v) => !v); void load(); }} data-testid="phase-start">{WORDS[p].name}</button>;
     return WORDS[p].name;
   };
   return (

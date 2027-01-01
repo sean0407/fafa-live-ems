@@ -14,7 +14,7 @@ import { taipeiToday } from './dates';
 import { trialDeleteSoon, trialDeleteText } from './trial';
 import { adminHash, adminPlace, daysUntil, type AdminPlace, type AdminTab } from '@fafa/core';
 
-interface Org { id: string; name: string; role: 'owner' | 'member' }
+interface Org { id: string; name: string; role: 'owner' | 'member'; /** 更新途中舊版伺服器還沒有 */ rights?: { edit: boolean; live: boolean; undo: boolean } }
 interface PendingInvite { id: string; orgName: string; expiresAt: string }
 interface Me { org: Org | null; orgs: Org[]; invites: PendingInvite[]; platformAdmin?: boolean }
 type Tab = 'events' | 'members' | 'audit';
@@ -222,6 +222,7 @@ export function Dashboard({ email }: { email: string }) {
           </div>}
           {/* key：換組織時整個重來，不會留著上一個組織的畫面 */}
           <div key={org.id}>
+            {tab === 'events' && org.rights && !org.rights.edit && <p className="notice" role="status" data-testid="no-edit">你可以看，不能改設定。要修改，請擁有者到「成員」頁打開「改設定」。</p>}
             {tab === 'events' && (selected ? <EventDetail key={selected} id={selected} tab={place!.tab} onTab={(t, replace) => visit({ id: selected, tab: t }, replace)} onBack={() => visit(null)} onOpen={openIn(generation.current)} /> : <Events onOpen={openIn(generation.current)} />)}
             {tab === 'members' && <Members onLeft={() => { setCurrentOrg(null); setTab('events'); setNotice(`已離開「${org.name}」。`); void load(); }} />}
             {tab === 'audit' && org.role === 'owner' && <AuditLog />}

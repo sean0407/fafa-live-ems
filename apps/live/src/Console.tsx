@@ -68,7 +68,7 @@ const STATUS_LABELS: Record<ConnectionStatus, string> = {
 };
 
 /** 這台控台看到的主控權（AC-OFF-07）：me 是這台、other 是別台、none 是還沒有人主控。 */
-interface Control { epoch: number; holder: 'me' | 'other' | 'none'; status: string; at: string | null; offline?: { since: string; source: OfflineSource } | null; rehearsal?: boolean; /** 彩排分身是哪一場活動的 */ of?: string | null }
+interface Control { /** 這個人的開關（AC-ONE-14）；舊版伺服器沒有，當作都可以，真的不行伺服器會擋 */ can?: { edit: boolean; live: boolean; undo: boolean }; epoch: number; holder: 'me' | 'other' | 'none'; status: string; at: string | null; offline?: { since: string; source: OfflineSource } | null; rehearsal?: boolean; /** 彩排分身是哪一場活動的 */ of?: string | null }
 /** 斷線多久之後建議切換離線（只建議，不會自己切） */
 const SUGGEST_AFTER_MS = 10_000;
 /** 離線狀態寫不進這台電腦 */
@@ -1101,7 +1101,7 @@ export function Console({ eventId }: { eventId: string }) {
     <WorkFrame wide={wide} tab={tab} claims={offlineHere} party={partyOn || setupView} onTab={(t) => showTab.current(t)} air={airNode} cue={cueNode} root={workBox}
       flow={!fatal && <FlowPanel head={canPrep && <PrepBlock tab={tab} live={phase === 'live'} notes={prepNotes} onPick={(p) => showTab.current(`prep-${p}`)} />} flow={flow} images={images} disabled={!canPut} mine={(mine && !refusedNow) || setupView} onEdit={setupView || liveEdit ? editRow : undefined} prep={setupView} />}
       edit={setupView ? 'setup' : undefined} bar={editBar}>
-      {!fatal && <SetupArea part={editPart} prep={prepNow} prepFocus={prepFocus} refused={refusedNow} onStatus={toldStatus.current} onLook={toldLook.current} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} refresh={editRefresh.current.n} closed={false} online={status === 'online' && !offline}
+      {!fatal && <SetupArea locked={control?.can?.edit === false} part={editPart} prep={prepNow} prepFocus={prepFocus} refused={refusedNow} onStatus={toldStatus.current} onLook={toldLook.current} eventId={eventId} eventName={eventLook.name ?? ''} look={eventLook.look} focus={focus} refresh={editRefresh.current.n} closed={false} online={status === 'online' && !offline}
         saved={() => { setOrdersRound((n) => n + 1); setListChanges((n) => n + 1); void data.refresh(); }} />}
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
@@ -1137,7 +1137,7 @@ export function Console({ eventId }: { eventId: string }) {
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear' && !(phase === 'setup' && deskOpen)) || undefined}>
-      {!fatal && <PhaseBar onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
+      {!fatal && <PhaseBar watchOnly={control?.can?.live === false} onFacts={setFacts} editHere={setupView ? (k) => showTab.current(k === 'program' ? 'draw' : k === 'checkin' ? 'prep-checkin' : 'prep-roster') : undefined} phase={phase} here={eventId} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
         openStage={() => void openStage()} ownStages={stageWindows.count} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
         busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">
@@ -1166,7 +1166,9 @@ export function Console({ eventId }: { eventId: string }) {
       )}
       {!fatal && control && control.holder !== 'me' && !setupView && (
         <section className="card stack control-bar" data-testid="control-bar">
-          {control.holder === 'none' ? (
+          {control.can?.live === false ? (
+            <p style={{ margin: 0 }} data-testid="control-denied">你可以看，不能控制現場。要操作，請擁有者到後台「成員」頁打開「控制現場」。</p>
+          ) : control.holder === 'none' ? (
             <>
               <p style={{ margin: 0 }}>還沒有電腦在主控。按下後由這台操作：只有主控能切換舞台、抽獎與控制問答，其他控台只能看。</p>
               <div className="row"><button className="primary" disabled={controlBusy || status !== 'online'} onClick={() => void takeControl(null)} data-testid="control-take">由這台主控</button></div>

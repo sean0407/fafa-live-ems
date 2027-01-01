@@ -4,13 +4,16 @@ import { useAsync } from './hooks';
 import { Help } from './Help';
 
 type Role = 'owner' | 'member';
-interface Member { userId: string; email: string | null; role: Role; joinedAt: string; you: boolean }
+type Right = 'edit' | 'live' | 'undo';
+interface Member { userId: string; email: string | null; role: Role; /** 更新途中舊版伺服器還沒有這一欄 */ rights?: Record<Right, boolean>; joinedAt: string; you: boolean }
 interface Invite { id: string; email: string; expiresAt: string }
 interface Data { role: Role; members: Member[]; invites: Invite[] }
 /** 還開著的入口：不綁個人的報到站連結、配對好的舞台 */
 interface OpenAccess { event: string; name: string; links: string[]; stages: number }
 
 const ROLE_LABEL: Record<Role, string> = { owner: '擁有者', member: '成員' };
+/** 三個開關（AC-ONE-14）：適用公司的所有活動 */
+const RIGHTS: [Right, string][] = [['edit', '改設定'], ['live', '控制現場'], ['undo', '退回並清除']];
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' });
 
 /** 成員管理：擁有者可以邀請、移除、改角色；成員只能看名單與離開。 */
@@ -42,6 +45,17 @@ export function Members({ onLeft }: { onLeft: () => void }) {
         ? `已移除 ${m.email ?? '這位成員'}。有 ${r.notClosed} 場活動的控台暫時通知不到，他開著的控台最晚 1 分鐘內會被切斷。`
         : `已移除 ${m.email ?? '這位成員'}。他開著的後台與控台最晚 1 分鐘內會失效。`);
       setOpen(r.open ?? []);
+    });
+  }
+
+  function setRight(m: Member, key: Right, on: boolean) {
+    void act(async () => {
+      const r = await api<{ freed: number; offline: number; notTold: number }>(`/members/${m.userId}/rights`, { method: 'PUT', body: JSON.stringify({ ...m.rights!, [key]: on }) });
+      const name = m.email ?? '這位成員';
+      setNotice([`${name} ${on ? '可以' : '不能再'}${RIGHTS.find(([k]) => k === key)![1]}了。`,
+        r.freed > 0 && `他正在主控的 ${r.freed} 場已經收回，其他人可以按「由這台主控」。`,
+        r.notTold > 0 && `有 ${r.notTold} 場的現場暫時通知不到，請到那一場的控台按「由這台主控」。`,
+        r.offline > 0 && `有 ${r.offline} 場正在離線進行，要等那台電腦回到線上才會收回。`].filter(Boolean).join(''));
     });
   }
 
@@ -94,13 +108,19 @@ export function Members({ onLeft }: { onLeft: () => void }) {
         </div>
       )}
       <section className="card stack">
-        <h2 style={{ margin: 0 }}>成員（{data.members.length} 人） <Help label="成員權限說明">擁有者可以邀請與移除成員、查看操作紀錄；成員可以管理活動。</Help></h2>
+        <h2 style={{ margin: 0 }}>成員（{data.members.length} 人） <Help label="成員權限說明">擁有者可以邀請與移除成員、查看操作紀錄；成員能做什麼看下面三個開關，只有擁有者能改，適用公司的所有活動。改設定：名單、獎項、外觀。控制現場：切換彩排與正式、抽獎、問答、換大螢幕。退回並清除：把正式活動退回設定，報到和得獎一起清掉。</Help></h2>
         <ul className="list">
           {data.members.map((m) => (
             <li key={m.userId} data-testid="member-row">
               <div className="list-main">
                 <span>{m.email ?? '（帳號已刪除）'}{m.you && <span className="tag">你</span>}</span>
                 <span className="muted">{ROLE_LABEL[m.role]}・{day(m.joinedAt)} 加入</span>
+                {m.rights && m.role === 'member' && (
+                  <fieldset className="plain member-rights" disabled={!owner || busy}>
+                    <legend className="sr-only">{m.email ?? '這位成員'}可以做什麼</legend>
+                    {RIGHTS.map(([k, label]) => <label key={k} className="check"><input type="checkbox" checked={m.rights![k]} onChange={(e) => setRight(m, k, e.target.checked)} data-testid={`right-${k}`} />{label}</label>)}
+                  </fieldset>
+                )}
               </div>
               {owner && !m.you && (
                 <div className="row">

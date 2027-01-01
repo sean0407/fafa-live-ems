@@ -32,7 +32,7 @@ const Prep = later(async () => {
 export const SAVED = 'fafa:saved';
 
 /** 中間的編輯區（AC-ONE-05、16）：沒有連線時不能存，先鎖起來；填到一半的留著。 */
-export function SetupArea({ part, prep, prepFocus, onStatus, onLook, online, saved, refused, ...rest }: { /** 沒有權限了：名單不留在畫面上 */ refused: boolean; prep: PrepPart | null; prepFocus: PrepFocus | null; onStatus: () => void; onLook: () => void; eventId: string; eventName: string; look: PublicLook; part: SetupPart | null; focus: SetupFocus | null; refresh: number; closed: boolean; online: boolean; saved: () => void }) {
+export function SetupArea({ locked, part, prep, prepFocus, onStatus, onLook, online, saved, refused, ...rest }: { /** 這個人不能改設定：看得到內容，改不了 */ locked: boolean; /** 沒有權限了：名單不留在畫面上 */ refused: boolean; prep: PrepPart | null; prepFocus: PrepFocus | null; onStatus: () => void; onLook: () => void; eventId: string; eventName: string; look: PublicLook; part: SetupPart | null; focus: SetupFocus | null; refresh: number; closed: boolean; online: boolean; saved: () => void }) {
   // 第一次要用、而且有網路才載入：斷線時按到不會留下一個載入失敗
   const [used, setUsed] = useState(false);
   if (part && online && !used) setUsed(true);
@@ -63,8 +63,9 @@ export function SetupArea({ part, prep, prepFocus, onStatus, onLook, online, sav
   return (
     <section ref={box} tabIndex={-1} className="con-setup" hidden={!part && !prep} aria-label="修改內容" data-testid="setup-area">
       {!online && <p className="warn" role="status" style={{ margin: 0 }} data-testid="setup-offline">現在沒有連線，連上才能修改。控場不受影響。</p>}
+      {locked && <p className="warn" role="status" style={{ margin: 0 }} data-testid="setup-locked">你可以看，不能改設定。要修改，請擁有者到後台「成員」頁打開「改設定」。</p>}
       {(used || prepUsed) && (
-        <fieldset className="plain" disabled={!online} inert={!online}>
+        <fieldset className="plain" disabled={!online || locked} inert={!online || locked}>
           {used && <Panels {...rest} part={part} />}
           {prepUsed && !refused && <Prep eventId={rest.eventId} part={prep} focus={prepFocus} refresh={rest.refresh} closed={rest.closed} onStatus={onStatus} onLook={onLook} />}
         </fieldset>

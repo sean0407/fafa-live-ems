@@ -8,6 +8,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'member.join': '加入組織',
   'member.remove': '移除成員',
   'member.role': '變更成員角色',
+  'member.rights': '變更成員權限',
   'member.leave': '離開組織',
   'audit.export': '匯出操作紀錄',
   'event.update': '修改活動',

@@ -368,3 +368,6 @@ button.google svg { flex: none; }
 .task-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 .task-rows :is(input, select) { width: 100%; min-width: 0; }
 @media (max-width: 520px) { .task-rows li { grid-template-columns: auto minmax(0, 1fr) auto; } .task-rows input { grid-column: 2 / -1; } .task-rows select { grid-column: 2; } }
+
+/* 成員的三個開關（AC-ONE-14） */
+.member-rights { display: flex; flex-wrap: wrap; gap: 0 18px; }
