@@ -19,12 +19,15 @@ export function EndPanels({ eventId, readOnly }: { eventId: string; /** 過了�
   // 切到「成果」時重讀：剛核銷、剛對完帳的數字要是新的
   const load = useCallback(() => { setError(''); api<EventSummary>(`/events/${eventId}/summary`).then(setData, (e: Error) => setError(e.message)); }, [eventId]);
   useEffect(() => { if (tab === 'result') load(); }, [tab, load]);
+  /** 在「對帳」作廢、在報到站核銷之後回到清冊：數字要是新的 */
+  const [seen, setSeen] = useState(0);
+  const pick = (k: Tab) => { if (k === 'winners' && tab !== k) setSeen((n) => n + 1); setTab(k); };
   return (
     <div className="adm con-edit con-end">
       <div className="seg" role="group" aria-label="活動結束後">
-        {TABS.map(([k, t]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)} data-testid={`end-tab-${k}`}>{t}{k === 'reconcile' && open > 0 && ` ${open}`}</button>)}
+        {TABS.map(([k, t]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => pick(k)} data-testid={`end-tab-${k}`}>{t}{k === 'reconcile' && open > 0 && ` ${open}`}</button>)}
       </div>
-      <div hidden={tab !== 'winners'}><WinnersPanel key={round} eventId={eventId} /></div>
+      <div hidden={tab !== 'winners'}><WinnersPanel key={round} eventId={eventId} seen={seen} /></div>
       <div hidden={tab !== 'result'}>
         {error ? <div className="card stack"><p className="error" role="alert" style={{ margin: 0 }}>{error}</p><div className="row"><button type="button" onClick={load}>再試一次</button></div></div>
           : data ? <EventResult eventId={eventId} data={data} /> : <p className="muted" role="status">載入中…</p>}

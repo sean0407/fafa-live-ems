@@ -838,8 +838,8 @@ export function Console({ eventId }: { eventId: string }) {
   const [editOn, setEditOn] = useState(false);
   /** 設定階段：中間改內容，預覽與大螢幕收起來（要試投影時再打開）。離線進行時改不了內容，直接給控場 */
   const setupView = phase === 'setup' && !fatal && !refusedNow && !deskOpen && !offline;
-  /** 結束了：中間換成清冊、成果、對帳（AC-ONE-15）。主控可以再打開大螢幕換散場的畫面；這台還有紀錄沒傳完時先留在控場 */
-  const endView = phase === 'ended' && !fatal && !refusedNow && !offline && !unsynced && !(deskOpen && mine);
+  /** 結束了：中間換成清冊、成果、對帳（AC-ONE-15）。可以再打開大螢幕換散場的畫面（主控那台壞了，別台在那裡接手）；這台還有紀錄沒傳完時先留在控場 */
+  const endView = phase === 'ended' && !fatal && !refusedNow && !offline && !unsynced && !deskOpen;
   useEffect(() => { setDeskOpen(false); }, [phase]);
   /** 正式進行中按了「修改內容」。沒有連線時自動回到控場，連上再回來；填到一半的留著 */
   const liveEdit = phase === 'live' && editOn && status === 'online' && !offline && !fatal && !refusedNow;
@@ -1121,7 +1121,7 @@ export function Console({ eventId }: { eventId: string }) {
       <span className="muted">{setupView ? '點流程裡的一項，直接在這裡改' : '試投大螢幕'}</span>
       <button type="button" aria-pressed={deskOpen} onClick={() => setDeskOpen((v) => !v)} data-testid="desk-toggle">{deskOpen ? '收起大螢幕' : '打開大螢幕'}</button>
     </div>
-  ) : phase === 'ended' && mine && !fatal && !refusedNow && !offline && !unsynced ? (
+  ) : phase === 'ended' && !fatal && !refusedNow && !offline && !unsynced ? (
     <div className="edit-bar">
       <span className="muted">換散場的畫面</span>
       <button type="button" aria-pressed onClick={() => setDeskOpen(false)} data-testid="desk-toggle">回到清冊</button>
@@ -1196,7 +1196,7 @@ export function Console({ eventId }: { eventId: string }) {
         </details>
         <span className="con-gap" />
         {/* 結束後不用控場的東西：只留換散場畫面的入口 */}
-        {endView ? mine && <button type="button" onClick={() => setDeskOpen(true)} data-testid="desk-toggle">打開大螢幕</button> : <>
+        {endView ? control?.status !== 'readonly' && <button type="button" onClick={() => setDeskOpen(true)} data-testid="desk-toggle">打開大螢幕</button> : <>
         {!fatal && !waiting && <StageVolume now={gearNow} here={gearLocal} disabled={!mine} why={!mine ? '只有主控可以調' : stages?.length ? '舞台那台電腦的版本太舊，請重新整理舞台視窗' : '大螢幕還沒連上'} put={putGear} wake={wake} />}
         {/* 音樂、設備不是節目的一段：設備放在最上面 */}
         <button data-testid="work-gear" aria-pressed={tab === 'gear'} onClick={() => showTab.current(tab === 'gear' ? lastCue.current : 'gear')}>設備</button>

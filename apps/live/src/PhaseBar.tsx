@@ -283,7 +283,7 @@ export function PhaseBar({ readOnly, onChanged, gear, watchOnly, phase, here, re
       )}
       {closing && (phase === 'live' || phase === 'ended') && (
         <EndAsk key={closing} event={real} kind={closing} close={() => setClosing(null)} done={onChanged}
-          stop={offline ? '現在是離線進行，先按「回到線上」，再結束。' : !online ? '現在沒有連線，連上之後才能按。' : busy ? '抽獎、問答或遊戲還在進行，先收完這一輪再結束。' : !canStart ? '另一台控台正在主控，請在那一台操作。' : null} />
+          stop={offline ? '現在是離線進行，先按「回到線上」，再結束。' : !online ? '現在沒有連線，連上之後才能按。' : closing === 'end' && busy ? '抽獎、問答或遊戲還在進行，先收完這一輪再結束。' : closing === 'end' && !canStart ? '另一台控台正在主控，請在那一台操作。' : null} />
       )}
       {phase && phase !== 'rehearsal' && !watchOnly && (() => {
         const card = <Cleared key={phase} event={real} online={online} restored={() => reopen('已經復原，回到正式進行中。', 'live')}

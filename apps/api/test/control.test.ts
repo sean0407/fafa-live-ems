@@ -271,7 +271,7 @@ describe('主控權（AC-OFF-07）', () => {
     expect([quizzes.started.length, quizzes.commands.length, quizzes.teamCommands.length]).toEqual([0, 0, 0]);
   });
 
-  it('憑證沒有裝置編號、舞台的憑證、別家公司的人、已結束的活動：都不能取得主控權', async () => {
+  it('憑證沒有裝置編號、舞台的憑證、別家公司的人、過了使用期限的活動：都不能取得主控權', async () => {
     const ev = await makeEvent();
     expect((await live(ev.id, 'control/take', null)).status).toBe(400);
     expect((await live(ev.id, 'control', null)).json).toMatchObject({ holder: 'none' });
@@ -281,7 +281,8 @@ describe('主控權（AC-OFF-07）', () => {
     expect((await live(ev.id, 'control/take', A, {}, other.id)).status).toBe(401);
     expect((await live(ev.id, 'control', A, {}, other.id)).status).toBe(401);
     expect((await call('POST', `/api/live/${ev.id}/control/take`, { body: {} })).status).toBe(401);
-    await admin("update events set status = 'ended' where id = $1", [ev.id]);
+    // 結束了還能接手（換散場的畫面），見 ended.test.ts；只能查看之後才不行
+    await admin("update events set status = 'readonly' where id = $1", [ev.id]);
     const closed = await live(ev.id, 'control/take', A);
     expect([closed.status, closed.json.code]).toEqual([409, 'event_closed']);
     expect(await admin('select control_epoch, control_device_hash from events where id = $1', [ev.id])).toEqual([{ control_epoch: 0, control_device_hash: null }]);

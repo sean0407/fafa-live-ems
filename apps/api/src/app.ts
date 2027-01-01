@@ -3120,7 +3120,8 @@ for (const [path, fn] of [['end', 'event_end'], ['reopen', 'event_reopen']] as c
     const id = c.req.param('id');
     if (!UUID.test(id)) return err(NO_EVENT, 404);
     const [row] = await withTx(c.env, dbCtx(c), (q) => q<{ v: { status: string; changed: boolean } }>(`select app.${fn}($1) as v`, [id]));
-    if (row!.v.changed) later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).phaseChanged(id));
+    // 沒有變也說一次：上次沒通知到的控台、大螢幕，再按一次就會跟上
+    later(c, c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(id), { locationHint: 'apac' }).phaseChanged(id));
     return c.json({ ok: true, status: row!.v.status });
   });
 }
