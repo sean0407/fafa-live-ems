@@ -293,9 +293,14 @@ for (const [width, height] of [[320, 700], [375, 812], [1366, 768]] as const) {
     await expectMobileLayoutOk(page);
     await shot(page, `intro-edit-${width}`, true);
     await form.getByRole('button', { name: '儲存' }).click();
+    // 正在播的那一位：要再按一次才換（AC-ONE-09）
+    await expect(page.getByTestId('air-old')).toBeVisible();
+    await expect(page.getByTestId('stage-mini')).not.toContainText('執行長');
+    await expectMobileLayoutOk(page);
+    await page.getByTestId('air-update').click();
     await expect(page.getByTestId('stage-mini')).toContainText('執行長');
     expect(fake.introForms).toEqual([['kind', 'name', 'title', 'line'], ['kind', 'name', 'title', 'line'], ['kind', 'name', 'title', 'line', 'photo']]);
-    expect(fake.heard).toEqual(['intro']);
+    expect(fake.heard).toEqual(['intro', 'intro']);
     await expectMobileLayoutOk(page);
     await shot(page, `intro-edited-${width}`, true);
   });
