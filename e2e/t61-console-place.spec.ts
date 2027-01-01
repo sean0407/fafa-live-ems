@@ -72,7 +72,8 @@ for (const width of [320, 375, 768, 1440]) {
     await page.getByTestId('phase-start').click();
     const ask = page.getByTestId('start-ask');
     for (const [key, text] of [['roster', '286 人'], ['seats', '128 人還沒有座位'], ['checkin', '還沒有報到站'], ['program', '還沒有獎項或題目'], ['rehearsal', '還沒彩排過']] as const) await expect(page.getByTestId(`start-${key}`)).toContainText(text);
-    await expect(page.getByTestId('start-seats').getByRole('link', { name: '去處理' })).toHaveAttribute('href', `/app/#event:${FAKE_EVENT}:roster`);
+    // 名單、座位、報到、獎項都在這一頁處理，不離開控台（O03）
+    for (const key of ['seats', 'checkin', 'program']) await expect(page.getByTestId(`start-${key}`).getByRole('button', { name: '去處理' })).toBeVisible();
     await expect(page.getByTestId('start-go')).toHaveText('照樣正式開始');
     await expectMobileLayoutOk(page);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/start-todo-${width}.png`, fullPage: true });
