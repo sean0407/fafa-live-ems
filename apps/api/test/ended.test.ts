@@ -67,7 +67,8 @@ describe('結束活動、重新打開（AC-ONE-15）', () => {
     expect((await api('POST', `/api/events/${e.id}/reopen`)).status).toBe(200);
     expect(await dump(e.id)).toBe(was);
     expect((await start(e)).status).toBe(200);
-    expect(phases.slice(told)).toEqual([e.id, e.id]);
+    // 再按一次也會再通知一次：上次沒通知到的控台跟得上
+    expect(phases.slice(told)).toEqual(Array(4).fill(e.id));
     expect(await admin("select action from audit_log where event_id = $1 and action in ('event.end', 'event.reopen') order by id", [e.id])).toEqual([{ action: 'event.end' }, { action: 'event.reopen' }]);
   });
 
@@ -97,5 +98,33 @@ describe('結束活動、重新打開（AC-ONE-15）', () => {
     await api('PUT', `/api/members/${mate.id}/rights`, { edit: true, live: false, undo: false });
     const res = await as(mate)('POST', `/api/events/${on.id}/end`);
     expect([res.json.code, await status(on.id)]).toEqual(['no_live', 'checkin_open']);
+  });
+
+  it('審查回歸：主控那台壞了，結束後別台能接手，但接手也不能抽獎；過了使用期限就不行', async () => {
+    const e = await make();
+    expect((await api('POST', `/api/events/${e.id}/end`)).status).toBe(200);
+    const other = async (path: string, body: unknown) => {
+      const x = Math.floor(Date.now() / 1000) + 600;
+      const tk = await signRoomToken(SECRET, { e: e.id, r: 'console', u: owner.id, i: x - 600, x, d: 'other-console-0001' });
+      return call('POST', `/api/live/${e.id}/${path}`, { headers: { authorization: `Room ${tk}` }, body });
+    };
+    const [was] = await admin<{ n: number }>('select control_epoch as n from events where id = $1', [e.id]);
+    expect((await other('control/take', { expect: was!.n })).json).toMatchObject({ holder: 'me', status: 'ended' });
+    expect(await status(e.id)).toBe('ended');
+    expect((await other('draw/start', { prize: e.prize, epoch: was!.n + 1, request: uuid(), version: 0, count: 1 })).json).toMatchObject({ code: 'event_closed' });
+    await admin("update events set status = 'readonly' where id = $1", [e.id]);
+    expect((await other('control/take', { expect: was!.n + 1 })).json).toMatchObject({ code: 'event_closed' });
+  });
+
+  it('審查回歸：收回「控制現場」時，已結束的活動也放掉主控；大螢幕還連著的已結束活動列在還開著的入口', async () => {
+    const e = await make();
+    await api('PUT', `/api/members/${mate.id}/rights`, { edit: true, live: true, undo: false });
+    await admin("update events set control_user = $2, control_device_hash = app.device_hash('mate-console-0001') where id = $1", [e.id, mate.id]);
+    await admin("insert into staff_links (org_id, event_id, label, key_hash, pin_hash, created_by) select $1, $2, '入口', convert_to(gen_random_uuid()::text, 'utf8'), 'x', $3", [orgId, e.id, owner.id]);
+    expect((await api('POST', `/api/events/${e.id}/end`)).status).toBe(200);
+    expect((await api('PUT', `/api/members/${mate.id}/rights`, { edit: true, live: false, undo: false })).status).toBe(200);
+    expect(await admin('select control_user, control_device_hash from events where id = $1', [e.id])).toEqual([{ control_user: null, control_device_hash: null }]);
+    // 成員離開時列出還開著的入口
+    expect(JSON.stringify((await api('DELETE', `/api/members/${mate.id}`)).json)).toContain(e.id);
   });
 });

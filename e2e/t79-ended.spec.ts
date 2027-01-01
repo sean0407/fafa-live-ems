@@ -80,3 +80,64 @@ for (const [width, height] of [[320, 568], [375, 760], [768, 1024], [1280, 720],
     await shot(page, `end-reconcile-${width}`);
   });
 }
+
+test('審查回歸：不是主控的那台，結束後也能重新打開、接手換散場的畫面', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fake = await open(page, { status: 'ended', holder: 'other' });
+  await page.getByTestId('desk-toggle').click();
+  await page.getByTestId('control-takeover').click();
+  await page.getByTestId('control-takeover-confirm').click();
+  await expect(page.getByTestId('control-state')).toHaveAttribute('data-holder', 'me');
+  await shot(page, 'end-takeover-1440');
+  await page.getByTestId('desk-toggle').click();
+  await page.getByTestId('phase-reopen').click();
+  await page.getByTestId('reopen-go').click();
+  await expect(page.getByTestId('phase-live')).toHaveAttribute('data-state', 'on');
+  expect(fake.room.runs).toEqual(['reopen']);
+});
+
+test('審查回歸：別台是主控時，這台也能重新打開', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'ended', holder: 'other' });
+  await page.getByTestId('phase-reopen').click();
+  await page.getByTestId('reopen-go').click();
+  await expect(page.getByTestId('phase-live')).toHaveAttribute('data-state', 'on');
+});
+
+test('審查回歸：讀不到還有幾個沒領時照實說，還是能結束', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { countsFail: true });
+  await page.getByTestId('phase-end').click();
+  await expect(page.getByTestId('end-unclaimed')).toContainText('讀不到');
+  await page.getByTestId('end-go').click();
+  await expect(page.getByTestId('phase-ended')).toHaveAttribute('data-state', 'on');
+});
+
+test('審查回歸：從對帳回到清冊會重讀', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'ended' });
+  await expect(page.getByTestId('winner-row').first()).toBeVisible();
+  await page.getByTestId('end-tab-reconcile').click();
+  const again = page.waitForRequest((r) => r.url().endsWith('/winners'));
+  await page.getByTestId('end-tab-winners').click();
+  await again;
+});
+
+for (const width of [320, 375]) {
+  test(`結束的確認框、重新打開、散場畫面都放得下（${width} 寬）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await open(page, { counts: COUNTS });
+    await page.getByTestId('phase-end').click();
+    await expect(page.getByTestId('end-unclaimed')).toBeVisible();
+    await expectMobileLayoutOk(page);
+    await shot(page, `end-ask-${width}`);
+    await page.getByTestId('end-go').click();
+    await page.getByTestId('phase-reopen').click();
+    await expectMobileLayoutOk(page);
+    await shot(page, `reopen-ask-${width}`);
+    await page.getByTestId('reopen-ask').getByRole('button', { name: '先不要' }).click();
+    await page.getByTestId('desk-toggle').click();
+    await expectMobileLayoutOk(page);
+    await shot(page, `end-desk-${width}`, true);
+  });
+}

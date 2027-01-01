@@ -62,7 +62,7 @@ describe('發出邀請的人不在了，邀請也關掉', () => {
 });
 
 describe('移除成員時列出還開著的入口', () => {
-  it('有效的報到站連結與配對的舞台都在；停用的、已結束的活動不列', async () => {
+  it('有效的報到站連結與配對的舞台都在；停用的、只能查看的活動不列', async () => {
     const ev = await makeEvent();
     const link = async (id: string) => {
       const r = await as(second)('POST', `/api/events/${id}/staff-links`, { label: '門口' });
@@ -76,7 +76,7 @@ describe('移除成員時列出還開著的入口', () => {
       select $1, $2, app.device_hash('x'), repeat('a', 64), now() + interval '5 minutes', now()`, [orgId, ev]);
     const old = await makeEvent();
     await link(old);
-    await admin("update events set status = 'ended' where id = $1", [old]);
+    await admin("update events set status = 'readonly' where id = $1", [old]);
     const res = await as(owner)('DELETE', `/api/members/${second.id}`);
     expect(res.status, res.text).toBe(200);
     expect(res.json.open).toEqual([{ event: ev, name: '尾牙', links: [kept], stages: 1 }]);

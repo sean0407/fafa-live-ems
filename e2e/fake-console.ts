@@ -38,7 +38,7 @@ export interface FakeQuestion { id: string; kind: string; text: string; options:
 const QUIZ = '44444444-4444-4444-8444-444444444444';
 interface FakePrize { id: string; name: string; kind: string; animation: string; image: null; provider: null; quantity: number; left: number; perDraw: number; rounds: number; next: number; version: number; vacant: number; autoReveal: number | null }
 export interface FakeOptions {
-  /** 已經有的正式紀錄；沒寫是一筆都沒有 */ counts?: object; /** 沒有「退回並清除」的權限 */ noUndo?: boolean; /** 第一次按退回時數字剛好變了 */ countsMoved?: object; /** 清掉的紀錄（擁有者才有） */ cleared?: { rounds: object[]; late: object[] };
+  /** 已經有的正式紀錄；沒寫是一筆都沒有 */ counts?: object; /** 讀不到數字 */ countsFail?: boolean; /** 沒有「退回並清除」的權限 */ noUndo?: boolean; /** 第一次按退回時數字剛好變了 */ countsMoved?: object; /** 清掉的紀錄（擁有者才有） */ cleared?: { rounds: object[]; late: object[] };
   /** 活動的狀態；沒寫是已經開始 */ status?: 'draft' | 'checkin' | 'ended' | 'readonly'; /** 按結束時伺服器怎麼拒絕 */ endError?: { error: string; code: string }; /** 還有幾筆要對帳 */ reconcile?: number; /** 正式開始前的檢查：改這幾個數字 */ ready?: object; /** 按正式開始時伺服器怎麼回；沒寫是成功 */ startError?: { status: number; code: string; error: string };
   /** 排好、開給賓客看的座位圖 */ seats?: unknown; /** 打開了團康遊戲 */ party?: boolean; /** 剛結束的那一場有幾位贏家 */ won?: number; /** 第一次頒獎時名單剛好變了 */ wonChanged?: boolean; /** 前幾次讀的時候還沒存好 */ wonSlow?: number; /** 第一次頒獎：頒了，但回應沒收到 */ wonLost?: boolean; /** 名單上的桌次 */ tables?: string[]; /** 照片牆上已經有幾張 */ photos?: number; photoSetup?: object;
   /** 這是彩排的分身：原本活動的 id */
@@ -334,6 +334,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
     if (path.endsWith('/reconcile')) return json({ items: Array.from({ length: o.reconcile ?? 0 }, (_, i) => ({ id: `r${i}`, kind: 'walkin_dup', status: 'open', at: '2027-01-22T10:00:00Z', detail: {}, sight: 's', affected: 1, claimed: 0, names: [person(i).n], name: person(i).n })) });
     if (path.endsWith('/retreat')) {
       const none = { checkins: 0, winners: 0, claims: 0, games: 0, photos: 0, any: false };
+      if (route.request().method() === 'GET' && o.countsFail) return json({ error: '系統忙碌中，請稍後再試。' }, 503);
       if (route.request().method() === 'GET') return json({ name, status: 'checkin_open', counts: o.counts ?? none, may: !o.noUndo });
       if (o.countsMoved) { o.counts = o.countsMoved; delete o.countsMoved; return json({ error: '紀錄剛剛有變動，請看過新的數字再按一次。', code: 'round_changed' }, 409); }
       room.runs.push(`retreat:${JSON.stringify(route.request().postDataJSON())}`);

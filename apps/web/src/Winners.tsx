@@ -28,7 +28,7 @@ export function ReportPanel({ eventId }: { eventId: string }) {
  * 得獎清冊（AC-DRW-09、10）：已經揭曉的每一筆得獎與領取狀態；匯出中獎清冊與抽獎稽核紀錄。
  * 活動結束後也看得到、匯得出來。
  */
-export function WinnersPanel({ eventId }: { eventId: string }) {
+export function WinnersPanel({ eventId, seen = 0 }: { eventId: string; /** 變了就重讀（搜尋與篩選留著） */ seen?: number }) {
   const [list, setList] = useState<Winner[] | null>(null);
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<Winner['state'] | null>(null);
@@ -41,7 +41,7 @@ export function WinnersPanel({ eventId }: { eventId: string }) {
     const next = await api<{ rows: Winner[] }>(`/events/${eventId}/winners`);
     if (alive.current) setList(next.rows);
   }), [eventId, run]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, seen]);
 
   const key = q.trim().toLowerCase();
   const hits = (list ?? []).filter((w) => (!only || w.state === only) && (!key || [w.prize, w.name, w.employeeNo, w.department, w.status].some((v) => v?.toLowerCase().includes(key))));
