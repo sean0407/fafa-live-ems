@@ -65,9 +65,17 @@ describe('操作手冊和畫面一致', () => {
     expect(missing('控台的「舞台場景」按「待機」；選「不顯示姓名（只顯示人數）」；按「確定開放報到吧」')).toEqual(['舞台場景', '不顯示姓名（只顯示人數）', '確定開放報到吧']);
   });
 
-  it('選單的五格，快速上手與活動前手冊都有寫', () => {
-    const tabs = /EVENT_TABS[^{]*\{([^}]*)\}/.exec(read('apps/web/src/EventHub.tsx'))![1]!.match(/'([^']+)'/g)!.map((s) => s.slice(1, -1));
+  it('控台的四個階段、「準備」的項目、活動資料，快速上手與活動前手冊都有寫', () => {
+    const prep = [.../PREP:[^=]*= \[(.*)\];/.exec(read('apps/live/src/Setup.tsx'))![1]!.matchAll(/, '([^']+)'\]/g)].map((m) => m[1]!);
+    const phases = [...read('apps/live/src/PhaseBar.tsx').matchAll(/\{ name: '([^']+)', on: /g)].map((m) => m[1]!);
+    expect(prep).toHaveLength(4);
+    expect(phases).toHaveLength(4);
+    for (const book of ['quick-start', 'before-event']) for (const t of [...prep, ...phases, '活動資料']) expect(read(`docs/runbook/${book}.md`), `${book} ${t}`).toContain(`「${t}」`);
+  });
+
+  it('舊的兩頁做法還能切回去：活動前手冊對照得到舊選單的每一格', () => {
+    const tabs = /EVENT_TABS[^{]*\{([^}]*)\}/.exec(read('apps/web/src/EventHub.tsx'))![1]!.match(/'([^']+)'/g)!.map((t) => t.slice(1, -1));
     expect(tabs).toHaveLength(5);
-    for (const book of ['quick-start', 'before-event']) for (const t of tabs) expect(read(`docs/runbook/${book}.md`), `${book} ${t}`).toContain(`「${t}」`);
+    for (const t of tabs) expect(read('docs/runbook/before-event.md'), t).toContain(`「${t}」`);
   });
 });

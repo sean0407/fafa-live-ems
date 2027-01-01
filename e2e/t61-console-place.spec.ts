@@ -212,7 +212,7 @@ test('抽獎轉動中先確認；轉完就不再問；沒有網路時說明，�
   await page.getByTestId('console-back').click();
   await expect(ask).toContainText('抽獎還在轉動');
   await expect(ask.getByRole('button', { name: '留在控台' })).toBeFocused();
-  await expect(ask.getByRole('link', { name: '還是離開' })).toHaveAttribute('href', `/app/#event:${FAKE_EVENT}`);
+  await expect(ask.getByRole('link', { name: '還是離開' })).toHaveAttribute('href', '/app/');
   await expectMobileLayoutOk(page);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/place-ask-375.png` });
   await ask.getByRole('button', { name: '留在控台' }).click();

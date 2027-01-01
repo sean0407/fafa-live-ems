@@ -26,7 +26,7 @@ test('從空白活動到結束都在控台：名單、獎項、彩排、正式�
   const roster = page.getByTestId('prep-roster-panel');
   for (const [i, n] of ['王小明', '李小華', '陳大文'].entries()) {
     await roster.getByLabel('姓名', { exact: true }).fill(n);
-    await roster.getByLabel('員工編號').fill(`E00${i + 1}`);
+    await roster.getByLabel('員工編號（選填）').fill(`E00${i + 1}`);
     await roster.getByRole('button', { name: '新增', exact: true }).click();
     await expect(roster.getByTestId('roster-list')).toContainText(`名單（${i + 1} 人）`);
   }
