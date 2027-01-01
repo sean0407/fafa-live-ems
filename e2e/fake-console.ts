@@ -178,7 +178,7 @@ export async function fakeConsole(page: Page, o: FakeOptions = {}): Promise<{ we
       // 離線備援：名單、獎項存到這台（控台自己接手抽獎），圖片都沒有
       case 'offline/pack': return {
         v: 1, at: new Date().toISOString(),
-        event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
+        event: { id: FAKE_EVENT, code: 'ABCD2345', name, date: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10), status: o.status === 'draft' ? 'draft' : 'live', epoch, rosterVersion: 1, walkInLottery: false, offline },
         look: { ...look, rules: null, claim: null },
         roster: Array.from({ length: people }, (_, i) => ({ id: `22222222-0000-4000-8000-${String(i).padStart(12, '0')}`, s: `S${i}`, n: person(i).n, e: `E${i}`, d: person(i).d, t: null, c: null, l: true, h: null, g: [], w: false })).map((x, i) => (o.party ? { ...x, t: TABLES[i % TABLES.length]! } : x)),
         ...(o.party ? { party: true, banks: [{ id: TASK_BANK, game: 'supply', name: '支援前線', version: 1, questions: TASKS.map((text, i) => ({ id: `55555555-7777-4555-8555-00000000000${i}`, kind: 'task', text, options: [], answer: 0, limit: 60, points: 'standard', image: null })) }] } : {}),
