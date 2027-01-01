@@ -31,7 +31,8 @@ export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, t
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
  * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
  */
-export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted }: {
+export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere }: {
+  /** 有給就是節目可以在這一頁改：不用另外開後台 */ editHere?: (() => void) | undefined;
   /** null 是還不知道 */ phase: Phase | null;
   /** 正式的那一場：彩排時是原本的活動，其他時候就是這一場 */ real: string;
   online: boolean; /** 切到離線了：結果只存在這台，回到線上之前不能走 */ offline: boolean; /** 現在離開會怎樣；null 是可以直接走 */ busy: string | null;
@@ -152,6 +153,7 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
                 <li key={c.key} data-state={c.state} data-testid={`start-${c.key}`}>
                   <span><b aria-hidden="true">{c.state === 'ok' ? '✓' : '!'}</b><span className="sr-only">{c.state === 'ok' ? '好了：' : '還沒好：'}</span>{c.state === 'ok' ? CHECKS[c.key].ok(facts) : c.key === 'screen' && stray ? `${stray} 個大螢幕不是從這裡打開的，開始後請在那台重新開啟舞台` : CHECKS[c.key].todo(facts)}</span>
                   {c.state !== 'ok' && (c.key === 'screen' ? <button type="button" onClick={openStage}>開啟舞台視窗</button>
+                    : c.key === 'program' && editHere ? <button type="button" onClick={() => { setStarting(false); editHere(); }}>去處理</button>
                     : <a className="btn" href={adminUrl(real, CHECKS[c.key].tab)} target="_blank" rel="noopener">去處理</a>)}
                 </li>
               ))}

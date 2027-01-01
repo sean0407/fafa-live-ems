@@ -77,6 +77,16 @@ test('設定階段：問答和出場也是點了就開；填到一半換別項�
   await expect(page.getByTestId('air')).toBeHidden();
 });
 
+test('正式開始前的檢查：缺獎項或題目時，「去處理」直接在這一頁打開', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'draft', flow: null, ready: { prizes: 0, questions: 0 } });
+  await openTab(page, 'music');
+  await page.getByTestId('phase-start').click();
+  await page.getByTestId('start-program').getByRole('button', { name: '去處理' }).click();
+  await expect(page.getByTestId('start-ask')).toHaveCount(0);
+  await expect(page.getByTestId('edit-draw').getByRole('button', { name: '新增獎項' })).toBeVisible();
+});
+
 test('設定階段斷線：說明要連上才能改，填到一半的留著；連上就能存', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fake = await open(page, { status: 'draft', flow: null });

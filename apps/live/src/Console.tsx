@@ -1097,7 +1097,7 @@ export function Console({ eventId }: { eventId: string }) {
   return (
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear') || undefined}>
-      {!fatal && <PhaseBar phase={phase} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
+      {!fatal && <PhaseBar editHere={setupView ? () => showTab.current('draw') : undefined} phase={phase} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
         openStage={() => void openStage()} ownStages={() => stageWins.current.filter((w) => !w.closed).length} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
         busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">

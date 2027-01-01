@@ -598,3 +598,6 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
   .work[data-edit="setup"] { grid-template-columns: minmax(260px, .5fr) minmax(0, 2fr); }
   .work[data-edit="setup"] > .setup { grid-column: 2; }
 }
+/* 正式進行中，中間只有一欄寬：預覽放到欄位下面，欄位才不會被擠扁 */
+.work:not([data-edit]) .con-setup .with-pv { grid-template-columns: minmax(0, 1fr); }
+.work:not([data-edit]) .con-setup .with-pv > .pv { position: static; }
