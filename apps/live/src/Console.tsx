@@ -803,8 +803,8 @@ export function Console({ eventId }: { eventId: string }) {
     if (!eventLook.settled) document.documentElement.dataset.fonts = 'system';
   }, [eventLook.look.theme, eventLook.look.primary, eventLook.settled]);
   const rehearsal = control?.rehearsal === true || lookRehearsal || data.local?.pack.look.rehearsal === true;
-  /** 活動在哪個階段；還不知道是 null */
-  const phase = view && (rehearsal || control !== null || eventLook.loaded) ? phaseOf(view.status, rehearsal) : rehearsal ? 'rehearsal' as const : null;
+  /** 活動在哪個階段；還不知道是 null。這台上次存的可能是開始前的：問得到伺服器的時候等它說，連不上才用存的 */
+  const phase = view && (rehearsal || control !== null || (eventLook.loaded && (status === 'reconnecting' || status === 'closed'))) ? phaseOf(view.status, rehearsal) : rehearsal ? 'rehearsal' as const : null;
   /** 正式進行中才說「播出中」（AC-ONE-02） */
   const [deskOpen, setDeskOpen] = useState(false);
   const [editOn, setEditOn] = useState(false);

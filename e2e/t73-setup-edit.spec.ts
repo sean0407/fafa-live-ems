@@ -251,3 +251,24 @@ test('審查回歸：還沒正式開始就切到離線，直接給控場', async
   await page.getByTestId('offline-confirm').click();
   await expect(page.locator('.air')).toBeVisible();
 });
+
+test('雲端抓到的回歸：上次存的是開始前的資料，正式開始後重新整理，不會先閃一下設定階段', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, { status: 'draft' });
+  await page.getByTestId('desk-toggle').click();
+  await openTab(page, 'gear');
+  await expect(page.getByTestId('offline-saved')).toBeVisible({ timeout: 20_000 });
+  // 在別處正式開始了；伺服器回得慢
+  await page.route(/\/api\/live\/[^/]+\/control$/, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ epoch: 1, holder: 'me', status: 'checkin_open', at: null, offline: null, rehearsal: false, of: null }) });
+  });
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { seen: string[] }).seen = seen;
+    new MutationObserver(() => { const k = document.querySelector('[data-testid="console-place"]')?.getAttribute('data-k'); if (k && seen.at(-1) !== k) seen.push(k); }).observe(document, { childList: true, subtree: true, attributes: true });
+  });
+  await page.reload();
+  await expect(page.getByTestId('console-place')).toHaveAttribute('data-k', 'live');
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(['live']);
+});
