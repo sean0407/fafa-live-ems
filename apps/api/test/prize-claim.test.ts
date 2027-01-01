@@ -444,13 +444,15 @@ describe('領獎核銷：掃兌獎 QR 或搜尋後標示，不能重複領取（
     expect(rows[0]).toMatchObject({ winner: ids[51], state: 'won' });
   }, 60_000);
 
-  it('揭曉後主辦改了獎項名稱與價值：手機、報到站、清冊都還是抽出當下的內容；類型與依據的改動留在稽核紀錄', async () => {
+  it('揭曉後名稱與提供者鎖住，價值、類型、依據還能補：手機、報到站、清冊都還是抽出當下的內容；類型與依據的改動留在稽核紀錄', async () => {
     const ev = await makeEvent(2);
     const station = await openStation(ev);
     const prize = await addPrize(ev.id, { name: '禮券 3,000 元', quantity: 2, perDraw: 1, value: 3000, provider: '福委會', type: 'voucher', basis: 'invoice' });
     const w = (await round(ev.id, prize)).winners![0]!;
     const version = ((await api('GET', `/api/events/${ev.id}/prizes`)).json.prizes as { id: string; version: number }[]).find((p) => p.id === prize)!.version;
-    const put = await api('PUT', `/api/events/${ev.id}/prizes/${prize}`, { name: '禮券 5,000 元', quantity: 2, perDraw: 1, animation: 'slot', value: 5000, provider: '總經理室', type: 'voucher', basis: 'cost', version });
+    const save = (more: object) => api('PUT', `/api/events/${ev.id}/prizes/${prize}`, { name: '禮券 3,000 元', quantity: 2, perDraw: 1, animation: 'slot', value: 5000, provider: '福委會', type: 'voucher', basis: 'cost', version, ...more });
+    for (const more of [{ name: '禮券 5,000 元' }, { provider: '總經理室' }]) expect((await save(more)).json.code, JSON.stringify(more)).toBe('prize_locked');
+    const put = await save({});
     expect(put.status, put.text).toBe(200);
     expect((await myPrizes(ev.id, await attendeeOf(w.id)))[0]!.prize).toBe('禮券 3,000 元');
     expect(((await st(station, 'prizes', { q: w.n })).json.rows as { prize: string }[])[0]!.prize).toBe('禮券 3,000 元');
@@ -464,10 +466,10 @@ describe('領獎核銷：掃兌獎 QR 或搜尋後標示，不能重複領取（
       { detail: { prize, from: { type: null, basis: null }, to: { type: 'voucher', basis: 'invoice' } } },
       { detail: { prize, from: { type: 'voucher', basis: 'invoice' }, to: { type: 'voucher', basis: 'cost' } } },
     ]);
-    // 之後才抽的那一輪用新的名稱與價值
+    // 之後才抽的那一輪用新的價值
     const later = (await round(ev.id, prize)).winners![0]!;
     const rows2 = csvRows((await api('GET', `/api/events/${ev.id}/winners/export`)).text);
-    expect(rows2.find((r) => r[col('姓名')] === later.n)!.slice(col('獎項'), col('獎項') + 1)).toEqual(['禮券 5,000 元']);
+    expect(rows2.find((r) => r[col('姓名')] === later.n)!.slice(col('獎項'), col('獎項') + 1)).toEqual(['禮券 3,000 元']);
     expect(rows2.find((r) => r[col('姓名')] === later.n)![col('價值（元）')]).toBe('5000');
   });
 

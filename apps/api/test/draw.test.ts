@@ -845,7 +845,7 @@ describe('審查後補上的保護（T08 交叉審查）', () => {
     expect(nos.map((x) => x.employee_no.trim().toLowerCase())).not.toContain(won!.employee_no.toLowerCase());
   });
 
-  it('還沒揭曉時獎項不能改名、換圖；揭曉之後改了名，那一輪顯示的還是開始當下的名稱', async () => {
+  it('還沒揭曉時獎項不能改名、換圖；揭曉之後也鎖住；就算設定真的變了，那一輪顯示的還是開始當下的名稱', async () => {
     const ev = await makeEvent(people(10));
     const prize = await addPrize(ev.id, { name: '原本的名稱', quantity: 4, perDraw: 2 });
     const png = makePng(20, 20, () => [9, 9, 9]);
@@ -860,9 +860,12 @@ describe('審查後補上的保護（T08 交叉審查）', () => {
     expect((await call('DELETE', `/api/events/${ev.id}/prizes/${prize}/image`, { user: owner, org: ctx.orgId })).json.code).toBe('draw_pending');
     const r = await reveal(ev.id, viewOf(s).id);
     expect(viewOf(r).prize.name).toBe('原本的名稱');
-    // 揭曉後可以改；再讀一次那一輪（重送揭曉、重送開始）名稱不變，換掉的圖不再顯示
-    expect((await api('PUT', `/api/events/${ev.id}/prizes/${prize}`, rename)).status).toBe(200);
-    expect((await call('PUT', `/api/events/${ev.id}/prizes/${prize}/image`, { user: owner, org: ctx.orgId, raw: makePng(20, 20, () => [1, 1, 1]) })).status).toBe(200);
+    // 揭曉後主辦也改不了（AC-ONE-09）
+    expect((await api('PUT', `/api/events/${ev.id}/prizes/${prize}`, rename)).json.code).toBe('prize_locked');
+    expect((await call('PUT', `/api/events/${ev.id}/prizes/${prize}/image`, { user: owner, org: ctx.orgId, raw: makePng(20, 20, () => [1, 1, 1]) })).json.code).toBe('prize_locked');
+    // 直接改資料庫：再讀一次那一輪（重送揭曉）名稱不變，已經不在的圖不再顯示
+    await admin('update prizes set name = $2, version = version + 1 where id = $1', [prize, rename.name]);
+    await admin('delete from prize_images where prize_id = $1', [prize]);
     const again = await reveal(ev.id, viewOf(s).id);
     expect(viewOf(again).prize).toMatchObject({ name: '原本的名稱', image: null, left: 2 });
     const [draw] = await admin<{ rules: { prize: Record<string, unknown> } }>('select rules from draws where id = $1', [viewOf(s).id]);
