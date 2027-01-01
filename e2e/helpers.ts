@@ -199,7 +199,13 @@ export async function takeControl(consolePage: Page): Promise<void> {
   const state = consolePage.getByTestId('control-state');
   await expect(state).toBeAttached();
   // 同一個瀏覽器開的第二個分頁是同一台裝置，已經是主控了
-  if ((await state.getAttribute('data-holder')) !== 'me') await consolePage.getByTestId('control-take').click();
+  if ((await state.getAttribute('data-holder')) !== 'me') {
+    // 還沒正式開始：大螢幕那一塊平常收著，主控的按鈕也在裡面
+    const take = consolePage.getByTestId('control-take'), desk = consolePage.getByTestId('desk-toggle');
+    await expect(take.or(desk).first()).toBeVisible();
+    if (!(await take.isVisible())) await desk.click();
+    await take.click();
+  }
   await expect(state).toHaveAttribute('data-holder', 'me');
 }
 
