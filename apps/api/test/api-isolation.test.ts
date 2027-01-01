@@ -273,6 +273,7 @@ const BODY: Record<string, unknown> = {
   'POST /api/events/:id/imports/:batch/apply': { choices: {}, remove: true, rosterVersion: 0 },
   'DELETE /api/events/:id/attendees/:attendee': { name: `${MARK}員工`, employeeNo: 'E001' },
   'PUT /api/events/:id/look': { primary: '#123456' },
+  'PUT /api/members/:userId/rights': { edit: false, live: false, undo: true },
   'POST /api/events/:id/staff-links': { label: '乙方的入口' },
   'PUT /api/events/:id/checkin-options': { opensAt: null, walkInLottery: true },
   'PUT /api/events/:id/live-options': { selfCheckin: 'off', welcomeNames: 'full' },
