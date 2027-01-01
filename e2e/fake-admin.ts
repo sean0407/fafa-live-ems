@@ -24,6 +24,7 @@ export async function serveAdmin(): Promise<{ server: ViteDevServer; base: strin
 }
 
 export interface FakeAdminOptions {
+  /** 自動開放報到的時間 */ opensAt?: string;
   name?: string; status?: string; people?: number; prizes?: number; intros?: number; questions?: number; stations?: number; self?: 'off' | 'static'; rehearsed?: boolean; clone?: boolean; open?: number;
   /** 列表上另外有幾場（一半辦完了） */
   others?: number;
@@ -100,9 +101,9 @@ export async function fakeAdmin(page: Page, o: FakeAdminOptions = {}): Promise<{
       attendees: Array.from({ length: Math.min(people, 200) }, (_, i) => ({ id: `a${i}`, name: o.long ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `林小明 ${i}`, employeeNo: `E${i}`, department: o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部', table: `${i % 20}`, category: 'employee', source: 'import', hasVerifyCode: false, link: `https://example.test/a/ABCD2345#t=${i}` })),
     }),
     '/ready': () => ({
-      status, roster: people, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: !!o.rehearsing, rehearsed: !!o.rehearsed, console: o.realConsole ?? o.console ?? 'off', rehearsalConsole: o.rehearsing ? o.console ?? 'off' : null, purged: !!o.purged, reconcile: o.open ?? 0,
+      status, roster: people, opensAt: o.opensAt ?? null, unseated: 0, checkin: { checkedIn: status === 'draft' ? 0 : Math.round(people * 0.8), total: people }, prizes: prizes.length, questions: o.questions ?? 0, stations: stations.length, selfCheckin: o.self ?? 'static', rehearsing: !!o.rehearsing, rehearsed: !!o.rehearsed, console: o.realConsole ?? o.console ?? 'off', rehearsalConsole: o.rehearsing ? o.console ?? 'off' : null, purged: !!o.purged, reconcile: o.open ?? 0,
     }),
-    '/checkin': () => ({ status, opensAt: null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
+    '/checkin': () => ({ status, opensAt: o.opensAt ?? null, openedAt: null, walkInLottery: false, counts: { checkedIn: 0, total: people }, links: stations, code: 'ABCD2345', selfCheckin: o.self ?? 'static', welcomeNames: 'off' }),
     '/prizes': () => ({ pending: false, departments: ['業務部'], tags: [], prizes }),
     '/quizzes': () => ({ quizzes }),
     '/seats/print': () => ({ eventName: o.long ? '亞太區企業客戶暨策略夥伴發展事業群 2027 年度春酒聯歡晚會' : '2027 春酒晚會', map: seats, image: null, people: Array.from({ length: people }, (_, i) => ({ name: o.long && i % 5 === 0 ? `歐陽菲菲菲菲・Alexandria Montgomery ${i}` : `${'王林陳張李黃吳劉'[i % 8]}小明`, department: i % 3 ? (o.long ? '亞太區企業客戶暨策略夥伴發展事業群' : '業務部') : null, table: i % 11 ? String((i % 50) + 1) : null, seat: i % 2 ? String((i % 10) + 1) : null })) }),

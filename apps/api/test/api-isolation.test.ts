@@ -435,7 +435,7 @@ describe('每一個 API 路徑的組織隔離', () => {
     expect(pack.status).toBe(200);
     expect(pack.text).not.toContain(MARK);
     expect(pack.text).not.toContain(a.attendeeId);
-    expect((await st('GET', '/api/station/here')).json.counts).toEqual({ checkedIn: 0, total: 0 });
+    expect((await st('GET', '/api/station/here')).json.counts).toEqual({ checkedIn: 0, total: 1 });
     // 沒有報到站憑證：每一條都 401
     for (const r of routes().filter((x) => x.path.startsWith('/api/station/') && !x.path.includes(':'))) {
       expect((await call(r.method, r.path, { body: {} })).status, r.key).toBe(401);

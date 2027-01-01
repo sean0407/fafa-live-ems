@@ -362,7 +362,7 @@ export function DrawPanel({ saveOrder, changed = '', show, eventId, online, draw
   const cueView: CueView | null = pick && 'board' in pick ? { scene: pick.board } : cued ? { scene: 'draw', draw: { phase: 'ready', prize: cued, count: cuedCount, eligible: 0, ...(cuedRedraw ? { redraw: true } : {}) } } : null;
   const onAir = pick && 'board' in pick ? desk.scene === pick.board : !!cued && desk.scene === 'draw' && draw?.phase === 'ready' && draw.prize.id === cued.id && (draw.redraw === true) === cuedRedraw;
   /** 預覽的這一項還不能播出的原因 */
-  const cueWhy = pickLost && !spinning ? '選的獎沒有名額了，請重新選' : onAir ? '正在播出' : spinning && (cued || !(pick && 'board' in pick)) ? '先做完右邊這一輪' : cued || (pick && 'board' in pick) ? null
+  const cueWhy = pickLost && !spinning ? '選的獎沒有名額了，請重新選' : onAir ? '已經在大螢幕上' : spinning && (cued || !(pick && 'board' in pick)) ? '先做完右邊這一輪' : cued || (pick && 'board' in pick) ? null
     : !board ? '讀取獎項中⋯' : board.status === 'draft' ? '開放報到後才能抽獎' : closed ? '活動已經結束' : board.prizes.length === 0 ? '還沒有獎項' : draw && boardPrize && boardPrize.left > 0 ? '沒有下一個獎了' : '獎項都抽完了';
   /** 自己在清單上點的：預覽一定換成這一個，就算流程正在預覽別的 */
   const choose = (p: Pick) => { desk.open('draw'); setPick(p); };

@@ -401,10 +401,13 @@ export function Console({ eventId }: { eventId: string }) {
 
   /** 從這裡打開過的舞台視窗：聲音被瀏覽器擋住時，重新載入它就會響 */
   const stageWin = useRef<Window | null>(null);
+  /** 這台打開過的每一個舞台視窗：從彩排換到正式時要全部換過去 */
+  const stageWins = useRef<Window[]>([]);
   async function openStage() {
     const w = window.open('', '_blank');
     if (!w) { setError(STAGE_BLOCKED); return; }
     stageWin.current = w;
+    stageWins.current = [...stageWins.current.filter((x) => !x.closed), w];
     setMustTap(false);
     clearTimeout(wakeTimer.current);
     setError((e) => (e === STAGE_BLOCKED ? '' : e));
@@ -417,11 +420,12 @@ export function Console({ eventId }: { eventId: string }) {
       else { w.close(); setError((e as Error).message); }
     }
   }
-  /** 從彩排換到正式：這台打開的舞台視窗一起換過去。換不成就到正式的控台再開一次 */
-  async function moveStage() {
-    const w = stageWin.current, to = control?.of;
-    if (!w || w.closed || !to) return;
-    try { w.location.href = `/live/stage/${to}#tk=${encodeURIComponent(await fetchRoomToken(to, 'stage'))}`; } catch { /* 正式的控台會說大螢幕還沒連上 */ }
+  /** 從彩排換到正式，要先做的：拿好正式那一場的舞台憑證。拿不到就丟錯誤，這時什麼都還沒開始；拿到了回傳「換過去」 */
+  async function prepareStage(): Promise<() => void> {
+    const to = control?.of, open = stageWins.current.filter((w) => !w.closed);
+    if (!to || !open.length) return () => {};
+    const tokens = await Promise.all(open.map(() => fetchRoomToken(to, 'stage')));
+    return () => open.forEach((w, i) => { if (!w.closed) w.location.href = `/live/stage/${to}#tk=${encodeURIComponent(tokens[i]!)}`; });
   }
   /** 瀏覽器規定：網頁要有人點過才能出聲。由這台打開的舞台，從這裡重新載入就算點過；別台電腦的、或瀏覽器不認的，只能到那台點一下 */
   const [mustTap, setMustTap] = useState(false);
@@ -878,8 +882,9 @@ export function Console({ eventId }: { eventId: string }) {
   const [asking, setAsking] = useState<{ scene: Scene; image: string | null; go: () => void; key: string } | null>(null);
   /** 有一題還在作答（不管大螢幕現在放什麼） */
   const answering = shownTeam ? shownTeam.phase === 'question' : !offlineHere && (quiz?.phase === 'open' || quiz?.phase === 'closing');
+  const partyAnswering = partyRunning && (shownParty.phase === 'open' || shownParty.phase === 'closing');
   const midway = draw?.phase === 'spinning' && scene === 'draw' ? '抽獎還在轉動'
-    : scene === 'quiz' && answering ? (teamGame ? '遊戲還在進行' : '問答還在作答') : scene === 'party' && partyRunning && (shownParty.phase === 'open' || shownParty.phase === 'closing') ? (shownParty.kind === 'song' ? '歌還在放' : '遊戲還在作答') : null;
+    : scene === 'quiz' && answering ? (teamGame ? '遊戲還在進行' : '問答還在作答') : scene === 'party' && partyAnswering ? (shownParty.kind === 'song' ? '歌還在放' : '遊戲還在作答') : null;
   useEffect(() => { if (!midway) setAsking(null); }, [midway]);
   /** 已經答應要換了：接下來那個動作裡不再問第二次 */
   const agreed = useRef(false);
@@ -1013,7 +1018,7 @@ export function Console({ eventId }: { eventId: string }) {
       flow={!fatal && <FlowPanel flow={flow} images={images} disabled={!canPut} mine={mine && !refusedNow} />}>
       {panels}
       {/* 被切斷（沒有權限、活動不存在）之後不再讀名單 */}
-      <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot id="welcome" tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '正在播出' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
+      <WorkPanel show={tab === 'checkin'} label="報到" testid="board">{!fatal && <><CueSlot id="welcome" tab="checkin" testid="board-cue" button="welcome-put" name={SCENE_LABELS.welcome} note={feed && `已報到 ${feed.n}／${feed.total}`} view={{ scene: 'welcome' }} why={scene === 'welcome' ? '已經在大螢幕上' : null} disabled={!canPut} onPut={() => pickScene('welcome')} /><Board eventId={eventId} feed={feed} /></>}</WorkPanel>
       <IntroPanel show={tab === 'intro'} list={fatal ? [] : intros} on={shownIntro?.id ?? null} seen={introSeen} disabled={!canPut} pick={(id) => askScene('intro', id)}
         clips={clips} eventId={eventId} online={status === 'online'} changed={() => setListChanges((n) => n + 1)}
         saveOrder={offlineHere ? (ids, was) => saveOrders('intros', ids, was) : status === 'online' ? async (ids) => { await hostPost(`/events/${eventId}/intros/order`, { ids }, 'PUT'); orderSaved('intros'); setListChanges((n) => n + 1); } : null} />
@@ -1046,8 +1051,8 @@ export function Console({ eventId }: { eventId: string }) {
     <ConsoleTheme.Provider value={eventLook.look.theme}>
     <main className="con" data-phase={phase ?? undefined} data-wait={(waiting && tab !== 'gear') || undefined}>
       {!fatal && <PhaseBar phase={phase} real={control?.of ?? eventId} online={status === 'online'} offline={!!offline} canStart={control !== null && control.holder !== 'other' && (!rehearsal || !!control.of)} screens={stages?.length ?? null}
-        openStage={() => void openStage()} beforeLeave={moveStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
-        busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : null} />}
+        openStage={() => void openStage()} ownStages={() => stageWins.current.filter((w) => !w.closed).length} prepareLeave={prepareStage} onStarted={async () => { if (control?.holder === 'none') await takeControl(null); await loadControl.current(); void data.refresh(); }}
+        busy={draw?.phase === 'spinning' ? '抽獎還在轉動，離開之後要重新打開控台才能揭曉。' : answering ? '問答還在作答，離開之後要重新打開控台才能公布答案。' : partyAnswering ? '遊戲還在進行，離開之後要重新打開控台才能繼續。' : null} />}
       <header className="con-top" data-testid="console-top">
         <h1>控台{eventLook.name && <span className="con-event" title={eventLook.name}>{eventLook.name}</span>}</h1>
         <details className="con-lamp" data-testid="console-lamp" data-k={lamp.k}>

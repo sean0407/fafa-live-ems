@@ -382,6 +382,9 @@ describe('開放報到的通知（AC-CHK-04）', () => {
     const { r, got } = withShards();
     await r.room.checkinOpened(EVENT);
     expect(got.map((g) => [g.shard, g.m.t, g.snap.open])).toEqual([['0', 'checkin.open', true], ['1', 'checkin.open', true]]);
+    // 控台要知道階段換了（重新讀取）；舞台與報到站不用
+    for (const ws of [r.holder, r.viewer]) expect(ws.sent.filter((m) => m.t === 'control')).toHaveLength(1);
+    for (const ws of [r.stage, r.station]) expect(ws.sent.filter((m) => m.t === 'control')).toEqual([]);
     // 分片只收比手上新的廣播：序號一定要往上
     expect(got[0]!.snap.seq).toBe(1);
     expect([...r.holder.sent, ...r.stage.sent].filter((m) => m.t === 'checkin.open')).toEqual([]);

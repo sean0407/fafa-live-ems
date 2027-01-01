@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
 import { expectMobileLayoutOk, openTab } from './helpers';
@@ -40,7 +40,16 @@ for (const [width, height] of [[320, 700], [375, 700], [768, 1024], [1280, 720],
       await expect(place.locator('[aria-current="step"]')).toHaveText(label);
       await expect(place.locator('li')).toHaveCount(4);
       colors.add(await place.evaluate((el) => getComputedStyle(el).backgroundColor));
-      if (phase === 'setup' || phase === 'rehearsal') await calm(page);
+      if (phase === 'setup' || phase === 'rehearsal') {
+        await calm(page);
+        // 審查回歸：真的放上大螢幕之後也一樣
+        if (width === 1440) {
+          await openTab(page, 'checkin');
+          await page.getByTestId('welcome-put').click();
+          await expect(page.getByTestId('board-cue')).toContainText('已經在大螢幕上');
+          await calm(page);
+        }
+      }
       await expect(page.getByTestId('phase-start')).toHaveCount(phase === 'setup' || phase === 'rehearsal' ? 1 : 0);
       await expect(place).toBeInViewport();
       await expectMobileLayoutOk(page);
@@ -127,6 +136,53 @@ test('從彩排按正式開始：這台打開的舞台視窗一起換到正式�
   await page.getByTestId('start-go').click();
   await expect(page).toHaveURL(new RegExp(`/live/console/${HOME}$`));
   await expect(stage).toHaveURL(new RegExp(`/live/stage/${HOME}`));
+});
+
+test('審查回歸：正式的那一場由別台主控、或拿不到舞台憑證時，停在彩排，正式的那一場沒有開始；舞台也不動', async ({ page, context }) => {
+  await open(page, { rehearsal: HOME });
+  const [stage] = await Promise.all([context.waitForEvent('page'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await expect(stage).toHaveURL(/\/live\/stage\//);
+  let opened = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/open-checkin')) opened += 1; });
+  const held = (route: Route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'control_held', error: '主控權換了' }) });
+  await page.route(`**/api/live/${HOME}/control/take`, held);
+  await page.getByTestId('phase-start').click();
+  await page.getByTestId('start-go').click();
+  await expect(page.getByTestId('start-ask').getByRole('alert')).toContainText('由另一台控台主控');
+  await page.unroute(`**/api/live/${HOME}/control/take`, held);
+  await page.route(`**/api/events/${HOME}/room-token`, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: '系統忙線中' }) }));
+  await page.getByTestId('start-go').click();
+  await expect(page.getByTestId('start-ask').getByRole('alert')).toContainText('系統忙線中');
+  expect(opened).toBe(0);
+  expect(new URL(stage.url()).pathname).toBe(`/live/stage/${FAKE_EVENT}`);
+  await expect(page.getByTestId('console-place')).toHaveAttribute('data-k', 'rehearsal');
+});
+
+test('審查回歸：開了兩個舞台視窗，兩個都換過去；不是這台打開的大螢幕，先說要在那台重新開', async ({ page, context }) => {
+  await open(page, { rehearsal: HOME, stages: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+  const stages = [];
+  for (let i = 0; i < 2; i++) { const [w] = await Promise.all([context.waitForEvent('page'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]); stages.push(w); }
+  await page.getByTestId('phase-start').click();
+  await expect(page.getByTestId('start-screen')).toContainText('1 個大螢幕不是從這裡打開的');
+  await page.getByTestId('start-go').click();
+  for (const w of stages) await expect(w).toHaveURL(new RegExp(`/live/stage/${HOME}`));
+});
+
+test('審查回歸：開著不動也會更新：時間到了提醒名單是空的，別處先開始了就說已經開始', async ({ page }) => {
+  await page.clock.install();
+  const ready: Record<string, unknown> = { roster: 0, opensAt: null };
+  await open(page, { rehearsal: HOME, ready });
+  await expect(page.getByTestId('start-missed')).toHaveCount(0);
+  await page.getByTestId('phase-start').click();
+  await expect(page.getByTestId('start-go')).toBeDisabled();
+  ready.opensAt = '2026-12-31T10:00:00Z';
+  await page.clock.runFor(21_000);
+  await expect(page.getByTestId('start-missed')).toContainText('名單是空的');
+  Object.assign(ready, { roster: 5, status: 'checkin_open' });
+  await page.clock.runFor(21_000);
+  await expect(page.getByTestId('start-ask')).toContainText('正式的那一場已經開始了');
+  await expect(page.getByTestId('start-go')).toHaveText('換到正式');
+  await expect(page.getByTestId('start-go')).toBeEnabled();
 });
 
 test('抽獎轉動中先確認；轉完就不再問；沒有網路時說明，留在控台', async ({ page }) => {

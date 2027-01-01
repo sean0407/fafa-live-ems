@@ -213,7 +213,9 @@ describe('開放報到（AC-CHK-03）', () => {
           "insert into attendees (org_id, event_id, short_id, name, source) select $1, $2, g, '人' || g, 'walk_in' from generate_series(1, $3::int) g",
           [ctx.orgId, ev.id, total],
         ).catch(() => undefined); // 超過上限的情況只是為了驗算法，寫不進去就用上限算
-      } else await admin("insert into attendees (org_id, event_id, short_id, name) values ($1, $2, 1, '第一位')", [ctx.orgId, ev.id]);
+      }
+      // 名單是空的不能開放：至少放一位
+      if ((await admin('select 1 from attendees where event_id = $1 limit 1', [ev.id])).length === 0) await admin("insert into attendees (org_id, event_id, short_id, name) values ($1, $2, 1, '第一位')", [ctx.orgId, ev.id]);
       const [n] = await admin<{ n: number }>('select count(*)::int as n from attendees where event_id = $1', [ev.id]);
       const cap = limit || 20;
       const expected = Math.min(MAX_SHARDS, shardCount(Math.max(n!.n, Math.ceil((cap * 11) / 10))));

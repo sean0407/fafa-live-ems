@@ -78,7 +78,7 @@ export type StartKey = 'roster' | 'seats' | 'checkin' | 'program' | 'screen' | '
 export interface StartCheck { key: StartKey; state: 'ok' | 'todo' | 'block' }
 /**
  * 正式開始之前看一次（AC-ONE-04）：只有名單完全是空的會擋，其他列出來讓主辦決定。
- * screens：連著幾台大螢幕；null 是這台看不到（在彩排控台、還沒連線），就不列。
+ * screens：開始之後會在這一場的大螢幕有幾台；null 是還沒連線、不知道，當作還沒好。
  */
 export function startChecks(f: ReadyFacts, screens: number | null): StartCheck[] {
   const ok = (key: StartKey, good: boolean): StartCheck => ({ key, state: good ? 'ok' : 'todo' });
@@ -87,7 +87,7 @@ export function startChecks(f: ReadyFacts, screens: number | null): StartCheck[]
     ok('seats', !f.unseated),
     ok('checkin', f.stations > 0 || f.selfCheckin !== 'off'),
     ok('program', f.prizes > 0 || f.questions > 0),
-    ...(screens === null ? [] : [ok('screen', screens > 0)]),
+    ok('screen', !!screens),
     ok('rehearsal', f.rehearsed),
   ];
 }

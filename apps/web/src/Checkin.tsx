@@ -56,6 +56,16 @@ export function CheckinPanel({ eventId, eventName, status, total, closed, look, 
   // 活動頁的狀態變了（主辦按了開放報到）、名單人數變了（新增、匯入）也重讀
   useEffect(() => { void load(); }, [load, status, total]);
 
+  const draft = data?.status === 'draft';
+  // 開著不動也會更新：定時的時間一到就重讀，看是開始了還是名單是空的
+  const due = draft && data?.opensAt ? Date.parse(data.opensAt) : null;
+  useEffect(() => {
+    const wait = due === null ? 0 : due - Date.now() + 1000;
+    if (wait <= 0 || wait > 2 ** 31 - 1) return;
+    const timer = setTimeout(() => void load(), wait);
+    return () => clearTimeout(timer);
+  }, [due, load]);
+
   if (!data) {
     return (
       <section className="card stack" data-testid="checkin-panel">
@@ -66,7 +76,6 @@ export function CheckinPanel({ eventId, eventName, status, total, closed, look, 
       </section>
     );
   }
-  const draft = data.status === 'draft';
 
   function save(e: FormEvent) {
     e.preventDefault();

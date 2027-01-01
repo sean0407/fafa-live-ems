@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { DEFAULT_THEME, eventSteps, readiness, type EventStep, type StepKey, type Look, type ReadyFacts, type ReadyItem, type ReadyKey } from '@fafa/core';
+import { DEFAULT_THEME, eventSteps, readiness, startMissed, type EventStep, type StepKey, type Look, type ReadyFacts, type ReadyItem, type ReadyKey } from '@fafa/core';
 import { api } from './supabase';
 
 // 活動頁的選單與總覽（改版計畫：後台五格選單、一眼看出還差什麼）。
@@ -119,6 +119,9 @@ export function EventOverview({ id, look, clone, rehearsal, onSeat, onWinners, o
     <div className="hub-page">
     {!!facts?.reconcile && facts.status !== 'readonly' && (
       <div className="warn row" role="status" data-testid="overview-reconcile"><span>離線紀錄有 {facts.reconcile} 筆要你決定。</span><button onClick={onReconcile}>去對帳</button></div>
+    )}
+    {facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
+      <div className="warn row" role="status" data-testid="overview-missed"><span>設定的開始時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</span><button onClick={() => onSeat('roster')}>放進名單</button></div>
     )}
     {over && (
       <div className="card row" data-testid="overview-report"><span>活動成果整理好了，可以列印或存成 PDF。</span><a className="btn" href={`/app/summary/${id}`} target="_blank" rel="noopener">看活動成果</a></div>

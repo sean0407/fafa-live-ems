@@ -1,5 +1,6 @@
 -- O01：正式開始＝開放報到（AC-ONE-03、04）。
 --
+-- * 彩排的分身不受這個限制：還沒放名單也可以先彩排畫面、音樂與出場。
 -- * 名單完全是空的就不能開放：手動（app.open_checkin）與定時（app.auto_open_checkin）都擋。定時的時間到了還沒有名單就先不開，放進名單後才開。
 -- * 每分鐘的排程（app.opened_recently）跳過名單是空的那幾場，不會每分鐘白做一次。
 -- * 準備進度（app.event_ready）多兩個欄位：還沒有座位的人數、定時開放的時間。
@@ -13,12 +14,13 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_org uuid := app.authorized_org();
   v_status text;
+  v_clone boolean;
   v_shards integer;
 begin
-  select status into v_status from public.events where id = p_event and org_id = v_org for update;
+  select status, rehearsal_of is not null into v_status, v_clone from public.events where id = p_event and org_id = v_org for update;
   if not found then raise exception 'fafa:event_not_found'; end if;
   if v_status <> 'draft' then raise exception 'fafa:already_open'; end if;
-  if not exists (select 1 from public.attendees a where a.event_id = p_event) then raise exception 'fafa:no_roster'; end if;
+  if not v_clone and not exists (select 1 from public.attendees a where a.event_id = p_event) then raise exception 'fafa:no_roster'; end if;
   update public.events set status = 'checkin_open', shard_count = app.checkin_shards(id), checkin_opened_at = now()
     where id = p_event returning shard_count into v_shards;
   insert into public.audit_log (org_id, event_id, actor_user_id, action, detail)
@@ -32,6 +34,10 @@ declare
   v_org uuid;
   v_shards integer;
 begin
+  -- 先鎖住活動再看名單：同一時間有人正在刪掉最後一位時，要等他刪完再看，不能用刪之前的樣子判斷。還沒到時間的不鎖
+  perform 1 from public.events e
+    where e.id = p_event and e.status = 'draft' and e.checkin_opens_at is not null and e.checkin_opens_at <= now() for update;
+  if not found then return; end if;
   update public.events e set status = 'checkin_open', shard_count = app.checkin_shards(e.id), checkin_opened_at = now()
     where e.id = p_event and e.status = 'draft' and e.checkin_opens_at is not null and e.checkin_opens_at <= now()
       and exists (select 1 from public.attendees a where a.event_id = e.id)

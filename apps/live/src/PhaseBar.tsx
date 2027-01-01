@@ -21,6 +21,9 @@ const CHECKS: Record<StartKey, { ok: (f: ReadyFacts) => string; todo: (f: ReadyF
   rehearsal: { ok: () => '彩排過了', todo: () => '還沒彩排過', tab: 'rehearsal' },
 };
 
+/** 開著不動也要更新：在別的視窗放進名單、定時的時間到了、別處先開始了 */
+const EVERY_MS = 20_000;
+
 const consoleUrl = (id: string) => `/live/console/${id}`;
 const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`;
 
@@ -28,13 +31,14 @@ const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, tab })}`
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
  * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
  */
-export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, beforeLeave, onStarted }: {
+export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted }: {
   /** null 是還不知道 */ phase: Phase | null;
   /** 正式的那一場：彩排時是原本的活動，其他時候就是這一場 */ real: string;
   online: boolean; /** 切到離線了：結果只存在這台，回到線上之前不能走 */ offline: boolean; /** 現在離開會怎樣；null 是可以直接走 */ busy: string | null;
   /** 這台能不能按正式開始：別台是主控時不行 */ canStart: boolean;
   /** 連著幾台大螢幕；null 是不知道 */ screens: number | null; openStage: () => void;
-  /** 從彩排換到正式之前：這台打開的舞台視窗一起換過去 */ beforeLeave: () => Promise<void>;
+  /** 其中這台打開的有幾個：從彩排開始時，只有這些能一起換過去 */ ownStages: () => number;
+  /** 從彩排換到正式：先準備好（失敗就丟錯誤，還沒開始），回傳「把舞台換過去」 */ prepareLeave: () => Promise<() => void>;
   /** 在這一場按了正式開始 */ onStarted: () => Promise<void>;
 }) {
   const [ask, setAsk] = useState<string | null>(null);
@@ -74,7 +78,8 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
     void load();
     const back = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
+    const timer = setInterval(back, EVERY_MS);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); };
   }, [before, online, load]);
   // 正式開始了（這台按的、別台按的、時間到自動開始的）：檢查清單收起來
   useEffect(() => { if (!before) setStarting(false); }, [before]);
@@ -86,13 +91,15 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
     setSending(true);
     setError('');
     try {
+      // 先把會失敗的都做完，最後才開始：舞台的憑證、正式那一場的主控（別台拿著、已經結束，都停在這裡）
+      const moveStage = phase === 'rehearsal' ? await prepareLeave() : null;
+      try { await livePost(real, 'control/take', {}, fetchRoomToken(real, 'console')); }
+      catch (e) { throw (e as { code?: string }).code === 'control_held' ? new Error('正式的那一場由另一台控台主控，請在那一台按正式開始。') : e; }
       try { await hostPost(`/events/${real}/open-checkin`, {}); }
       // 已經開始了（別台先按、時間剛好到）：結果一樣，照樣往下走
       catch (e) { if ((e as { code?: string }).code !== 'already_open') throw e; }
-      if (phase === 'rehearsal') {
-        // 換到正式的控台，順便接下主控；已經有別台在主控就只是打開來看
-        try { await livePost(real, 'control/take', {}, fetchRoomToken(real, 'console')); } catch { /* 到了那邊再按 */ }
-        await beforeLeave();
+      if (moveStage) {
+        moveStage();
         location.href = consoleUrl(real);
         return;
       }
@@ -105,7 +112,11 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
     } finally { if (alive.current) setSending(false); }
   }
 
-  const checks = facts ? startChecks(facts, phase === 'setup' ? screens : null) : [];
+  /** 彩排時連著、但不是這台打開的大螢幕：換不過去，要在那台重新開 */
+  const stray = phase === 'rehearsal' && screens !== null ? Math.max(0, screens - ownStages()) : 0;
+  /** 在彩排的時候，正式的那一場已經在別處開始了 */
+  const already = phase === 'rehearsal' && (facts?.status === 'checkin_open' || facts?.status === 'live');
+  const checks = facts ? startChecks(facts, stray ? 0 : screens) : [];
   const blocked = checks.some((c) => c.state === 'block');
   const missing = checks.filter((c) => c.state !== 'ok').length;
   const at = phase ? PHASES.indexOf(phase) : -1;
@@ -125,21 +136,21 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
         <span className="con-place-note" data-testid="phase-note">{phase ? WORDS[phase].note : ''}</span>
         {go(adminUrl(real, 'home'), '回後台', 'console-back')}
       </div>
-      {phase === 'setup' && facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
+      {before && facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
         <div className="warn row con-alert" role="status" data-testid="start-missed"><span>設定的開始時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</span><a className="btn" href={adminUrl(real, 'roster')} target="_blank" rel="noopener">放進名單</a></div>
       )}
       {starting && before && (
         <div className="card stack start-ask" role="alertdialog" aria-label="正式開始前的檢查" ref={box} data-testid="start-ask">
           <div>
-            <h2>要正式開始嗎？</h2>
-            <p>開始後報到站和來賓手機馬上可以報到，不能再關回準備中。{phase === 'rehearsal' && '彩排的報到和得獎不會帶過去。'}</p>
+            <h2>{already ? '正式的那一場已經開始了' : '要正式開始嗎？'}</h2>
+            <p>{already ? '按下面的按鈕，這台換到正式的控台。' : <>開始後報到站和來賓手機馬上可以報到，不能再關回準備中。{phase === 'rehearsal' && '彩排的報到和得獎不會帶過去。'}</>}</p>
           </div>
           {!facts && !unread && <p className="muted" role="status">檢查中…</p>}
-          {facts && (
+          {facts && !already && (
             <ul className="start-checks">
               {checks.map((c) => (
                 <li key={c.key} data-state={c.state} data-testid={`start-${c.key}`}>
-                  <span><b aria-hidden="true">{c.state === 'ok' ? '✓' : '!'}</b><span className="sr-only">{c.state === 'ok' ? '好了：' : '還沒好：'}</span>{c.state === 'ok' ? CHECKS[c.key].ok(facts) : CHECKS[c.key].todo(facts)}</span>
+                  <span><b aria-hidden="true">{c.state === 'ok' ? '✓' : '!'}</b><span className="sr-only">{c.state === 'ok' ? '好了：' : '還沒好：'}</span>{c.state === 'ok' ? CHECKS[c.key].ok(facts) : c.key === 'screen' && stray ? `${stray} 個大螢幕不是從這裡打開的，開始後請在那台重新開啟舞台` : CHECKS[c.key].todo(facts)}</span>
                   {c.state !== 'ok' && (c.key === 'screen' ? <button type="button" onClick={openStage}>開啟舞台視窗</button>
                     : <a className="btn" href={adminUrl(real, CHECKS[c.key].tab)} target="_blank" rel="noopener">去處理</a>)}
                 </li>
@@ -149,10 +160,10 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
           {!canStart && <p className="error" role="status">另一台控台正在主控，請在那一台按正式開始。</p>}
           {!online && <p className="error" role="status">現在沒有連線，連上之後才能正式開始。</p>}
           {online && offline && <p className="error" role="status">現在是離線進行，先按「回到線上」。</p>}
-          {busy && <p className="error" role="status">{phase === 'rehearsal' ? '彩排的抽獎或問答還在進行，先收完這一輪。' : '這一輪還在進行，先收完。'}</p>}
+          {busy && <p className="error" role="status">{phase === 'rehearsal' ? '彩排的抽獎、問答或遊戲還在進行，先收完這一輪。' : '這一輪還在進行，先收完。'}</p>}
           {(error || (!facts && unread)) && <p className="error" role="alert">{error || unread}</p>}
           <div className="row">
-            <button type="button" className="primary" disabled={sending || !facts || blocked || !canStart || !online || offline || !!busy} onClick={() => void start()} data-testid="start-go">{sending ? '開始中…' : missing > 0 && !blocked ? '照樣正式開始' : '正式開始'}</button>
+            <button type="button" className="primary" disabled={sending || !facts || (blocked && !already) || !canStart || !online || offline || !!busy} onClick={() => void start()} data-testid="start-go">{sending ? '開始中…' : already ? '換到正式' : missing > 0 && !blocked ? '照樣正式開始' : '正式開始'}</button>
             <button type="button" ref={no} disabled={sending} onClick={() => setStarting(false)}>先不要</button>
             {unread && !facts && <button type="button" onClick={() => void load()}>再試一次</button>}
           </div>

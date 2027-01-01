@@ -54,6 +54,27 @@ describe('開放報到的通知', () => {
     expect(times(ev)).toBe(1);
   });
 
+  it('審查回歸：時間到的同時有人正在刪掉最後一位，等他刪完再看名單，不會開出空的活動', async () => {
+    const ev = await makeEvent('同時刪光');
+    await admin("update events set checkin_opens_at = now() - interval '1 second' where id = $1", [ev]);
+    let opening: Promise<unknown> | undefined;
+    await asAdmin(async (c) => {
+      await c.query('begin');
+      await c.query('select 1 from events where id = $1 for update', [ev]);
+      await c.query('delete from attendees where event_id = $1', [ev]);
+      const pid = await new Promise<number>((ok, no) => {
+        opening = asAdmin(async (d) => { ok((await d.query('select pg_backend_pid() as p')).rows[0].p as number); await d.query('select app.auto_open_checkin($1)', [ev]); });
+        opening.catch(no);
+      });
+      // 真的等到它卡在鎖上，才算「同時」
+      await expect.poll(async () => (await c.query('select cardinality(pg_blocking_pids($1)) as n', [pid])).rows[0].n, { timeout: 10_000 }).toBeGreaterThan(0);
+      await c.query('commit');
+    });
+    await opening;
+    expect(await statusOf(ev)).toBe('draft');
+    expect(await admin("select 1 from audit_log where event_id = $1 and action = 'event.open_checkin'", [ev])).toEqual([]);
+  });
+
   it('還有幾位沒有座位：整場都沒排不算，排了一部分才算', async () => {
     const ev = await makeEvent('座位', 2);
     const unseated = async () => (await api('GET', `/api/events/${ev}/ready`)).json.unseated;

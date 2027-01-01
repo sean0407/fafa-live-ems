@@ -56,8 +56,8 @@ describe('活動的階段與正式開始前的檢查（AC-ONE-02、04）', () =>
     expect(state({ roster: 1, unseated: 3 })).toContain('seats:todo');
     expect(state({ roster: 9, unseated: 0, selfCheckin: 'static', questions: 2, rehearsed: true }, 1).every((x) => x.endsWith('ok'))).toBe(true);
   });
-  it('看不到大螢幕連了沒時不列', () => {
-    expect(state({ roster: 1 }).some((x) => x.startsWith('screen'))).toBe(false);
+  it('不知道大螢幕連了沒時也列出來，當作還沒好', () => {
+    expect(state({ roster: 1 })).toContain('screen:todo');
   });
   it('時間到了但名單是空的才說；有名單、還沒到、沒設、已經開始都不說', () => {
     const now = Date.parse('2027-01-22T10:00:00Z'), at = '2027-01-22T10:00:00Z';

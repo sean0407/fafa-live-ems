@@ -265,12 +265,23 @@ describe('彩排（AC-LIV-03）', () => {
   });
 });
 
+describe('名單是空的（AC-ONE-04 審查回歸）', () => {
+  it('還沒放名單也能先彩排；正式的那一場一樣不能開始', async () => {
+    const ev = (await api('POST', '/api/events', { name: '先試畫面', date: '2027-01-22' })).json.event as { id: string };
+    const made = await api('POST', `/api/events/${ev.id}/rehearsal`, {});
+    expect(made.status, made.text).toBeLessThan(300);
+    expect(await admin('select status from events where rehearsal_of = $1', [ev.id])).toEqual([{ status: 'checkin_open' }]);
+    expect((await api('POST', `/api/events/${ev.id}/open-checkin`)).json.code).toBe('no_roster');
+    expect(await admin('select status from events where id = $1', [ev.id])).toEqual([{ status: 'draft' }]);
+  });
+});
+
 describe('後台總覽：準備到哪裡', () => {
   const ready = async (id: string, user = owner, org = orgId) => (await call('GET', `/api/events/${id}/ready`, { user, org })).json;
 
   it('照實數名單、獎項、題目、報到站；現場新增的人、加碼的獎項、停用的連結不算準備好；只有數字，沒有名字', async () => {
     const blank = (await api('POST', '/api/events', { name: '剛建立', date: '2027-01-22' })).json.event as { id: string };
-    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false, purged: false, reconcile: 0, console: 'off', rehearsalConsole: null });
+    expect(await ready(blank.id)).toEqual({ status: 'draft', roster: 0, checkin: { checkedIn: 0, total: 0 }, unseated: 0, opensAt: null, prizes: 0, questions: 0, stations: 0, selfCheckin: 'static', rehearsing: false, rehearsed: false, purged: false, reconcile: 0, console: 'off', rehearsalConsole: null });
 
     const ev = await makeEvent(6);
     const link = (await api('POST', `/api/events/${ev.id}/staff-links`, { label: '大門' })).json.link as { id: string };

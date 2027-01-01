@@ -156,7 +156,7 @@ export function FlowPanel({ flow, images, disabled, mine }: { flow: Flow; images
   return (
     <section className="flow" aria-label="今晚流程" data-testid="flow-panel">
       <CueSlot id={cue && scene ? cue.id : null} tab="flow" testid="flow-cue" button="flow-next" name={cue?.name ?? null} note={cue && FLOW_LABELS[cue.k]}
-        view={cue && scene ? { scene, ...(image ? { image: image.ref } : {}) } : null} why={!cue ? (flow.over ? '流程走完了' : '重新連線中⋯') : airing ? '正在播出' : cue.k === 'image' && !image ? '圖片還沒讀到' : null}
+        view={cue && scene ? { scene, ...(image ? { image: image.ref } : {}) } : null} why={!cue ? (flow.over ? '流程走完了' : '重新連線中⋯') : airing ? '已經在大螢幕上' : cue.k === 'image' && !image ? '圖片還沒讀到' : null}
         disabled={disabled} onPut={() => { if (scene) desk.put(scene, image?.ref ?? null); }} />
       <div className="row flow-head">
         <h2>今晚流程</h2>

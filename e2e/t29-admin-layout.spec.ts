@@ -62,6 +62,33 @@ test('新活動：總覽說還差幾件；座位帶到那一塊；問答與外�
   }
 });
 
+test('審查回歸：設定的開始時間到了但名單是空的，總覽和報到頁都看得到提醒；報到頁開著不動，時間一到也會出現', async ({ browser }) => {
+  for (const width of [320, 375, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 760 } });
+    await open(page, { name: FULL.name!, opensAt: '2026-12-31T10:00:00Z' });
+    await expect(page.getByTestId('overview-missed')).toContainText('名單是空的');
+    await expectMobileLayoutOk(page);
+    await shot(page, `missed-home-${width}`);
+    await openAdmin(page, 'live');
+    await expect(page.getByTestId('start-missed')).toContainText('名單是空的');
+    await expect(page.getByTestId('open-empty')).toBeVisible();
+    await page.getByRole('button', { name: '開放報到', exact: true }).click();
+    await page.getByRole('button', { name: '先不要' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: '先不要' })).toBeInViewport();
+    await expectMobileLayoutOk(page);
+    await shot(page, `missed-live-${width}`, true);
+    await page.close();
+  }
+  const page = await browser.newPage();
+  await page.clock.install({ time: new Date('2027-01-22T09:59:00Z') });
+  await open(page, { opensAt: '2027-01-22T10:00:00Z' });
+  await openAdmin(page, 'live');
+  await expect(page.getByTestId('open-empty')).toBeVisible();
+  await expect(page.getByTestId('start-missed')).toHaveCount(0);
+  await page.clock.runFor(62_000);
+  await expect(page.getByTestId('start-missed')).toContainText('名單是空的');
+});
+
 test('三步總覽：剛建立、準備好、彩排中、彩排過、已開場、已結束，狀態和下一步都對（AC-CON-24）；看得出控台有沒有人在用（AC-CON-26）', async ({ browser }) => {
   const all = { people: 120, prizes: 5, stations: 2 };
   for (const [name, o, states, texts, next, use] of [

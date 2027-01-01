@@ -94,7 +94,7 @@ export function IntroPanel({ show, list, on, seen, disabled, pick, clips, eventI
   return (
     <WorkPanel show={show} label="出場" testid="intro-panel">
       <CueSlot id={cued?.id ?? null} tab="intro" testid="intro-panel" button="intro-next" name={cued?.name ?? null} note={cued && ([INTRO_LABELS[cued.kind], cued.title].filter(Boolean).join('・'))} view={cued ? { scene: 'intro', intro: cued } : null}
-        why={chosenLost && list.length ? '選的那一位已經刪掉，請重新選' : !cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '正在播出' : null} disabled={disabled} onPut={() => { if (cued) { setChosen(cued.id); pick(cued.id); } }} />
+        why={chosenLost && list.length ? '選的那一位已經刪掉，請重新選' : !cued ? (list.length ? '都出場過了' : '還沒有出場頁') : cued.id === on ? '已經在大螢幕上' : null} disabled={disabled} onPut={() => { if (cued) { setChosen(cued.id); pick(cued.id); } }} />
       <div className="side stack" ref={box}>
         <h2 style={{ margin: 0 }}>出場</h2>
         {open && open.start.id !== null && open.start.id === on && <p className="warn" role="status" style={{ margin: 0 }} data-testid="intro-on-air">這一位正在大螢幕上：存檔後，大螢幕會馬上換成新的內容。</p>}
