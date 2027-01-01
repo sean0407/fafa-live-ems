@@ -808,8 +808,8 @@ export function Console({ eventId }: { eventId: string }) {
   /** 正式進行中才說「播出中」（AC-ONE-02） */
   const [deskOpen, setDeskOpen] = useState(false);
   const [editOn, setEditOn] = useState(false);
-  /** 設定階段：中間改內容，預覽與大螢幕收起來（要試投影時再打開） */
-  const setupView = phase === 'setup' && !fatal && !refusedNow && !deskOpen;
+  /** 設定階段：中間改內容，預覽與大螢幕收起來（要試投影時再打開）。離線進行時改不了內容，直接給控場 */
+  const setupView = phase === 'setup' && !fatal && !refusedNow && !deskOpen && !offline;
   /** 正式進行中按了「修改內容」。沒有連線時自動回到控場，連上再回來；填到一半的留著 */
   const liveEdit = phase === 'live' && editOn && status === 'online' && !offline && !fatal && !refusedNow;
   /** 中間現在改的是哪一塊；null 是控場。彩排改的是副本，先不開放 */

@@ -239,3 +239,15 @@ test('審查回歸：手機寬度正式進行中，改內容時從流程點一�
   await page.getByTestId('flow-row').filter({ hasText: '二獎' }).getByRole('button').first().click();
   await expect(page.getByTestId('prize-form').getByLabel('獎項名稱')).toHaveValue('二獎 雙人來回機票');
 });
+
+test('審查回歸：還沒正式開始就切到離線，直接給控場', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await open(page, { status: 'draft', holder: 'me' });
+  await expect(page.locator('.air')).toBeHidden();
+  await openTab(page, 'gear');
+  await expect(page.getByTestId('offline-saved')).toBeVisible();
+  await page.getByTestId('offline-enter').click();
+  await page.getByText(/全部名單都算已到/).click();
+  await page.getByTestId('offline-confirm').click();
+  await expect(page.locator('.air')).toBeVisible();
+});
