@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { makePng } from '../apps/api/test/png';
-import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, takeControl, talk, openTab, openAdmin, putScene, openImages } from './helpers';
+import { accessToken, addAttendee, createEvent, dbAdmin, expectMobileLayoutOk, loginAndCreateOrg, openDesk, takeControl, talk, openTab, openAdmin, putScene, openImages } from './helpers';
 
 // 全螢幕圖片（AC-LIV-01）：後台上傳 → 控台一鍵切換 → 舞台 1 秒內顯示；刪掉後舞台回待機；沒有網路時也能切。
 // SHOTS=<資料夾> 時存截圖。
@@ -146,6 +146,7 @@ test('後台上傳、改名、排序 → 控台一鍵切換，舞台 1 秒內顯
   await stage.reload();
   await expectPicture(stage, 1600 / 900);
   await consolePage.reload();
+  await openDesk(consolePage);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('今晚節目');
   // 換到別的場景再換回來
   await consolePage.getByRole('button', { name: '全黑', exact: true }).click();
@@ -207,6 +208,7 @@ test('圖片載得慢：舞台先留著上一個畫面；載不到：回到待�
   await stage.route(`**${bad}`, (route) => (broken ? route.abort() : route.continue()));
   await consolePage.route(`**${bad}`, (route) => (broken ? route.abort() : route.continue()));
   await consolePage.reload();
+  await openDesk(consolePage);
   await expect(consolePage.getByTestId('console-status')).toHaveText('已連線');
   await stage.goto(`/live/stage/${eventId}`);
   await expect(stage.getByTestId('stage-scene')).toHaveAttribute('data-online', 'true');
@@ -282,6 +284,7 @@ test('審查回歸：離線時換的場景，回線補送 —— 等主控確認
     cut.push(() => void ws.close());
   });
   await consolePage.reload();
+  await openDesk(consolePage);
   const status = consolePage.getByTestId('console-status');
   await expect(status).toHaveText('已連線');
   await takeControl(consolePage);
@@ -330,6 +333,7 @@ test('審查回歸：離線時換的場景，回線補送 —— 等主控確認
   await disconnect();
   swallow = false;
   await consolePage.reload();
+  await openDesk(consolePage);
   await reconnect();
   await expect.poll(() => picks, { timeout: 20_000 }).toEqual(['image', 'image']);
   await expect(now).toHaveText('菜單');
@@ -398,6 +402,7 @@ test('沒有網路時：圖片存在這台電腦，控台照樣能切，同一�
   await expect.poll(() => saved('scene')).toBe('image');
   await expect.poll(async () => String(await saved('image'))).toMatch(/^[0-9a-f-]{36}-[0-9a-f]{16}$/);
   await consolePage.reload();
+  await openDesk(consolePage);
   await expect(consolePage.getByTestId('console-scene')).toHaveText('菜單');
   await expect(consolePage.getByTestId('scene-image')).toHaveText(['菜單', '節目表']);
   await expect.poll(() => consolePage.getByTestId('stage-mini-image').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
