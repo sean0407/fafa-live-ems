@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 import { createServer, type ViteDevServer } from 'vite';
 import { fakeAdmin, serveAdmin, type FakeAdminOptions } from './fake-admin';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openAdmin, openTab, openImages } from './helpers';
+import { expectMobileLayoutOk, openAdmin, openTab, openImages, seePane } from './helpers';
 import { measure } from './stage-measure';
 
 // 全面體檢（畫面與易用性）找到的問題各一條檢查：修之前會失敗，修好後守著不再發生。
@@ -171,6 +171,7 @@ test('ui-12、16 控台：放 10 張全螢幕圖片，筆電整頁不用捲；�
   await expect(page.getByTestId('scene-image').last()).toHaveAttribute('aria-pressed', 'true');
   for (const width of [320, 375, 390]) {
     await page.setViewportSize({ width, height: 812 });
+    await seePane(page, 'air');
     expect((await page.locator('.scene-images').boundingBox())!.height, `${width}`).toBeLessThanOrEqual(150);
     await expectMobileLayoutOk(page);
     await page.evaluate(() => scrollTo(0, 0));
@@ -266,7 +267,10 @@ test('ui-18 控台離線（320 寬）：7 個分頁鈕每一顆都至少 44px �
   await expect(page.getByTestId('offline-area')).toBeAttached();
   const tabs = page.locator('.work-tabs button');
   await expect(tabs).toHaveCount(7);
-  for (const b of await tabs.all()) { const r = (await b.boundingBox())!; expect(r.width).toBeGreaterThanOrEqual(44); expect(r.height).toBeGreaterThanOrEqual(44); }
+  // 手機的「流程」在最下面那一列
+  await expect(page.getByTestId('work-flow')).toBeHidden();
+  await expect(page.locator('.pane-bar button')).toHaveCount(3);
+  for (const b of [...await page.locator('.work-tabs button:visible').all(), ...await page.locator('.pane-bar button').all()]) { const r = (await b.boundingBox())!; expect(r.width).toBeGreaterThanOrEqual(44); expect(r.height).toBeGreaterThanOrEqual(44); }
   await expectMobileLayoutOk(page);
   await shot(page, 'console-offline-tabs-320', true);
 });

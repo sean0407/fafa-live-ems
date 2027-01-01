@@ -4,7 +4,7 @@ import type { ViteDevServer } from 'vite';
 import { makePng } from '../apps/api/test/png';
 import { CUES, RECOMMENDED, SFX, trackOf, TRACKS, SOUND_SET } from '../packages/core/src/music';
 import { FAKE_EVENT, fakeConsole, fakeIntro, fakeRef, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openTab, worstTextContrast, putScene, openImages, runRound } from './helpers';
+import { expectMobileLayoutOk, openTab, worstTextContrast, putScene, openImages, runRound, seePane } from './helpers';
 
 // 控台的版面（改版計畫任務 C）：1366×768 的筆電上，抽完一個獎、玩完一題都不用捲動；手機寬度沒有東西跑出去。
 // 不用後端：伺服器由 fake-console.ts 假裝。設 SHOTS=資料夾 會存截圖。
@@ -602,6 +602,7 @@ for (const width of [320, 375, 1366] as const) test(`線上走流程回歸（${w
   await page.setViewportSize({ width, height: 768 });
   await page.addInitScript(() => { const real = window.open.bind(window); const w = window as unknown as { letOpen?: boolean }; window.open = (...a) => (w.letOpen ? real(...a) : null); });
   await open(page);
+  await seePane(page, 'air');
   await page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click();
   const note = page.getByRole('alert').filter({ hasText: '瀏覽器擋住了舞台視窗' });
   await expect(note).toBeVisible();

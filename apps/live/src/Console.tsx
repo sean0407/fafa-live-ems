@@ -211,7 +211,7 @@ export function Console({ eventId }: { eventId: string }) {
   /** 流程還沒讀到，人就先選了環節：先不讓流程搶走預覽。'wait' 是還沒讀到；讀到後記著當時的大螢幕，換了才放開 */
   const kept = useRef<'wait' | string[] | null>(null);
   const cued = useRef(false);
-  /** 手機一次只看一塊：點了分頁就看操作，投放、換畫面之後看大螢幕 */
+  /** 手機一次只看一塊：點了分頁就看操作。投放之後留在操作：上面那一行寫現在播什麼，得獎名單、各桌勾選都在這一塊 */
   const [pane, setPane] = useState<'air' | 'work'>('work');
   const showTab = useRef((t: WorkTab) => { setPane('work'); opened.current = true; if (isCueTab(t) && !cued.current) kept.current = 'wait'; autoQuiz.current = false; setTab(t); if (!isCueTab(t)) return; looking.current = t === 'checkin' && onlyRoster.current; if (!looking.current) { setFlowCue(false); reCue((n) => n + 1); } });
   /** 這次打開之後，連上過大螢幕 */
@@ -841,6 +841,8 @@ export function Console({ eventId }: { eventId: string }) {
   /** 結束了：中間換成清冊、成果、對帳（AC-ONE-15）。可以再打開大螢幕換散場的畫面（主控那台壞了，別台在那裡接手）；這台還有紀錄沒傳完時先留在控場 */
   const endView = phase === 'ended' && !fatal && !refusedNow && !offline && !unsynced && !deskOpen;
   useEffect(() => { setDeskOpen(false); }, [phase]);
+  // 手機：打開大螢幕就是要看它
+  useEffect(() => { if (deskOpen) setPane('air'); }, [deskOpen]);
   /** 正式進行中按了「修改內容」。沒有連線時自動回到控場，連上再回來；填到一半的留著 */
   const liveEdit = phase === 'live' && editOn && status === 'online' && !offline && !fatal && !refusedNow;
   /** 中間現在改的是哪一塊；null 是控場。彩排改的是副本，先不開放 */
@@ -991,14 +993,9 @@ export function Console({ eventId }: { eventId: string }) {
   pickNow.current = pickScene;
   const askScene = (s: Scene, i: string | null = null) => leave(s, () => pickNow.current(s, i), '', i);
   const agree = () => { const to = asking; setAsking(null); agreed.current = true; try { to?.go(); } finally { agreed.current = false; } };
-  // 手機：這台換了大螢幕、正在問要不要換，都先看大螢幕那一塊
-  const airKey = `${scene ?? ''}|${image ?? ''}|${draw?.prize.id ?? ''}`;
-  const airWas = useRef<string | null>(null);
-  useEffect(() => { const was = airWas.current; airWas.current = scene === null ? null : airKey; if (was !== null && scene !== null && was !== airKey && mine) setPane('air'); }, [airKey]);
   // 手機上從下面的面板按的：問的那一塊在上面，要捲過去才看得到
   const askBox = useRef<HTMLDivElement>(null);
   const askNo = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { if (asking) setPane('air'); }, [asking]);
   useEffect(() => { if (asking) { askNo.current?.focus({ preventScroll: true }); askBox.current?.scrollIntoView({ block: 'nearest' }); } }, [asking]);
   const waiting = !fatal && control?.holder === 'none' && status === 'online' && !offline && !setupView && !endView;
   // 節目流程（AC-CON-19）：大螢幕放到哪一項，預覽就準備下一項

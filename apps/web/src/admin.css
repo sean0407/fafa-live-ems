@@ -374,5 +374,6 @@ button.google svg { flex: none; }
 
 /* 只剩活動資料、顧場、結果：沒有左邊的選單 */
 .adm[data-slim] { grid-template-columns: minmax(0, 1fr); }
+[data-mode] .adm[data-slim] .adm-head > a.btn { display: inline-flex; }
 .ev-go { grid-column: 1 / -1; flex-wrap: nowrap; gap: 8px; }
 [data-mode] .ev-go > * { flex: 1 1 0; white-space: nowrap; }

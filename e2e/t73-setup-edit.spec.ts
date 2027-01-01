@@ -235,7 +235,7 @@ test('審查回歸：手機寬度正式進行中，改內容時從流程點一�
   await openTab(page, 'draw');
   await page.getByTestId('edit-toggle').click();
   await openTab(page, 'flow' as never);
-  await expect(page.getByTestId('edit-toggle')).toBeVisible();
+  await expect(page.getByTestId('edit-toggle')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('flow-row').filter({ hasText: '二獎' }).getByRole('button').first().click();
   await expect(page.getByTestId('prize-form').getByLabel('獎項名稱')).toHaveValue('二獎 雙人來回機票');
 });

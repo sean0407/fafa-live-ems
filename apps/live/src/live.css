@@ -649,6 +649,20 @@ button.draw-small { min-height: 44px; padding: 2px 10px; font-size: 14px; margin
   .pane-bar { position: fixed; z-index: 30; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: #1b1a17; }
   [data-mode] .con .pane-bar button { min-height: 50px; padding: 0 4px; border: 0; border-radius: 10px; background: none; box-shadow: none; color: #fff; font-weight: 700; }
   [data-mode] .con .pane-bar button[aria-current] { background: #fff; color: #1b1a17; }
-  .work[data-pane="air"] > :is(.cue, .flow, .setup), .work[data-pane="work"] > :is(.air, .flow), .work[data-pane="flow"] > :is(.air, .cue), .work[data-pane="flow"] .work-tabs, .work-tabs [data-testid="work-flow"] { display: none; }
+  .work[data-pane="air"] > :is(.cue, .flow, .setup), .work[data-pane="work"] > .flow, .work[data-pane="flow"] > :is(.cue, .setup), .work-tabs [data-testid="work-flow"] { display: none; }
+  /* 看「操作」時大螢幕收成一行（現在播什麼），加上要處理的：沒連上、沒聲音的提醒，和進行中那一輪的按鈕。不用兩塊之間跳來跳去 */
+  .work:not([data-pane="air"]) > .air { padding: 7px 10px; }
+  .work:not([data-pane="air"]) > .air > :not(.desk-head, .con-alert, .air-ask, .air-act), .work:not([data-pane="air"]) .air-idle, .work[data-pane="flow"] .air-act { display: none; }
+  .work:not([data-pane="air"]) .air-act:not(:has(.air-slot:not(:empty), .air-back)) { display: none; }
+  .work:has(> .pane-bar) { gap: 8px; }
+  .con:has(.pane-bar) .con-event { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+  /* 「控台」兩個字讓給活動名稱 */
+  .con:has(.pane-bar) .con-top > h1 { font-size: 0; min-height: 0; }
+  /* 預覽晚一點才讀到：先留好位置，下面的清單不會被往下推 */
+  .work > .cue { min-height: calc((100vw - 64px) * 9 / 16 + 184px); box-sizing: border-box; }
   html { scroll-padding-bottom: 84px; }
+  /* 靜音、開舞台視窗是大螢幕的事：看大螢幕那一塊時才放，其他時候把高度讓給內容 */
+  .con:has(.work:not([data-pane="air"])) :is(.con-vol, .con-top > .con-open) { display: none; }
+  .con:has(.pane-bar) .con-top > .con-lamp { flex: 1 1 0; }
+  .con:has(.pane-bar) .con-top > button[data-testid="work-gear"] { flex: none; }
 }

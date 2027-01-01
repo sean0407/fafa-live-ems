@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, fakeIntro, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openTab, putScene, openImages } from './helpers';
+import { expectMobileLayoutOk, openTab, putScene, openImages, seePane } from './helpers';
 
 // 救場畫面（T39）：控台與舞台都不用後端，房間由 fake-console.ts 假裝（控台、舞台各有各的假房間）。
 // 真的房間與配對由 t14-stage-rehearsal、t14-offline 對著伺服器測。設 SHOTS=資料夾 會存截圖。
@@ -129,9 +129,11 @@ test('影片：不能播的檔當場說明；選好的重新整理後還在、�
   // 手機寬度的控台、舞台上選影片的視窗都不超出畫面
   for (const width of [320, 375]) {
     await c.page.setViewportSize({ width, height: 700 });
+    await seePane(c.page, 'work');
     await expectMobileLayoutOk(c.page);
     await card.scrollIntoViewIfNeeded();
     await shot(c.page, `console-${width}-card`);
+    await seePane(c.page, 'air');
     await c.page.evaluate(() => scrollTo(0, 0));
     await c.button.scrollIntoViewIfNeeded();
     await shot(c.page, `console-${width}-button`);

@@ -83,7 +83,9 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
    * 尾牙test 的首頁是照著做的步驟、彩排分身有彩排用的報到站連結，這兩種照舊。
    */
   const old = twoPages() || !!data?.event.demo || !!data?.event.rehearsal_of;
-  const moved = data && !old ? deskUrl({ id, tab }) : null;
+  // 結束後控台不能再改，名單、報到明細、問答成績要查、要匯出：留在這裡
+  const over = data?.event.status === 'ended' || data?.event.status === 'readonly';
+  const moved = data && !old && !(over && (tab === 'roster' || tab === 'live' || tab === 'quiz')) ? deskUrl({ id, tab }) : null;
   // 換掉這一筆：在控台按「上一頁」回到活動列表，不會又被轉過去
   useEffect(() => { if (moved) location.replace(moved); }, [moved]);
   // 正在彩排的分身不能再彩排；已結束的活動不能再開彩排，但還留著的分身要能結束並清除
@@ -275,7 +277,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         {event.status === 'readonly' && <p className="warn" style={{ margin: 0 }} data-testid="readonly-banner">{event.purged ? '這場活動的名單等個資已經刪除，現在只能查看與匯出。' : '這場活動已過使用期限，現在只能查看與匯出。'}</p>}
         {!old && (
           <div className="seg" role="group" aria-label="活動">
-            {([['settings', '活動資料'], ['watch', '顧場'], ['results', '結果']] as const).map(([k, t]) => (
+            {([['settings', '活動資料'], ['watch', '顧場'], ['results', '結果'], ...(over ? [['roster', '名單'], ['live', '報到'], ['quiz', '問答']] as const : [])] as const).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={tab === k} onClick={() => onTab(k)}>{t}</button>
             ))}
           </div>
@@ -297,7 +299,7 @@ export function EventDetail({ id, tab, onTab, onBack, onOpen }: {
         {/* 放在這裡、不放進會收起來的分頁：收起來時預覽就找不到 */}
         <StageDefs />
         <div hidden={view !== 'show'}>
-          <div className="seg seg-six" role="group" aria-label="節目">
+          <div className="seg seg-six" role="group" aria-label="節目" hidden={!old}>
             {([['flow', '流程'], ['prizes', '獎項'], ['quiz', '問答'], ['intro', '出場'], ['party', '遊戲'], ['music', '音樂']] as const).map(([k, t]) => (
               <button key={k} data-testid={`seg-${k}`} aria-pressed={part === k} onClick={() => go('show', null, k)}>{t}</button>
             ))}

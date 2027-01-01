@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openTab } from './helpers';
+import { expectMobileLayoutOk, openTab, seePane } from './helpers';
 
 // 控台遙控舞台的音量、靜音、立體場景；舞台開場前有準備用的設定列，開場後不出現（AC-CON-08、09）。設 SHOTS=資料夾 會存截圖。
 
@@ -25,6 +25,7 @@ for (const width of [1366, 375, 320]) {
   test(`控台（${width} 寬）：最上面調音量、靜音，「設備」關立體場景，照舞台回報的顯示`, async ({ context }) => {
     const { page, fake } = await open(context, 'console', { solid: true, stages: [{ s: 'standby', snd: 'on', vol: 70, solid: true }] });
     await page.setViewportSize({ width, height: 768 });
+    await seePane(page, 'air');
     const range = page.getByTestId('stage-vol-range');
     const mute = page.getByTestId('stage-mute');
     await expect(range).toHaveValue('70');

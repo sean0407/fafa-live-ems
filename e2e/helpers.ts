@@ -213,11 +213,22 @@ export async function takeControl(consolePage: Page): Promise<void> {
   await expect(state).toHaveAttribute('data-holder', 'me');
 }
 
+/** 手機寬度一次只看一塊（D15）：換到那一塊；寬的時候都看得到，不用換 */
+export async function seePane(consolePage: Page, pane: 'flow' | 'work' | 'air'): Promise<void> {
+  const button = consolePage.getByTestId(`pane-${pane}`);
+  if (!await button.isVisible()) return;
+  await button.click();
+  await expect(button).toHaveAttribute('aria-current', 'true');
+}
+
 /** 控台左下的設定區一次只放一塊：先換到要用的那一塊（只有這台看得到，不會動到大螢幕）。設備在最上面那一排。 */
 export async function openTab(consolePage: Page, tab: 'draw' | 'quiz' | 'party' | 'intro' | 'checkin' | 'music' | 'claim' | 'gear'): Promise<void> {
   // 手機寬度「流程」在最下面那一列
   const low = consolePage.getByTestId('pane-flow');
   if ((tab as string) === 'flow' && await low.isVisible()) { await low.click(); await expect(low).toHaveAttribute('aria-current', 'true'); return; }
+  // 手機一次只看一塊：分頁在「操作」那一塊裡（設備在最上面，一直都在）
+  const mid = consolePage.getByTestId('pane-work');
+  if (tab !== 'gear' && await mid.isVisible()) await mid.click();
   const button = consolePage.getByTestId(`work-${tab}`);
   const on = tab === 'gear' ? 'aria-pressed' : 'aria-selected';
   // 設備再按一次會關起來：已經開著就不按

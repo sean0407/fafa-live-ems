@@ -354,7 +354,7 @@ for (const [width, height] of [[320, 700], [375, 700], [1024, 768], [1280, 720],
   test(`控台 ${width} 寬：流程很長、名稱很長也排得好`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, { prizes: Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 獎：雙人來回機票與五星級飯店住宿券（含稅）Montgomery`), intros: 12, long: true, flow: null } as FakeOptions);
-    if (width < 1200) await page.getByTestId('work-flow').click();
+    if (width < 1200) await openTab(page, 'flow' as never);
     await expect(page.getByTestId('flow-row').first()).toBeVisible();
     await expect(page.getByTestId('flow-row')).toHaveCount(29);
     await expectMobileLayoutOk(page);

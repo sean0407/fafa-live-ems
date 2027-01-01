@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { FAKE_EVENT, fakeConsole, serveConsole, type FakeOptions } from './fake-console';
-import { expectMobileLayoutOk, openTab } from './helpers';
+import { expectMobileLayoutOk, openTab, seePane } from './helpers';
 
 // 控台的狀況提醒（AC-CON-05：S1～S4、S10～S17、S20）。伺服器由 fake-console.ts 假裝。設 SHOTS=資料夾 會存截圖。
 
@@ -69,6 +69,7 @@ for (const width of [1366, 375, 320]) {
     await expect(note).toContainText('要在舞台那台電腦的畫面上點一下');
     await expect(note.getByRole('button', { name: '打開聲音' })).toHaveCount(0);
     // 從這台開一個舞台：又可以從這裡打開了
+    await seePane(page, 'air');
     const [opened] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
     await expect(note.getByRole('button', { name: '打開聲音' })).toBeVisible();
     await opened.close();
@@ -91,6 +92,7 @@ for (const width of [1366, 375, 320]) {
     fake.say({ t: 'scene', seq: 5, s: 'draw' });
     fake.say({ t: 'draw', d: SPIN });
     await expect(page.getByTestId('draw-spinning')).toBeVisible();
+    await seePane(page, 'air');
     const black = page.locator('.con-scenes').getByRole('button', { name: '全黑' });
     await black.click();
     await expect(page.getByTestId('air-ask')).toContainText('抽獎還在轉動，要把大螢幕換成「全黑」嗎？');
@@ -213,6 +215,7 @@ test('審查回歸：從圖片、報到、抽獎預覽換大螢幕也先問；�
   await expect(page.getByTestId('air-ask-no')).toBeFocused();
   await expect(scene).toHaveText('抽獎');
   await page.getByTestId('air-ask-no').click();
+  await seePane(page, 'air');
   await page.getByTestId('scene-images-open').click();
   await page.locator('.air').getByRole('button', { name: /贊助商感謝頁 1/ }).click();
   await expect(page.getByTestId('air-ask')).toContainText('贊助商感謝頁 1');
