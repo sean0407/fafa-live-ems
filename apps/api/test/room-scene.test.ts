@@ -695,3 +695,24 @@ describe('房間：大螢幕歡迎', () => {
     }
   });
 });
+
+describe('房間：這台是主控，但登入的人不能控制現場（AC-ONE-14 審查回歸）', () => {
+  it('換畫面、音樂、音效、音量、換上大螢幕都不動；問的時候帶著是誰；開關還在的照常', async () => {
+    const r = makeRoom();
+    r.holder.serializeAttachment({ ...r.holder.deserializeAttachment(), userId: USER });
+    const say = async (m: object, may: boolean) => {
+      const work = r.room.webSocketMessage(r.holder as never, JSON.stringify(m));
+      await settle();
+      expect(vi.mocked(queryOnce).mock.calls.at(-1)!.slice(1)).toEqual([expect.stringContaining('room_live($1, $2)'), [EVENT, USER]]);
+      await answer('live', { ...LIVE, may });
+      await work;
+    };
+    const orders = [{ t: 'scene', s: 'standby' }, { t: 'sfx', k: 'applause' }, { t: 'gear', v: { solid: true } }, { t: 'look', put: true }];
+    for (const m of orders) await say(m, false);
+    expect(r.stage.sent).toEqual([]);
+    expect(r.state().scene).toBe('welcome');
+    expect(r.holder.sent.some((m) => m.t === 'control')).toBe(true);
+    for (const m of orders) await say(m, true);
+    expect(r.stage.sent.map((m) => m.t)).toEqual(['scene', 'sfx', 'gear', 'look']);
+  });
+});

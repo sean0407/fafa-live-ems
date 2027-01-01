@@ -772,7 +772,8 @@ async function liveCall<T>(c: Context<{ Bindings: Env; Variables: Vars }>, sql: 
     return row!.v;
   } catch (e) {
     const known = ruleError(e);
-    if (known) return known.status === 403 ? err('請重新登入。', 401) : known;
+    // 少一個開關不是登入的問題：原樣說原因
+    if (known) return known.status === 403 && !String((e as Error).message).includes('fafa:no_') ? err('請重新登入。', 401) : known;
     throw e;
   }
 }

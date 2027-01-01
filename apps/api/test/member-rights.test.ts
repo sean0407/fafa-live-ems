@@ -21,6 +21,7 @@ const live = async (user: TestUser, event: string, path: string, body: unknown =
   return call('POST', `/api/live/${event}/${path}`, { headers: { authorization: `Room ${tk}` }, body });
 };
 const set = (edit: boolean, lv: boolean, undo = false, by = owner) => as(by)('PUT', `/api/members/${mate.id}/rights`, { edit, live: lv, undo });
+const may = async (event: string, user: TestUser) => (await asApp({}, async (c) => (await c.query('select app.room_live($1, $2) as v', [event, user.id])).rows[0] as { v: { may: boolean } })).v.may;
 const make = async () => {
   const ev = (await as(owner)('POST', '/api/events', { name: '權限測試', date: '2027-01-22' })).json.event as { id: string };
   expect((await as(owner)('POST', `/api/events/${ev.id}/attendees`, { name: '同仁' })).status).toBeLessThan(300);
@@ -36,6 +37,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   controls.length = 0; room.down = false;
   await admin("update org_members set role = 'member' where org_id = $1 and user_id = $2", [orgId, mate.id]);
+  await admin('update events set control_device_hash = null, control_user = null, offline_since = null, offline_source = null where org_id = $1', [orgId]);
   await admin('update org_members set can_edit = true, can_live = true, can_undo = false where org_id = $1 and user_id = $2', [orgId, mate.id]);
 });
 
@@ -67,6 +69,8 @@ describe('成員的三個開關（AC-ONE-14）', () => {
       if (need) expect(res.json, `${r.method} ${r.path}`).toMatchObject({ code: `no_${need}` });
       else expect(r.path, `${r.method} ${r.path}`).toMatch(/\/(search|eligible|board|room-token)$/);
     }
+    // 寫死的清單：規則打錯字時，上面用同一條規則算的看不出來
+    for (const [m, p] of [['POST', 'open-checkin'], ['POST', 'rehearsal'], ['POST', 'rehearsal/restart'], ['DELETE', 'rehearsal'], ['POST', 'demo/restart'], ['POST', 'control-import'], ['POST', 'reconcile/x']] as const) expect(needs(m, `/events/${ev}/${p}`), p).toBe('live');
     for (const p of ['', '/flow', '/prizes', '/checkin', '/ready']) expect((await as(mate)('GET', `/api/events/${ev}${p}`)).status, p).toBe(200);
     // 網址換一種寫法繞不過去
     expect((await as(mate)('POST', `/api/events/${ev}/%6Fpen-checkin`, {})).status).not.toBe(200);
@@ -129,6 +133,36 @@ describe('成員的三個開關（AC-ONE-14）', () => {
     const back = await live(mate, ev, 'offline/set', { on: false, epoch });
     expect(back.status, back.text).toBe(200);
     expect((await live(mate, ev, 'draw/select', { prize: crypto.randomUUID() })).json).toMatchObject({ code: 'no_live' });
+    // 審查回歸：房間換畫面、音樂也看這個人；控台顯示只能看；不能再切成離線
+    expect(await may(ev, mate)).toBe(false);
+    expect((await live(mate, ev, 'control')).json).toMatchObject({ holder: 'other', can: { live: false } });
+    expect((await live(mate, ev, 'offline/set', { on: true, epoch, source: 'all' })).json).toMatchObject({ code: 'no_live' });
+  });
+
+  it('審查回歸：擁有者的電腦換成沒有權限的人登入，不能切離線、不能下載名單；擁有者自己照常', async () => {
+    const ev = await make();
+    const { epoch } = (await live(owner, ev, 'control/take')).json as { epoch: number };
+    await set(true, false);
+    expect((await live(mate, ev, 'offline/set', { on: true, epoch, source: 'all' })).json).toMatchObject({ code: 'no_live' });
+    expect([await may(ev, mate), await may(ev, owner)]).toEqual([false, true]);
+    await admin("update events set offline_since = now(), offline_source = 'all' where id = $1", [ev]);
+    expect((await live(mate, ev, 'offline/pack')).json).toMatchObject({ code: 'no_live' });
+    expect(await may(ev, mate)).toBe(false);
+    expect((await live(owner, ev, 'offline/pack')).status).toBe(200);
+  });
+
+  it('審查回歸：同一瞬間他按接手、擁有者關開關：不會兩邊都成功', async () => {
+    const ev = await make();
+    await asAdmin(async (c) => {
+      // 接手寫到一半：這時候關開關要等它，等完要收得回來
+      await c.query('begin');
+      await c.query("update events set control_epoch = control_epoch + 1, control_device_hash = app.device_hash($2), control_user = $3 where id = $1", [ev, DEVICE, mate.id]);
+      const closing = set(true, false);
+      await new Promise((r) => setTimeout(r, 500));
+      await c.query('commit');
+      expect((await closing).json).toMatchObject({ freed: 1 });
+    });
+    expect((await live(owner, ev, 'control', {}, OTHER)).json).toMatchObject({ holder: 'none' });
   });
 
   it('房間沒回應：設定還是存了，回報有幾場沒通知到', async () => {

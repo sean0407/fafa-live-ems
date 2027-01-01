@@ -353,8 +353,8 @@ export class EventRoom extends DurableObject<Env> {
     if (msg.t === 'look') {
       if (att.role !== 'console') { this.fail(ws, 'forbidden'); return; }
       if (msg.put) {
-        const live = await this.liveNow(state);
-        if (!isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
+        const live = await this.liveNow(state, att.userId);
+        if (live?.may === false || !isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
           this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
           return;
         }
@@ -372,9 +372,9 @@ export class EventRoom extends DurableObject<Env> {
       const gears = msg.t === 'gear' ? this.gearTurn['solid' in msg.v ? 'solid' : 'sound'] : null;
       const gearTurn = (gears?.get(ws) ?? 0) + 1;
       gears?.set(ws, gearTurn);
-      const live = await this.liveNow(state);
+      const live = await this.liveNow(state, att.userId);
       // 等資料庫的時候可能已經換人接手，問到的是舊的：房間現在記的也要是這台
-      if (!isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
+      if (live?.may === false || !isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
         this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
         if (msg.t === 'music') this.send(ws, { t: 'music', v: state.music ?? MUSIC_START });
         return;
@@ -400,9 +400,9 @@ export class EventRoom extends DurableObject<Env> {
       // 不是主控就不切：把現在的場景送回去，控台的畫面會跟著改回來，連線不切斷（它還可以看）。
       const turn = (this.picks.get(ws) ?? 0) + 1;
       this.picks.set(ws, turn);
-      const live = await this.liveNow(state);
+      const live = await this.liveNow(state, att.userId);
       const refuse = () => this.send(ws, { t: 'scene', seq: state.seq, ...sceneOf(state, att.role), no: true });
-      if (!isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
+      if (live?.may === false || !isHolder(live === undefined ? state.control : live?.control ?? null, att)) {
         this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
         refuse();
         return;
@@ -545,10 +545,10 @@ export class EventRoom extends DurableObject<Env> {
    * 向資料庫問現在的實際狀態，並把房間記的對回來：主控（接手的通知可能沒送到）、是不是離線進行（切換的通知可能沒送到）。
    * 回傳資料庫的答案；活動已經不存在回傳 null；問不到（逾時、連不上）回傳 undefined，房間記的不動。
    */
-  private async liveNow(state: RoomState): Promise<{ control: RoomControl | null; offline: { since: string; source: 'synced' | 'all' } | null } | null | undefined> {
-    let v: { control: RoomControl | null; offline: { since: string; source: 'synced' | 'all' } | null } | null;
+  private async liveNow(state: RoomState, /** 要操作的人：一起問他能不能控制現場（may，AC-ONE-14） */ user?: string): Promise<{ control: RoomControl | null; offline: { since: string; source: 'synced' | 'all' } | null; may?: boolean } | null | undefined> {
+    let v: { control: RoomControl | null; offline: { since: string; source: 'synced' | 'all' } | null; may?: boolean } | null;
     try {
-      v = await this.db<typeof v>('select app.room_live($1) as v', [state.eventId]);
+      v = user ? await this.db<typeof v>('select app.room_live($1, $2) as v', [state.eventId, user]) : await this.db<typeof v>('select app.room_live($1) as v', [state.eventId]);
     } catch (e) {
       this.report('room_live', e);
       return undefined;

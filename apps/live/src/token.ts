@@ -105,6 +105,6 @@ async function sendLive<T>(eventId: string, path: string, body: unknown, pending
   }
   return json;
 }
-const CONTROL_CODES = ['not_holder', 'control_lost', 'event_offline'];
+const CONTROL_CODES = ['not_holder', 'control_lost', 'event_offline', 'no_live'];
 /** 控台聽這個事件重讀主控狀態 */
 export const CONTROL_STALE = 'fafa-control-stale';

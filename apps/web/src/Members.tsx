@@ -53,7 +53,7 @@ export function Members({ onLeft }: { onLeft: () => void }) {
       const r = await api<{ freed: number; offline: number; notTold: number }>(`/members/${m.userId}/rights`, { method: 'PUT', body: JSON.stringify({ ...m.rights!, [key]: on }) });
       const name = m.email ?? '這位成員';
       setNotice([`${name} ${on ? '可以' : '不能再'}${RIGHTS.find(([k]) => k === key)![1]}了。`,
-        r.freed > 0 && `他正在主控的 ${r.freed} 場已經收回，其他人可以按「由這台主控」。`,
+        r.freed > 0 && `他正在主控的 ${r.freed} 場已經收回，其他人可以按「由這台主控」。他的電腦如果正斷網進行，回來後的紀錄要到「對帳」確認。`,
         r.notTold > 0 && `有 ${r.notTold} 場的現場暫時通知不到，請到那一場的控台按「由這台主控」。`,
         r.offline > 0 && `有 ${r.offline} 場正在離線進行，要等那台電腦回到線上才會收回。`].filter(Boolean).join(''));
     });
