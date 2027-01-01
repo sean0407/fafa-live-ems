@@ -170,6 +170,18 @@ test('審查回歸：開了兩個舞台視窗，兩個都換過去；不是這�
   for (const w of stages) await expect(w).toHaveURL(new RegExp(`/live/stage/${HOME}`));
 });
 
+test('雲端抓到的回歸：舞台視窗重新整理、關掉，馬上算對台數', async ({ page, context }) => {
+  await open(page, { rehearsal: HOME, stages: [{ id: 'a' }, { id: 'b' }] });
+  const [w] = await Promise.all([context.waitForEvent('page'), page.getByTestId('console-top').getByRole('button', { name: '開啟舞台視窗' }).click()]);
+  await page.getByTestId('phase-start').click();
+  const line = page.getByTestId('start-screen');
+  await expect(line).toContainText('1 個大螢幕不是從這裡打開的');
+  for (let i = 0; i < 2; i++) await w.reload();
+  await expect(line).toContainText('1 個大螢幕不是從這裡打開的', { timeout: 3000 });
+  await w.close();
+  await expect(line).toContainText('2 個大螢幕不是從這裡打開的', { timeout: 3000 });
+});
+
 test('審查回歸：開著不動也會更新：時間到了提醒名單是空的，別處先開始了就說已經開始', async ({ page }) => {
   await page.clock.install();
   const ready: Record<string, unknown> = { roster: 0, opensAt: null };
