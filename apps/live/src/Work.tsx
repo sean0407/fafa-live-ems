@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode, type Ref } fro
 import type { Scene } from '@fafa/protocol';
 
 /** 控台的操作面板。換面板只換操作區，大螢幕不會跟著變。 */
-export type WorkTab = 'flow' | 'draw' | 'quiz' | 'party' | 'intro' | 'music' | 'checkin' | 'claim' | 'gear';
+export type WorkTab = 'flow' | 'draw' | 'quiz' | 'party' | 'intro' | 'music' | 'checkin' | 'claim' | 'gear' | 'prep-roster' | 'prep-seats' | 'prep-checkin' | 'prep-look';
 /** 大螢幕放這個場景時，操作區用得到的面板 */
 export const TAB_OF: Partial<Record<Scene, WorkTab>> = { draw: 'draw', winners: 'draw', quiz: 'quiz', party: 'party', photos: 'party', intro: 'intro', welcome: 'checkin' };
 /**

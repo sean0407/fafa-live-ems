@@ -1530,9 +1530,9 @@ app.get('/api/look/:eventId', async (c) => {
   const eventId = c.req.param('eventId');
   if (!UUID.test(eventId)) return err(NO_EVENT, 404);
   if (!(await lookAllowed(c))) return busy();
-  const [row] = await queryOnce<{ name: string; look: LookRow }>(c.env, 'select name, look from app.event_look($1)', [eventId]);
+  const [row] = await queryOnce<{ name: string; look: LookRow; running: boolean }>(c.env, 'select name, look, app.event_running($1) as running from app.event_look($1)', [eventId]);
   if (!row) return err(NO_EVENT, 404);
-  const res = c.json({ name: row.name, look: publicLook(buildLook(eventId, row.look)) });
+  const res = c.json({ name: row.name, look: publicLook(buildLook(eventId, row.look)), ...(row.running ? { running: true } : {}) });
   res.headers.set('cache-control', 'no-store');
   return res;
 });

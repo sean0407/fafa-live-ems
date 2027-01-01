@@ -69,7 +69,7 @@ test('設定階段：問答和出場也是點了就開；填到一半換別項�
   await openTab(page, 'intro');
   await expect(page.getByTestId('intros-panel').getByLabel('名稱', { exact: true })).toHaveValue('改到一半');
   await row('歡迎牆').click();
-  await expect(page.getByTestId('edit-elsewhere')).toContainText('外觀');
+  await expect(page.getByTestId('prep-look-panel').getByTestId('look-editor')).toBeVisible();
   await page.getByTestId('desk-toggle').click();
   await expect(page.getByTestId('air')).toBeVisible();
   await expect(page.getByTestId('control-bar')).toBeVisible();

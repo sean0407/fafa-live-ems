@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PHASES, startChecks, startMissed, type Phase, type ReadyFacts, type StartKey } from '@fafa/core/readiness';
 import { adminHash, type AdminTab } from '@fafa/core/admin-place';
+import { SAVED } from './Setup';
 import { fetchRoomToken, hostPost, livePost } from './token';
 
 /** 每個階段：還沒到時寫什麼、正在這個階段時寫什麼、旁邊那一句 */
@@ -21,6 +22,10 @@ const CHECKS: Record<StartKey, { ok: (f: ReadyFacts) => string; todo: (f: ReadyF
   rehearsal: { ok: () => '彩排過了', todo: () => '還沒彩排過', tab: 'rehearsal' },
 };
 
+/** 缺的東西裡，可以在控台中間處理的 */
+export type EditKey = Exclude<StartKey, 'screen' | 'rehearsal'>;
+const canEdit = (k: StartKey): k is EditKey => k !== 'screen' && k !== 'rehearsal';
+
 /** 開著不動也要更新：在別的視窗放進名單、定時的時間到了、別處先開始了 */
 const EVERY_MS = 20_000;
 
@@ -31,8 +36,9 @@ export const adminUrl = (id: string, tab: AdminTab) => `/app/${adminHash({ id, t
  * 控台最上面的階段列：設定 → 彩排 → 正式開始 → 結束（AC-ONE-02～04），以及回後台（AC-CON-25、26）。
  * 還不知道是哪一階段時先不標；抽獎轉動中、問答作答中要離開先問一次；離線中、沒有網路時留在控台。
  */
-export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere }: {
-  /** 有給就是節目可以在這一頁改：不用另外開後台 */ editHere?: (() => void) | undefined;
+export function PhaseBar({ phase, real, online, offline, busy, canStart, screens, openStage, ownStages, prepareLeave, onStarted, editHere, onFacts }: {
+  /** 有給就是可以在這一頁處理：不用另外開後台 */ editHere?: ((key: EditKey) => void) | undefined;
+  /** 準備進度讀到了 */ onFacts?: ((f: ReadyFacts) => void) | undefined;
   /** null 是還不知道 */ phase: Phase | null;
   /** 正式的那一場：彩排時是原本的活動，其他時候就是這一場 */ real: string;
   online: boolean; /** 切到離線了：結果只存在這台，回到線上之前不能走 */ offline: boolean; /** 現在離開會怎樣；null 是可以直接走 */ busy: string | null;
@@ -66,10 +72,12 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
   const [sending, setSending] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const tell = useRef(onFacts);
+  tell.current = onFacts;
   const load = useCallback(async () => {
     try {
       const next = await hostPost<ReadyFacts>(`/events/${real}/ready`, null, 'GET');
-      if (alive.current) { setFacts(next); setUnread(''); }
+      if (alive.current) { setFacts(next); setUnread(''); tell.current?.(next); }
     } catch (e) { if (alive.current) setUnread((e as Error).message); }
   }, [real]);
   // 還沒正式開始：讀一次準備進度；去別的分頁處理完回來再讀
@@ -80,7 +88,10 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
     const back = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', back);
     const timer = setInterval(back, EVERY_MS);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); };
+    // 在中間存好了（名單、報到站⋯）：進度馬上跟著變
+    const saved = () => void load();
+    window.addEventListener(SAVED, saved);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener(SAVED, saved); };
   }, [before, online, load]);
   // 正式開始了（這台按的、別台按的、時間到自動開始的）：檢查清單收起來
   useEffect(() => { if (!before) setStarting(false); }, [before]);
@@ -138,7 +149,7 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
         {go(adminUrl(real, 'home'), '回後台', 'console-back')}
       </div>
       {before && facts && startMissed(facts.status, facts.opensAt, facts.roster, Date.now()) && (
-        <div className="warn row con-alert" role="status" data-testid="start-missed"><span>設定的開始時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</span><a className="btn" href={adminUrl(real, 'roster')} target="_blank" rel="noopener">放進名單</a></div>
+        <div className="warn row con-alert" role="status" data-testid="start-missed"><span>設定的開始時間到了，但名單是空的，所以還沒開始。放進名單後會自動開始。</span>{editHere ? <button type="button" onClick={() => editHere('roster')}>放進名單</button> : <a className="btn" href={adminUrl(real, 'roster')} target="_blank" rel="noopener">放進名單</a>}</div>
       )}
       {starting && before && (
         <div className="card stack start-ask" role="alertdialog" aria-label="正式開始前的檢查" ref={box} data-testid="start-ask">
@@ -153,7 +164,7 @@ export function PhaseBar({ phase, real, online, offline, busy, canStart, screens
                 <li key={c.key} data-state={c.state} data-testid={`start-${c.key}`}>
                   <span><b aria-hidden="true">{c.state === 'ok' ? '✓' : '!'}</b><span className="sr-only">{c.state === 'ok' ? '好了：' : '還沒好：'}</span>{c.state === 'ok' ? CHECKS[c.key].ok(facts) : c.key === 'screen' && stray ? `${stray} 個大螢幕不是從這裡打開的，開始後請在那台重新開啟舞台` : CHECKS[c.key].todo(facts)}</span>
                   {c.state !== 'ok' && (c.key === 'screen' ? <button type="button" onClick={openStage}>開啟舞台視窗</button>
-                    : c.key === 'program' && editHere ? <button type="button" onClick={() => { setStarting(false); editHere(); }}>去處理</button>
+                    : canEdit(c.key) && editHere ? <button type="button" onClick={() => { const k = c.key as EditKey; setStarting(false); editHere(k); }}>去處理</button>
                     : <a className="btn" href={adminUrl(real, CHECKS[c.key].tab)} target="_blank" rel="noopener">去處理</a>)}
                 </li>
               ))}

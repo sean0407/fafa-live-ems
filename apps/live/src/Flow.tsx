@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { bare, FLOW_LABELS, FLOW_START, flowAdd, flowGo, flowMatch, flowNext, flowRest, flowRows, type FlowAt, type FlowItem, type FlowRow, type FlowShown, type FlowSource } from '@fafa/core/flow';
 import type { Scene, StageImage } from '@fafa/protocol';
 import { CueSlot, useDesk, type CueTab, type CueWant } from './Desk';
@@ -137,7 +137,7 @@ export const flowTab = (r: FlowRow): CueTab => TAB[r.k] ?? 'flow';
 export const flowWant = (r: FlowRow, n: number): CueWant => ({ n, tab: flowTab(r), ref: r.ref && flowTab(r) !== 'flow' ? r.ref : r.id });
 
 /** 控台最左邊的「今晚流程」：播過的、播出中的、下一個。點一列就換成準備那一項 */
-export function FlowPanel({ flow, images, disabled, mine, onEdit, prep }: { /** 還在設定：沒有「下一個」、不用跳過 */ prep?: boolean; flow: Flow; images: StageImage[]; disabled: boolean; mine: boolean; /** 有給就是在改內容：點一列打開它來改 */ onEdit?: ((r: FlowRow) => void) | undefined }) {
+export function FlowPanel({ head, flow, images, disabled, mine, onEdit, prep }: { /** 流程上面那一塊（準備） */ head?: ReactNode; /** 還在設定：沒有「下一個」、不用跳過 */ prep?: boolean; flow: Flow; images: StageImage[]; disabled: boolean; mine: boolean; /** 有給就是在改內容：點一列打開它來改 */ onEdit?: ((r: FlowRow) => void) | undefined }) {
   const desk = useDesk();
   const [adding, setAdding] = useState(false);
   const { rows, rest, cue, at } = flow;
@@ -155,6 +155,7 @@ export function FlowPanel({ flow, images, disabled, mine, onEdit, prep }: { /** 
   const airing = !!cue && !!scene && desk.scene === scene && flow.on === cue.id;
   return (
     <section className="flow" aria-label="今晚流程" data-testid="flow-panel">
+      {head}
       <CueSlot id={cue && scene ? cue.id : null} tab="flow" testid="flow-cue" button="flow-next" name={cue?.name ?? null} note={cue && FLOW_LABELS[cue.k]}
         view={cue && scene ? { scene, ...(image ? { image: image.ref } : {}) } : null} why={!cue ? (flow.over ? '流程走完了' : '重新連線中⋯') : airing ? '已經在大螢幕上' : cue.k === 'image' && !image ? '圖片還沒讀到' : null}
         disabled={disabled} onPut={() => { if (scene) desk.put(scene, image?.ref ?? null); }} />

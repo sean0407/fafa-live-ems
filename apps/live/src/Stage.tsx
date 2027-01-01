@@ -18,7 +18,7 @@ import { reportAsHost } from './report';
 import { fetchRoomToken } from './token';
 import { loadPair, NeedPairingError, pairedToken, StagePairing } from './pairing';
 import { flatLook, titleSize, type PublicLook } from '@fafa/core/color';
-import { lookStyle, themeAttrs, useEventLook } from './look';
+import { lookStyle, themeAttrs, useEventLook, useHeldLook } from './look';
 import { dropOwnFont } from '@fafa/ui/company-font';
 import { useLiveFont } from './own-font';
 import { normalizeWinnerDisplay } from '@fafa/core/winner';
@@ -138,7 +138,13 @@ export function Stage({ eventId }: { eventId: string }) {
   const cue = useRef<string | null>(null);
   /** 上一位放過的是第幾個：下一位的影片先載好 */
   const lastIntro = useRef(-1);
-  const { name, look, loaded, settled } = useEventLook(eventId);
+  const latestLook = useEventLook(eventId);
+  const reloadLook = useRef(latestLook.reload!);
+  const [lookPut, setLookPut] = useState(0);
+  /** 播到第幾個畫面：換畫面時順便換上新的外觀 */
+  const lookAt = local?.offline ? { s: local.scene ?? scene, i: local.image } : { s: scene, i: image };
+  const lookKey = lookAt.s === 'hold' ? null : `${lookAt.s}:${lookAt.i ?? ''}`;
+  const { look: { name, look, loaded, settled }, old: lookOld } = useHeldLook(latestLook, lookKey, lookPut);
   const solid = useSolid();
   /** 還沒有人開場：顯示準備用的設定列 */
   const [idle, setIdle] = useState(false);
@@ -202,6 +208,7 @@ export function Stage({ eventId }: { eventId: string }) {
         if (m.t === 'welcome') setIdle(!!m.idle);
         if (m.t === 'control') setIdle(false);
         if (m.t === 'gear') gear.current(m.v);
+        if (m.t === 'look') { const put = m.put; void reloadLook.current().then(() => { if (put) setLookPut((n) => n + 1); }); }
         if (m.t === 'welcome') setMusic(m.music ?? MUSIC_START);
         if (m.t === 'music') setMusic(m.v);
         if (m.t === 'sfx') void playSfx(m.k);
@@ -333,7 +340,7 @@ export function Stage({ eventId }: { eventId: string }) {
   const playing = useMusicPlaying().id;
   // 告訴控台這台真的在放什麼（在這台按的救場、還沒載好的圖片、改用平面版，控台自己猜不到）
   const flat = look.scene !== null && (!solid.on || tooSlow);
-  const report = JSON.stringify({ s: shown, p: STAGE_PARTY, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, vol: Math.round(prefs.volume * 100), ...(look.scene ? { solid: solid.on } : {}), ...(playing && sounding === 'on' ? { bgm: playing } : {}) });
+  const report = JSON.stringify({ s: shown, p: STAGE_PARTY, ...(now.image ? { i: now.image } : {}), ...(flat ? { flat } : {}), ...(clipOn ? { video: clip.size } : covered && rescue.info ? { video: rescue.info.size } : {}), ...(byHand?.on && byHand.draw?.startsWith('spinning:') ? { held: byHand.draw.slice(9) } : {}), snd: sounding, vol: Math.round(prefs.volume * 100), ...(look.scene ? { solid: solid.on } : {}), ...(playing && sounding === 'on' ? { bgm: playing } : {}), ...(lookOld ? { old: true } : {}) });
   useEffect(() => { if (online && asks > 0) client.current?.send({ t: 'shown', on: JSON.parse(report) as StageShown }); }, [online, asks, report]);
   const songList = songs.items && JSON.stringify(songs.items.filter((s) => !badSongs.includes(s.id)).map((s) => [s.id, ownName(s.name)]));
   useEffect(() => { if (online && songAsks > 0 && songList) client.current?.send({ t: 'songs', v: JSON.parse(songList) as [string, string][] }); }, [online, songAsks, songList]);

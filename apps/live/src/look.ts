@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { bgOf, BG_VIEWS, buildLook, normalizeTheme, publicLook, type PublicLook } from '@fafa/core/color';
 import { photoStyle, popColor, showVars, themeMark } from '@fafa/core/theme';
 import { getLocal } from './offline-store';
@@ -13,6 +13,10 @@ export interface EventLook {
    * 先不用主題的字型檔，免得為了一個過時的主題多抓 1 MB。
    */
   settled: boolean;
+  /** 正式進行中：改了外觀不會自己換上大螢幕 */
+  running?: boolean;
+  /** 馬上重讀一次（不用等下一分鐘） */
+  reload?: () => Promise<void>;
 }
 
 const storeKey = (eventId: string) => `fafa.look.${eventId}`;
@@ -48,6 +52,8 @@ export function useEventLook(eventId: string): EventLook {
     const saved = remembered(eventId);
     return saved ? { ...saved, loaded: true, settled: false } : { name: '', look: publicLook(buildLook(eventId, null)), loaded: false, settled: false };
   });
+  const again = useRef<() => Promise<void>>(async () => {});
+  const reload = useRef(() => again.current());
   useEffect(() => {
     let stop = false;
     let latest = 0;
@@ -60,7 +66,7 @@ export function useEventLook(eventId: string): EventLook {
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), 20_000);
       return fetch(`/api/look/${eventId}`, { signal: abort.signal })
-        .then((r): Promise<{ name: string; look: PublicLook } | { status: number; wait: number }> => {
+        .then((r): Promise<{ name: string; look: PublicLook; running?: boolean } | { status: number; wait: number }> => {
           if (r.ok) return r.json();
           // 不用的內容也要讀掉，不然這條連線會一直掛著
           void r.text().catch(() => {});
@@ -78,8 +84,8 @@ export function useEventLook(eventId: string): EventLook {
           }
           busy = 0;
           const v = got;
-          setValue({ ...v, loaded: true, settled: true });
-          try { localStorage.setItem(storeKey(eventId), JSON.stringify(v)); } catch { /* 存不了就算了 */ }
+          setValue({ name: v.name, look: v.look, running: v.running === true, loaded: true, settled: true });
+          try { localStorage.setItem(storeKey(eventId), JSON.stringify({ name: v.name, look: v.look })); } catch { /* 存不了就算了 */ }
         })
         .catch(() => { if (!stop) setValue((now) => (now.settled ? now : { ...now, settled: true })); })
         .finally(() => clearTimeout(timer));
@@ -90,12 +96,29 @@ export function useEventLook(eventId: string): EventLook {
       if (!have || stop) return;
       setValue((now) => (now.loaded ? now : { ...now, name: have.pack.event.name, look: { ...have.pack.look, theme: normalizeTheme(have.pack.look.theme) }, loaded: true }));
     }, () => undefined);
+    again.current = load;
     void load();
     // 每台舞台錯開幾秒，不會整點一起問
     const timer = setInterval(() => void load(), 60_000 + Math.floor(jitter() * 5_000));
     return () => { stop = true; clearInterval(timer); clearTimeout(retry); };
   }, [eventId]);
-  return value;
+  return { ...value, reload: reload.current };
+}
+
+/** 看得出來的部分：試用、彩排的標示不算，那兩個要馬上換 */
+const seenLook = (v: EventLook) => JSON.stringify({ n: v.name, l: { ...v.look, trial: false, rehearsal: false } });
+/**
+ * 大螢幕現在用的外觀（AC-ONE-09）。正式進行中改了外觀，正在播的畫面不會自己變：
+ * 主控按「更新大螢幕」（put 加一）、或換到下一個畫面（key 變了）才換。重新打開舞台是用最新的。
+ */
+export function heldLook(was: { v: EventLook; key: string; put: number } | null, latest: EventLook, key: string, put: number): { v: EventLook; key: string; put: number } {
+  if (!was || !latest.running || !was.v.settled || was.key !== key || was.put !== put || seenLook(was.v) === seenLook(latest)) return { v: latest, key, put };
+  return { ...was, v: { ...was.v, look: { ...was.v.look, trial: latest.look.trial, rehearsal: latest.look.rehearsal } } };
+}
+export function useHeldLook(latest: EventLook, /** null 是救場中：收起來要回到同一個畫面，不算換過 */ key: string | null, put: number): { look: EventLook; old: boolean } {
+  const held = useRef<ReturnType<typeof heldLook> | null>(null);
+  held.current = heldLook(held.current, latest, key ?? held.current?.key ?? '', put);
+  return { look: held.current.v, old: seenLook(held.current.v) !== seenLook(latest) };
 }
 
 /** 舞台畫框的顏色：主題加主辦主色算出來的整組變數（對比都檢查過），以及背景圖。 */

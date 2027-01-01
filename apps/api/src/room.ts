@@ -347,6 +347,20 @@ export class EventRoom extends DurableObject<Env> {
       return;
     }
 
+    // 外觀改過了：任何一台控台存了都可以叫大家重讀；換上大螢幕只有主控可以
+    if (msg.t === 'look') {
+      if (att.role !== 'console') { this.fail(ws, 'forbidden'); return; }
+      if (msg.put) {
+        const live = await this.liveNow(state);
+        if (!isHolder(live === undefined ? state.control : live?.control ?? null, att) || !isHolder(state.control, att)) {
+          this.send(ws, { t: 'control', epoch: state.control?.epoch ?? 0 });
+          return;
+        }
+      }
+      this.broadcastLocal({ t: 'look', put: msg.put }, ['console', 'stage']);
+      return;
+    }
+
     // 背景音樂與氣氛音效：和換場景一樣，只有主控的那台可以（每次都問現在的主控，問不到才用房間記的）
     if (msg.t === 'music' || msg.t === 'sfx' || msg.t === 'gear') {
       if (att.role !== 'console') { this.fail(ws, 'forbidden'); return; }
