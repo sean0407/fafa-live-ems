@@ -30,9 +30,9 @@
 
 ## 在雲端開發
 
-在雲端對話（Linux 容器）裡，開始前執行一次 `bash scripts/cloud-start.sh`：啟動 Docker，裝好套件、Supabase CLI、中文字型，啟動本機資料庫。可以重複執行，已經好的會略過；停下來時照它印的那一步處理。
+在雲端對話（Linux 容器）裡，開始前執行一次 `bash scripts/cloud-start.sh`：啟動 Docker，裝好套件、Supabase CLI、中文字型，啟動本機資料庫。可以重複執行，已經好的會略過；停下來時照它印的那一步處理。換分支後，編號相同、內容不同的資料庫變更不會重新套用：改執行 `npm run db:reset` 重建（只有假資料）。
 
-- **在雲端跑**：`npm run typecheck`、`npm run scan:secrets`、和改動相關的單元測試與流程測試（`npx playwright test e2e/<檔名>`）、改到畫面時的版面檢查。看畫面用 `npm run dev` 加假資料（`npm run seed:demo`），用 375 寬截圖自己看過；截圖不進版控。
+- **在雲端跑**：`npm run typecheck`、`npm run scan:secrets`、和改動相關的單元測試與流程測試（`npx playwright test e2e/<檔名>`）、改到畫面時的版面檢查。看畫面：`npm run dev` 後，用假的 Email（例如 `demo@example.test`）在 `/app/` 登入並建立組織（驗證碼在假信箱），再執行 `npm run seed:demo -- --owner demo@example.test` 建立假活動；320 與 375 兩種寬度都截圖自己看過，截圖不進版控。
 - **交給 GitHub Actions**：整套流程測試與完整的版面檢查，推上分支就會跑；全部通過才算過。
 - **這台做不到**：部署與線上資料庫變更（沒有設定與金鑰）、Safari 版面檢查（`e2e/t62-safari.spec.ts`，沒有 WebKit）、實機與會場測試。遇到被網路規則擋掉的網址，照實回報，不要繞過。
 - 這台比較慢，同時跑很多題時，有時間上限的測試可能逾時：單獨重跑一次，再對照 GitHub Actions。不要為了通過去改測試。

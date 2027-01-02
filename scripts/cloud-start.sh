@@ -20,6 +20,9 @@ run() {
 
 [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ] || fail '檢查主機' '這支只給雲端的 Linux 容器（root）用；自己的電腦照 README 的「開發」。'
 command -v node >/dev/null && command -v npm >/dev/null || fail '檢查 Node' '這台沒有 Node 或 npm。'
+NODE_MIN=$(node -p 'require("./package.json").engines.node.replace(/[^0-9.]/g, "")')
+[ "$(printf '%s\n' "$NODE_MIN" "$(node -p process.versions.node)" | sort -V | head -n 1)" = "$NODE_MIN" ] \
+  || fail '檢查 Node 版本' "這台是 $(node -v)，這個專案要 $NODE_MIN 以上。換成新版再執行一次。"
 command -v google-chrome >/dev/null || fail '檢查 Chrome' '這台沒有 google-chrome，流程測試與版面檢查開不了瀏覽器。'
 
 NET='多半是網路：看上面有沒有 403 或連不到的網址。可以再執行一次；還是不行就把網址回報給維護者，不要繞過。'
@@ -51,12 +54,20 @@ if dpkg -s fonts-noto-cjk age >/dev/null 2>&1; then skip '中文字型與 age'; 
 
 # 5. 本機資料庫：先把 556xx 留給它，免得被別的連線占走（和 test.yml 一樣）
 sysctl -qw net.ipv4.ip_local_reserved_ports=55620-55639 || fail '保留連接埠 55620-55639'
-if supabase status -o json >/dev/null 2>&1; then
-  skip '本機資料庫'
-  # 換分支或拉了新程式之後，補上還沒套用的資料庫變更（只動這台的本機資料庫）
-  run '補上新的資料庫變更' '這個分支的變更和本機資料庫接不起來；裡面只有假資料，可以執行 npm run db:reset 重建。' supabase migration up --local
-else
+# 四個服務都要在跑：只看 supabase status 不夠，少了登入服務它也回報成功
+SERVICES='db auth kong inbucket'
+up=0
+for name in $SERVICES; do
+  [ "$(docker inspect -f '{{.State.Running}}' "supabase_${name}_fafa-live" 2>/dev/null)" = true ] && up=$((up + 1))
+done
+if [ "$up" = 4 ]; then skip '本機資料庫'; else
+  # 只起來一部分，或上次沒有正常關：先停乾淨再啟動。資料會留著
+  if [ -n "$(docker ps -aq --filter 'name=^supabase_.*_fafa-live$')" ]; then
+    run '停掉沒有全部起來的本機資料庫' '看上面的錯誤。' supabase stop
+  fi
   run '啟動本機資料庫（第一次約 1 分鐘）' "$NET" npm run db:start
 fi
+# 剛啟動也要補：從上次留下的資料啟動時，不會自己套用新的變更。只動這台的本機資料庫
+run '補上新的資料庫變更' '這個分支的變更和本機資料庫接不起來；裡面只有假資料，可以執行 npm run db:reset 重建，再執行一次這支。' supabase migration up --local
 
 echo "好了（共 $SECONDS 秒）。啟動網站：npm run dev，再打開 http://localhost:8787/app/"
